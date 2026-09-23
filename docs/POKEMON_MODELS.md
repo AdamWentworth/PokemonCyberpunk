@@ -36,6 +36,8 @@ The four PHLO prefabs are under `content/phlosion/objects`, inside the editor's
 cooked content mount. The current Outskirt fixture still draws Wes stand-ins.
 Its editor plugin does not implement cooked model preview or game-owned Pokemon
 placement, so opening a prefab in that project does not yet render the model.
+The editor reports this as an unavailable preview; waiting longer will not load
+it. The four published model packages pass the package verifier.
 The next integration step is a PokemonCyberpunk editor/runtime path that loads
 these PHLO objects, gives them game-owned scenes or preview scenarios, and
 qualifies animation, eyes, regular/shiny colors, and materials on OpenGL,
