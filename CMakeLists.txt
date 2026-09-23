@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(PokemonCyberpunkPhlosion LANGUAGES CXX)
+project(PokemonCyberpunk LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -16,7 +16,7 @@ set(PHLOSION_BUILD_EXPLORATION_FIXTURE OFF CACHE BOOL "Engine sample" FORCE)
 set(PHLOSION_VFX_BUILD_TESTS OFF CACHE BOOL "VFX tests" FORCE)
 add_subdirectory("${PHLOSION_VFX_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/phlosion-vfx")
 
-add_library(CyberpunkBattleVfx MODULE src/BattleVfxPlugin.cpp)
+add_library(CyberpunkBattleVfx MODULE src/game/vfx/BattleVfxPlugin.cpp)
 target_include_directories(CyberpunkBattleVfx PRIVATE
     "${PHLOSION_ENGINE_ROOT}/examples/exploration_fixture")
 target_link_libraries(CyberpunkBattleVfx PRIVATE PhlosionVFX::Runtime)
@@ -30,7 +30,7 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
     add_executable(CyberpunkBattleVfxTests
-        src/BattleVfxPlugin.cpp tests/BattleVfxPluginTests.cpp)
+        src/game/vfx/BattleVfxPlugin.cpp tests/vfx/BattleVfxPluginTests.cpp)
     target_include_directories(CyberpunkBattleVfxTests PRIVATE
         "${PHLOSION_ENGINE_ROOT}/examples/exploration_fixture")
     target_link_libraries(CyberpunkBattleVfxTests PRIVATE PhlosionVFX::Runtime)

@@ -1,11 +1,11 @@
 {
   "schema_version": 2,
-  "project_id": "pokemon-cyberpunk-phlosion",
-  "display_name": "Pokemon Cyberpunk (Phlosion)",
+  "project_id": "pokemon-cyberpunk",
+  "display_name": "PokemonCyberpunk",
   "content_mounts": [
     {
       "id": "fixture",
-      "root": "content",
+      "root": "content/phlosion",
       "required": true
     }
   ],
