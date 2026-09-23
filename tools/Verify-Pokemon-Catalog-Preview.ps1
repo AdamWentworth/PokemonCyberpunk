@@ -1,0 +1,177 @@
+[CmdletBinding()]
+param(
+    [string]$OutputDirectory = 'artifacts/pokemon-catalog-preview',
+    [string[]]$Backends = @('opengl', 'vulkan', 'd3d12'),
+    [string[]]$Cases = @()
+)
+
+$ErrorActionPreference = 'Stop'
+$projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
+$autochessRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../PokemonAutochess')).Path
+$editor = Join-Path $engineRoot 'build-presentation/Debug/PhlosionEditor.exe'
+$project = Join-Path $projectRoot 'phlosion.project.json'
+$output = [IO.Path]::GetFullPath([IO.Path]::Combine($projectRoot, $OutputDirectory))
+$layout = Join-Path $autochessRoot 'config/editor/material_capture_layout.ini'
+$limits = (Get-Content (Join-Path $autochessRoot 'config/render_parity_scene_matrix.json') -Raw |
+    ConvertFrom-Json).thresholds
+Import-Module (Join-Path $autochessRoot 'tools/RenderParityImageDiff.psm1') -Force
+Import-Module (Join-Path $autochessRoot 'tools/RenderParityContentGuard.psm1') -Force
+
+& (Join-Path $PSScriptRoot 'Attach-Autochess-Pokemon-Catalog.ps1') | Out-Host
+foreach ($path in @($editor, $project, $layout,
+        (Join-Path $projectRoot '.phlosion/editor/Debug/PokemonModelPreviewPlugin.dll'))) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw "Missing preview input: $path. Run tools/Launch-Editor.ps1 first."
+    }
+}
+
+$matrix = @(
+    @{ Name='espeon'; Mount='content/phlosion'; Stem='0196_Espeon_SV'; Vertices=9002; Bones=70 },
+    @{ Name='espeon-shiny'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Shiny'; Vertices=9002; Bones=70 },
+    @{ Name='umbreon'; Mount='content/phlosion'; Stem='0197_Umbreon_SV'; Vertices=5472; Bones=55 },
+    @{ Name='umbreon-shiny'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Shiny'; Vertices=5472; Bones=55 },
+    @{ Name='bulbasaur-sv'; Mount='content/autochess'; Stem='0001_Bulbasaur_SV'; Vertices=0; Bones=0 },
+    @{ Name='bulbasaur-za'; Mount='content/autochess'; Stem='0001_Bulbasaur_ZA'; Vertices=0; Bones=0 },
+    @{ Name='bulbasaur-za-source'; Mount='content/autochess'; Stem='0001_Bulbasaur_ZA'; Vertices=0; Bones=0; Lighting='za' }
+)
+if ($Cases.Count) {
+    $unknown = @($Cases | Where-Object { $_ -notin $matrix.Name })
+    if ($unknown.Count) { throw "Unknown preview cases: $($unknown -join ', ')" }
+    $matrix = @($matrix | Where-Object { $_.Name -in $Cases })
+}
+if (-not $matrix.Count -or @($Backends | Where-Object { $_ -notin @('opengl','vulkan','d3d12') }).Count) {
+    throw 'Choose valid preview cases and renderer APIs.'
+}
+
+$previous = @{}
+foreach ($name in @('PHLOSION_BACKEND_SCREENSHOT_PATH', 'PHLOSION_BACKEND_SCREENSHOT_FRAME')) {
+    $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+}
+$results = @()
+$caseImages = @{}
+try {
+    foreach ($case in $matrix) {
+        $objectRoot = Join-Path $projectRoot "$($case.Mount)/objects"
+        $matches = @(Get-ChildItem -LiteralPath $objectRoot -Directory -Filter "$($case.Stem)-*" |
+            Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "$($case.Stem).phlo") -PathType Leaf })
+        if ($matches.Count -ne 1) {
+            throw "Expected one cooked package for $($case.Stem), found $($matches.Count)."
+        }
+        $relativeObject = "$($case.Mount)/objects/$($matches[0].Name)/$($case.Stem).phlo"
+        $images = @{}
+        foreach ($backend in $Backends) {
+            $run = Join-Path $output "$($case.Name)/$backend"
+            $state = Join-Path $run 'state'
+            New-Item -ItemType Directory -Path $state -Force | Out-Null
+            Copy-Item -LiteralPath $layout -Destination (Join-Path $state 'layout.ini') -Force
+            $image = Join-Path $run 'capture.png'
+            $metricsPath = Join-Path $run 'metrics.json'
+            foreach ($old in @($image, $metricsPath)) {
+                if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old }
+            }
+            $env:PHLOSION_BACKEND_SCREENSHOT_PATH = $image
+            $env:PHLOSION_BACKEND_SCREENSHOT_FRAME = '5'
+            $arguments = @("--project=$project", "--renderer=$backend", '--hidden',
+                '--no-auto-reload', '--frames=7', '--fixed-delta=0.016666667',
+                "--state-directory=$state", "--metrics-output=$metricsPath",
+                "--asset-preview=$relativeObject", '--asset-preview-animation=0',
+                '--asset-preview-time=0.7', '--asset-preview-quality=ultra',
+                '--asset-preview-material-view=composite')
+            if ($case.Lighting) { $arguments += "--asset-preview-lighting=$($case.Lighting)" }
+            Push-Location $engineRoot
+            try {
+                $ErrorActionPreference = 'Continue'
+                try {
+                    & $editor @arguments *> (Join-Path $run 'editor.log')
+                    $exitCode = $LASTEXITCODE
+                } finally { $ErrorActionPreference = 'Stop' }
+            } finally { Pop-Location }
+            if ($exitCode -ne 0 -or -not (Test-Path $image) -or
+                -not (Test-Path $metricsPath)) {
+                throw "Preview capture failed: $($case.Name)/$backend. See $run/editor.log"
+            }
+            $metrics = Get-Content $metricsPath -Raw | ConvertFrom-Json
+            $preview = $metrics.asset_preview
+            $assets = @($metrics.project.editor_contents.assets)
+            if ($metrics.renderer.backend -ne $backend -or -not $preview.ready -or
+                $preview.path -ne $relativeObject -or $preview.vertex_count -le 0 -or
+                $preview.triangle_count -le 0 -or $preview.bone_count -le 0 -or
+                $preview.texture_count -le 0 -or $preview.animation_index -ne 0 -or
+                ($case.Lighting -eq 'za' -and $preview.lighting_profile -ne 4) -or
+                $metrics.renderer.last_frame_stats.triangles -le 0 -or
+                $assets.Count -ne 574 -or
+                @($assets | Where-Object { $_.type -ne 'Character Prefab' }).Count -ne 0 -or
+                @($assets | Where-Object { -not $_.previewable }).Count -ne 0 -or
+                @($assets | Where-Object { $_.id -like 'content/autochess/*' }).Count -ne 570 -or
+                @($assets | Where-Object { $_.id -like 'content/phlosion/*' }).Count -ne 4 -or
+                ($case.Vertices -and $preview.vertex_count -ne $case.Vertices) -or
+                ($case.Bones -and $preview.bone_count -ne $case.Bones)) {
+                throw "Preview or catalog contract mismatch: $($case.Name)/$backend"
+            }
+            $bitmap = [Drawing.Bitmap]::new($image)
+            try {
+                if ($bitmap.Width -ne 1440 -or $bitmap.Height -ne 900) {
+                    throw "Unexpected preview capture size: $($case.Name)/$backend"
+                }
+                $crop = $bitmap.Clone(
+                    [Drawing.Rectangle]::new(542, 121, 890, 390),
+                    $bitmap.PixelFormat)
+                try {
+                    $modelImage = Join-Path $run 'model.png'
+                    $crop.Save($modelImage, [Drawing.Imaging.ImageFormat]::Png)
+                } finally { $crop.Dispose() }
+            } finally { $bitmap.Dispose() }
+            $guard = [pscustomobject]@{
+                name='visible-model-surface'; x=.42; y=.3; width=.16; height=.4
+                maximumNearBlackPixelRatio=1; minimumMidtonePixelRatio=0
+                minimumLuminanceStandardDeviation=15
+            }
+            $content = Test-RenderParityImageContent -ImagePath $modelImage -Guard $guard
+            if (-not $content.Passed) {
+                throw "No visible model surface: $($case.Name)/$backend ($($content.FailureReasons -join '; '))"
+            }
+            $images[$backend] = $modelImage
+            $results += [pscustomobject]@{
+                case=$case.Name; backend=$backend; path=$relativeObject
+                vertices=$preview.vertex_count; bones=$preview.bone_count
+                triangles=$preview.triangle_count; image=$modelImage
+                luminanceVariation=$content.LuminanceStandardDeviation
+            }
+            Write-Host "PASS $($case.Name)/${backend}: $($preview.vertex_count) vertices, $($preview.bone_count) bones"
+        }
+        if ($images.ContainsKey('opengl')) {
+            foreach ($backend in @($Backends | Where-Object { $_ -ne 'opengl' })) {
+                $difference = Compare-RenderParityImages -ReferencePath $images.opengl `
+                    -CandidatePath $images[$backend] `
+                    -PixelChannelTolerance $limits.pixelChannelTolerance
+                if ($difference.MeanAbsoluteError -gt $limits.meanAbsoluteError -or
+                    $difference.RootMeanSquareError -gt $limits.rootMeanSquareError -or
+                    $difference.ChangedPixelRatio -gt $limits.changedPixelRatio) {
+                    throw "Model visual parity failed: $($case.Name)/$backend ($($difference.MeanAbsoluteError) MAE)"
+                }
+                Write-Host "PASS parity $($case.Name): opengl/$backend MAE=$($difference.MeanAbsoluteError)"
+            }
+        }
+        $caseImages[$case.Name] = $images
+    }
+    foreach ($species in @('espeon', 'umbreon')) {
+        if (-not $caseImages.ContainsKey($species) -or
+            -not $caseImages.ContainsKey("$species-shiny")) { continue }
+        foreach ($backend in $Backends) {
+            $regular = $caseImages[$species][$backend]
+            $shiny = $caseImages["$species-shiny"][$backend]
+            $difference = Compare-RenderParityImages -ReferencePath $regular `
+                -CandidatePath $shiny -PixelChannelTolerance $limits.pixelChannelTolerance
+            if ($difference.MeanAbsoluteError -lt 0.001) {
+                throw "Regular and shiny previews are not visibly distinct: $species/$backend"
+            }
+            Write-Host "PASS palette $species/${backend}: MAE=$($difference.MeanAbsoluteError)"
+        }
+    }
+    $results | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $output 'report.json')
+} finally {
+    foreach ($name in $previous.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process')
+    }
+}

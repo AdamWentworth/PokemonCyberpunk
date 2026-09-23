@@ -32,13 +32,28 @@ Re-import with `-Force` only when intentionally refreshing the package, then
 review and update those hashes. No extracted model, texture, animation, or
 cooked binary belongs in Git.
 
-The four PHLO prefabs are under `content/phlosion/objects`, inside the editor's
-cooked content mount. The current Outskirt fixture still draws Wes stand-ins.
-Its editor plugin does not implement cooked model preview or game-owned Pokemon
-placement, so opening a prefab in that project does not yet render the model.
-The editor reports this as an unavailable preview; waiting longer will not load
-it. The four published model packages pass the package verifier.
-The next integration step is a PokemonCyberpunk editor/runtime path that loads
-these PHLO objects, gives them game-owned scenes or preview scenarios, and
-qualifies animation, eyes, regular/shiny colors, and materials on OpenGL,
-Vulkan, and D3D12. No visual renderer parity claim is made for these models yet.
+The four PHLO prefabs are under `content/phlosion/objects`. The launcher also
+attaches the sibling Autochess private cooked content as `content/autochess`,
+adding its 570 Pokemon prefabs without duplicating the payloads. Run
+`tools/Attach-Autochess-Pokemon-Catalog.ps1` to restore the ignored junction
+directly, or use the normal Phlosion project picker, which runs the launcher.
+The mount requires the Autochess private content tree on this machine.
+
+The editor's optional asset-preview provider uses Autochess's
+`PokemonPrefabPreview` implementation for both mounts. This gives Cyberpunk
+the same Character Prefab viewer, with animation, lighting, and material
+controls, while the Outskirt fixture remains the Game-view runtime. The
+provider is a temporary cross-project bridge; the reusable viewer still needs
+to move into PhlosionEngine. Selecting a prefab does not place it in the game
+scene.
+
+After building and staging the editor with `tools/Launch-Editor.ps1`, run
+`tools/Verify-Pokemon-Catalog-Preview.ps1`. Its editor matrix checks the 574
+asset entries and captures Espeon and Umbreon in both appearances plus
+Autochess Bulbasaur from Scarlet/Violet and Z-A, including the Z-A source-stage
+lighting preset, on OpenGL, Vulkan, and D3D12.
+It checks loaded mesh, skeleton, texture, and frame output, then compares the
+images across APIs. This qualifies these seven representative previews, not
+every animation or all 574 model appearances. The Z-A Bulbasaur sample has a
+small visible D3D12 material difference within the current project image
+threshold; its material parity still needs follow-up.

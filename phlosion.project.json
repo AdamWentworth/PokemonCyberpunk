@@ -7,6 +7,18 @@
       "id": "fixture",
       "root": "content/phlosion",
       "required": true
+    },
+    {
+      "id": "autochess-pokemon",
+      "root": "content/autochess",
+      "asset_browser_exclude": [
+        "objects/growl_*_mesh-*/growl_*_mesh.phlo",
+        "objects/environment/route1/*/*.phlo",
+        "objects/pokeball-*/pokeball.phlo",
+        "environment/*/*.phscene",
+        "scenes/*.phscene"
+      ],
+      "required": true
     }
   ],
   "startup_scene": {
@@ -32,6 +44,10 @@
   ],
   "editor_plugin": {
     "library": "ExplorationFixtureEditorPlugin",
+    "directory": ".phlosion/editor/{config}"
+  },
+  "asset_preview_plugin": {
+    "library": "PokemonModelPreviewPlugin",
     "directory": ".phlosion/editor/{config}"
   }
 }

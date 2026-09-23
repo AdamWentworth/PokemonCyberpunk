@@ -12,14 +12,18 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+& (Join-Path $PSScriptRoot 'Attach-Autochess-Pokemon-Catalog.ps1')
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
 $depotRoot = (Resolve-Path -LiteralPath $DepotRoot).Path
 $engineBuild = Join-Path $engineRoot 'build-presentation'
 $engineBin = Join-Path $engineBuild 'Debug'
 $gameBuild = Join-Path $projectRoot 'build'
+$autochessRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../PokemonAutochess')).Path
+$autochessBuild = Join-Path $autochessRoot 'build'
 $project = Join-Path $projectRoot 'phlosion.project.json'
 $editor = Join-Path $engineBin 'PhlosionEditor.exe'
 $editorPlugin = Join-Path $engineBin 'ExplorationFixtureEditorPlugin.dll'
+$modelPreviewPlugin = Join-Path $autochessRoot '.phlosion/editor/Debug/PokemonModelPreviewPlugin.dll'
 $gamePlugin = Join-Path $gameBuild 'Debug/CyberpunkBattleVfx.dll'
 $field = Join-Path $depotRoot 'OutskirtStand/output/outskirt_battle_engine.glb'
 $wes = Join-Path $depotRoot 'Wes/jacket/output/wes_field_controller_loops.glb'
@@ -44,13 +48,29 @@ if (-not $SkipBuild) {
     }
     & cmake --build $gameBuild --config Debug --target CyberpunkBattleVfx
     if ($LASTEXITCODE -ne 0) { throw 'Game adapter build failed' }
+    & cmake --build $autochessBuild --config Debug --target PokemonModelPreviewPlugin
+    if ($LASTEXITCODE -ne 0) { throw 'Autochess model preview adapter build failed' }
 }
-foreach ($path in @($editor, $editorPlugin, $gamePlugin)) {
+foreach ($path in @($editor, $editorPlugin, $gamePlugin, $modelPreviewPlugin)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing executable: $path" }
 }
 $pluginDirectory = Join-Path $projectRoot '.phlosion/editor/Debug'
 New-Item -ItemType Directory -Path $pluginDirectory -Force | Out-Null
 Copy-Item -LiteralPath $editorPlugin -Destination (Join-Path $pluginDirectory 'ExplorationFixtureEditorPlugin.dll') -Force
+Copy-Item -LiteralPath $modelPreviewPlugin -Destination (Join-Path $pluginDirectory 'PokemonModelPreviewPlugin.dll') -Force
+$previewRuntimeLibraries = @(
+    'SDL2d.dll', 'SDL2_ttfd.dll', 'fastgltf.dll', 'ktx.dll',
+    'freetyped.dll', 'libpng16d.dll', 'zlibd1.dll',
+    'brotlicommon.dll', 'brotlidec.dll', 'bz2d.dll',
+    'simdjson.dll', 'zstd.dll'
+)
+foreach ($name in $previewRuntimeLibraries) {
+    $source = Join-Path $autochessRoot ".phlosion/editor/Debug/$name"
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+        throw "Missing Autochess preview runtime library: $source"
+    }
+    Copy-Item -LiteralPath $source -Destination (Join-Path $pluginDirectory $name) -Force
+}
 
 $names = @('PHLOSION_OUTSKIRT_BATTLE_GLB', 'PHLOSION_OUTSKIRT_WES_GLB',
     'PHLOSION_BATTLE_HUD_PNG', 'PHLOSION_BATTLE_VFX_PLUGIN',

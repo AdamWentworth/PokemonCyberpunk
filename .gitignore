@@ -7,3 +7,4 @@
 /assets/
 /content/phlosion/*
 !/content/phlosion/.gitkeep
+/content/autochess
