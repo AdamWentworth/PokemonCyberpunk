@@ -1,0 +1,37 @@
+{
+  "schema_version": 2,
+  "project_id": "pokemon-cyberpunk-phlosion",
+  "display_name": "Pokemon Cyberpunk (Phlosion)",
+  "content_mounts": [
+    {
+      "id": "fixture",
+      "root": "content",
+      "required": true
+    }
+  ],
+  "startup_scene": {
+    "scene_id": "fixture/scene"
+  },
+  "environments": [
+    {
+      "asset_id": "fixture/environment",
+      "display_name": "Outskirt Stand (temporary)",
+      "kind": "cooked",
+      "mount": "fixture",
+      "path": "scenes/fixture.phscene"
+    }
+  ],
+  "scenes": [
+    {
+      "scene_id": "fixture/scene",
+      "display_name": "Outskirt Stand (temporary)",
+      "category": "Prototypes",
+      "environment_asset_id": "fixture/environment",
+      "status": "implemented"
+    }
+  ],
+  "editor_plugin": {
+    "library": "ExplorationFixtureEditorPlugin",
+    "directory": ".phlosion/editor/{config}"
+  }
+}
