@@ -1,0 +1,49 @@
+{
+  "schema": "pokemon-cyberpunk-model-package-v1",
+  "models": [
+    {
+      "species_id": 196,
+      "species_name": "Espeon",
+      "variants": [
+        {
+          "appearance": "regular",
+          "stem": "0196_Espeon_SV",
+          "object": "content/phlosion/objects/0196_Espeon_SV-16f51e6e120f8f96/0196_Espeon_SV.phlo",
+          "model_sha256": "9c9fc0af646b6426ce50a7713a046da63c777e938199697dc7ef645d84095a1e",
+          "animset_sha256": "3372322d5b39dd37be5234080c726dac1d56b38bbc0124bd64a757c77d5b9c80",
+          "object_sha256": "6b2ea315cdb56b80d9023e0032ebf9060ab300248f8b179c3b655c1d23d3216e"
+        },
+        {
+          "appearance": "shiny",
+          "stem": "0196_Espeon_SV_Shiny",
+          "object": "content/phlosion/objects/0196_Espeon_SV_Shiny-f08f8a58172592de/0196_Espeon_SV_Shiny.phlo",
+          "model_sha256": "e0c51251d42fb9d4e7c851826dddc8c823a352b4d9893f10ef7c9e74cacd28d1",
+          "animset_sha256": "6ab48b9e427215bf53a6f882a35aa0da764f715a008724317afe2fd8f5312b6f",
+          "object_sha256": "f2e3dc5ec42e62f091f07d1b31129d3df255b9fd46ba279ba63e294be10ab06e"
+        }
+      ]
+    },
+    {
+      "species_id": 197,
+      "species_name": "Umbreon",
+      "variants": [
+        {
+          "appearance": "regular",
+          "stem": "0197_Umbreon_SV",
+          "object": "content/phlosion/objects/0197_Umbreon_SV-8e269931cce33e2b/0197_Umbreon_SV.phlo",
+          "model_sha256": "0c3b0be9e09697e079bdaec455f624e23276c02573bf746dffe77ecdceb61cec",
+          "animset_sha256": "813359f250c84e301f71290d90b1c0e96a1c79e670fafba295e0703225dafaaa",
+          "object_sha256": "342f28f9a21870ff028794210704488b1efec321e3f962dca391358d696247fb"
+        },
+        {
+          "appearance": "shiny",
+          "stem": "0197_Umbreon_SV_Shiny",
+          "object": "content/phlosion/objects/0197_Umbreon_SV_Shiny-e397a3c17356722b/0197_Umbreon_SV_Shiny.phlo",
+          "model_sha256": "2e36c6d180b80c126fbbb88d7802a0bb608b4796d3b30d85483ab2bbd0e61830",
+          "animset_sha256": "d4be67fc86feb4d6079070661c3550267423ce4ac44236eaf2b9f2d46341666a",
+          "object_sha256": "78e38f83c14aacc267db51dacd100b94c99b2f6b34c20e59369d5a0d8fdbfd3f"
+        }
+      ]
+    }
+  ]
+}

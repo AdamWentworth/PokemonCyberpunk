@@ -4,3 +4,6 @@
 /.vs/
 /.vscode/
 /.phlosion/
+/assets/
+/content/phlosion/*
+!/content/phlosion/.gitkeep
