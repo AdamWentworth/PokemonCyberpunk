@@ -6,7 +6,8 @@ param(
     [string]$GameAspect = '16:9',
     [string]$DepotRoot = 'D:/ProjectData/Research/PokemonColosseum',
     [switch]$Probe,
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$Detached
 )
 
 $ErrorActionPreference = 'Stop'
@@ -107,6 +108,11 @@ try {
             [Environment]::SetEnvironmentVariable($name, $null, 'Process')
         }
         [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_AUDIO_OUTPUT', '1', 'Process')
+        if ($Detached) {
+            Start-Process -FilePath $editor -WorkingDirectory $engineRoot `
+                -ArgumentList ($arguments | ForEach-Object { '"' + $_ + '"' })
+            return
+        }
         $ErrorActionPreference = 'Continue'
         try {
             & $editor @arguments
