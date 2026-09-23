@@ -47,6 +47,13 @@ provider is a temporary cross-project bridge; the reusable viewer still needs
 to move into PhlosionEngine. Selecting a prefab does not place it in the game
 scene.
 
+The Autochess world-material profile and generated shaders are also required
+for the viewer's Composite mode. `tools/Launch-Editor.ps1` stages them into
+ignored Cyberpunk paths before opening the editor. Without that profile,
+models can decode with valid texture counts yet render nearly white. The
+preview matrix checks Bulbasaur's green and Espeon's pink Composite palettes
+to catch this.
+
 After building and staging the editor with `tools/Launch-Editor.ps1`, run
 `tools/Verify-Pokemon-Catalog-Preview.ps1`. Its editor matrix checks the 574
 asset entries and captures Espeon and Umbreon in both appearances plus
@@ -54,6 +61,6 @@ Autochess Bulbasaur from Scarlet/Violet and Z-A, including the Z-A source-stage
 lighting preset, on OpenGL, Vulkan, and D3D12.
 It checks loaded mesh, skeleton, texture, and frame output, then compares the
 images across APIs. This qualifies these seven representative previews, not
-every animation or all 574 model appearances. The Z-A Bulbasaur sample has a
-small visible D3D12 material difference within the current project image
-threshold; its material parity still needs follow-up.
+every animation or all 574 model appearances. The Autochess material profile
+also resolves the earlier Z-A Bulbasaur D3D12 appearance difference in these
+captures.

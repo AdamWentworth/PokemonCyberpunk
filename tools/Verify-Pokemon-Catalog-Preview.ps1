@@ -13,17 +13,22 @@ $editor = Join-Path $engineRoot 'build-presentation/Debug/PhlosionEditor.exe'
 $project = Join-Path $projectRoot 'phlosion.project.json'
 $output = [IO.Path]::GetFullPath([IO.Path]::Combine($projectRoot, $OutputDirectory))
 $layout = Join-Path $autochessRoot 'config/editor/material_capture_layout.ini'
+$materialProfile = Join-Path $projectRoot 'config/render/world_materials.json'
 $limits = (Get-Content (Join-Path $autochessRoot 'config/render_parity_scene_matrix.json') -Raw |
     ConvertFrom-Json).thresholds
 Import-Module (Join-Path $autochessRoot 'tools/RenderParityImageDiff.psm1') -Force
 Import-Module (Join-Path $autochessRoot 'tools/RenderParityContentGuard.psm1') -Force
 
 & (Join-Path $PSScriptRoot 'Attach-Autochess-Pokemon-Catalog.ps1') | Out-Host
-foreach ($path in @($editor, $project, $layout,
+foreach ($path in @($editor, $project, $layout, $materialProfile,
         (Join-Path $projectRoot '.phlosion/editor/Debug/PokemonModelPreviewPlugin.dll'))) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Missing preview input: $path. Run tools/Launch-Editor.ps1 first."
     }
+}
+if ((Get-FileHash -LiteralPath $materialProfile).Hash -ne
+    (Get-FileHash -LiteralPath (Join-Path $autochessRoot 'config/render/world_materials.json')).Hash) {
+    throw 'Cyberpunk material profile is stale. Run tools/Launch-Editor.ps1 first.'
 }
 
 $matrix = @(
@@ -130,6 +135,46 @@ try {
             $content = Test-RenderParityImageContent -ImagePath $modelImage -Guard $guard
             if (-not $content.Passed) {
                 throw "No visible model surface: $($case.Name)/$backend ($($content.FailureReasons -join '; '))"
+            }
+            if ($case.Name -eq 'bulbasaur-sv') {
+                $modelBitmap = [Drawing.Bitmap]::new($modelImage)
+                try {
+                    $surfacePixels = 0
+                    $greenPixels = 0
+                    for ($y = 170; $y -lt 390; $y += 2) {
+                        for ($x = 330; $x -lt 550; $x += 2) {
+                            $pixel = $modelBitmap.GetPixel($x, $y)
+                            if ($pixel.R -gt 55 -and $pixel.G -gt 55 -and $pixel.B -gt 55) {
+                                $surfacePixels++
+                                if ($pixel.G -gt $pixel.R + 15 -and
+                                    $pixel.G -gt $pixel.B + 2) { $greenPixels++ }
+                            }
+                        }
+                    }
+                    if ($surfacePixels -eq 0 -or $greenPixels / $surfacePixels -lt 0.3) {
+                        throw "Bulbasaur Composite material palette is missing: $backend"
+                    }
+                } finally { $modelBitmap.Dispose() }
+            }
+            if ($case.Name -eq 'espeon') {
+                $modelBitmap = [Drawing.Bitmap]::new($modelImage)
+                try {
+                    $surfacePixels = 0
+                    $pinkPixels = 0
+                    for ($y = 59; $y -lt 319; $y += 2) {
+                        for ($x = 338; $x -lt 558; $x += 2) {
+                            $pixel = $modelBitmap.GetPixel($x, $y)
+                            if ($pixel.R -gt 60 -and $pixel.G -gt 60 -and $pixel.B -gt 60) {
+                                $surfacePixels++
+                                if ($pixel.R -gt $pixel.G + 10 -and
+                                    $pixel.B -gt $pixel.G + 3) { $pinkPixels++ }
+                            }
+                        }
+                    }
+                    if ($surfacePixels -eq 0 -or $pinkPixels / $surfacePixels -lt 0.25) {
+                        throw "Espeon Composite material palette is missing: $backend"
+                    }
+                } finally { $modelBitmap.Dispose() }
             }
             $images[$backend] = $modelImage
             $results += [pscustomobject]@{

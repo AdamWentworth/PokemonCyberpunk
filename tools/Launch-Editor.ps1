@@ -11,6 +11,16 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+function Copy-StagedFile([string]$Source, [string]$Destination) {
+    if ((Test-Path -LiteralPath $Destination -PathType Leaf) -and
+        (Get-FileHash -LiteralPath $Source).Hash -eq
+        (Get-FileHash -LiteralPath $Destination).Hash) { return }
+    try {
+        Copy-Item -LiteralPath $Source -Destination $Destination -Force
+    } catch {
+        throw "Could not update staged editor input $Destination. Close the running Phlosion Editor and retry. $($_.Exception.Message)"
+    }
+}
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 & (Join-Path $PSScriptRoot 'Attach-Autochess-Pokemon-Catalog.ps1')
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
@@ -24,6 +34,8 @@ $project = Join-Path $projectRoot 'phlosion.project.json'
 $editor = Join-Path $engineBin 'PhlosionEditor.exe'
 $editorPlugin = Join-Path $engineBin 'ExplorationFixtureEditorPlugin.dll'
 $modelPreviewPlugin = Join-Path $autochessRoot '.phlosion/editor/Debug/PokemonModelPreviewPlugin.dll'
+$worldMaterialProfile = Join-Path $autochessRoot 'config/render/world_materials.json'
+$worldMaterialShaders = Join-Path $autochessRoot '.phlosion/materials/world'
 $gamePlugin = Join-Path $gameBuild 'Debug/CyberpunkBattleVfx.dll'
 $field = Join-Path $depotRoot 'OutskirtStand/output/outskirt_battle_engine.glb'
 $wes = Join-Path $depotRoot 'Wes/jacket/output/wes_field_controller_loops.glb'
@@ -54,10 +66,21 @@ if (-not $SkipBuild) {
 foreach ($path in @($editor, $editorPlugin, $gamePlugin, $modelPreviewPlugin)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing executable: $path" }
 }
+if (-not (Test-Path -LiteralPath $worldMaterialProfile -PathType Leaf) -or
+    -not (Test-Path -LiteralPath $worldMaterialShaders -PathType Container)) {
+    throw 'Missing Autochess world-material profile. Build PokemonModelPreviewPlugin first.'
+}
+$profileTarget = Join-Path $projectRoot 'config/render/world_materials.json'
+$shaderTarget = Join-Path $projectRoot '.phlosion/materials/world'
+New-Item -ItemType Directory -Path (Split-Path $profileTarget),$shaderTarget -Force | Out-Null
+Copy-StagedFile $worldMaterialProfile $profileTarget
+Get-ChildItem -LiteralPath $worldMaterialShaders -File | ForEach-Object {
+    Copy-StagedFile $_.FullName (Join-Path $shaderTarget $_.Name)
+}
 $pluginDirectory = Join-Path $projectRoot '.phlosion/editor/Debug'
 New-Item -ItemType Directory -Path $pluginDirectory -Force | Out-Null
-Copy-Item -LiteralPath $editorPlugin -Destination (Join-Path $pluginDirectory 'ExplorationFixtureEditorPlugin.dll') -Force
-Copy-Item -LiteralPath $modelPreviewPlugin -Destination (Join-Path $pluginDirectory 'PokemonModelPreviewPlugin.dll') -Force
+Copy-StagedFile $editorPlugin (Join-Path $pluginDirectory 'ExplorationFixtureEditorPlugin.dll')
+Copy-StagedFile $modelPreviewPlugin (Join-Path $pluginDirectory 'PokemonModelPreviewPlugin.dll')
 $previewRuntimeLibraries = @(
     'SDL2d.dll', 'SDL2_ttfd.dll', 'fastgltf.dll', 'ktx.dll',
     'freetyped.dll', 'libpng16d.dll', 'zlibd1.dll',
@@ -69,7 +92,7 @@ foreach ($name in $previewRuntimeLibraries) {
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
         throw "Missing Autochess preview runtime library: $source"
     }
-    Copy-Item -LiteralPath $source -Destination (Join-Path $pluginDirectory $name) -Force
+    Copy-StagedFile $source (Join-Path $pluginDirectory $name)
 }
 
 $names = @('PHLOSION_OUTSKIRT_BATTLE_GLB', 'PHLOSION_OUTSKIRT_WES_GLB',

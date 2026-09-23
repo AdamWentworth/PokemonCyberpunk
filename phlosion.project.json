@@ -2,6 +2,7 @@
   "schema_version": 2,
   "project_id": "pokemon-cyberpunk",
   "display_name": "PokemonCyberpunk",
+  "world_material_profile": "config/render/world_materials.json",
   "content_mounts": [
     {
       "id": "fixture",
