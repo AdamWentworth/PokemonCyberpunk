@@ -29,6 +29,24 @@ void resolve(BattleSession& battle) {
         battle.step();
     check(state(battle)["screen"] != "resolving", "Turn did not resolve");
 }
+void commandLayout() {
+    BattleSession battle(config());
+    const auto opening = state(battle);
+    check(opening["party"][0]["portrait"] == "umbreon.png" &&
+          opening["party"][1]["portrait"] == "espeon.png" &&
+          opening["party"][2]["portrait"] == "zigzagoon.png" &&
+          opening["party"][3]["portrait"] == "poochyena.png" &&
+          opening["party"][0]["level"] == 26,
+          "HUD needs the original portrait identities and levels");
+    battle.navigate(2);
+    check(state(battle)["cursor"] == 2, "Right should select Items");
+    battle.navigate(1);
+    check(state(battle)["cursor"] == 3, "Down should select Call");
+    battle.navigate(-2);
+    check(state(battle)["cursor"] == 1, "Left should select Pokemon");
+    battle.navigate(-1);
+    check(state(battle)["cursor"] == 0, "Up should select Fight");
+}
 void firstTurn() {
     BattleSession battle(config());
     const auto opening = state(battle);
@@ -128,7 +146,7 @@ void defeat() {
 } // namespace
 
 int main() {
-    try { firstTurn(); utilityCommands(); immunityAndOutcome(); defeat();
+    try { commandLayout(); firstTurn(); utilityCommands(); immunityAndOutcome(); defeat();
           std::cout << "Cyberpunk battle rules PASS\n"; return 0; }
     catch (const std::exception& e) {
         std::cerr << "Cyberpunk battle rules FAIL: " << e.what() << '\n'; return 1;

@@ -28,6 +28,10 @@ void BattleSession::reset() {
         const auto& source = config_.at("pokemon").at(index);
         Pokemon p;
         p.name = source.at("name").get<std::string>();
+        p.portrait = source.at("portrait").get<std::string>();
+        require(!p.portrait.empty() && p.portrait.find_first_of("/\\") == std::string::npos &&
+                p.portrait.find("..") == std::string::npos,
+                "Battle portrait must be a file name");
         p.side = source.at("side").get<std::string>();
         p.type = source.at("type").get<std::string>();
         require(!p.name.empty() && p.side == (index < 2 ? "player" : "opponent"),
@@ -81,6 +85,16 @@ void BattleSession::reset() {
 void BattleSession::navigate(int delta) {
     const auto list = options();
     if (list.empty()) return;
+    if ((screen_ == "command" || screen_ == "move") && cursor_ < 4 &&
+        (delta == -1 || delta == 1 || delta == -2 || delta == 2)) {
+        const int next = cursor_ ^ (std::abs(delta) == 2 ? 2 : 1);
+        if (next < static_cast<int>(list.size()) && next < 4) cursor_ = next;
+        return;
+    }
+    if (std::abs(delta) == 2) {
+        if (screen_ == "target" && list.size() == 2) cursor_ ^= 1;
+        return;
+    }
     const int size = static_cast<int>(list.size());
     cursor_ = (cursor_ + delta % size + size) % size;
 }
@@ -364,7 +378,8 @@ nlohmann::json BattleSession::state() const {
         for (const auto& move : p.moves)
             moves.push_back({{"name", move.name}, {"pp", move.pp}, {"max_pp", move.maxPp},
                 {"type", move.type}, {"power", move.power}, {"priority", move.priority}});
-        members.push_back({{"name", p.name}, {"side", p.side}, {"type", p.type},
+        members.push_back({{"name", p.name}, {"portrait", p.portrait},
+            {"side", p.side}, {"type", p.type}, {"level", p.level},
             {"hp", p.hp}, {"max_hp", p.maxHp}, {"accuracy_stage", p.accuracyStage},
             {"moves", std::move(moves)}});
     }

@@ -43,6 +43,8 @@ $field = Join-Path $depotRoot 'OutskirtStand/output/outskirt_battle_engine.glb'
 $outdoor = Join-Path $depotRoot 'OutskirtStand/output/outskirt_outdoor_engine.glb'
 $wes = Join-Path $depotRoot 'Wes/jacket/output/wes_field_controller_loops.glb'
 $hud = Join-Path $depotRoot 'BattleHud/previews/fight_common-menu_048.png'
+$portraits = Join-Path $depotRoot 'BattleHud/colosseum_faces'
+$portraitManifest = Join-Path $portraits 'manifest.json'
 $castRoot = 'D:/ProjectData/Games/PokemonCyberpunk/BattlePreview'
 $gcCastRoot = Join-Path $depotRoot 'BattleCast'
 $castScene = Join-Path $projectRoot 'config/scenes/outskirt_battle_preview.json'
@@ -50,6 +52,27 @@ $encounterScene = Join-Path $projectRoot 'config/scenes/outskirt_overworld_previ
 
 foreach ($path in @($project, $field, $outdoor, $wes, $hud, $castScene, $encounterScene, $rulesConfig)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing project input: $path" }
+}
+if (-not (Test-Path -LiteralPath $portraitManifest -PathType Leaf)) {
+    throw "Missing Colosseum battle portrait manifest: $portraitManifest"
+}
+$faceManifest = Get-Content -LiteralPath $portraitManifest -Raw | ConvertFrom-Json
+if ($faceManifest.archive_sha256 -ne
+    'cdbee0b3dc2348e62b10a3482547ac1234d85b4b8800c749baf351f1471b9e50') {
+    throw "Unexpected Colosseum portrait archive: $portraitManifest"
+}
+$faceMembers = @{ umbreon = 'face197'; espeon = 'face196';
+    zigzagoon = 'face288'; poochyena = 'face286' }
+foreach ($species in @('umbreon', 'espeon', 'zigzagoon', 'poochyena')) {
+    $face = Join-Path $portraits "$species.png"
+    if (-not (Test-Path -LiteralPath $face -PathType Leaf)) { throw "Missing Colosseum battle portrait: $face" }
+    $record = @($faceManifest.portraits | Where-Object { $_.species -eq $species })
+    if ($record.Count -ne 1 -or $record[0].member -ne $faceMembers[$species] -or
+        $record[0].regular_frame -ne 1 -or
+        (Get-FileHash -Algorithm SHA256 -LiteralPath $face).Hash.ToLowerInvariant() -ne
+            [string]$record[0].regular_png_sha256) {
+        throw "Colosseum battle portrait provenance differs: $face"
+    }
 }
 $cast = Get-Content -LiteralPath $castScene -Raw | ConvertFrom-Json
 $encounter = Get-Content -LiteralPath $encounterScene -Raw | ConvertFrom-Json
@@ -156,7 +179,7 @@ $names = @('PHLOSION_OUTSKIRT_BATTLE_GLB', 'PHLOSION_OUTSKIRT_ENVIRONMENT_GLB',
     'PHLOSION_OUTSKIRT_ENCOUNTER_JSON', 'PHLOSION_OUTSKIRT_WES_GLB',
     'PHLOSION_BATTLE_CAST_ROOT', 'PHLOSION_BATTLE_SCENE_JSON',
     'PHLOSION_BATTLE_POKEMON_ROOT', 'PHLOSION_BATTLE_POKEMON_PLUGIN',
-    'PHLOSION_BATTLE_HUD_PNG', 'PHLOSION_BATTLE_VFX_PLUGIN',
+    'PHLOSION_BATTLE_HUD_PNG', 'PHLOSION_BATTLE_PORTRAIT_DIR', 'PHLOSION_BATTLE_VFX_PLUGIN',
     'PHLOSION_BATTLE_RULES_PLUGIN', 'PHLOSION_BATTLE_RULES_JSON',
     'PHLOSION_EXPLORATION_CASE', 'PHLOSION_EXPLORATION_API',
     'PHLOSION_EXPLORATION_AUTOMATION', 'PHLOSION_EXPLORATION_HANDSHAKE',
@@ -180,6 +203,7 @@ try {
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_RULES_JSON', $rulesConfig.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_CASE', 'outskirt-encounter', 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_API', $Renderer, 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_PORTRAIT_DIR', $portraits.Replace('\', '/'), 'Process')
     $arguments = @("--project=$project", "--renderer=$Renderer", '--game-preview=exploration',
         '--play-game-preview', "--game-aspect=$GameAspect")
     if ($Probe) {

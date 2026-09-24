@@ -26,6 +26,7 @@ $inputs = @{
     PHLOSION_BATTLE_POKEMON_PLUGIN = "$projectRoot/.phlosion/editor/Debug/PokemonModelPreviewPlugin.dll"
     PHLOSION_BATTLE_WORLD_MATERIAL_PROFILE = 'config/render/world_materials.json'
     PHLOSION_BATTLE_HUD_PNG = "$depot/BattleHud/previews/fight_common-menu_048.png"
+    PHLOSION_BATTLE_PORTRAIT_DIR = "$depot/BattleHud/colosseum_faces"
     PHLOSION_BATTLE_VFX_PLUGIN = "$projectRoot/build/Debug/CyberpunkBattleVfx.dll"
     PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
     PHLOSION_EXPLORATION_AUTOMATION = '1'
@@ -50,6 +51,11 @@ $needed = @(
 $needed += @($inputs.Values | Where-Object {
     $_ -match '^[A-Za-z]:[/\\]' -and $_ -match '\.(glb|json|png|dll)$'
 })
+if ($BattleRules) {
+    $needed += @('umbreon', 'espeon', 'zigzagoon', 'poochyena' | ForEach-Object {
+        "$depot/BattleHud/colosseum_faces/$_.png"
+    })
+}
 if ($Controls) { $needed += "$projectRoot/tests/outskirt_encounter_controls_replay.json" }
 if ($BattleRules) { $needed += "$projectRoot/tests/outskirt_battle_rules_replay.json" }
 if ($Gamepad) { $needed += "$projectRoot/tests/outskirt_battle_rules_gamepad_replay.json" }

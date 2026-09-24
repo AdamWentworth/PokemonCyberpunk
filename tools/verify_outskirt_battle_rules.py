@@ -14,25 +14,48 @@ SCREENS = {"command": "command", "move": "move", "target": "target",
            "resolving": "resolving", "next-turn": "command"}
 
 
-def content(data: bytes, width: int, height: int, require_white: bool = True) -> dict:
-    left = (width - min(440, width - 28)) // 2
-    top = height - 237
-    dark = cyan = white = 0
-    for y in range(top, top + 169):
-        for x in range(left, left + 440):
-            if x >= width:
-                break
-            i = (y * width + x) * 3
-            r, g, b = data[i:i + 3]
-            dark += r < 60 and g < 70 and b < 90
-            cyan += r < 170 and g > 130 and b > 180
-            white += r > 170 and g > 170 and b > 170
-    green = sum(data[i] < 120 and data[i + 1] > 130 and data[i + 2] < 160
-                for i in range(0, len(data), 3))
-    assert dark > 8000 and cyan > 40 and (white > 60 or not require_white) and green > 250, (
-        width, height, dark, cyan, white, green)
-    return {"menu_dark": dark, "menu_cyan": cyan,
-            "menu_white": white, "health_green": green}
+def content(data: bytes, width: int, height: int, screen: str = "command") -> dict:
+    scale = min(1, height / 400, width / 640)
+
+    def region(x: float, y: float, w: float, h: float) -> list[tuple[int, int, int]]:
+        return [tuple(data[(row * width + col) * 3:(row * width + col) * 3 + 3])
+                for row in range(max(0, int(y)), min(height, int(y + h)))
+                for col in range(max(0, int(x)), min(width, int(x + w)))]
+
+    portraits = []
+    for index in range(4):
+        margin = (38 if index in (0, 2) else 15) * scale
+        top = (45 if index in (0, 2) else 116) * scale
+        bar_x = margin if index < 2 else width - margin - 174 * scale
+        portrait_x = bar_x + 178 * scale if index < 2 else bar_x - 62 * scale
+        face = region(portrait_x + (58 * scale - 42) / 2,
+                      top - 2 * scale + (62 * scale - 42) / 2, 42, 42)
+        distinct = len({(red // 16, green // 16, blue // 16)
+                        for red, green, blue in face})
+        assert distinct > 65, (width, height, index, distinct)
+        portraits.append(distinct)
+
+    menu = region(38 * scale, height - 155 * scale, 310 * scale, 133 * scale)
+    dark = sum(max(color) < 85 for color in menu)
+    white = sum(min(color) > 170 for color in menu)
+    red = sum(r > g * 1.45 and r > b * 1.45 and r > 90 for r, g, b in menu)
+    assert dark > len(menu) * .11 and white > 80, (
+        width, height, screen, dark, white)
+    if screen != "resolving":
+        assert red > 10, (width, height, screen, red)
+    if screen == "command":
+        right_cell = region(215 * scale, height - 106 * scale,
+                            115 * scale, 60 * scale)
+        assert sum(min(color) > 170 for color in right_cell) > 45, (
+            width, height, "Items/Call column missing")
+
+    strip = region(width / 2 - 90 * scale, height - 44 * scale,
+                   180 * scale, 42 * scale)
+    saturated = sum(max(color) - min(color) > 65 for color in strip)
+    assert saturated < len(strip) * .025, (
+        width, height, "old controller strip", saturated)
+    return {"portrait_detail": portraits, "menu_dark": dark,
+            "menu_white": white, "menu_red": red, "strip_saturated": saturated}
 
 
 def main(root: Path) -> None:
@@ -61,6 +84,9 @@ def main(root: Path) -> None:
         assert len(rules["party"]) == 4 and len(battle["actors"]) == 6, label
         assert [member["name"] for member in rules["party"]] == [
             "Umbreon", "Espeon", "Zigzagoon", "Poochyena"], label
+        assert [member["portrait"] for member in rules["party"]] == [
+            "umbreon.png", "espeon.png", "zigzagoon.png", "poochyena.png"], label
+        assert [member["level"] for member in rules["party"]] == [26, 26, 17, 17], label
         if phase == "command":
             assert rules["turn"] == 1 and rules["party"][2]["hp"] == 52, label
         if phase == "move":
@@ -76,7 +102,7 @@ def main(root: Path) -> None:
         viewport = state["exploration"]["viewport"] if host == "editor" else [0, 0, *ASPECTS[aspect]]
         assert viewport[2:] == list(ASPECTS[aspect]), label
         data = pixels(root / f"{label}.png", viewport)
-        metrics = content(data, *ASPECTS[aspect], phase != "resolving")
+        metrics = content(data, *ASPECTS[aspect], SCREENS[phase])
         captured[(aspect, phase, api, host)] = data
         states[(aspect, phase, api, host)] = state
         report["captures"].append({"label": label, "screen": rules["screen"],

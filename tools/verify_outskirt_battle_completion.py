@@ -33,7 +33,7 @@ def main(root: Path) -> None:
         viewport = state["exploration"]["viewport"] if host == "editor" else [0, 0, *ASPECTS[aspect]]
         data = pixels(root / f"{label}.png", viewport)
         if phase == "result":
-            battle_content(data, *ASPECTS[aspect], require_white=False)
+            battle_content(data, *ASPECTS[aspect], screen="result")
         else:
             content(data, *ASPECTS[aspect], "returned")
         images[(aspect, phase, api, host)] = data
