@@ -40,7 +40,8 @@ $gamePlugin = Join-Path $gameBuild 'Debug/CyberpunkBattleVfx.dll'
 $field = Join-Path $depotRoot 'OutskirtStand/output/outskirt_battle_engine.glb'
 $wes = Join-Path $depotRoot 'Wes/jacket/output/wes_field_controller_loops.glb'
 $hud = Join-Path $depotRoot 'BattleHud/previews/fight_common-menu_048.png'
-$castRoot = Join-Path $depotRoot 'BattleCast'
+$castRoot = 'D:/ProjectData/Games/PokemonCyberpunk/BattlePreview'
+$gcCastRoot = Join-Path $depotRoot 'BattleCast'
 $castScene = Join-Path $projectRoot 'config/scenes/outskirt_battle_preview.json'
 
 foreach ($path in @($project, $field, $wes, $hud, $castScene)) {
@@ -49,6 +50,21 @@ foreach ($path in @($project, $field, $wes, $hud, $castScene)) {
 $cast = Get-Content -LiteralPath $castScene -Raw | ConvertFrom-Json
 if ($cast.schema -ne 'pokemon-cyberpunk-outskirt-battle-preview-v1' -or
     @($cast.actors).Count -ne 6) { throw 'Unexpected battle cast scene' }
+$expectedSources = @('scarlet-violet', 'scarlet-violet',
+    'colosseum-temporary-no-sv-model', 'scarlet-violet',
+    'colosseum-temporary', 'colosseum-temporary')
+for ($index = 0; $index -lt $expectedSources.Count; $index++) {
+    if ($cast.actors[$index].source_game -ne $expectedSources[$index]) {
+        throw "Unexpected battle model provenance for $($cast.actors[$index].display_name)"
+    }
+}
+if (@($cast.actors | Where-Object {
+        -not (Test-Path -LiteralPath (Join-Path $castRoot ([string]$_.model)) -PathType Leaf)
+    }).Count -gt 0) {
+    & py -3.13 (Join-Path $PSScriptRoot 'Prepare-Battle-Models.py') `
+        --game-root $projectRoot --gc-cast-root $gcCastRoot --output-root $castRoot
+    if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the battle models' }
+}
 foreach ($actor in $cast.actors) {
     $modelPath = Join-Path $castRoot ([string]$actor.model)
     if (-not (Test-Path -LiteralPath $modelPath -PathType Leaf)) {

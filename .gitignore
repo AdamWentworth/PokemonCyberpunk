@@ -9,3 +9,4 @@
 !/content/phlosion/.gitkeep
 /content/autochess
 /config/render/world_materials.json
+__pycache__/

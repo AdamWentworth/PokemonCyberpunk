@@ -4,26 +4,29 @@
     {
       "slot": "ally-left",
       "display_name": "Umbreon",
+      "source_game": "scarlet-violet",
       "model": "umbreon/output/umbreon_engine.glb",
-      "sha256": "a0c1ad9c2d884b732c1e505896beedd29bd1e9ba6b6f6f3ea5fc99576c197155",
+      "sha256": "24a247b4c337ac0d4720def744667d915f4842f3a111cc3c00e6704540e752a2",
       "position": [-3.2, 0.0, 5.0],
       "yaw_degrees": 180.0,
       "focus_height": 0.55,
-      "idle_animation": "blacky_0_Idle"
+      "idle_animation": "pm0197_00_00_00001_battlewait01_loop"
     },
     {
       "slot": "ally-right",
       "display_name": "Espeon",
+      "source_game": "scarlet-violet",
       "model": "espeon/output/espeon_engine.glb",
-      "sha256": "0b55cb35f9df668716a8fdb5a801132fda52c1fc1abf7870cf85aba2c392a1e8",
+      "sha256": "5a53795d5d0a3798cedf86d008365121940928c0e476b8a1d1f03abdcd5e375a",
       "position": [-0.8, 0.0, 5.0],
       "yaw_degrees": 180.0,
       "focus_height": 0.55,
-      "idle_animation": "eifie_1_Idle"
+      "idle_animation": "pm0196_00_00_00001_battlewait01_loop"
     },
     {
       "slot": "opponent-left",
       "display_name": "Zigzagoon",
+      "source_game": "colosseum-temporary-no-sv-model",
       "model": "zigzagoon/output/zigzagoon_engine.glb",
       "sha256": "520e2bcfaf6649230c40d7dd5db1385eec282ba7741c827d8826c39c2d86730e",
       "position": [-3.2, 0.0, 2.0],
@@ -35,17 +38,19 @@
     {
       "slot": "opponent-right",
       "display_name": "Poochyena",
+      "source_game": "scarlet-violet",
       "model": "poochyena/output/poochyena_engine.glb",
-      "sha256": "ead7b75a2d73592dad4d66002fcb047230cf0a81c6ec4128f5c0039cba66a012",
+      "sha256": "2d7d7c67ce1310fe107752379fff1b05e91104199e09952084e5eab059d06332",
       "position": [-0.8, 0.0, 2.0],
       "yaw_degrees": 0.0,
       "scale": 1.4,
       "focus_height": 0.55,
-      "idle_animation": "pochiena_0_Idle"
+      "idle_animation": "pm0261_00_00_00001_battlewait01_loop"
     },
     {
       "slot": "ally-trainer",
       "display_name": "Wes",
+      "source_game": "colosseum-temporary",
       "model": "wes/output/wes_engine.glb",
       "sha256": "d6d9b499b6f1bc6e828eab56b560a51b1c2ca97c8f98f9486f60f36146886b6b",
       "position": [-5.0, 0.0, 6.8],
@@ -57,6 +62,7 @@
     {
       "slot": "opponent-trainer",
       "display_name": "Rider Willie",
+      "source_game": "colosseum-temporary",
       "model": "willie/output/willie_engine.glb",
       "sha256": "7019f4ab6f23e8a49c79825de3a515cf3737e63a185bab90527abb45e37cfe5f",
       "position": [1.0, 0.0, 0.3],

@@ -12,9 +12,12 @@ table and separate rare-color atlases.
 The retained Scarlet 3.0.1 catalog has no Zigzagoon (`0263`) or Linoone (`0264`)
 model, and no importable model for either was found in the other retained
 Game Freak source trees. They are not included in this package.
-The temporary Outskirt battle preview instead uses separate recovered Colosseum
-models for its six actors, including Zigzagoon; this package remains available
-in the editor's Character Prefab catalog.
+The temporary Outskirt battle preview uses this package's regular Umbreon,
+Espeon, and Poochyena native imports through a private GLB scene bridge. It
+uses recovered Colosseum Zigzagoon, Wes, and Rider Willie for the other slots.
+Zigzagoon therefore does not appear as a Scarlet/Violet Character Prefab in
+Assets. `tools/Prepare-Battle-Models.py` recreates the six private scene GLBs;
+the game scene config pins their hashes and source provenance.
 
 Espeon's native eye base is flat purple. Its pale pupil is recovered from the
 retained `pm0196_00_00_eye_msk.bntx` source mask and composed during the offline
