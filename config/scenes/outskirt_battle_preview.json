@@ -9,7 +9,7 @@
       "native_sha256": "342f28f9a21870ff028794210704488b1efec321e3f962dca391358d696247fb",
       "native_stats": {"primitives": 5, "vertices": 5472, "indices": 13482, "materials": 4, "clips": 77},
       "position": [-3.2, 0.0, 5.0],
-      "yaw_degrees": 180.0,
+      "yaw_degrees": 0.0,
       "scale": 1.4,
       "focus_height": 0.55,
       "idle_animation": "pm0197_00_00_00001_battlewait01_loop"
@@ -22,7 +22,7 @@
       "native_sha256": "51565f64acd6db41d0b848290449607686b4d4aeee0f2ef3d8dfcb609f03430c",
       "native_stats": {"primitives": 5, "vertices": 9002, "indices": 14616, "materials": 5, "clips": 77},
       "position": [-0.8, 0.0, 5.0],
-      "yaw_degrees": 180.0,
+      "yaw_degrees": 0.0,
       "scale": 1.4,
       "focus_height": 0.55,
       "idle_animation": "pm0196_00_00_00001_battlewait01_loop"
