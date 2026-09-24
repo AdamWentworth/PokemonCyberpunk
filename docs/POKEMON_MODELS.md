@@ -1,11 +1,17 @@
-# Scarlet/Violet Umbreon and Espeon
+# Scarlet/Violet Pokemon models
 
-The first Pokemon model package is [pokemon_model_package.json](../config/assets/pokemon_model_package.json).
-It selects regular and shiny Scarlet/Violet Espeon (`0196`) and Umbreon
-(`0197`). The native imports retain source mesh/material partitions, skeletons,
-and 77 animation clips per variant. Espeon has 9,002 vertices and 70 bones;
-Umbreon has 5,472 vertices and 55 bones. The shiny imports use their explicit
-rare material tables and retain separate rare-color atlases.
+The model package is [pokemon_model_package.json](../config/assets/pokemon_model_package.json).
+It selects regular and shiny Scarlet/Violet Espeon (`0196`), Umbreon (`0197`),
+Poochyena (`0261`), and Mightyena (`0262`). The native imports retain source
+mesh/material partitions and skeletons. Espeon has 9,002 vertices, 70 bones,
+and 77 clips; Umbreon has 5,472 vertices, 55 bones, and 77 clips; Poochyena
+has 5,258 vertices, 72 bones, and 49 clips; Mightyena has 8,548 vertices,
+101 bones, and 53 clips. Each shiny variant uses its explicit rare material
+table and separate rare-color atlases.
+
+The retained Scarlet 3.0.1 catalog has no Zigzagoon (`0263`) or Linoone (`0264`)
+model, and no importable model for either was found in the other retained
+Game Freak source trees. They are not included in this package.
 
 Espeon's native eye base is flat purple. Its pale pupil is recovered from the
 retained `pm0196_00_00_eye_msk.bntx` source mask and composed during the offline
@@ -37,7 +43,7 @@ Re-import with `-Force` only when intentionally refreshing the package, then
 review and update those hashes. No extracted model, texture, animation, or
 cooked binary belongs in Git.
 
-The four PHLO prefabs are under `content/phlosion/objects`. The launcher also
+The eight PHLO prefabs are under `content/phlosion/objects`. The launcher also
 attaches the sibling Autochess private cooked content as `content/autochess`,
 adding its 570 Pokemon prefabs without duplicating the payloads. Run
 `tools/Attach-Autochess-Pokemon-Catalog.ps1` to restore the ignored junction
@@ -60,12 +66,12 @@ preview matrix checks Bulbasaur's green and Espeon's pink Composite palettes
 to catch this.
 
 After building and staging the editor with `tools/Launch-Editor.ps1`, run
-`tools/Verify-Pokemon-Catalog-Preview.ps1`. Its editor matrix checks the 574
-asset entries and captures Espeon and Umbreon in both appearances plus
+`tools/Verify-Pokemon-Catalog-Preview.ps1`. Its editor matrix checks the 578
+asset entries and captures all four game-owned species in both appearances plus
 Autochess Bulbasaur from Scarlet/Violet and Z-A, including the Z-A source-stage
 lighting preset, on OpenGL, Vulkan, and D3D12.
 It checks loaded mesh, skeleton, texture, and frame output, then compares the
-images across APIs. This qualifies these seven representative previews, not
-every animation or all 574 model appearances. The Autochess material profile
+images across APIs. This qualifies these eleven representative previews, not
+every animation or all 578 model appearances. The Autochess material profile
 also resolves the earlier Z-A Bulbasaur D3D12 appearance difference in these
 captures.

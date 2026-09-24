@@ -44,6 +44,50 @@
           "object_sha256": "78e38f83c14aacc267db51dacd100b94c99b2f6b34c20e59369d5a0d8fdbfd3f"
         }
       ]
+    },
+    {
+      "species_id": 261,
+      "species_name": "Poochyena",
+      "variants": [
+        {
+          "appearance": "regular",
+          "stem": "0261_Poochyena_SV",
+          "object": "content/phlosion/objects/0261_Poochyena_SV-5c867f275719b47d/0261_Poochyena_SV.phlo",
+          "model_sha256": "d60c9cad756c01ce0a718948c6bc017f4eb2188d9925e3590de2c9060beeccbf",
+          "animset_sha256": "1d716faa6a9ae0e4925486e004dea6eaaefb4175fc44b6bccb529eec02a3876d",
+          "object_sha256": "15ce6f25bda29dbaa13b5e15ebd3f7a8a1976771a4f1a5e372c01976da80fcd6"
+        },
+        {
+          "appearance": "shiny",
+          "stem": "0261_Poochyena_SV_Shiny",
+          "object": "content/phlosion/objects/0261_Poochyena_SV_Shiny-9992f5d9b3291369/0261_Poochyena_SV_Shiny.phlo",
+          "model_sha256": "6bcab25de2210cc96cc330b3852b4cfe88ef70c60cdf9ce0587eff09df9fb53a",
+          "animset_sha256": "579d47d07aef3baec89704caf324b61582bdb8452ec7ff3b1ed7d90b15924556",
+          "object_sha256": "131a078bb68bd9a0b40b0bb95f5209b1857179e8b8d7d51da3fff715d75815dd"
+        }
+      ]
+    },
+    {
+      "species_id": 262,
+      "species_name": "Mightyena",
+      "variants": [
+        {
+          "appearance": "regular",
+          "stem": "0262_Mightyena_SV",
+          "object": "content/phlosion/objects/0262_Mightyena_SV-6af81b5f732550e4/0262_Mightyena_SV.phlo",
+          "model_sha256": "95c8765481c40de06832a86c43db525564974ae4439d27919aef5b6219d9ba51",
+          "animset_sha256": "ddfff34ca9706e056244b46221b214e5361faaf40d66cdf4fa8b28a293444546",
+          "object_sha256": "92e7dce9e388dff6389578d3f1b5325eba3198a496893e348118c6315f26fb25"
+        },
+        {
+          "appearance": "shiny",
+          "stem": "0262_Mightyena_SV_Shiny",
+          "object": "content/phlosion/objects/0262_Mightyena_SV_Shiny-f167f8ba6823e6a0/0262_Mightyena_SV_Shiny.phlo",
+          "model_sha256": "be23f111a50cdd15d33a2b1d8f997f8ce2df97e2da15d27b12aaaf424e86d44f",
+          "animset_sha256": "d1a9e5ca210b1a363a6fb4e5da7540365d34a59a4f33e0eadfeabd7c351b87b9",
+          "object_sha256": "a68756d1cb06ca47c96a3854a08b9a9beaf7d0fbf22853468e7d7821762a20cd"
+        }
+      ]
     }
   ]
 }

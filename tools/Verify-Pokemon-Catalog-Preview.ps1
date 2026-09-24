@@ -36,6 +36,10 @@ $matrix = @(
     @{ Name='espeon-shiny'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Shiny'; Vertices=9002; Bones=70 },
     @{ Name='umbreon'; Mount='content/phlosion'; Stem='0197_Umbreon_SV'; Vertices=5472; Bones=55 },
     @{ Name='umbreon-shiny'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Shiny'; Vertices=5472; Bones=55 },
+    @{ Name='poochyena'; Mount='content/phlosion'; Stem='0261_Poochyena_SV'; Vertices=5258; Bones=72 },
+    @{ Name='poochyena-shiny'; Mount='content/phlosion'; Stem='0261_Poochyena_SV_Shiny'; Vertices=5258; Bones=72 },
+    @{ Name='mightyena'; Mount='content/phlosion'; Stem='0262_Mightyena_SV'; Vertices=8548; Bones=101 },
+    @{ Name='mightyena-shiny'; Mount='content/phlosion'; Stem='0262_Mightyena_SV_Shiny'; Vertices=8548; Bones=101 },
     @{ Name='bulbasaur-sv'; Mount='content/autochess'; Stem='0001_Bulbasaur_SV'; Vertices=0; Bones=0 },
     @{ Name='bulbasaur-za'; Mount='content/autochess'; Stem='0001_Bulbasaur_ZA'; Vertices=0; Bones=0 },
     @{ Name='bulbasaur-za-source'; Mount='content/autochess'; Stem='0001_Bulbasaur_ZA'; Vertices=0; Bones=0; Lighting='za' }
@@ -105,11 +109,11 @@ try {
                 $preview.texture_count -le 0 -or $preview.animation_index -ne 0 -or
                 ($case.Lighting -eq 'za' -and $preview.lighting_profile -ne 4) -or
                 $metrics.renderer.last_frame_stats.triangles -le 0 -or
-                $assets.Count -ne 574 -or
+                $assets.Count -ne 578 -or
                 @($assets | Where-Object { $_.type -ne 'Character Prefab' }).Count -ne 0 -or
                 @($assets | Where-Object { -not $_.previewable }).Count -ne 0 -or
                 @($assets | Where-Object { $_.id -like 'content/autochess/*' }).Count -ne 570 -or
-                @($assets | Where-Object { $_.id -like 'content/phlosion/*' }).Count -ne 4 -or
+                @($assets | Where-Object { $_.id -like 'content/phlosion/*' }).Count -ne 8 -or
                 ($case.Vertices -and $preview.vertex_count -ne $case.Vertices) -or
                 ($case.Bones -and $preview.bone_count -ne $case.Bones)) {
                 throw "Preview or catalog contract mismatch: $($case.Name)/$backend"
@@ -202,6 +206,33 @@ try {
                     }
                 } finally { $modelBitmap.Dispose() }
             }
+            if ($case.Name -in @('poochyena', 'poochyena-shiny',
+                    'mightyena', 'mightyena-shiny')) {
+                $modelBitmap = [Drawing.Bitmap]::new($modelImage)
+                try {
+                    $goldPixels = 0
+                    $grayPixels = 0
+                    for ($y = 80; $y -le 325; $y += 2) {
+                        for ($x = 330; $x -le 560; $x += 2) {
+                            $pixel = $modelBitmap.GetPixel($x, $y)
+                            if ($pixel.R -gt 95 -and $pixel.G -gt 65 -and
+                                $pixel.B -gt 25 -and $pixel.R -ge $pixel.G + 12 -and
+                                $pixel.G -ge $pixel.B + 12) { $goldPixels++ }
+                            if ($pixel.R -gt 75 -and $pixel.G -gt 75 -and
+                                $pixel.B -gt 75 -and
+                                [Math]::Abs($pixel.R - $pixel.G) -lt 13 -and
+                                [Math]::Abs($pixel.G - $pixel.B) -lt 13) {
+                                $grayPixels++
+                            }
+                        }
+                    }
+                    $shiny = $case.Name.EndsWith('-shiny')
+                    if (($shiny -and ($goldPixels -lt 1000 -or $grayPixels -gt 1000)) -or
+                        (-not $shiny -and ($grayPixels -lt 1000 -or $goldPixels -gt 200))) {
+                        throw "Hoenn SV coat palette mismatch: $($case.Name)/$backend (gold=$goldPixels, gray=$grayPixels)"
+                    }
+                } finally { $modelBitmap.Dispose() }
+            }
             $images[$backend] = $modelImage
             $results += [pscustomobject]@{
                 case=$case.Name; backend=$backend; path=$relativeObject
@@ -226,7 +257,7 @@ try {
         }
         $caseImages[$case.Name] = $images
     }
-    foreach ($species in @('espeon', 'umbreon')) {
+    foreach ($species in @('espeon', 'umbreon', 'poochyena', 'mightyena')) {
         if (-not $caseImages.ContainsKey($species) -or
             -not $caseImages.ContainsKey("$species-shiny")) { continue }
         foreach ($backend in $Backends) {

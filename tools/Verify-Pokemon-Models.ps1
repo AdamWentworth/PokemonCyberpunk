@@ -5,7 +5,9 @@ $ErrorActionPreference = 'Stop'
 if (-not $GameRoot) { $GameRoot = Join-Path $PSScriptRoot '..' }
 $root = (Resolve-Path -LiteralPath $GameRoot).Path
 $package = Get-Content -LiteralPath (Join-Path $root 'config/assets/pokemon_model_package.json') -Raw | ConvertFrom-Json
-if ($package.schema -ne 'pokemon-cyberpunk-model-package-v1' -or @($package.models).Count -ne 2) {
+$expectedSpecies = @{ 196='Espeon'; 197='Umbreon'; 261='Poochyena'; 262='Mightyena' }
+if ($package.schema -ne 'pokemon-cyberpunk-model-package-v1' -or
+    @($package.models).Count -ne $expectedSpecies.Count) {
     throw 'Unexpected Pokemon model package schema or species count'
 }
 
@@ -16,8 +18,13 @@ function Assert-FileHash([string]$Path, [string]$Expected) {
 }
 
 $seen = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+$seenSpecies = [System.Collections.Generic.HashSet[int]]::new()
 foreach ($model in $package.models) {
-    if ($model.species_id -notin @(196, 197) -or @($model.variants).Count -ne 2 -or
+    $speciesId = [int]$model.species_id
+    if (-not $expectedSpecies.ContainsKey($speciesId) -or
+        [string]$model.species_name -ne $expectedSpecies[$speciesId] -or
+        -not $seenSpecies.Add($speciesId) -or
+        @($model.variants).Count -ne 2 -or
         @($model.variants.appearance | Sort-Object) -join ',' -ne 'regular,shiny') {
         throw "Unexpected variants for $($model.species_name)"
     }
