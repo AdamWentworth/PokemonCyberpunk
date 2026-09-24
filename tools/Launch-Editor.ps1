@@ -38,16 +38,24 @@ $worldMaterialProfile = Join-Path $autochessRoot 'config/render/world_materials.
 $worldMaterialShaders = Join-Path $autochessRoot '.phlosion/materials/world'
 $gamePlugin = Join-Path $gameBuild 'Debug/CyberpunkBattleVfx.dll'
 $field = Join-Path $depotRoot 'OutskirtStand/output/outskirt_battle_engine.glb'
+$outdoor = Join-Path $depotRoot 'OutskirtStand/output/outskirt_outdoor_engine.glb'
 $wes = Join-Path $depotRoot 'Wes/jacket/output/wes_field_controller_loops.glb'
 $hud = Join-Path $depotRoot 'BattleHud/previews/fight_common-menu_048.png'
 $castRoot = 'D:/ProjectData/Games/PokemonCyberpunk/BattlePreview'
 $gcCastRoot = Join-Path $depotRoot 'BattleCast'
 $castScene = Join-Path $projectRoot 'config/scenes/outskirt_battle_preview.json'
+$encounterScene = Join-Path $projectRoot 'config/scenes/outskirt_overworld_preview.json'
 
-foreach ($path in @($project, $field, $wes, $hud, $castScene)) {
+foreach ($path in @($project, $field, $outdoor, $wes, $hud, $castScene, $encounterScene)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing project input: $path" }
 }
 $cast = Get-Content -LiteralPath $castScene -Raw | ConvertFrom-Json
+$encounter = Get-Content -LiteralPath $encounterScene -Raw | ConvertFrom-Json
+if ($encounter.schema -ne 'pokemon-cyberpunk-outskirt-encounter-v1' -or
+    $encounter.willie_model -ne 'willie/output/willie_engine.glb' -or
+    $encounter.willie_idle_animation -ne 'rider_m_a1_1_Idle') {
+    throw 'Unexpected Outskirt overworld encounter scene'
+}
 if ($cast.schema -ne 'pokemon-cyberpunk-outskirt-battle-preview-v1' -or
     @($cast.actors).Count -ne 6) { throw 'Unexpected battle cast scene' }
 $expectedSources = @('scarlet-violet', 'scarlet-violet',
@@ -142,7 +150,8 @@ foreach ($name in $previewRuntimeLibraries) {
     }
 }
 
-$names = @('PHLOSION_OUTSKIRT_BATTLE_GLB', 'PHLOSION_OUTSKIRT_WES_GLB',
+$names = @('PHLOSION_OUTSKIRT_BATTLE_GLB', 'PHLOSION_OUTSKIRT_ENVIRONMENT_GLB',
+    'PHLOSION_OUTSKIRT_ENCOUNTER_JSON', 'PHLOSION_OUTSKIRT_WES_GLB',
     'PHLOSION_BATTLE_CAST_ROOT', 'PHLOSION_BATTLE_SCENE_JSON',
     'PHLOSION_BATTLE_POKEMON_ROOT', 'PHLOSION_BATTLE_POKEMON_PLUGIN',
     'PHLOSION_BATTLE_HUD_PNG', 'PHLOSION_BATTLE_VFX_PLUGIN',
@@ -155,6 +164,8 @@ foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVari
 Push-Location $engineRoot
 try {
     [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_BATTLE_GLB', $field.Replace('\', '/'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_ENVIRONMENT_GLB', $outdoor.Replace('\', '/'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_ENCOUNTER_JSON', $encounterScene.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_WES_GLB', $wes.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_CAST_ROOT', $castRoot.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_SCENE_JSON', $castScene.Replace('\', '/'), 'Process')
@@ -162,9 +173,9 @@ try {
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_POKEMON_PLUGIN', (Join-Path $pluginDirectory 'PokemonModelPreviewPlugin.dll').Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_HUD_PNG', $hud.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_VFX_PLUGIN', $gamePlugin.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_CASE', 'outskirt-battle', 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_CASE', 'outskirt-encounter', 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_API', $Renderer, 'Process')
-    $arguments = @("--project=$project", "--renderer=$Renderer", '--game-preview=battle',
+    $arguments = @("--project=$project", "--renderer=$Renderer", '--game-preview=exploration',
         '--play-game-preview', "--game-aspect=$GameAspect")
     if ($Probe) {
         $aspectName = $GameAspect.Replace(':', 'x')
@@ -193,12 +204,12 @@ try {
                 throw "Missing or stale editor probe output: $path"
             }
         }
-        $state = (Get-Content -LiteralPath $handshake -Raw | ConvertFrom-Json).state
-        if (-not $state.encounter.vfx_adapter -or -not $state.encounter.hud_visible -or
-            @($state.actors).Count -ne 6 -or
-            (@($state.actors | ForEach-Object { $_.display_name }) -join ',') -ne
-                'Umbreon,Espeon,Zigzagoon,Poochyena,Wes,Rider Willie') {
-            throw "Battle preview did not load its game VFX adapter and HUD: $handshake"
+        $state = Get-Content -LiteralPath $handshake -Raw | ConvertFrom-Json
+        if ($state.schema -ne 'phlosion-outskirt-encounter-v1' -or
+            $state.mode -ne 'overworld' -or @($state.imports).Count -ne 3 -or
+            $state.exploration.case -ne 'outskirt-encounter' -or
+            $state.exploration.can_interact) {
+            throw "Outskirt overworld did not load Wes and Willie away from interaction range: $handshake"
         }
         Write-Host "PASS $Renderer editor probe: $screenshot"
     } else {

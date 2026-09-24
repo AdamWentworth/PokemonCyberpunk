@@ -1,0 +1,135 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('opengl', 'vulkan', 'd3d12')][string]$OnlyRenderer = '',
+    [ValidateSet('16x9', '21x9')][string]$OnlyAspect = '',
+    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped')][string]$OnlyPhase = '',
+    [switch]$Controls,
+    [switch]$SkipReport
+)
+$ErrorActionPreference = 'Stop'
+$projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
+$bin = Join-Path $engineRoot 'build-presentation/Debug'
+$depot = 'D:/ProjectData/Research/PokemonColosseum'
+$output = Join-Path $projectRoot 'artifacts/outskirt-encounter'
+$inputs = @{
+    PHLOSION_OUTSKIRT_ENVIRONMENT_GLB = "$depot/OutskirtStand/output/outskirt_outdoor_engine.glb"
+    PHLOSION_OUTSKIRT_BATTLE_GLB = "$depot/OutskirtStand/output/outskirt_battle_engine.glb"
+    PHLOSION_OUTSKIRT_WES_GLB = "$depot/Wes/jacket/output/wes_field_controller_loops.glb"
+    PHLOSION_OUTSKIRT_ENCOUNTER_JSON = "$projectRoot/config/scenes/outskirt_overworld_preview.json"
+    PHLOSION_BATTLE_SCENE_JSON = "$projectRoot/config/scenes/outskirt_battle_preview.json"
+    PHLOSION_BATTLE_CAST_ROOT = 'D:/ProjectData/Games/PokemonCyberpunk/BattlePreview'
+    PHLOSION_BATTLE_POKEMON_ROOT = $projectRoot
+    PHLOSION_BATTLE_POKEMON_PLUGIN = "$projectRoot/.phlosion/editor/Debug/PokemonModelPreviewPlugin.dll"
+    PHLOSION_BATTLE_WORLD_MATERIAL_PROFILE = 'config/render/world_materials.json'
+    PHLOSION_BATTLE_HUD_PNG = "$depot/BattleHud/previews/fight_common-menu_048.png"
+    PHLOSION_BATTLE_VFX_PLUGIN = "$projectRoot/build/Debug/CyberpunkBattleVfx.dll"
+    PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
+    PHLOSION_EXPLORATION_AUTOMATION = '1'
+    PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
+    SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = '1'
+}
+$inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON = $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON.Replace('\', '/')
+$inputs.PHLOSION_BATTLE_SCENE_JSON = $inputs.PHLOSION_BATTLE_SCENE_JSON.Replace('\', '/')
+$inputs.PHLOSION_BATTLE_POKEMON_ROOT = $inputs.PHLOSION_BATTLE_POKEMON_ROOT.Replace('\', '/')
+$inputs.PHLOSION_BATTLE_POKEMON_PLUGIN = $inputs.PHLOSION_BATTLE_POKEMON_PLUGIN.Replace('\', '/')
+$inputs.PHLOSION_BATTLE_VFX_PLUGIN = $inputs.PHLOSION_BATTLE_VFX_PLUGIN.Replace('\', '/')
+$needed = @(
+    "$bin/ExplorationFixtureRuntime.exe", "$bin/PhlosionEditor.exe",
+    "$projectRoot/.phlosion/editor/Debug/ExplorationFixtureEditorPlugin.dll",
+    "$projectRoot/phlosion.project.json", "$projectRoot/tests/outskirt_encounter_replay.json",
+    "$projectRoot/config/render/world_materials.json"
+)
+$needed += @($inputs.Values | Where-Object {
+    $_ -match '^[A-Za-z]:[/\\]' -and $_ -match '\.(glb|json|png|dll)$'
+})
+if ($Controls) { $needed += "$projectRoot/tests/outskirt_encounter_controls_replay.json" }
+foreach ($path in $needed) {
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing encounter input: $path" }
+}
+$previous = @{}
+$names = @($inputs.Keys) + @('PHLOSION_EXPLORATION_API', 'PHLOSION_EXPLORATION_HANDSHAKE',
+    'PHLOSION_BACKEND_SCREENSHOT_PATH', 'PHLOSION_BACKEND_SCREENSHOT_FRAME')
+foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
+try {
+    foreach ($name in $inputs.Keys) { [Environment]::SetEnvironmentVariable($name, $inputs[$name], 'Process') }
+    New-Item -ItemType Directory -Path $output -Force | Out-Null
+    $aspects = if ($OnlyAspect) { @($OnlyAspect) } else { @('16x9', '21x9') }
+    $apis = if ($OnlyRenderer) { @($OnlyRenderer) } else { @('opengl', 'vulkan', 'd3d12') }
+    $phases = if ($OnlyPhase) { @($OnlyPhase) } elseif ($Controls) {
+        @('cancelled', 'gamepad', 'skipped')
+    } else { @('too-far', 'near', 'battle', 'impact', 'returned') }
+    $frameByPhase = @{ 'too-far' = 8; near = 44; battle = 50; impact = 140; returned = 201;
+        cancelled = 75; gamepad = 85; skipped = 95 }
+    $replay = if ($Controls) { 'outskirt_encounter_controls_replay.json' } else { 'outskirt_encounter_replay.json' }
+    Push-Location $engineRoot
+    try {
+        foreach ($aspect in $aspects) {
+            $width = if ($aspect -eq '21x9') { 840 } else { 832 }
+            $height = if ($aspect -eq '21x9') { 360 } else { 468 }
+            foreach ($phase in $phases) {
+                foreach ($api in $apis) {
+                    foreach ($hostName in @('runtime', 'editor')) {
+                        $frame = $frameByPhase[$phase] + [int]($hostName -eq 'editor')
+                        $label = "$aspect-$phase-$api-$hostName"
+                        $png = Join-Path $output "$label.png"
+                        $handshake = Join-Path $output "$label.json"
+                        $log = Join-Path $output "$label.log"
+                        [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_API', $api, 'Process')
+                        [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_HANDSHAKE', $handshake.Replace('\', '/'), 'Process')
+                        [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_PATH', $png.Replace('\', '/'), 'Process')
+                        [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_FRAME', "$frame", 'Process')
+                        $started = [DateTime]::UtcNow
+                        $ErrorActionPreference = 'Continue'
+                        try {
+                            if ($hostName -eq 'runtime') {
+                                & "$bin/ExplorationFixtureRuntime.exe" "--api=$api" '--case=outskirt-encounter' '--hidden' `
+                                    "--frames=$($frame+1)" "--width=$width" "--height=$height" `
+                                    "--input-replay=$projectRoot/tests/$replay" "--handshake=$handshake" *> $log
+                            } else {
+                                & "$bin/PhlosionEditor.exe" "--project=$projectRoot/phlosion.project.json" "--renderer=$api" '--hidden' `
+                                    "--state-directory=$output/editor-state-$api-$aspect" '--fixed-delta=0.016666667' `
+                                    "--frames=$($frame+1)" '--game-preview=exploration' '--play-game-preview' `
+                                    "--game-aspect=$($aspect.Replace('x', ':'))" `
+                                    "--input-replay=$projectRoot/tests/$replay" *> $log
+                            }
+                            $nativeExitCode = $LASTEXITCODE
+                        } finally { $ErrorActionPreference = 'Stop' }
+                        if ($nativeExitCode -ne 0) { throw "$label exited $nativeExitCode; see $log" }
+                        foreach ($path in @($png, $handshake)) {
+                            if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or
+                                (Get-Item -LiteralPath $path).LastWriteTimeUtc -lt $started) {
+                                throw "Missing or stale $label output: $path"
+                            }
+                        }
+                        Write-Host "PASS $label"
+                    }
+                }
+            }
+        }
+    } finally { Pop-Location }
+} finally {
+    foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
+}
+if ($Controls) {
+    foreach ($aspect in $aspects) {
+        foreach ($api in $apis) {
+            foreach ($hostName in @('runtime', 'editor')) {
+                foreach ($phase in $phases) {
+                    $state = Get-Content -LiteralPath (Join-Path $output "$aspect-$phase-$api-$hostName.json") -Raw | ConvertFrom-Json
+                    $expectedMode = if ($phase -eq 'gamepad') { 'battle' } else { 'overworld' }
+                    $expectedCount = if ($phase -eq 'cancelled') { 1 } else { 2 }
+                    $expectedOutcome = if ($phase -eq 'cancelled') { 'cancelled' } elseif ($phase -eq 'skipped') { 'skipped' } else { 'cancelled' }
+                    if ($state.mode -ne $expectedMode -or $state.encounter_count -ne $expectedCount -or
+                        $state.last_outcome -ne $expectedOutcome) {
+                        throw "Unexpected encounter control transition: $aspect-$phase-$api-$hostName"
+                    }
+                }
+            }
+        }
+    }
+    Write-Host 'PASS cancel, gamepad re-engage, and skip return transitions'
+} elseif (-not $SkipReport -and -not ($OnlyRenderer -or $OnlyAspect -or $OnlyPhase)) {
+    & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_encounter.py') $output
+    if ($LASTEXITCODE -ne 0) { throw 'Outskirt encounter parity verification failed' }
+}
