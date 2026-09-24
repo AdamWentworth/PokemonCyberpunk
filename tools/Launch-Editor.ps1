@@ -59,20 +59,32 @@ for ($index = 0; $index -lt $expectedSources.Count; $index++) {
     }
 }
 if (@($cast.actors | Where-Object {
-        -not (Test-Path -LiteralPath (Join-Path $castRoot ([string]$_.model)) -PathType Leaf)
+        $_.model -and -not (Test-Path -LiteralPath (Join-Path $castRoot ([string]$_.model)) -PathType Leaf)
     }).Count -gt 0) {
     & py -3.13 (Join-Path $PSScriptRoot 'Prepare-Battle-Models.py') `
         --game-root $projectRoot --gc-cast-root $gcCastRoot --output-root $castRoot
     if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the battle models' }
 }
 foreach ($actor in $cast.actors) {
-    $modelPath = Join-Path $castRoot ([string]$actor.model)
-    if (-not (Test-Path -LiteralPath $modelPath -PathType Leaf)) {
-        throw "Missing battle cast model: $modelPath"
+    if ($actor.model) {
+        $modelPath = Join-Path $castRoot ([string]$actor.model)
+        if (-not (Test-Path -LiteralPath $modelPath -PathType Leaf)) {
+            throw "Missing battle cast model: $modelPath"
+        }
+        $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $modelPath).Hash.ToLowerInvariant()
+        if ($actualHash -ne [string]$actor.sha256) {
+            throw "Battle cast model differs from the published scene: $modelPath"
+        }
     }
-    $actualHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $modelPath).Hash.ToLowerInvariant()
-    if ($actualHash -ne [string]$actor.sha256) {
-        throw "Battle cast model differs from the published scene: $modelPath"
+    if ($actor.native_object) {
+        $nativePath = Join-Path $projectRoot ([string]$actor.native_object)
+        if (-not (Test-Path -LiteralPath $nativePath -PathType Leaf)) {
+            throw "Missing native battle Pokemon: $nativePath"
+        }
+        if ((Get-FileHash -Algorithm SHA256 -LiteralPath $nativePath).Hash.ToLowerInvariant() -ne
+            [string]$actor.native_sha256) {
+            throw "Native battle Pokemon differs from the published scene: $nativePath"
+        }
     }
 }
 if (-not $SkipBuild) {
@@ -124,10 +136,15 @@ foreach ($name in $previewRuntimeLibraries) {
         throw "Missing Autochess preview runtime library: $source"
     }
     Copy-StagedFile $source (Join-Path $pluginDirectory $name)
+    $engineDependency = Join-Path $engineBin $name
+    if (-not (Test-Path -LiteralPath $engineDependency -PathType Leaf)) {
+        Copy-StagedFile $source $engineDependency
+    }
 }
 
 $names = @('PHLOSION_OUTSKIRT_BATTLE_GLB', 'PHLOSION_OUTSKIRT_WES_GLB',
     'PHLOSION_BATTLE_CAST_ROOT', 'PHLOSION_BATTLE_SCENE_JSON',
+    'PHLOSION_BATTLE_POKEMON_ROOT', 'PHLOSION_BATTLE_POKEMON_PLUGIN',
     'PHLOSION_BATTLE_HUD_PNG', 'PHLOSION_BATTLE_VFX_PLUGIN',
     'PHLOSION_EXPLORATION_CASE', 'PHLOSION_EXPLORATION_API',
     'PHLOSION_EXPLORATION_AUTOMATION', 'PHLOSION_EXPLORATION_HANDSHAKE',
@@ -141,6 +158,8 @@ try {
     [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_WES_GLB', $wes.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_CAST_ROOT', $castRoot.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_SCENE_JSON', $castScene.Replace('\', '/'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_POKEMON_ROOT', $projectRoot.Replace('\', '/'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_POKEMON_PLUGIN', (Join-Path $pluginDirectory 'PokemonModelPreviewPlugin.dll').Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_HUD_PNG', $hud.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_VFX_PLUGIN', $gamePlugin.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_CASE', 'outskirt-battle', 'Process')
