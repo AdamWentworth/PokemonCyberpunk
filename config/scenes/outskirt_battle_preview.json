@@ -1,0 +1,68 @@
+{
+  "schema": "pokemon-cyberpunk-outskirt-battle-preview-v1",
+  "actors": [
+    {
+      "slot": "ally-left",
+      "display_name": "Umbreon",
+      "model": "umbreon/output/umbreon_engine.glb",
+      "sha256": "a0c1ad9c2d884b732c1e505896beedd29bd1e9ba6b6f6f3ea5fc99576c197155",
+      "position": [-3.2, 0.0, 5.0],
+      "yaw_degrees": 180.0,
+      "focus_height": 0.55,
+      "idle_animation": "blacky_0_Idle"
+    },
+    {
+      "slot": "ally-right",
+      "display_name": "Espeon",
+      "model": "espeon/output/espeon_engine.glb",
+      "sha256": "0b55cb35f9df668716a8fdb5a801132fda52c1fc1abf7870cf85aba2c392a1e8",
+      "position": [-0.8, 0.0, 5.0],
+      "yaw_degrees": 180.0,
+      "focus_height": 0.55,
+      "idle_animation": "eifie_1_Idle"
+    },
+    {
+      "slot": "opponent-left",
+      "display_name": "Zigzagoon",
+      "model": "zigzagoon/output/zigzagoon_engine.glb",
+      "sha256": "520e2bcfaf6649230c40d7dd5db1385eec282ba7741c827d8826c39c2d86730e",
+      "position": [-3.2, 0.0, 2.0],
+      "yaw_degrees": 0.0,
+      "scale": 1.4,
+      "focus_height": 0.55,
+      "idle_animation": "ziguzaguma_0_Idle"
+    },
+    {
+      "slot": "opponent-right",
+      "display_name": "Poochyena",
+      "model": "poochyena/output/poochyena_engine.glb",
+      "sha256": "ead7b75a2d73592dad4d66002fcb047230cf0a81c6ec4128f5c0039cba66a012",
+      "position": [-0.8, 0.0, 2.0],
+      "yaw_degrees": 0.0,
+      "scale": 1.4,
+      "focus_height": 0.55,
+      "idle_animation": "pochiena_0_Idle"
+    },
+    {
+      "slot": "ally-trainer",
+      "display_name": "Wes",
+      "model": "wes/output/wes_engine.glb",
+      "sha256": "d6d9b499b6f1bc6e828eab56b560a51b1c2ca97c8f98f9486f60f36146886b6b",
+      "position": [-5.0, 0.0, 6.8],
+      "yaw_degrees": 180.0,
+      "focus_height": 0.9,
+      "idle_animation": "ken_a1_01_Anim",
+      "gesture_animation": "ken_a1_02_Anim_2"
+    },
+    {
+      "slot": "opponent-trainer",
+      "display_name": "Rider Willie",
+      "model": "willie/output/willie_engine.glb",
+      "sha256": "7019f4ab6f23e8a49c79825de3a515cf3737e63a185bab90527abb45e37cfe5f",
+      "position": [1.0, 0.0, 0.3],
+      "yaw_degrees": 0.0,
+      "focus_height": 0.9,
+      "idle_animation": "rider_m_a1_1_Idle"
+    }
+  ]
+}
