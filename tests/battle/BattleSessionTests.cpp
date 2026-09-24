@@ -1,0 +1,136 @@
+#include "BattleSession.h"
+
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+
+using cyberpunk::battle::BattleSession;
+using nlohmann::json;
+
+namespace {
+void check(bool condition, const char* message) {
+    if (!condition) throw std::runtime_error(message);
+}
+json config() {
+    std::ifstream file(CYBERPUNK_RULES_CONFIG);
+    check(static_cast<bool>(file), "Cannot read battle config");
+    return json::parse(file);
+}
+json state(const BattleSession& battle) { return battle.state(); }
+void chooseMove(BattleSession& battle, int move, int target) {
+    battle.select(0);
+    check(state(battle)["screen"] == "move", "Fight must show moves");
+    battle.select(move);
+    check(state(battle)["screen"] == "target", "Move must ask for a target");
+    battle.select(target);
+}
+void resolve(BattleSession& battle) {
+    for (int tick = 0; tick < 250 && state(battle)["screen"] == "resolving"; ++tick)
+        battle.step();
+    check(state(battle)["screen"] != "resolving", "Turn did not resolve");
+}
+void firstTurn() {
+    BattleSession battle(config());
+    const auto opening = state(battle);
+    check(opening["screen"] == "command" && opening["party"][2]["hp"] == 52,
+          "Battle must wait for a player command at full HP");
+    battle.select(1);
+    check(state(battle)["screen"] == "pokemon", "Pokemon menu missing");
+    check(state(battle)["options"][2]["enabled"] == false, "No reserve must be explicit");
+    battle.select(0);
+    check(state(battle)["screen"] == "inspect", "Party inspection missing");
+    check(battle.back() && battle.back(), "Back navigation failed");
+    chooseMove(battle, 1, 0); // Umbreon Quick Attack targets Zigzagoon.
+    check(state(battle)["actor"] == 1 && state(battle)["screen"] == "command",
+          "Second active Pokemon must choose independently");
+    check(state(battle)["party"][2]["hp"] == 52, "Queued action resolved too early");
+    chooseMove(battle, 1, 1); // Espeon Swift targets Poochyena.
+    check(state(battle)["screen"] == "resolving", "Both commands must start a turn");
+    battle.step();
+    check(state(battle)["party"][2]["hp"] == 52, "Actions should advance on fixed ticks");
+    resolve(battle);
+    const auto after = state(battle);
+    check(after["turn"] == 2 && after["screen"] == "command", "Next turn missing");
+    check(after["party"][0]["moves"][1]["pp"] == 29 &&
+          after["party"][1]["moves"][1]["pp"] == 19, "Move PP did not decrease");
+    check(after["party"][2]["hp"] < 52 && after["party"][3]["hp"] < 55,
+          "Targets must take distinct damage");
+    check(after["party"][1]["hp"] < 78, "Opponent did not retaliate");
+    check(after["history"].size() == 4, "Every action must appear in battle history");
+    check(after["history"][0].get<std::string>().find("Umbreon USED Quick Attack") == 0,
+          "Move priority must outrank Espeon's higher speed");
+}
+void utilityCommands() {
+    BattleSession battle(config());
+    battle.select(3); // Call Umbreon.
+    battle.select(2); // Item for Espeon.
+    battle.select(0); // Potion.
+    battle.select(0); // Umbreon.
+    resolve(battle);
+    const auto after = state(battle);
+    check(after["party"][0]["accuracy_stage"] == 1, "Call must affect accuracy");
+    check(after["potion_count"] == 1, "Potion stock must be consumed");
+    check(after["history"].size() == 4, "Utility actions must take a turn");
+    battle.select(2); // Item for Umbreon.
+    battle.select(0); // Remaining Potion.
+    battle.select(1); // Heal the damaged Espeon.
+    battle.select(3); // Espeon uses Call.
+    resolve(battle);
+    const auto second = state(battle);
+    bool healed = false;
+    for (const auto& entry : second["history"])
+        healed |= entry.get<std::string>().find("POTION HEALED Espeon BY 20") != std::string::npos;
+    check(healed && second["potion_count"] == 0,
+          "Potion must restore HP and deplete stock");
+    battle.reset();
+    check(state(battle)["potion_count"] == 2 && state(battle)["turn"] == 1 &&
+          state(battle)["party"][0]["accuracy_stage"] == 0, "Reset did not restore battle");
+}
+void immunityAndOutcome() {
+    BattleSession battle(config());
+    chooseMove(battle, 0, 0);
+    chooseMove(battle, 0, 1); // Espeon Psychic into Dark immunity.
+    resolve(battle);
+    const auto after = state(battle);
+    bool immune = false;
+    for (const auto& entry : after["history"])
+        immune |= entry.get<std::string>().find("NO EFFECT") != std::string::npos;
+    check(immune, "Psychic immunity should be visible");
+    for (int turn = 0; turn < 15 && state(battle)["screen"] != "result"; ++turn) {
+        const auto s = state(battle);
+        if (s["screen"] != "command") break;
+        if (s["party"][0]["hp"] > 0) chooseMove(battle, 0, 0);
+        if (state(battle)["screen"] == "command") chooseMove(battle, 1, 0);
+        resolve(battle);
+    }
+    check(state(battle)["screen"] == "result", "Battle needs a result state");
+    check(state(battle)["outcome"] == "victory", "Wes should win the prototype matchup");
+    check(!battle.complete(), "Result must remain until Continue");
+    battle.confirm();
+    check(battle.complete(), "Continue must end the encounter");
+}
+void defeat() {
+    auto rules = config();
+    for (int index = 0; index < 2; ++index) {
+        rules["pokemon"][index]["max_hp"] = 1;
+        rules["pokemon"][index]["speed"] = 1;
+    }
+    BattleSession battle(rules);
+    chooseMove(battle, 0, 0);
+    chooseMove(battle, 1, 0);
+    resolve(battle);
+    check(state(battle)["screen"] == "result" && state(battle)["outcome"] == "defeat",
+          "Both fainted allies must lose the battle");
+    check(!battle.complete(), "Defeat must wait for Continue");
+    check(battle.back() && battle.complete() && state(battle)["outcome"] == "defeat",
+          "B must leave a result without changing the outcome");
+}
+} // namespace
+
+int main() {
+    try { firstTurn(); utilityCommands(); immunityAndOutcome(); defeat();
+          std::cout << "Cyberpunk battle rules PASS\n"; return 0; }
+    catch (const std::exception& e) {
+        std::cerr << "Cyberpunk battle rules FAIL: " << e.what() << '\n'; return 1;
+    }
+}

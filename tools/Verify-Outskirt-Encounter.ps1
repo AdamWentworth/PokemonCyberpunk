@@ -2,16 +2,19 @@
 param(
     [ValidateSet('opengl', 'vulkan', 'd3d12')][string]$OnlyRenderer = '',
     [ValidateSet('16x9', '21x9')][string]$OnlyAspect = '',
-    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped')][string]$OnlyPhase = '',
+    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'move', 'target', 'resolving', 'next-turn', 'result', 'battle-returned')][string]$OnlyPhase = '',
     [switch]$Controls,
+    [switch]$BattleRules,
+    [switch]$Gamepad,
     [switch]$SkipReport
 )
 $ErrorActionPreference = 'Stop'
+if ($Gamepad -and -not $BattleRules) { throw '-Gamepad requires -BattleRules' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
 $bin = Join-Path $engineRoot 'build-presentation/Debug'
 $depot = 'D:/ProjectData/Research/PokemonColosseum'
-$output = Join-Path $projectRoot 'artifacts/outskirt-encounter'
+$output = Join-Path $projectRoot $(if ($Gamepad) { 'artifacts/outskirt-battle-rules-gamepad' } elseif ($BattleRules) { 'artifacts/outskirt-battle-rules' } else { 'artifacts/outskirt-encounter' })
 $inputs = @{
     PHLOSION_OUTSKIRT_ENVIRONMENT_GLB = "$depot/OutskirtStand/output/outskirt_outdoor_engine.glb"
     PHLOSION_OUTSKIRT_BATTLE_GLB = "$depot/OutskirtStand/output/outskirt_battle_engine.glb"
@@ -29,6 +32,10 @@ $inputs = @{
     PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
     SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = '1'
 }
+if ($BattleRules) {
+    $inputs.PHLOSION_BATTLE_RULES_PLUGIN = "$projectRoot/build/Debug/CyberpunkBattleRules.dll"
+    $inputs.PHLOSION_BATTLE_RULES_JSON = "$projectRoot/config/scenes/outskirt_willie_battle_rules.json"
+}
 $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON = $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON.Replace('\', '/')
 $inputs.PHLOSION_BATTLE_SCENE_JSON = $inputs.PHLOSION_BATTLE_SCENE_JSON.Replace('\', '/')
 $inputs.PHLOSION_BATTLE_POKEMON_ROOT = $inputs.PHLOSION_BATTLE_POKEMON_ROOT.Replace('\', '/')
@@ -44,6 +51,8 @@ $needed += @($inputs.Values | Where-Object {
     $_ -match '^[A-Za-z]:[/\\]' -and $_ -match '\.(glb|json|png|dll)$'
 })
 if ($Controls) { $needed += "$projectRoot/tests/outskirt_encounter_controls_replay.json" }
+if ($BattleRules) { $needed += "$projectRoot/tests/outskirt_battle_rules_replay.json" }
+if ($Gamepad) { $needed += "$projectRoot/tests/outskirt_battle_rules_gamepad_replay.json" }
 foreach ($path in $needed) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing encounter input: $path" }
 }
@@ -56,12 +65,18 @@ try {
     New-Item -ItemType Directory -Path $output -Force | Out-Null
     $aspects = if ($OnlyAspect) { @($OnlyAspect) } else { @('16x9', '21x9') }
     $apis = if ($OnlyRenderer) { @($OnlyRenderer) } else { @('opengl', 'vulkan', 'd3d12') }
-    $phases = if ($OnlyPhase) { @($OnlyPhase) } elseif ($Controls) {
+    $phases = if ($OnlyPhase) { @($OnlyPhase) } elseif ($Gamepad) {
+        @('next-turn')
+    } elseif ($BattleRules) {
+        @('command', 'move', 'target', 'resolving', 'next-turn')
+    } elseif ($Controls) {
         @('cancelled', 'gamepad', 'skipped')
     } else { @('too-far', 'near', 'battle', 'impact', 'returned') }
     $frameByPhase = @{ 'too-far' = 8; near = 44; battle = 50; impact = 140; returned = 201;
-        cancelled = 75; gamepad = 85; skipped = 95 }
-    $replay = if ($Controls) { 'outskirt_encounter_controls_replay.json' } else { 'outskirt_encounter_replay.json' }
+        cancelled = 75; gamepad = 85; skipped = 95;
+        command = 52; move = 57; target = 72; resolving = 100; 'next-turn' = 181;
+        result = 260; 'battle-returned' = 273 }
+    $replay = if ($Gamepad) { 'outskirt_battle_rules_gamepad_replay.json' } elseif ($BattleRules) { 'outskirt_battle_rules_replay.json' } elseif ($Controls) { 'outskirt_encounter_controls_replay.json' } else { 'outskirt_encounter_replay.json' }
     Push-Location $engineRoot
     try {
         foreach ($aspect in $aspects) {
@@ -111,7 +126,24 @@ try {
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
 }
-if ($Controls) {
+if ($Gamepad) {
+    foreach ($aspect in $aspects) {
+        foreach ($api in $apis) {
+            foreach ($hostName in @('runtime', 'editor')) {
+                $state = Get-Content -LiteralPath (Join-Path $output "$aspect-next-turn-$api-$hostName.json") -Raw | ConvertFrom-Json
+                if ($state.mode -ne 'battle' -or $state.battle.rules.turn -ne 2 -or
+                    $state.battle.rules.screen -ne 'command' -or
+                    @($state.battle.rules.history).Count -ne 4) {
+                    throw "Gamepad battle input failed: $aspect $api $hostName"
+                }
+            }
+        }
+    }
+    Write-Host 'PASS gamepad command, move, target, and turn resolution'
+} elseif ($BattleRules -and -not ($SkipReport -or $OnlyRenderer -or $OnlyAspect -or $OnlyPhase)) {
+    & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_battle_rules.py') $output
+    if ($LASTEXITCODE -ne 0) { throw 'Interactive battle parity verification failed' }
+} elseif ($Controls) {
     foreach ($aspect in $aspects) {
         foreach ($api in $apis) {
             foreach ($hostName in @('runtime', 'editor')) {

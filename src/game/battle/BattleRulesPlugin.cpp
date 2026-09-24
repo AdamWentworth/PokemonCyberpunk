@@ -1,0 +1,57 @@
+#include "BattleRulesPlugin.h"
+#include "BattleSession.h"
+
+#include <fstream>
+#include <memory>
+#include <string>
+
+namespace {
+struct Context {
+    std::unique_ptr<cyberpunk::battle::BattleSession> session;
+    std::string state;
+    std::string error;
+};
+
+template <typename Fn> void invoke(void* opaque, Fn fn) noexcept {
+    auto& context = *static_cast<Context*>(opaque);
+    try { fn(*context.session); context.error.clear(); }
+    catch (const std::exception& e) { context.error = e.what(); }
+}
+} // namespace
+
+extern "C" __declspec(dllexport) bool phlosionBattleRulesPluginCreate(
+    std::uint32_t abi, const char* configPath,
+    engine::exploration_fixture::BattleRulesPluginApi* api) noexcept {
+    using namespace engine::exploration_fixture;
+    if (abi != battleRulesPluginAbi || !configPath || !api) return false;
+    try {
+        std::ifstream file(configPath);
+        if (!file) return false;
+        nlohmann::json config;
+        file >> config;
+        auto context = std::make_unique<Context>();
+        context->session = std::make_unique<cyberpunk::battle::BattleSession>(config);
+        *api = {battleRulesPluginAbi, sizeof(BattleRulesPluginApi), context.get(),
+            [](void* p) noexcept { delete static_cast<Context*>(p); },
+            [](void* p) noexcept { invoke(p, [](auto& s) { s.reset(); }); },
+            [](void* p, int d) noexcept { invoke(p, [d](auto& s) { s.navigate(d); }); },
+            [](void* p) noexcept { invoke(p, [](auto& s) { s.confirm(); }); },
+            [](void* p) noexcept {
+                auto& c = *static_cast<Context*>(p);
+                try { return c.session->back(); }
+                catch (const std::exception& e) { c.error = e.what(); return false; }
+            },
+            [](void* p, int i) noexcept { invoke(p, [i](auto& s) { s.select(i); }); },
+            [](void* p) noexcept { invoke(p, [](auto& s) { s.step(); }); },
+            [](void* p) noexcept { invoke(p, [](auto& s) { s.abort(); }); },
+            [](void* p) noexcept { return static_cast<Context*>(p)->session->complete(); },
+            [](void* p) noexcept -> const char* {
+                auto& c = *static_cast<Context*>(p);
+                try { c.state = c.session->state().dump(); c.error.clear(); return c.state.c_str(); }
+                catch (const std::exception& e) { c.error = e.what(); return nullptr; }
+            },
+            [](void* p) noexcept { return static_cast<Context*>(p)->error.c_str(); }};
+        context.release();
+        return true;
+    } catch (...) { return false; }
+}

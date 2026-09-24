@@ -1,0 +1,69 @@
+#pragma once
+
+#include <nlohmann/json.hpp>
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace cyberpunk::battle {
+
+struct Move {
+    std::string name, type, category;
+    int power = 0, accuracy = 100, pp = 0, maxPp = 0, priority = 0;
+};
+
+struct Pokemon {
+    std::string name, side, type;
+    int level = 1, hp = 1, maxHp = 1, attack = 1, defense = 1;
+    int specialAttack = 1, specialDefense = 1, speed = 1, accuracyStage = 0;
+    std::vector<Move> moves;
+};
+
+enum class ActionKind { Move, Potion, Call };
+struct Action {
+    ActionKind kind = ActionKind::Move;
+    int actor = -1, target = -1, move = -1, priority = 0;
+};
+
+class BattleSession {
+public:
+    explicit BattleSession(const nlohmann::json& config);
+    void reset();
+    void navigate(int delta);
+    void confirm();
+    bool back();
+    void select(int index);
+    void step();
+    void abort();
+    bool complete() const noexcept { return complete_; }
+    nlohmann::json state() const;
+
+private:
+    void queue(Action action);
+    void startResolution();
+    void execute(const Action& action);
+    void finishResolution();
+    void log(std::string message);
+    int firstLiving(int side) const;
+    int nextPlayer(int after) const;
+    bool sideDefeated(int side) const;
+    float effectiveness(const Move& move, const Pokemon& target) const;
+    int damage(const Pokemon& attacker, const Pokemon& target, const Move& move) const;
+    nlohmann::json options() const;
+
+    nlohmann::json config_;
+    std::array<Pokemon, 4> party_{};
+    std::array<Action, 2> planned_{};
+    std::vector<Action> order_;
+    std::vector<std::string> history_;
+    std::string screen_ = "command", outcome_ = "none", message_;
+    ActionKind targetKind_ = ActionKind::Move;
+    int turn_ = 1, actor_ = 0, cursor_ = 0, chosenMove_ = -1, inspected_ = 0;
+    int potionCount_ = 0, actionIndex_ = 0, actionDelay_ = 0;
+    bool complete_ = false;
+    std::uint32_t randomState_ = 0x4d595df4u;
+};
+
+} // namespace cyberpunk::battle

@@ -21,14 +21,30 @@ target_include_directories(CyberpunkBattleVfx PRIVATE
     "${PHLOSION_ENGINE_ROOT}/examples/exploration_fixture")
 target_link_libraries(CyberpunkBattleVfx PRIVATE PhlosionVFX::Runtime)
 set_target_properties(CyberpunkBattleVfx PROPERTIES PREFIX "")
+find_package(nlohmann_json CONFIG REQUIRED)
+add_library(CyberpunkBattleRules MODULE
+    src/game/battle/BattleSession.cpp src/game/battle/BattleRulesPlugin.cpp)
+target_include_directories(CyberpunkBattleRules PRIVATE
+    "${PHLOSION_ENGINE_ROOT}/examples/exploration_fixture")
+target_link_libraries(CyberpunkBattleRules PRIVATE nlohmann_json::nlohmann_json)
+set_target_properties(CyberpunkBattleRules PROPERTIES PREFIX "")
 if(MSVC)
     target_compile_options(CyberpunkBattleVfx PRIVATE /W4 /WX /permissive- /Zc:__cplusplus)
+    target_compile_options(CyberpunkBattleRules PRIVATE /W4 /WX /permissive- /Zc:__cplusplus)
 else()
     target_compile_options(CyberpunkBattleVfx PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    target_compile_options(CyberpunkBattleRules PRIVATE -Wall -Wextra -Wpedantic -Werror)
 endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(CyberpunkBattleRulesTests
+        src/game/battle/BattleSession.cpp tests/battle/BattleSessionTests.cpp)
+    target_link_libraries(CyberpunkBattleRulesTests PRIVATE nlohmann_json::nlohmann_json)
+    target_include_directories(CyberpunkBattleRulesTests PRIVATE src/game/battle)
+    target_compile_definitions(CyberpunkBattleRulesTests PRIVATE
+        CYBERPUNK_RULES_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_willie_battle_rules.json")
+    add_test(NAME CyberpunkBattleRules COMMAND CyberpunkBattleRulesTests)
     add_executable(CyberpunkBattleVfxTests
         src/game/vfx/BattleVfxPlugin.cpp tests/vfx/BattleVfxPluginTests.cpp)
     target_include_directories(CyberpunkBattleVfxTests PRIVATE

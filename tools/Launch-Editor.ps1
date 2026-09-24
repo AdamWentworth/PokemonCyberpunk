@@ -37,6 +37,8 @@ $modelPreviewPlugin = Join-Path $autochessRoot '.phlosion/editor/Debug/PokemonMo
 $worldMaterialProfile = Join-Path $autochessRoot 'config/render/world_materials.json'
 $worldMaterialShaders = Join-Path $autochessRoot '.phlosion/materials/world'
 $gamePlugin = Join-Path $gameBuild 'Debug/CyberpunkBattleVfx.dll'
+$rulesPlugin = Join-Path $gameBuild 'Debug/CyberpunkBattleRules.dll'
+$rulesConfig = Join-Path $projectRoot 'config/scenes/outskirt_willie_battle_rules.json'
 $field = Join-Path $depotRoot 'OutskirtStand/output/outskirt_battle_engine.glb'
 $outdoor = Join-Path $depotRoot 'OutskirtStand/output/outskirt_outdoor_engine.glb'
 $wes = Join-Path $depotRoot 'Wes/jacket/output/wes_field_controller_loops.glb'
@@ -46,7 +48,7 @@ $gcCastRoot = Join-Path $depotRoot 'BattleCast'
 $castScene = Join-Path $projectRoot 'config/scenes/outskirt_battle_preview.json'
 $encounterScene = Join-Path $projectRoot 'config/scenes/outskirt_overworld_preview.json'
 
-foreach ($path in @($project, $field, $outdoor, $wes, $hud, $castScene, $encounterScene)) {
+foreach ($path in @($project, $field, $outdoor, $wes, $hud, $castScene, $encounterScene, $rulesConfig)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing project input: $path" }
 }
 $cast = Get-Content -LiteralPath $castScene -Raw | ConvertFrom-Json
@@ -109,12 +111,12 @@ if (-not $SkipBuild) {
             "-DVCPKG_INSTALLED_DIR=$(Join-Path $engineRoot 'build/vcpkg_installed')"
         if ($LASTEXITCODE -ne 0) { throw 'Game adapter configure failed' }
     }
-    & cmake --build $gameBuild --config Debug --target CyberpunkBattleVfx
+    & cmake --build $gameBuild --config Debug --target CyberpunkBattleVfx CyberpunkBattleRules
     if ($LASTEXITCODE -ne 0) { throw 'Game adapter build failed' }
     & cmake --build $autochessBuild --config Debug --target PokemonModelPreviewPlugin
     if ($LASTEXITCODE -ne 0) { throw 'Autochess model preview adapter build failed' }
 }
-foreach ($path in @($editor, $editorPlugin, $gamePlugin, $modelPreviewPlugin)) {
+foreach ($path in @($editor, $editorPlugin, $gamePlugin, $rulesPlugin, $modelPreviewPlugin)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing executable: $path" }
 }
 if (-not (Test-Path -LiteralPath $worldMaterialProfile -PathType Leaf) -or
@@ -155,6 +157,7 @@ $names = @('PHLOSION_OUTSKIRT_BATTLE_GLB', 'PHLOSION_OUTSKIRT_ENVIRONMENT_GLB',
     'PHLOSION_BATTLE_CAST_ROOT', 'PHLOSION_BATTLE_SCENE_JSON',
     'PHLOSION_BATTLE_POKEMON_ROOT', 'PHLOSION_BATTLE_POKEMON_PLUGIN',
     'PHLOSION_BATTLE_HUD_PNG', 'PHLOSION_BATTLE_VFX_PLUGIN',
+    'PHLOSION_BATTLE_RULES_PLUGIN', 'PHLOSION_BATTLE_RULES_JSON',
     'PHLOSION_EXPLORATION_CASE', 'PHLOSION_EXPLORATION_API',
     'PHLOSION_EXPLORATION_AUTOMATION', 'PHLOSION_EXPLORATION_HANDSHAKE',
     'PHLOSION_BACKEND_SCREENSHOT_PATH', 'PHLOSION_BACKEND_SCREENSHOT_FRAME',
@@ -173,6 +176,8 @@ try {
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_POKEMON_PLUGIN', (Join-Path $pluginDirectory 'PokemonModelPreviewPlugin.dll').Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_HUD_PNG', $hud.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_VFX_PLUGIN', $gamePlugin.Replace('\', '/'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_RULES_PLUGIN', $rulesPlugin.Replace('\', '/'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_RULES_JSON', $rulesConfig.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_CASE', 'outskirt-encounter', 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_API', $Renderer, 'Process')
     $arguments = @("--project=$project", "--renderer=$Renderer", '--game-preview=exploration',

@@ -1,0 +1,389 @@
+#include "BattleSession.h"
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+namespace cyberpunk::battle {
+namespace {
+void require(bool valid, const char* message) {
+    if (!valid) throw std::runtime_error(message);
+}
+int stat(const nlohmann::json& item, const char* name) {
+    const int value = item.at(name).get<int>();
+    require(value > 0 && value <= 999, "Invalid battle stat");
+    return value;
+}
+} // namespace
+
+BattleSession::BattleSession(const nlohmann::json& config) : config_(config) {
+    require(config_.at("schema") == "pokemon-cyberpunk-battle-rules-v1" &&
+            config_.at("pokemon").is_array() && config_.at("pokemon").size() == 4,
+            "Battle rules need four ordered Pokemon");
+    reset();
+}
+
+void BattleSession::reset() {
+    for (int index = 0; index < 4; ++index) {
+        const auto& source = config_.at("pokemon").at(index);
+        Pokemon p;
+        p.name = source.at("name").get<std::string>();
+        p.side = source.at("side").get<std::string>();
+        p.type = source.at("type").get<std::string>();
+        require(!p.name.empty() && p.side == (index < 2 ? "player" : "opponent"),
+                "Battle party order or name is invalid");
+        p.level = stat(source, "level");
+        p.maxHp = stat(source, "max_hp");
+        p.hp = p.maxHp;
+        p.attack = stat(source, "attack");
+        p.defense = stat(source, "defense");
+        p.specialAttack = stat(source, "special_attack");
+        p.specialDefense = stat(source, "special_defense");
+        p.speed = stat(source, "speed");
+        require(source.at("moves").is_array() && !source.at("moves").empty() &&
+                source.at("moves").size() <= 4, "Pokemon need one to four moves");
+        for (const auto& entry : source.at("moves")) {
+            Move move;
+            move.name = entry.at("name").get<std::string>();
+            move.type = entry.at("type").get<std::string>();
+            move.category = entry.at("category").get<std::string>();
+            move.power = stat(entry, "power");
+            move.accuracy = stat(entry, "accuracy");
+            move.pp = move.maxPp = stat(entry, "pp");
+            move.priority = entry.at("priority").get<int>();
+            require((move.category == "physical" || move.category == "special") &&
+                    move.accuracy <= 100 && move.priority >= -6 && move.priority <= 6,
+                    "Invalid battle move");
+            p.moves.push_back(std::move(move));
+        }
+        party_[index] = std::move(p);
+    }
+    potionCount_ = config_.at("potion_count").get<int>();
+    require(potionCount_ >= 0 && potionCount_ <= 99, "Invalid Potion count");
+    planned_ = {};
+    order_.clear();
+    history_.clear();
+    screen_ = "command";
+    outcome_ = "none";
+    message_ = "CHOOSE " + party_[0].name + "'S ACTION";
+    targetKind_ = ActionKind::Move;
+    turn_ = 1;
+    actor_ = 0;
+    cursor_ = 0;
+    chosenMove_ = -1;
+    inspected_ = 0;
+    actionIndex_ = 0;
+    actionDelay_ = 0;
+    complete_ = false;
+    randomState_ = 0x4d595df4u;
+}
+
+void BattleSession::navigate(int delta) {
+    const auto list = options();
+    if (list.empty()) return;
+    const int size = static_cast<int>(list.size());
+    cursor_ = (cursor_ + delta % size + size) % size;
+}
+
+void BattleSession::confirm() { select(cursor_); }
+
+bool BattleSession::back() {
+    if (screen_ == "move" || screen_ == "item" || screen_ == "pokemon") {
+        screen_ = "command";
+    } else if (screen_ == "target") {
+        screen_ = targetKind_ == ActionKind::Potion ? "item" : "move";
+    } else if (screen_ == "inspect") {
+        screen_ = "pokemon";
+    } else if (screen_ == "result") {
+        complete_ = true;
+        return true;
+    } else {
+        return false;
+    }
+    cursor_ = 0;
+    return true;
+}
+
+void BattleSession::select(int index) {
+    const auto list = options();
+    if (index < 0 || index >= static_cast<int>(list.size()) ||
+        !list[index].at("enabled").get<bool>()) return;
+    cursor_ = index;
+    if (screen_ == "command") {
+        if (index == 0) screen_ = "move";
+        else if (index == 1) screen_ = "pokemon";
+        else if (index == 2) screen_ = "item";
+        else queue({ActionKind::Call, actor_, actor_, -1, 5});
+        cursor_ = 0;
+    } else if (screen_ == "move") {
+        const bool struggle = std::none_of(party_[actor_].moves.begin(),
+            party_[actor_].moves.end(), [](const Move& move) { return move.pp > 0; });
+        if (struggle && index == static_cast<int>(party_[actor_].moves.size()))
+            chosenMove_ = -2;
+        else if (index < static_cast<int>(party_[actor_].moves.size()))
+            chosenMove_ = index;
+        else { back(); return; }
+        targetKind_ = ActionKind::Move;
+        screen_ = "target";
+        cursor_ = 0;
+    } else if (screen_ == "item") {
+        if (index == 1) { back(); return; }
+        targetKind_ = ActionKind::Potion;
+        screen_ = "target";
+        cursor_ = 0;
+    } else if (screen_ == "pokemon") {
+        if (index == 3) { back(); return; }
+        if (index < 2) { inspected_ = index; screen_ = "inspect"; cursor_ = 0; }
+    } else if (screen_ == "inspect") {
+        back();
+    } else if (screen_ == "target") {
+        const int first = targetKind_ == ActionKind::Potion ? 0 : 2;
+        int selected = -1;
+        for (int candidate = first; candidate < first + 2; ++candidate) {
+            if (party_[candidate].hp <= 0) continue;
+            if (index-- == 0) { selected = candidate; break; }
+        }
+        if (selected >= 0) {
+            const int priority = targetKind_ == ActionKind::Potion ? 6 :
+                chosenMove_ == -2 ? 0 : party_[actor_].moves[chosenMove_].priority;
+            queue({targetKind_, actor_, selected, chosenMove_, priority});
+        }
+    } else if (screen_ == "result") {
+        complete_ = true;
+    }
+}
+
+void BattleSession::queue(Action action) {
+    planned_[actor_] = action;
+    const int next = nextPlayer(actor_);
+    if (next < 0) startResolution();
+    else {
+        actor_ = next;
+        screen_ = "command";
+        cursor_ = 0;
+        message_ = "CHOOSE " + party_[actor_].name + "'S ACTION";
+    }
+}
+
+void BattleSession::startResolution() {
+    order_.clear();
+    for (int index = 0; index < 2; ++index)
+        if (party_[index].hp > 0) order_.push_back(planned_[index]);
+    for (int index = 2; index < 4; ++index) {
+        if (party_[index].hp <= 0) continue;
+        const auto& p = party_[index];
+        int choice = (turn_ - 1) % static_cast<int>(p.moves.size());
+        if (p.moves[choice].pp == 0) {
+            choice = -2;
+            for (int move = 0; move < static_cast<int>(p.moves.size()); ++move)
+                if (p.moves[move].pp > 0) { choice = move; break; }
+        }
+        const int target = party_[1].hp > 0 ? 1 : 0;
+        order_.push_back({ActionKind::Move, index, target, choice,
+            choice == -2 ? 0 : p.moves[choice].priority});
+    }
+    std::stable_sort(order_.begin(), order_.end(), [&](const Action& a, const Action& b) {
+        if (a.priority != b.priority) return a.priority > b.priority;
+        if (party_[a.actor].speed != party_[b.actor].speed)
+            return party_[a.actor].speed > party_[b.actor].speed;
+        return a.actor < b.actor;
+    });
+    screen_ = "resolving";
+    message_ = "TURN " + std::to_string(turn_) + " IS RESOLVING";
+    cursor_ = 0;
+    actionIndex_ = 0;
+    actionDelay_ = 0;
+}
+
+float BattleSession::effectiveness(const Move& move, const Pokemon& target) const {
+    if (move.type == "psychic" && target.type == "dark") return 0.0f;
+    if (move.type == "psychic" && target.type == "psychic") return .5f;
+    if (move.type == "dark" && target.type == "psychic") return 2.0f;
+    if (move.type == "dark" && target.type == "dark") return .5f;
+    return 1.0f;
+}
+
+int BattleSession::damage(const Pokemon& attacker, const Pokemon& target, const Move& move) const {
+    const bool special = move.category == "special";
+    const float offense = static_cast<float>(special ? attacker.specialAttack : attacker.attack);
+    const float defense = static_cast<float>(special ? target.specialDefense : target.defense);
+    const float base = ((2.0f * attacker.level / 5.0f + 2.0f) * move.power *
+        offense / defense / 50.0f + 2.0f);
+    const float multiplier = (attacker.type == move.type ? 1.5f : 1.0f) *
+        effectiveness(move, target);
+    return multiplier == 0.0f ? 0 : std::max(1, static_cast<int>(std::floor(base * multiplier)));
+}
+
+void BattleSession::execute(const Action& action) {
+    auto& user = party_[action.actor];
+    if (user.hp <= 0) { log(user.name + " COULD NOT ACT"); return; }
+    int targetIndex = action.target;
+    if (party_[targetIndex].hp <= 0) {
+        targetIndex = firstLiving(action.kind == ActionKind::Move ?
+            (action.actor < 2 ? 1 : 0) : 0);
+        if (targetIndex < 0) return;
+    }
+    auto& target = party_[targetIndex];
+    if (action.kind == ActionKind::Call) {
+        user.accuracyStage = std::min(3, user.accuracyStage + 1);
+        log("WES CALLED " + user.name + " - ACCURACY ROSE");
+        return;
+    }
+    if (action.kind == ActionKind::Potion) {
+        if (potionCount_ == 0) { log("NO POTIONS REMAIN"); return; }
+        --potionCount_;
+        const int restored = std::min(20, target.maxHp - target.hp);
+        target.hp += restored;
+        log("POTION HEALED " + target.name + " BY " + std::to_string(restored));
+        return;
+    }
+    Move struggle{"Struggle", "normal", "physical", 50, 100, 1, 1, 0};
+    Move& move = action.move == -2 ? struggle : user.moves[action.move];
+    if (action.move != -2) {
+        if (move.pp <= 0) { log(move.name + " HAS NO PP"); return; }
+        --move.pp;
+    }
+    randomState_ = randomState_ * 1664525u + 1013904223u;
+    const int roll = static_cast<int>((randomState_ >> 16) % 100u);
+    const int chance = std::min(100, move.accuracy + user.accuracyStage * 10);
+    if (roll >= chance) {
+        log(user.name + " USED " + move.name + " - MISSED");
+        return;
+    }
+    const int dealt = std::min(target.hp, damage(user, target, move));
+    target.hp -= dealt;
+    std::string result = user.name + " USED " + move.name + " ON " + target.name;
+    if (dealt == 0) result += " - NO EFFECT";
+    else result += " - " + std::to_string(dealt) + " DAMAGE";
+    if (target.hp == 0) result += " - " + target.name + " FAINTED";
+    log(std::move(result));
+    if (action.move == -2) user.hp = std::max(0, user.hp - std::max(1, dealt / 4));
+}
+
+void BattleSession::step() {
+    if (screen_ != "resolving") return;
+    if (++actionDelay_ < 24) return;
+    actionDelay_ = 0;
+    if (actionIndex_ < static_cast<int>(order_.size())) execute(order_[actionIndex_++]);
+    if (sideDefeated(1) || sideDefeated(0)) {
+        outcome_ = sideDefeated(1) ? "victory" : "defeat";
+        screen_ = "result";
+        message_ = outcome_ == "victory" ? "WES WON THE BATTLE" : "WES LOST THE BATTLE";
+        cursor_ = 0;
+    } else if (actionIndex_ >= static_cast<int>(order_.size())) finishResolution();
+}
+
+void BattleSession::finishResolution() {
+    ++turn_;
+    actor_ = nextPlayer(-1);
+    if (actor_ < 0) {
+        outcome_ = "defeat";
+        screen_ = "result";
+        message_ = "WES LOST THE BATTLE";
+    } else {
+        planned_ = {};
+        screen_ = "command";
+        message_ = "CHOOSE " + party_[actor_].name + "'S ACTION";
+    }
+    cursor_ = 0;
+}
+
+void BattleSession::log(std::string message) {
+    message_ = std::move(message);
+    history_.push_back(message_);
+}
+
+int BattleSession::firstLiving(int side) const {
+    for (int index = side * 2; index < side * 2 + 2; ++index)
+        if (party_[index].hp > 0) return index;
+    return -1;
+}
+int BattleSession::nextPlayer(int after) const {
+    for (int index = after + 1; index < 2; ++index)
+        if (party_[index].hp > 0) return index;
+    return -1;
+}
+bool BattleSession::sideDefeated(int side) const { return firstLiving(side) < 0; }
+
+void BattleSession::abort() {
+    outcome_ = "aborted";
+    complete_ = true;
+    screen_ = "result";
+    message_ = "BATTLE ENDED";
+}
+
+nlohmann::json BattleSession::options() const {
+    auto option = [](std::string label, bool enabled = true) {
+        return nlohmann::json{{"label", std::move(label)}, {"enabled", enabled}};
+    };
+    nlohmann::json list = nlohmann::json::array();
+    if (screen_ == "command") {
+        list.push_back(option("FIGHT"));
+        list.push_back(option("POKEMON"));
+        list.push_back(option("ITEM"));
+        list.push_back(option("CALL"));
+    } else if (screen_ == "move") {
+        bool available = false;
+        for (const auto& move : party_[actor_].moves) {
+            available |= move.pp > 0;
+            list.push_back(option(move.name + "  " + std::to_string(move.pp) +
+                "/" + std::to_string(move.maxPp), move.pp > 0));
+        }
+        if (!available) list.push_back(option("STRUGGLE"));
+        list.push_back(option("BACK"));
+    } else if (screen_ == "target") {
+        const int first = targetKind_ == ActionKind::Potion ? 0 : 2;
+        for (int index = first; index < first + 2; ++index) {
+            const auto& p = party_[index];
+            if (p.hp > 0) list.push_back(option(p.name + " " + std::to_string(p.hp) +
+                "/" + std::to_string(p.maxHp)));
+        }
+    } else if (screen_ == "item") {
+        list.push_back(option("POTION X" + std::to_string(potionCount_), potionCount_ > 0));
+        list.push_back(option("BACK"));
+    } else if (screen_ == "pokemon") {
+        for (int index = 0; index < 2; ++index) {
+            const auto& p = party_[index];
+            list.push_back(option(p.name + " " + std::to_string(p.hp) +
+                "/" + std::to_string(p.maxHp)));
+        }
+        list.push_back(option("NO RESERVES", false));
+        list.push_back(option("BACK"));
+    } else if (screen_ == "inspect") {
+        list.push_back(option("BACK"));
+    } else if (screen_ == "result") {
+        list.push_back(option("CONTINUE"));
+    }
+    return list;
+}
+
+nlohmann::json BattleSession::state() const {
+    nlohmann::json members = nlohmann::json::array();
+    for (const auto& p : party_) {
+        nlohmann::json moves = nlohmann::json::array();
+        for (const auto& move : p.moves)
+            moves.push_back({{"name", move.name}, {"pp", move.pp}, {"max_pp", move.maxPp},
+                {"type", move.type}, {"power", move.power}, {"priority", move.priority}});
+        members.push_back({{"name", p.name}, {"side", p.side}, {"type", p.type},
+            {"hp", p.hp}, {"max_hp", p.maxHp}, {"accuracy_stage", p.accuracyStage},
+            {"moves", std::move(moves)}});
+    }
+    const std::string title = screen_ == "command" ? party_[actor_].name + " - COMMAND" :
+        screen_ == "move" ? party_[actor_].name + " - MOVE" :
+        screen_ == "target" ? "CHOOSE TARGET" :
+        screen_ == "item" ? "ITEMS" :
+        screen_ == "pokemon" ? "PARTY - NO RESERVES" :
+        screen_ == "inspect" ? party_[inspected_].name + " - " +
+            std::to_string(party_[inspected_].hp) + "/" +
+            std::to_string(party_[inspected_].maxHp) + " HP" :
+        screen_ == "result" ? (outcome_ == "victory" ? "VICTORY" : "BATTLE OVER") :
+        "TURN RESOLVING";
+    return {{"schema", "pokemon-cyberpunk-battle-state-v1"}, {"screen", screen_},
+        {"outcome", outcome_}, {"complete", complete_}, {"turn", turn_},
+        {"actor", actor_}, {"cursor", cursor_}, {"title", title},
+        {"message", message_}, {"options", options()}, {"party", std::move(members)},
+        {"history", history_}, {"potion_count", potionCount_},
+        {"action_index", actionIndex_}, {"action_delay", actionDelay_}};
+}
+
+} // namespace cyberpunk::battle
