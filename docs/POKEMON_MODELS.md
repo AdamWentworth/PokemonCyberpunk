@@ -7,6 +7,11 @@ and 77 animation clips per variant. Espeon has 9,002 vertices and 70 bones;
 Umbreon has 5,472 vertices and 55 bones. The shiny imports use their explicit
 rare material tables and retain separate rare-color atlases.
 
+Espeon's native eye base is flat purple. Its pale pupil is recovered from the
+retained `pm0196_00_00_eye_msk.bntx` source mask and composed during the offline
+Forge cook for both appearances. The editor preview matrix checks the pupil
+against the surrounding purple eye on all three renderer APIs.
+
 The private source is the retained Scarlet 3.0.1 catalog in the Autochess
 research depot. `PokemonSwitchAssetResearch` owns the species/form/appearance
 recipe and decoder. [Import-SV-Pokemon.ps1](../tools/Import-SV-Pokemon.ps1)

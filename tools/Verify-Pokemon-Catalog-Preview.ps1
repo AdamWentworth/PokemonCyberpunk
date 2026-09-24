@@ -176,6 +176,32 @@ try {
                     }
                 } finally { $modelBitmap.Dispose() }
             }
+            if ($case.Name -in @('espeon', 'espeon-shiny')) {
+                $modelBitmap = [Drawing.Bitmap]::new($modelImage)
+                try {
+                    $pupilPixels = 0
+                    $purpleEyePixels = 0
+                    # This crop and animation frame place the near eye here.
+                    for ($y = 171; $y -le 194; $y++) {
+                        for ($x = 407; $x -le 436; $x++) {
+                            $pixel = $modelBitmap.GetPixel($x, $y)
+                            $highest = [Math]::Max($pixel.R, [Math]::Max($pixel.G, $pixel.B))
+                            $lowest = [Math]::Min($pixel.R, [Math]::Min($pixel.G, $pixel.B))
+                            if ($pixel.R -ge 180 -and $pixel.G -ge 180 -and
+                                $pixel.B -ge 180 -and $highest - $lowest -le 12) {
+                                $pupilPixels++
+                            }
+                            if ($pixel.B -ge $pixel.R + 10 -and
+                                $pixel.R -lt 180 -and $pixel.B -ge 80) {
+                                $purpleEyePixels++
+                            }
+                        }
+                    }
+                    if ($pupilPixels -lt 35 -or $purpleEyePixels -lt 80) {
+                        throw "Espeon pupil or purple eye surface is missing: $($case.Name)/$backend (pupil=$pupilPixels, eye=$purpleEyePixels)"
+                    }
+                } finally { $modelBitmap.Dispose() }
+            }
             $images[$backend] = $modelImage
             $results += [pscustomobject]@{
                 case=$case.Name; backend=$backend; path=$relativeObject
