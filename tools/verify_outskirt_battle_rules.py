@@ -17,8 +17,20 @@ FACE_ROOT = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/colosseum_f
 FACES = ("umbreon", "espeon", "zigzagoon", "poochyena")
 
 
+def load_face_references() -> dict[str, bytes]:
+    references = {species: pixels(FACE_ROOT / f"{species}.png", [0, 0, 42, 42])
+                  for species in FACES}
+    for species in FACES[:2]:
+        source = references[species]
+        references[species] = b"".join(
+            source[(row * 42 + col) * 3:(row * 42 + col + 1) * 3]
+            for row in range(42) for col in range(41, -1, -1))
+    return references
+
+
 def content(data: bytes, width: int, height: int,
-            face_references: dict[str, bytes], screen: str = "command") -> dict:
+            face_references: dict[str, bytes], screen: str = "command",
+            target_index: int = -1) -> dict:
     scale = min(1, height / 400, width / 640)
 
     def region(x: float, y: float, w: float, h: float) -> list[tuple[int, int, int]]:
@@ -54,10 +66,33 @@ def content(data: bytes, width: int, height: int,
     dark = sum(max(color) < 85 for color in menu)
     white = sum(min(color) > 170 for color in menu)
     red = sum(r > g * 1.45 and r > b * 1.45 and r > 90 for r, g, b in menu)
-    assert dark > len(menu) * .11 and white > 80, (
-        width, height, screen, dark, white)
-    if screen != "resolving":
+    if screen != "target":
+        assert dark > len(menu) * .11 and white > 80, (
+            width, height, screen, dark, white)
+    if screen not in ("resolving", "target"):
         assert red > 10, (width, height, screen, red)
+    if screen == "target":
+        assert target_index in range(4), target_index
+        assert dark < len(menu) * .07, (
+            width, height, "target menu still visible", dark)
+        old_command_edge = region(283 * scale, height - 105 * scale,
+                                  60 * scale, 76 * scale)
+        assert sum(max(color) < 80 for color in old_command_edge) < len(old_command_edge) * .07, (
+            width, height, "command panel still visible while targeting")
+        for index in range(4):
+            if index // 2 != target_index // 2:
+                continue
+            margin = (38 if index in (0, 2) else 15) * scale
+            top = (45 if index in (0, 2) else 116) * scale
+            bar_x = margin if index < 2 else width - margin - 174 * scale
+            portrait_x = bar_x + 178 * scale if index < 2 else bar_x - 62 * scale
+            arrow_x = portrait_x + 58 * scale + 2 * scale if index < 2 else portrait_x - 18 * scale
+            arrow_y = top - 2 * scale + (62 - 15) * scale / 2 - scale
+            arrow = region(arrow_x, arrow_y, 20 * scale, 17 * scale)
+            arrow_red = sum(r > 200 and g < 65 and b < 60
+                            for r, g, b in arrow)
+            assert (arrow_red > 20) == (index == target_index), (
+                width, height, "target portrait arrow", index, arrow_red)
     if screen == "command":
         right_cell = region(215 * scale, height - 106 * scale,
                             115 * scale, 60 * scale)
@@ -86,8 +121,7 @@ def content(data: bytes, width: int, height: int,
 def main(root: Path) -> None:
     captured = {}
     states = {}
-    face_references = {species: pixels(FACE_ROOT / f"{species}.png", [0, 0, 42, 42])
-                       for species in FACES}
+    face_references = load_face_references()
     report = {"schema": "pokemon-cyberpunk-battle-rules-parity-v1",
               "captures": [], "comparisons": []}
     for aspect, phase, api, host in product(ASPECTS, PHASES, APIS, HOSTS):
@@ -129,7 +163,13 @@ def main(root: Path) -> None:
         viewport = state["exploration"]["viewport"] if host == "editor" else [0, 0, *ASPECTS[aspect]]
         assert viewport[2:] == list(ASPECTS[aspect]), label
         data = pixels(root / f"{label}.png", viewport)
-        metrics = content(data, *ASPECTS[aspect], face_references, SCREENS[phase])
+        target_index = -1
+        if phase == "target":
+            selected = rules["options"][rules["cursor"]]["label"]
+            target_index = next(index for index, member in enumerate(rules["party"])
+                                if selected.startswith(member["name"] + " "))
+        metrics = content(data, *ASPECTS[aspect], face_references,
+                          SCREENS[phase], target_index)
         captured[(aspect, phase, api, host)] = data
         states[(aspect, phase, api, host)] = state
         report["captures"].append({"label": label, "screen": rules["screen"],
