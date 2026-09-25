@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import math
 from itertools import product
 from pathlib import Path
 import sys
@@ -12,9 +13,12 @@ PHASES = {"command": 52, "move": 57, "target": 72,
           "resolving": 100, "next-turn": 181}
 SCREENS = {"command": "command", "move": "move", "target": "target",
            "resolving": "resolving", "next-turn": "command"}
+FACE_ROOT = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/colosseum_faces")
+FACES = ("umbreon", "espeon", "zigzagoon", "poochyena")
 
 
-def content(data: bytes, width: int, height: int, screen: str = "command") -> dict:
+def content(data: bytes, width: int, height: int,
+            face_references: dict[str, bytes], screen: str = "command") -> dict:
     scale = min(1, height / 400, width / 640)
 
     def region(x: float, y: float, w: float, h: float) -> list[tuple[int, int, int]]:
@@ -23,17 +27,28 @@ def content(data: bytes, width: int, height: int, screen: str = "command") -> di
                 for col in range(max(0, int(x)), min(width, int(x + w)))]
 
     portraits = []
+    portrait_errors = []
     for index in range(4):
         margin = (38 if index in (0, 2) else 15) * scale
         top = (45 if index in (0, 2) else 116) * scale
         bar_x = margin if index < 2 else width - margin - 174 * scale
         portrait_x = bar_x + 178 * scale if index < 2 else bar_x - 62 * scale
-        face = region(portrait_x + (58 * scale - 42) / 2,
-                      top - 2 * scale + (62 * scale - 42) / 2, 42, 42)
+        face_x = math.floor(portrait_x + (58 * scale - 42) / 2 + .5)
+        face_y = math.floor(top - 2 * scale + (62 * scale - 42) / 2 + .5)
+        candidates = [region(face_x + dx, face_y + dy, 42, 42)
+                      for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
+        comparisons = [compare(bytes(channel for rgb in candidate for channel in rgb),
+                               face_references[FACES[index]]) for candidate in candidates]
+        best = min(range(len(comparisons)), key=lambda choice: comparisons[choice]["mae_8bit"])
+        face = candidates[best]
         distinct = len({(red // 16, green // 16, blue // 16)
                         for red, green, blue in face})
         assert distinct > 65, (width, height, index, distinct)
         portraits.append(distinct)
+        comparison = comparisons[best]
+        assert comparison["mae_8bit"] <= 1, (
+            width, height, FACES[index], "portrait orientation/source", comparison)
+        portrait_errors.append(comparison["mae_8bit"])
 
     menu = region(38 * scale, height - 155 * scale, 310 * scale, 133 * scale)
     dark = sum(max(color) < 85 for color in menu)
@@ -48,19 +63,31 @@ def content(data: bytes, width: int, height: int, screen: str = "command") -> di
                             115 * scale, 60 * scale)
         assert sum(min(color) > 170 for color in right_cell) > 45, (
             width, height, "Items/Call column missing")
+    if screen == "resolving":
+        message_panel = region(35 * scale, height - 103 * scale,
+                               222 * scale, 81 * scale)
+        assert sum(max(color) < 80 for color in message_panel) > len(message_panel) * .6, (
+            width, height, "soft move-message panel missing")
+        old_command_edge = region(283 * scale, height - 105 * scale,
+                                  60 * scale, 76 * scale)
+        assert sum(max(color) < 80 for color in old_command_edge) < len(old_command_edge) * .07, (
+            width, height, "command panel still visible during move message")
 
     strip = region(width / 2 - 90 * scale, height - 44 * scale,
                    180 * scale, 42 * scale)
     saturated = sum(max(color) - min(color) > 65 for color in strip)
     assert saturated < len(strip) * .025, (
         width, height, "old controller strip", saturated)
-    return {"portrait_detail": portraits, "menu_dark": dark,
+    return {"portrait_detail": portraits, "portrait_mae": portrait_errors,
+            "menu_dark": dark,
             "menu_white": white, "menu_red": red, "strip_saturated": saturated}
 
 
 def main(root: Path) -> None:
     captured = {}
     states = {}
+    face_references = {species: pixels(FACE_ROOT / f"{species}.png", [0, 0, 42, 42])
+                       for species in FACES}
     report = {"schema": "pokemon-cyberpunk-battle-rules-parity-v1",
               "captures": [], "comparisons": []}
     for aspect, phase, api, host in product(ASPECTS, PHASES, APIS, HOSTS):
@@ -102,7 +129,7 @@ def main(root: Path) -> None:
         viewport = state["exploration"]["viewport"] if host == "editor" else [0, 0, *ASPECTS[aspect]]
         assert viewport[2:] == list(ASPECTS[aspect]), label
         data = pixels(root / f"{label}.png", viewport)
-        metrics = content(data, *ASPECTS[aspect], SCREENS[phase])
+        metrics = content(data, *ASPECTS[aspect], face_references, SCREENS[phase])
         captured[(aspect, phase, api, host)] = data
         states[(aspect, phase, api, host)] = state
         report["captures"].append({"label": label, "screen": rules["screen"],

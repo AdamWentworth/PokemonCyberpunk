@@ -6,12 +6,14 @@ from pathlib import Path
 import sys
 
 from verify_outskirt_encounter import APIS, ASPECTS, HOSTS, compare, content, pixels
-from verify_outskirt_battle_rules import content as battle_content
+from verify_outskirt_battle_rules import FACE_ROOT, FACES, content as battle_content
 
 PHASES = {"result": 260, "battle-returned": 273}
 
 
 def main(root: Path) -> None:
+    face_references = {species: pixels(FACE_ROOT / f"{species}.png", [0, 0, 42, 42])
+                       for species in FACES}
     images = {}
     states = {}
     comparisons = []
@@ -33,7 +35,7 @@ def main(root: Path) -> None:
         viewport = state["exploration"]["viewport"] if host == "editor" else [0, 0, *ASPECTS[aspect]]
         data = pixels(root / f"{label}.png", viewport)
         if phase == "result":
-            battle_content(data, *ASPECTS[aspect], screen="result")
+            battle_content(data, *ASPECTS[aspect], face_references, screen="result")
         else:
             content(data, *ASPECTS[aspect], "returned")
         images[(aspect, phase, api, host)] = data

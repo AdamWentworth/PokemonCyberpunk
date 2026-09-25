@@ -27,6 +27,7 @@ $inputs = @{
     PHLOSION_BATTLE_WORLD_MATERIAL_PROFILE = 'config/render/world_materials.json'
     PHLOSION_BATTLE_HUD_PNG = "$depot/BattleHud/previews/fight_common-menu_048.png"
     PHLOSION_BATTLE_PORTRAIT_DIR = "$depot/BattleHud/colosseum_faces"
+    PHLOSION_BATTLE_FONT_PNG = "$depot/BattleHud/gamecube_font/western_ascii.png"
     PHLOSION_BATTLE_VFX_PLUGIN = "$projectRoot/build/Debug/CyberpunkBattleVfx.dll"
     PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
     PHLOSION_EXPLORATION_AUTOMATION = '1'
@@ -44,6 +45,7 @@ $inputs.PHLOSION_BATTLE_POKEMON_PLUGIN = $inputs.PHLOSION_BATTLE_POKEMON_PLUGIN.
 $inputs.PHLOSION_BATTLE_VFX_PLUGIN = $inputs.PHLOSION_BATTLE_VFX_PLUGIN.Replace('\', '/')
 $needed = @(
     "$bin/ExplorationFixtureRuntime.exe", "$bin/PhlosionEditor.exe",
+    "$bin/ExplorationFixtureEditorPlugin.dll",
     "$projectRoot/.phlosion/editor/Debug/ExplorationFixtureEditorPlugin.dll",
     "$projectRoot/phlosion.project.json", "$projectRoot/tests/outskirt_encounter_replay.json",
     "$projectRoot/config/render/world_materials.json"
@@ -61,6 +63,12 @@ if ($BattleRules) { $needed += "$projectRoot/tests/outskirt_battle_rules_replay.
 if ($Gamepad) { $needed += "$projectRoot/tests/outskirt_battle_rules_gamepad_replay.json" }
 foreach ($path in $needed) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing encounter input: $path" }
+}
+$builtEditorPlugin = "$bin/ExplorationFixtureEditorPlugin.dll"
+$stagedEditorPlugin = "$projectRoot/.phlosion/editor/Debug/ExplorationFixtureEditorPlugin.dll"
+if ((Get-FileHash -LiteralPath $builtEditorPlugin).Hash -ne
+    (Get-FileHash -LiteralPath $stagedEditorPlugin).Hash) {
+    throw 'Staged exploration editor plugin is stale; run tools/Launch-Editor.ps1 before verifying'
 }
 $previous = @{}
 $names = @($inputs.Keys) + @('PHLOSION_EXPLORATION_API', 'PHLOSION_EXPLORATION_HANDSHAKE',

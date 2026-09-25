@@ -45,18 +45,29 @@ $wes = Join-Path $depotRoot 'Wes/jacket/output/wes_field_controller_loops.glb'
 $hud = Join-Path $depotRoot 'BattleHud/previews/fight_common-menu_048.png'
 $portraits = Join-Path $depotRoot 'BattleHud/colosseum_faces'
 $portraitManifest = Join-Path $portraits 'manifest.json'
+$font = Join-Path $depotRoot 'BattleHud/gamecube_font/western_ascii.png'
+$fontManifest = Join-Path $depotRoot 'BattleHud/gamecube_font/manifest.json'
 $castRoot = 'D:/ProjectData/Games/PokemonCyberpunk/BattlePreview'
 $gcCastRoot = Join-Path $depotRoot 'BattleCast'
 $castScene = Join-Path $projectRoot 'config/scenes/outskirt_battle_preview.json'
 $encounterScene = Join-Path $projectRoot 'config/scenes/outskirt_overworld_preview.json'
 
-foreach ($path in @($project, $field, $outdoor, $wes, $hud, $castScene, $encounterScene, $rulesConfig)) {
+foreach ($path in @($project, $field, $outdoor, $wes, $hud, $font, $fontManifest,
+        $castScene, $encounterScene, $rulesConfig)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing project input: $path" }
 }
 if (-not (Test-Path -LiteralPath $portraitManifest -PathType Leaf)) {
     throw "Missing Colosseum battle portrait manifest: $portraitManifest"
 }
 $faceManifest = Get-Content -LiteralPath $portraitManifest -Raw | ConvertFrom-Json
+$fontRecord = Get-Content -LiteralPath $fontManifest -Raw | ConvertFrom-Json
+if ($fontRecord.original_ipl_font -ne $false -or
+    (Get-FileHash -Algorithm SHA256 -LiteralPath $font).Hash.ToLowerInvariant() -ne
+        [string]$fontRecord.atlas_sha256 -or
+    (Get-FileHash -Algorithm SHA256 -LiteralPath $fontRecord.source).Hash.ToLowerInvariant() -ne
+        [string]$fontRecord.source_sha256) {
+    throw "GameCube battle font provenance differs: $fontManifest"
+}
 if ($faceManifest.archive_sha256 -ne
     'cdbee0b3dc2348e62b10a3482547ac1234d85b4b8800c749baf351f1471b9e50') {
     throw "Unexpected Colosseum portrait archive: $portraitManifest"
@@ -69,6 +80,7 @@ foreach ($species in @('umbreon', 'espeon', 'zigzagoon', 'poochyena')) {
     $record = @($faceManifest.portraits | Where-Object { $_.species -eq $species })
     if ($record.Count -ne 1 -or $record[0].member -ne $faceMembers[$species] -or
         $record[0].regular_frame -ne 1 -or
+        $record[0].frame_orientation -ne 'vertical_flip_within_each_frame' -or
         (Get-FileHash -Algorithm SHA256 -LiteralPath $face).Hash.ToLowerInvariant() -ne
             [string]$record[0].regular_png_sha256) {
         throw "Colosseum battle portrait provenance differs: $face"
@@ -179,7 +191,7 @@ $names = @('PHLOSION_OUTSKIRT_BATTLE_GLB', 'PHLOSION_OUTSKIRT_ENVIRONMENT_GLB',
     'PHLOSION_OUTSKIRT_ENCOUNTER_JSON', 'PHLOSION_OUTSKIRT_WES_GLB',
     'PHLOSION_BATTLE_CAST_ROOT', 'PHLOSION_BATTLE_SCENE_JSON',
     'PHLOSION_BATTLE_POKEMON_ROOT', 'PHLOSION_BATTLE_POKEMON_PLUGIN',
-    'PHLOSION_BATTLE_HUD_PNG', 'PHLOSION_BATTLE_PORTRAIT_DIR', 'PHLOSION_BATTLE_VFX_PLUGIN',
+    'PHLOSION_BATTLE_HUD_PNG', 'PHLOSION_BATTLE_PORTRAIT_DIR', 'PHLOSION_BATTLE_FONT_PNG', 'PHLOSION_BATTLE_VFX_PLUGIN',
     'PHLOSION_BATTLE_RULES_PLUGIN', 'PHLOSION_BATTLE_RULES_JSON',
     'PHLOSION_EXPLORATION_CASE', 'PHLOSION_EXPLORATION_API',
     'PHLOSION_EXPLORATION_AUTOMATION', 'PHLOSION_EXPLORATION_HANDSHAKE',
@@ -198,6 +210,7 @@ try {
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_POKEMON_ROOT', $projectRoot.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_POKEMON_PLUGIN', (Join-Path $pluginDirectory 'PokemonModelPreviewPlugin.dll').Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_HUD_PNG', $hud.Replace('\', '/'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_FONT_PNG', $font.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_VFX_PLUGIN', $gamePlugin.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_RULES_PLUGIN', $rulesPlugin.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_RULES_JSON', $rulesConfig.Replace('\', '/'), 'Process')
