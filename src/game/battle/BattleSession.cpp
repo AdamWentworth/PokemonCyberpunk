@@ -34,9 +34,13 @@ void BattleSession::reset() {
                 "Battle portrait must be a file name");
         p.side = source.at("side").get<std::string>();
         p.type = source.at("type").get<std::string>();
+        p.gender = source.at("gender").get<std::string>();
         require(!p.name.empty() && p.side == (index < 2 ? "player" : "opponent"),
                 "Battle party order or name is invalid");
+        require(p.gender == "male" || p.gender == "female", "Invalid battle Pokemon gender");
         p.level = stat(source, "level");
+        p.expPercent = source.value("exp_percent", 0);
+        require(p.expPercent >= 0 && p.expPercent <= 100, "Invalid EXP progress");
         p.maxHp = stat(source, "max_hp");
         p.hp = p.maxHp;
         p.attack = stat(source, "attack");
@@ -379,8 +383,9 @@ nlohmann::json BattleSession::state() const {
             moves.push_back({{"name", move.name}, {"pp", move.pp}, {"max_pp", move.maxPp},
                 {"type", move.type}, {"power", move.power}, {"priority", move.priority}});
         members.push_back({{"name", p.name}, {"portrait", p.portrait},
-            {"side", p.side}, {"type", p.type}, {"level", p.level},
-            {"hp", p.hp}, {"max_hp", p.maxHp}, {"accuracy_stage", p.accuracyStage},
+            {"side", p.side}, {"type", p.type}, {"gender", p.gender}, {"level", p.level},
+            {"hp", p.hp}, {"max_hp", p.maxHp}, {"exp_percent", p.expPercent},
+            {"accuracy_stage", p.accuracyStage},
             {"moves", std::move(moves)}});
     }
     const std::string title = screen_ == "command" ? party_[actor_].name + " - COMMAND" :

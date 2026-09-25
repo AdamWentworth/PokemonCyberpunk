@@ -26,6 +26,7 @@ $inputs = @{
     PHLOSION_BATTLE_POKEMON_PLUGIN = "$projectRoot/.phlosion/editor/Debug/PokemonModelPreviewPlugin.dll"
     PHLOSION_BATTLE_WORLD_MATERIAL_PROFILE = 'config/render/world_materials.json'
     PHLOSION_BATTLE_HUD_PNG = "$depot/BattleHud/previews/fight_common-menu_048.png"
+    PHLOSION_BATTLE_PORTRAIT_FRAME_PNG = "$depot/BattleHud/previews/fight_common-menu001.png"
     PHLOSION_BATTLE_PORTRAIT_DIR = "$depot/BattleHud/colosseum_faces"
     PHLOSION_BATTLE_FONT_PNG = "$depot/BattleHud/gamecube_font/western_ascii.png"
     PHLOSION_BATTLE_VFX_PLUGIN = "$projectRoot/build/Debug/CyberpunkBattleVfx.dll"

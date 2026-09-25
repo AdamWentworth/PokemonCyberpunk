@@ -2,8 +2,8 @@
   "schema": "pokemon-cyberpunk-battle-rules-v1",
   "potion_count": 2,
   "pokemon": [
-    {"name": "Umbreon", "portrait": "umbreon.png", "side": "player", "type": "dark", "level": 26,
-      "max_hp": 92, "attack": 55, "defense": 65, "special_attack": 43,
+    {"name": "Umbreon", "portrait": "umbreon.png", "side": "player", "type": "dark", "gender": "male", "level": 26,
+      "max_hp": 92, "exp_percent": 70, "attack": 55, "defense": 65, "special_attack": 43,
       "special_defense": 67, "speed": 50,
       "moves": [
         {"name": "Bite", "type": "dark", "category": "physical", "power": 60, "accuracy": 100, "pp": 25, "priority": 0},
@@ -11,8 +11,8 @@
         {"name": "Snarl", "type": "dark", "category": "special", "power": 55, "accuracy": 95, "pp": 15, "priority": 0},
         {"name": "Tackle", "type": "normal", "category": "physical", "power": 40, "accuracy": 100, "pp": 35, "priority": 0}
       ]},
-    {"name": "Espeon", "portrait": "espeon.png", "side": "player", "type": "psychic", "level": 26,
-      "max_hp": 78, "attack": 43, "defense": 45, "special_attack": 70,
+    {"name": "Espeon", "portrait": "espeon.png", "side": "player", "type": "psychic", "gender": "male", "level": 26,
+      "max_hp": 78, "exp_percent": 40, "attack": 43, "defense": 45, "special_attack": 70,
       "special_defense": 62, "speed": 67,
       "moves": [
         {"name": "Confusion", "type": "psychic", "category": "special", "power": 50, "accuracy": 100, "pp": 25, "priority": 0},
@@ -20,14 +20,14 @@
         {"name": "Psybeam", "type": "psychic", "category": "special", "power": 65, "accuracy": 100, "pp": 20, "priority": 0},
         {"name": "Quick Attack", "type": "normal", "category": "physical", "power": 40, "accuracy": 100, "pp": 30, "priority": 1}
       ]},
-    {"name": "Zigzagoon", "portrait": "zigzagoon.png", "side": "opponent", "type": "normal", "level": 17,
+    {"name": "Zigzagoon", "portrait": "zigzagoon.png", "side": "opponent", "type": "normal", "gender": "male", "level": 17,
       "max_hp": 52, "attack": 37, "defense": 33, "special_attack": 25,
       "special_defense": 31, "speed": 45,
       "moves": [
         {"name": "Headbutt", "type": "normal", "category": "physical", "power": 70, "accuracy": 100, "pp": 15, "priority": 0},
         {"name": "Tackle", "type": "normal", "category": "physical", "power": 40, "accuracy": 100, "pp": 35, "priority": 0}
       ]},
-    {"name": "Poochyena", "portrait": "poochyena.png", "side": "opponent", "type": "dark", "level": 17,
+    {"name": "Poochyena", "portrait": "poochyena.png", "side": "opponent", "type": "dark", "gender": "female", "level": 17,
       "max_hp": 55, "attack": 40, "defense": 34, "special_attack": 25,
       "special_defense": 30, "speed": 42,
       "moves": [

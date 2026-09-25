@@ -40,29 +40,48 @@ def content(data: bytes, width: int, height: int,
 
     portraits = []
     portrait_errors = []
+    frame_metal = []
+    exp_fill = []
     for index in range(4):
         margin = (38 if index in (0, 2) else 15) * scale
-        top = (45 if index in (0, 2) else 116) * scale
-        bar_x = margin if index < 2 else width - margin - 174 * scale
-        portrait_x = bar_x + 178 * scale if index < 2 else bar_x - 62 * scale
-        face_x = math.floor(portrait_x + (58 * scale - 42) / 2 + .5)
-        face_y = math.floor(top - 2 * scale + (62 * scale - 42) / 2 + .5)
-        candidates = [region(face_x + dx, face_y + dy, 42, 42)
+        top = (53 if index in (0, 2) else 115) * scale
+        bar_x = margin if index < 2 else width - margin - 150 * scale
+        portrait_x = bar_x + 154 * scale if index < 2 else bar_x - 57 * scale
+        face_x = math.floor(portrait_x + (54 * scale - 42) / 2 + .5)
+        face_y = math.floor(top - 2 * scale + (56 * scale - 42) / 2 + .5)
+        candidates = [region(face_x + 5 + dx, face_y + 5 + dy, 32, 32)
                       for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
+        source = face_references[FACES[index]]
+        expected = b"".join(source[(row * 42 + 5) * 3:(row * 42 + 37) * 3]
+                            for row in range(5, 37))
         comparisons = [compare(bytes(channel for rgb in candidate for channel in rgb),
-                               face_references[FACES[index]]) for candidate in candidates]
+                               expected) for candidate in candidates]
         best = min(range(len(comparisons)), key=lambda choice: comparisons[choice]["mae_8bit"])
         face = candidates[best]
         distinct = len({(red // 16, green // 16, blue // 16)
                         for red, green, blue in face})
-        assert distinct > 65, (width, height, index, distinct)
+        assert distinct > 45, (width, height, index, distinct)
         portraits.append(distinct)
         comparison = comparisons[best]
         assert comparison["mae_8bit"] <= 1, (
             width, height, FACES[index], "portrait orientation/source", comparison)
         portrait_errors.append(comparison["mae_8bit"])
+        border = region(portrait_x + 6 * scale, top - scale,
+                        42 * scale, 5 * scale)
+        metal = sum(80 < min(color) < 205 and max(color) - min(color) < 40
+                    for color in border)
+        assert metal > len(border) * .3, (width, height, index, "portrait frame", metal)
+        frame_metal.append(metal)
+        if index < 2:
+            exp = region(bar_x + 29 * scale, top + 52 * scale,
+                         116 * scale, 7 * scale)
+            blue = sum(b > r * 1.4 and b > g * 1.15 and b > 100
+                       for r, g, b in exp)
+            assert blue > 40, (width, height, index, "EXP bar missing", blue)
+            exp_fill.append(blue)
+    assert exp_fill[0] > exp_fill[1] * 1.3, (width, height, "EXP progress", exp_fill)
 
-    menu = region(38 * scale, height - 155 * scale, 310 * scale, 133 * scale)
+    menu = region(38 * scale, height - 155 * scale, 280 * scale, 116 * scale)
     dark = sum(max(color) < 85 for color in menu)
     white = sum(min(color) > 170 for color in menu)
     red = sum(r > g * 1.45 and r > b * 1.45 and r > 90 for r, g, b in menu)
@@ -83,19 +102,19 @@ def content(data: bytes, width: int, height: int,
             if index // 2 != target_index // 2:
                 continue
             margin = (38 if index in (0, 2) else 15) * scale
-            top = (45 if index in (0, 2) else 116) * scale
-            bar_x = margin if index < 2 else width - margin - 174 * scale
-            portrait_x = bar_x + 178 * scale if index < 2 else bar_x - 62 * scale
-            arrow_x = portrait_x + 58 * scale + 2 * scale if index < 2 else portrait_x - 18 * scale
-            arrow_y = top - 2 * scale + (62 - 15) * scale / 2 - scale
+            top = (53 if index in (0, 2) else 115) * scale
+            bar_x = margin if index < 2 else width - margin - 150 * scale
+            portrait_x = bar_x + 154 * scale if index < 2 else bar_x - 57 * scale
+            arrow_x = portrait_x + 54 * scale + 2 * scale if index < 2 else portrait_x - 18 * scale
+            arrow_y = top - 2 * scale + (56 - 15) * scale / 2 - scale
             arrow = region(arrow_x, arrow_y, 20 * scale, 17 * scale)
             arrow_red = sum(r > 200 and g < 65 and b < 60
                             for r, g, b in arrow)
             assert (arrow_red > 20) == (index == target_index), (
                 width, height, "target portrait arrow", index, arrow_red)
     if screen == "command":
-        right_cell = region(215 * scale, height - 106 * scale,
-                            115 * scale, 60 * scale)
+        right_cell = region(190 * scale, height - 108 * scale,
+                            105 * scale, 60 * scale)
         assert sum(min(color) > 170 for color in right_cell) > 45, (
             width, height, "Items/Call column missing")
     if screen == "resolving":
@@ -114,6 +133,7 @@ def content(data: bytes, width: int, height: int,
     assert saturated < len(strip) * .025, (
         width, height, "old controller strip", saturated)
     return {"portrait_detail": portraits, "portrait_mae": portrait_errors,
+            "portrait_frame_metal": frame_metal, "exp_blue_pixels": exp_fill,
             "menu_dark": dark,
             "menu_white": white, "menu_red": red, "strip_saturated": saturated}
 
@@ -147,6 +167,9 @@ def main(root: Path) -> None:
             "Umbreon", "Espeon", "Zigzagoon", "Poochyena"], label
         assert [member["portrait"] for member in rules["party"]] == [
             "umbreon.png", "espeon.png", "zigzagoon.png", "poochyena.png"], label
+        assert [member["gender"] for member in rules["party"]] == [
+            "male", "male", "male", "female"], label
+        assert [member["exp_percent"] for member in rules["party"][:2]] == [70, 40], label
         assert [member["level"] for member in rules["party"]] == [26, 26, 17, 17], label
         if phase == "command":
             assert rules["turn"] == 1 and rules["party"][2]["hp"] == 52, label

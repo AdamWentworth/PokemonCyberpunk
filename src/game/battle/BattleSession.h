@@ -15,8 +15,8 @@ struct Move {
 };
 
 struct Pokemon {
-    std::string name, portrait, side, type;
-    int level = 1, hp = 1, maxHp = 1, attack = 1, defense = 1;
+    std::string name, portrait, side, type, gender;
+    int level = 1, hp = 1, maxHp = 1, expPercent = 0, attack = 1, defense = 1;
     int specialAttack = 1, specialDefense = 1, speed = 1, accuracyStage = 0;
     std::vector<Move> moves;
 };

@@ -36,8 +36,12 @@ void commandLayout() {
           opening["party"][1]["portrait"] == "espeon.png" &&
           opening["party"][2]["portrait"] == "zigzagoon.png" &&
           opening["party"][3]["portrait"] == "poochyena.png" &&
-          opening["party"][0]["level"] == 26,
-          "HUD needs the original portrait identities and levels");
+          opening["party"][0]["level"] == 26 &&
+          opening["party"][0]["gender"] == "male" &&
+          opening["party"][3]["gender"] == "female" &&
+          opening["party"][0]["exp_percent"] == 70 &&
+          opening["party"][1]["exp_percent"] == 40,
+          "HUD needs portrait identities, gender markers, levels, and EXP progress");
     battle.navigate(2);
     check(state(battle)["cursor"] == 2, "Right should select Items");
     battle.navigate(1);
