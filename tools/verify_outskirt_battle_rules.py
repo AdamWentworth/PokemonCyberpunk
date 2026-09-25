@@ -6,6 +6,7 @@ import math
 from itertools import product
 from pathlib import Path
 import sys
+from PIL import Image
 
 from verify_outskirt_encounter import APIS, ASPECTS, BATTLE_IMPORTS, DISPLAY, HOSTS, compare, pixels
 
@@ -31,7 +32,7 @@ def load_face_references() -> dict[str, bytes]:
 def content(data: bytes, width: int, height: int,
             face_references: dict[str, bytes], screen: str = "command",
             target_index: int = -1) -> dict:
-    scale = min(1, height / 400, width / 640)
+    scale = min(height / 338, width / 600)
 
     def region(x: float, y: float, w: float, h: float) -> list[tuple[int, int, int]]:
         return [tuple(data[(row * width + col) * 3:(row * width + col) * 3 + 3])
@@ -44,16 +45,21 @@ def content(data: bytes, width: int, height: int,
     exp_fill = []
     for index in range(4):
         margin = (38 if index in (0, 2) else 15) * scale
-        top = (53 if index in (0, 2) else 115) * scale
+        top = (53 if index in (0, 2) else 121) * scale
         bar_x = margin if index < 2 else width - margin - 150 * scale
-        portrait_x = bar_x + 154 * scale if index < 2 else bar_x - 57 * scale
-        face_x = math.floor(portrait_x + (54 * scale - 42) / 2 + .5)
-        face_y = math.floor(top - 2 * scale + (56 * scale - 42) / 2 + .5)
-        candidates = [region(face_x + 5 + dx, face_y + 5 + dy, 32, 32)
+        portrait_x = bar_x + 150 * scale if index < 2 else bar_x - 56 * scale
+        face_size = round(42 * scale)
+        face_x = math.floor(portrait_x + 7 * scale + .5)
+        face_y = math.floor(top - 4 * scale + 7 * scale + .5)
+        inset = round(8 * scale)
+        interior = face_size - 2 * inset
+        candidates = [region(face_x + inset + dx, face_y + inset + dy,
+                             interior, interior)
                       for dx in (-1, 0, 1) for dy in (-1, 0, 1)]
         source = face_references[FACES[index]]
-        expected = b"".join(source[(row * 42 + 5) * 3:(row * 42 + 37) * 3]
-                            for row in range(5, 37))
+        expected = Image.frombytes("RGB", (42, 42), source).resize(
+            (face_size, face_size), Image.Resampling.BILINEAR).crop(
+                (inset, inset, face_size - inset, face_size - inset)).tobytes()
         comparisons = [compare(bytes(channel for rgb in candidate for channel in rgb),
                                expected) for candidate in candidates]
         best = min(range(len(comparisons)), key=lambda choice: comparisons[choice]["mae_8bit"])
@@ -63,19 +69,33 @@ def content(data: bytes, width: int, height: int,
         assert distinct > 45, (width, height, index, distinct)
         portraits.append(distinct)
         comparison = comparisons[best]
-        assert comparison["mae_8bit"] <= 1, (
+        # D3D12's bilinear sampling differs slightly on the enlarged 42px face.
+        assert comparison["mae_8bit"] <= 5, (
             width, height, FACES[index], "portrait orientation/source", comparison)
         portrait_errors.append(comparison["mae_8bit"])
-        border = region(portrait_x + 6 * scale, top - scale,
+        border = region(portrait_x + 6 * scale, top - 3 * scale,
                         42 * scale, 5 * scale)
         metal = sum(80 < min(color) < 205 and max(color) - min(color) < 40
                     for color in border)
         assert metal > len(border) * .3, (width, height, index, "portrait frame", metal)
         frame_metal.append(metal)
+        hp_recess = region(bar_x + 22 * scale, top + 31 * scale,
+                           4 * scale, 2 * scale)
+        assert sum(max(color) < 35 for color in hp_recess) > len(hp_recess) * .75, (
+            width, height, index, "HP backing missing")
+        hp_fill = region(bar_x + 30 * scale, top + 25 * scale,
+                         110 * scale, 5 * scale)
+        assert sum(g > r * 1.5 and g > b * 1.2 and g > 110
+                   for r, g, b in hp_fill) > 35, (
+            width, height, index, "HP fill missing")
         if index < 2:
-            exp = region(bar_x + 29 * scale, top + 52 * scale,
-                         116 * scale, 7 * scale)
-            blue = sum(b > r * 1.4 and b > g * 1.15 and b > 100
+            hp_count = region(bar_x + 36 * scale, top + 33 * scale,
+                              108 * scale, 15 * scale)
+            assert sum(min(color) > 175 for color in hp_count) > 40, (
+                width, height, index, "HP count missing or clipped")
+            exp = region(bar_x + 27 * scale, top + 50 * scale,
+                         119 * scale, 7 * scale)
+            blue = sum(b > 210 and r < 100 and g < 140
                        for r, g, b in exp)
             assert blue > 40, (width, height, index, "EXP bar missing", blue)
             exp_fill.append(blue)
@@ -102,11 +122,11 @@ def content(data: bytes, width: int, height: int,
             if index // 2 != target_index // 2:
                 continue
             margin = (38 if index in (0, 2) else 15) * scale
-            top = (53 if index in (0, 2) else 115) * scale
+            top = (53 if index in (0, 2) else 121) * scale
             bar_x = margin if index < 2 else width - margin - 150 * scale
-            portrait_x = bar_x + 154 * scale if index < 2 else bar_x - 57 * scale
-            arrow_x = portrait_x + 54 * scale + 2 * scale if index < 2 else portrait_x - 18 * scale
-            arrow_y = top - 2 * scale + (56 - 15) * scale / 2 - scale
+            portrait_x = bar_x + 150 * scale if index < 2 else bar_x - 56 * scale
+            arrow_x = portrait_x + 56 * scale + 2 * scale if index < 2 else portrait_x - 18 * scale
+            arrow_y = top - 4 * scale + (56 - 15) * scale / 2 - scale
             arrow = region(arrow_x, arrow_y, 20 * scale, 17 * scale)
             arrow_red = sum(r > 200 and g < 65 and b < 60
                             for r, g, b in arrow)
