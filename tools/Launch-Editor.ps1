@@ -43,17 +43,18 @@ $field = Join-Path $depotRoot 'OutskirtStand/output/outskirt_battle_engine.glb'
 $outdoor = Join-Path $depotRoot 'OutskirtStand/output/outskirt_outdoor_engine.glb'
 $wes = Join-Path $depotRoot 'Wes/jacket/output/wes_field_controller_loops.glb'
 $hud = Join-Path $depotRoot 'BattleHud/previews/fight_common-menu_048.png'
-$portraitFrame = Join-Path $depotRoot 'BattleHud/previews/fight_common-menu001.png'
+$portraitFrame = Join-Path $depotRoot 'BattleHud/vanilla/menu001_upright.png'
+$statusDetails = Join-Path $depotRoot 'BattleHud/vanilla/menu003_upright.png'
 $portraits = Join-Path $depotRoot 'BattleHud/colosseum_faces'
 $portraitManifest = Join-Path $portraits 'manifest.json'
-$font = Join-Path $depotRoot 'BattleHud/gamecube_font/western_ascii.png'
-$fontManifest = Join-Path $depotRoot 'BattleHud/gamecube_font/manifest.json'
+$font = Join-Path $depotRoot 'BattleHud/status_reference_font/status_reference_ascii.png'
+$fontManifest = Join-Path $depotRoot 'BattleHud/status_reference_font/manifest.json'
 $castRoot = 'D:/ProjectData/Games/PokemonCyberpunk/BattlePreview'
 $gcCastRoot = Join-Path $depotRoot 'BattleCast'
 $castScene = Join-Path $projectRoot 'config/scenes/outskirt_battle_preview.json'
 $encounterScene = Join-Path $projectRoot 'config/scenes/outskirt_overworld_preview.json'
 
-foreach ($path in @($project, $field, $outdoor, $wes, $hud, $portraitFrame, $font, $fontManifest,
+foreach ($path in @($project, $field, $outdoor, $wes, $hud, $portraitFrame, $statusDetails, $font, $fontManifest,
         $castScene, $encounterScene, $rulesConfig)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing project input: $path" }
 }
@@ -66,8 +67,21 @@ if ($fontRecord.original_ipl_font -ne $false -or
     (Get-FileHash -Algorithm SHA256 -LiteralPath $font).Hash.ToLowerInvariant() -ne
         [string]$fontRecord.atlas_sha256 -or
     (Get-FileHash -Algorithm SHA256 -LiteralPath $fontRecord.source).Hash.ToLowerInvariant() -ne
-        [string]$fontRecord.source_sha256) {
+        [string]$fontRecord.source_sha256 -or
+    @($fontRecord.sources).Count -lt 4 -or
+    [string]$fontRecord.gender_glyphs.male -ne '{' -or
+    [string]$fontRecord.gender_glyphs.female -ne '}' -or
+    @('POOCHYENA17/8'.ToCharArray() | Where-Object {
+        -not ([string]$fontRecord.reference_glyphs).Contains([string]$_)
+    }).Count -gt 0) {
     throw "GameCube battle font provenance differs: $fontManifest"
+}
+foreach ($sourceRecord in $fontRecord.sources) {
+    if (-not (Test-Path -LiteralPath $sourceRecord.path -PathType Leaf) -or
+        (Get-FileHash -Algorithm SHA256 -LiteralPath $sourceRecord.path).Hash.ToLowerInvariant() -ne
+            [string]$sourceRecord.sha256) {
+        throw "GameCube battle font source differs: $($sourceRecord.path)"
+    }
 }
 if ($faceManifest.archive_sha256 -ne
     'cdbee0b3dc2348e62b10a3482547ac1234d85b4b8800c749baf351f1471b9e50') {
@@ -192,7 +206,7 @@ $names = @('PHLOSION_OUTSKIRT_BATTLE_GLB', 'PHLOSION_OUTSKIRT_ENVIRONMENT_GLB',
     'PHLOSION_OUTSKIRT_ENCOUNTER_JSON', 'PHLOSION_OUTSKIRT_WES_GLB',
     'PHLOSION_BATTLE_CAST_ROOT', 'PHLOSION_BATTLE_SCENE_JSON',
     'PHLOSION_BATTLE_POKEMON_ROOT', 'PHLOSION_BATTLE_POKEMON_PLUGIN',
-    'PHLOSION_BATTLE_HUD_PNG', 'PHLOSION_BATTLE_PORTRAIT_DIR', 'PHLOSION_BATTLE_PORTRAIT_FRAME_PNG', 'PHLOSION_BATTLE_FONT_PNG', 'PHLOSION_BATTLE_VFX_PLUGIN',
+    'PHLOSION_BATTLE_HUD_PNG', 'PHLOSION_BATTLE_PORTRAIT_DIR', 'PHLOSION_BATTLE_PORTRAIT_FRAME_PNG', 'PHLOSION_BATTLE_STATUS_DETAILS_PNG', 'PHLOSION_BATTLE_FONT_PNG', 'PHLOSION_BATTLE_VFX_PLUGIN',
     'PHLOSION_BATTLE_RULES_PLUGIN', 'PHLOSION_BATTLE_RULES_JSON',
     'PHLOSION_EXPLORATION_CASE', 'PHLOSION_EXPLORATION_API',
     'PHLOSION_EXPLORATION_AUTOMATION', 'PHLOSION_EXPLORATION_HANDSHAKE',
@@ -212,6 +226,7 @@ try {
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_POKEMON_PLUGIN', (Join-Path $pluginDirectory 'PokemonModelPreviewPlugin.dll').Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_HUD_PNG', $hud.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_PORTRAIT_FRAME_PNG', $portraitFrame.Replace('\', '/'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_STATUS_DETAILS_PNG', $statusDetails.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_FONT_PNG', $font.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_VFX_PLUGIN', $gamePlugin.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_RULES_PLUGIN', $rulesPlugin.Replace('\', '/'), 'Process')

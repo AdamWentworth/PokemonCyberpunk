@@ -16,6 +16,21 @@ SCREENS = {"command": "command", "move": "move", "target": "target",
            "resolving": "resolving", "next-turn": "command"}
 FACE_ROOT = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/colosseum_faces")
 FACES = ("umbreon", "espeon", "zigzagoon", "poochyena")
+FONT_ROOT = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/status_reference_font")
+STATUS_NAMES = ("UMBREON", "ESPEON", "ZIGZAGOON", "POOCHYENA")
+
+
+def load_status_font() -> list[int]:
+    manifest = json.loads((FONT_ROOT / "manifest.json").read_text())
+    needed = set("".join(STATUS_NAMES) + "0123456789/")
+    assert needed <= set(manifest["reference_glyphs"]), "status text uses substitute glyphs"
+    assert manifest["gender_glyphs"] == {"male": "{", "female": "}"}
+    atlas = Image.open(FONT_ROOT / "status_reference_ascii.png").convert("RGBA")
+    for char in needed | {"{", "}"}:
+        index = ord(char) - 32
+        x, y = index % 21 * 24, index // 21 * 24
+        assert atlas.crop((x, y, x + 24, y + 24)).getchannel("A").getbbox(), char
+    return manifest["advances_ascii"]
 
 
 def load_face_references() -> dict[str, bytes]:
@@ -30,9 +45,12 @@ def load_face_references() -> dict[str, bytes]:
 
 
 def content(data: bytes, width: int, height: int,
-            face_references: dict[str, bytes], screen: str = "command",
-            target_index: int = -1) -> dict:
+            face_references: dict[str, bytes], font_advances: list[int],
+            screen: str = "command",
+            target_index: int = -1,
+            hp_values: list[tuple[int, int]] | None = None) -> dict:
     scale = min(1, height / 400, width / 640)
+    status_scale = min(1, height / 480, width / 640)
 
     def region(x: float, y: float, w: float, h: float) -> list[tuple[int, int, int]]:
         return [tuple(data[(row * width + col) * 3:(row * width + col) * 3 + 3])
@@ -43,15 +61,32 @@ def content(data: bytes, width: int, height: int,
     portrait_errors = []
     frame_metal = []
     exp_fill = []
+    gender_ink = []
     for index in range(4):
-        margin = (38 if index in (0, 2) else 15) * scale
-        top = (53 if index in (0, 2) else 121) * scale
-        bar_x = margin if index < 2 else width - margin - 150 * scale
-        portrait_x = bar_x + 150 * scale if index < 2 else bar_x - 56 * scale
-        face_size = round(42 * scale)
-        face_x = math.floor(portrait_x + 7 * scale + .5)
-        face_y = math.floor(top - 4 * scale + 7 * scale + .5)
-        inset = round(8 * scale)
+        x = (37, 13, 378, 402)[index]
+        origin_x = x * status_scale if index < 2 else width - (640 - x) * status_scale
+        origin_y = (48 if index in (0, 2) else 114) * status_scale
+        name_x = origin_x + (12 if index < 2 else 69) * status_scale
+        name_width = sum(font_advances[ord(c) - 32] + 1
+                         for c in STATUS_NAMES[index]) * status_scale
+        symbol = region(name_x + name_width - 2 * status_scale,
+                        origin_y + 10 * status_scale,
+                        15 * status_scale, 15 * status_scale)
+        if index == 3:
+            colored_symbol = sum(r > g * 1.5 and r > b * 1.3 and r > 95
+                                 for r, g, b in symbol)
+        else:
+            colored_symbol = sum(b > r * 1.3 and b > g * 1.12 and b > 95
+                                 for r, g, b in symbol)
+        assert colored_symbol >= max(8, round(12 * status_scale)), (
+            width, height, index, "gender message glyph missing", colored_symbol)
+        gender_ink.append(colored_symbol)
+        portrait_x = origin_x + (165 if index < 2 else 2) * status_scale
+        portrait_y = origin_y + 2 * status_scale
+        face_size = round(42 * status_scale)
+        face_x = math.floor(origin_x + (173 if index < 2 else 10) * status_scale + .5)
+        face_y = math.floor(origin_y + 10 * status_scale + .5)
+        inset = round(8 * status_scale)
         interior = face_size - 2 * inset
         candidates = [region(face_x + inset + dx, face_y + inset + dy,
                              interior, interior)
@@ -73,31 +108,46 @@ def content(data: bytes, width: int, height: int,
         assert comparison["mae_8bit"] <= 5, (
             width, height, FACES[index], "portrait orientation/source", comparison)
         portrait_errors.append(comparison["mae_8bit"])
-        border = region(portrait_x + 6 * scale, top - 3 * scale,
-                        42 * scale, 5 * scale)
+        border = region(portrait_x + 6 * status_scale, portrait_y + status_scale,
+                        42 * status_scale, 5 * status_scale)
         metal = sum(80 < min(color) < 205 and max(color) - min(color) < 40
                     for color in border)
         assert metal > len(border) * .3, (width, height, index, "portrait frame", metal)
         frame_metal.append(metal)
-        hp_recess = region(bar_x + 22 * scale, top + 31 * scale,
-                           4 * scale, 2 * scale)
-        assert sum(max(color) < 35 for color in hp_recess) > len(hp_recess) * .75, (
-            width, height, index, "HP backing missing")
-        hp_fill = region(bar_x + 30 * scale, top + 25 * scale,
-                         110 * scale, 5 * scale)
-        assert sum(g > r * 1.5 and g > b * 1.2 and g > 110
-                   for r, g, b in hp_fill) > 35, (
-            width, height, index, "HP fill missing")
+        status_interior = region(origin_x + (120 if index < 2 else 178) * status_scale,
+                                 origin_y + 40 * status_scale,
+                                 4 * status_scale, 4 * status_scale)
+        assert sum(max(color) < 45 for color in status_interior) > len(status_interior) * .75, (
+            width, height, index, "status backing missing")
+        hp_fill = region(origin_x + (35 if index < 2 else 92) * status_scale,
+                         origin_y + 29 * status_scale,
+                         115 * status_scale, 5 * status_scale)
+        hp, max_hp = hp_values[index] if hp_values else (1, 1)
+        if hp * 4 <= max_hp:
+            colored = sum(r > 110 and g < 100 and b < 100 for r, g, b in hp_fill)
+        elif hp * 2 <= max_hp:
+            colored = sum(r > 120 and g > 100 and b < 80 for r, g, b in hp_fill)
+        else:
+            colored = sum(g > r * 1.5 and g > b * 1.2 and g > 110
+                          for r, g, b in hp_fill)
+        expected_width = 126 * status_scale * hp / max_hp
+        assert (colored > max(8, expected_width * .9) if hp > 0 else colored < 10), (
+            width, height, index, "HP fill missing or wrong color", colored)
         if index < 2:
-            hp_count = region(bar_x + 36 * scale, top + 33 * scale,
-                              108 * scale, 15 * scale)
+            hp_count = region(origin_x + 30 * status_scale,
+                              origin_y + 39 * status_scale,
+                              84 * status_scale, 10 * status_scale)
             assert sum(min(color) > 175 for color in hp_count) > 40, (
                 width, height, index, "HP count missing or clipped")
-            exp = region(bar_x + 27 * scale, top + 50 * scale,
-                         119 * scale, 7 * scale)
-            blue = sum(b > 210 and r < 100 and g < 140
-                       for r, g, b in exp)
-            assert blue > 40, (width, height, index, "EXP bar missing", blue)
+            exp_x = origin_x + 33 * status_scale
+            exp_y = origin_y + 58 * status_scale
+            # Count the longest blue scanline; subpixel placement can add an
+            # empty border row at one slot but not its neighboring slot.
+            blue = max(sum(b > 210 and r < 100 and g < 140
+                           for r, g, b in region(exp_x, row,
+                                                 126 * status_scale, 1))
+                       for row in range(int(exp_y), int(exp_y + 4 * status_scale)))
+            assert blue > 25, (width, height, index, "EXP bar missing", blue)
             exp_fill.append(blue)
     assert exp_fill[0] > exp_fill[1] * 1.3, (width, height, "EXP progress", exp_fill)
 
@@ -121,12 +171,13 @@ def content(data: bytes, width: int, height: int,
         for index in range(4):
             if index // 2 != target_index // 2:
                 continue
-            margin = (38 if index in (0, 2) else 15) * scale
-            top = (53 if index in (0, 2) else 121) * scale
-            bar_x = margin if index < 2 else width - margin - 150 * scale
-            portrait_x = bar_x + 150 * scale if index < 2 else bar_x - 56 * scale
-            arrow_x = portrait_x + 56 * scale + 2 * scale if index < 2 else portrait_x - 18 * scale
-            arrow_y = top - 4 * scale + (56 - 15) * scale / 2 - scale
+            x = (37, 13, 378, 402)[index]
+            origin_x = x * status_scale if index < 2 else width - (640 - x) * status_scale
+            origin_y = (48 if index in (0, 2) else 114) * status_scale
+            portrait_x = origin_x + (165 if index < 2 else 2) * status_scale
+            portrait_y = origin_y + 2 * status_scale
+            arrow_x = portrait_x + 58 * status_scale + 2 * scale if index < 2 else portrait_x - 18 * scale
+            arrow_y = portrait_y + (58 * status_scale - 15 * scale) / 2 - scale
             arrow = region(arrow_x, arrow_y, 20 * scale, 17 * scale)
             arrow_red = sum(r > 200 and g < 65 and b < 60
                             for r, g, b in arrow)
@@ -154,6 +205,7 @@ def content(data: bytes, width: int, height: int,
         width, height, "old controller strip", saturated)
     return {"portrait_detail": portraits, "portrait_mae": portrait_errors,
             "portrait_frame_metal": frame_metal, "exp_blue_pixels": exp_fill,
+            "gender_ink_pixels": gender_ink,
             "menu_dark": dark,
             "menu_white": white, "menu_red": red, "strip_saturated": saturated}
 
@@ -162,6 +214,7 @@ def main(root: Path) -> None:
     captured = {}
     states = {}
     face_references = load_face_references()
+    font_advances = load_status_font()
     report = {"schema": "pokemon-cyberpunk-battle-rules-parity-v1",
               "captures": [], "comparisons": []}
     for aspect, phase, api, host in product(ASPECTS, PHASES, APIS, HOSTS):
@@ -211,8 +264,9 @@ def main(root: Path) -> None:
             selected = rules["options"][rules["cursor"]]["label"]
             target_index = next(index for index, member in enumerate(rules["party"])
                                 if selected.startswith(member["name"] + " "))
-        metrics = content(data, *ASPECTS[aspect], face_references,
-                          SCREENS[phase], target_index)
+        metrics = content(data, *ASPECTS[aspect], face_references, font_advances,
+                          SCREENS[phase], target_index,
+                          [(member["hp"], member["max_hp"]) for member in rules["party"]])
         captured[(aspect, phase, api, host)] = data
         states[(aspect, phase, api, host)] = state
         report["captures"].append({"label": label, "screen": rules["screen"],
