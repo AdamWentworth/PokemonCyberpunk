@@ -143,9 +143,10 @@ foreach ($species in @('umbreon', 'espeon', 'zigzagoon', 'poochyena')) {
 }
 $cast = Get-Content -LiteralPath $castScene -Raw | ConvertFrom-Json
 $encounter = Get-Content -LiteralPath $encounterScene -Raw | ConvertFrom-Json
-if ($encounter.schema -ne 'pokemon-cyberpunk-outskirt-encounter-v1' -or
+if ($encounter.schema -ne 'pokemon-cyberpunk-outskirt-encounter-v2' -or
     $encounter.willie_model -ne 'willie/output/willie_engine.glb' -or
-    $encounter.willie_idle_animation -ne 'rider_m_a1_1_Idle') {
+    $encounter.willie_idle_animation -ne 'rider_m_a1_1_Idle' -or
+    @($encounter.collision.mesh_nodes).Count -lt 1) {
     throw 'Unexpected Outskirt overworld encounter scene'
 }
 if ($cast.schema -ne 'pokemon-cyberpunk-outskirt-battle-preview-v1' -or

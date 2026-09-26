@@ -1,0 +1,156 @@
+"""Qualify the game's walkable Outskirt scene in runtime and editor."""
+
+import hashlib
+import json
+from itertools import product
+from pathlib import Path
+
+from verify_outskirt_encounter import (
+    APIS, ASPECTS, DISPLAY, HOSTS, OVERWORLD_IMPORTS, compare, pixels,
+)
+
+
+PHASES = {"m2-idle": 5, "m2-walk": 45, "m2-run": 25,
+          "m2-ramp": 70, "m2-wall": 105, "m2-reset": 130,
+          "m2-focus-lost": 25, "m2-resume": 45, "m2-hotplug": 70}
+ANIMATIONS = {"m2-idle": "idle", "m2-walk": "walk", "m2-run": "run",
+              "m2-ramp": "run", "m2-wall": "idle", "m2-reset": "idle",
+              "m2-focus-lost": "idle", "m2-resume": "walk", "m2-hotplug": "walk"}
+
+
+def visible_content(data: bytes, width: int, height: int) -> dict:
+    blue = rust = forecourt = 0
+    for y in range(height):
+        for x in range(width):
+            i = (y * width + x) * 3
+            r, g, b = data[i:i + 3]
+            if .35 * width < x < .65 * width and .3 * height < y < .85 * height:
+                blue += b > r * 1.4 and b > g * 1.12 and b > 50
+            if .5 * width < x < .95 * width and y < .45 * height:
+                rust += r > 90 and r > g * 1.2 and g > b * 1.15
+            if .05 * width < x < .32 * width and .6 * height < y < .92 * height:
+                forecourt += min(r, g, b) > 115 and max(r, g, b) - min(r, g, b) < 100
+    assert blue > 500 and rust > 5000 and forecourt > 5000, (
+        width, height, "Wes or Outskirt geometry missing", blue, rust, forecourt)
+    return {"wes_blue": blue, "train_rust": rust, "forecourt_light": forecourt}
+
+
+def check_scene_state(state: dict, aspect: str, phase: str, api: str, host: str) -> None:
+    label = f"{aspect}-{phase}-{api}-{host}"
+    scene = state["exploration"]
+    animation = state["animation"]
+    assert (state["schema"] == "phlosion-outskirt-encounter-v1" and
+            state["mode"] == "overworld" and state["encounter_count"] == 0), label
+    assert state["host"] == host and state["api"] == api, label
+    assert state["render_frame"] == PHASES[phase] + (host == "editor"), label
+    assert (state["width"], state["height"]) == ASPECTS[aspect], label
+    assert tuple(item["identity"] for item in state["imports"]) == OVERWORLD_IMPORTS, label
+    assert scene["case"] == "outskirt-encounter" and scene["ground"] == 0, label
+    assert tuple(scene["viewport"][2:]) == ASPECTS[aspect], label
+    assert (animation["state"] == ANIMATIONS[phase] and
+            animation["tick"] == scene["tick"]), label
+    input_state = scene["input"]
+    assert (input_state["playing"] and input_state["selected"] and
+            input_state["focus"] == (phase != "m2-focus-lost") and
+            input_state["enabled"] == (phase != "m2-focus-lost")), label
+    if phase in ("m2-focus-lost", "m2-resume", "m2-hotplug"):
+        assert (input_state["synthetic"] and input_state["background_controller_input"] and
+                any(device["selected"] and device["name"] == "Phlosion owned replay controller"
+                    for device in input_state["devices"])), label
+    assert not scene["encounter_requested"], label
+    assert scene["support"] == (3 if phase == "m2-ramp" else 1), label
+    assert scene["sensor"] == (phase in ("m2-walk", "m2-run", "m2-resume", "m2-hotplug")), label
+    assert scene["resets"] == (phase == "m2-reset"), label
+    player, velocity = scene["player"], scene["velocity"]
+    if phase in ("m2-idle", "m2-reset"):
+        assert (abs(player[0] + 2) < .01 and abs(player[1] - .905) < .02 and
+                abs(player[2] - 3) < .01 and
+                max(abs(v) for v in velocity) < .01), label
+    elif phase == "m2-focus-lost":
+        assert (abs(player[2] - 2.7) < .02 and
+                max(abs(v) for v in velocity) < .01 and
+                input_state["move"] == [0, 0]), label
+    elif phase == "m2-resume":
+        assert (2.2 < player[2] < 2.5 and -2.2 < velocity[2] < -1.8 and
+                input_state["move"][1] < -.9), label
+    elif phase == "m2-hotplug":
+        assert (1.7 < player[2] < 2 and -2.2 < velocity[2] < -1.8 and
+                input_state["move"][1] < -.9), label
+    elif phase == "m2-walk":
+        assert 1.5 < player[2] < 2 and -2.2 < velocity[2] < -1.8, label
+    elif phase == "m2-run":
+        assert 1.5 < player[2] < 2 and velocity[2] < -4, label
+    elif phase == "m2-ramp":
+        assert (1.5 < player[1] < 2 and -1.5 < player[2] < -1 and
+                velocity[2] < -3), label
+    else:
+        assert (.2 < player[0] < .35 and 1.15 < player[2] < 1.3 and
+                abs(velocity[2]) < .1), label
+
+
+def main(root: Path) -> None:
+    scene_path = Path(__file__).resolve().parent.parent / "config/scenes/outskirt_overworld_preview.json"
+    scene = json.loads(scene_path.read_text(encoding="utf-8"))
+    assert scene["schema"] == "pokemon-cyberpunk-outskirt-encounter-v2"
+    assert len(scene["collision"]["mesh_nodes"]) == 4
+    assert {box["name"] for box in scene["collision"]["boxes"]} == {
+        "approach", "train-right", "train-left"}
+    report = {"schema": "pokemon-cyberpunk-outskirt-m2-scene-v1",
+              "scene_sha256": hashlib.sha256(scene_path.read_bytes()).hexdigest(),
+              "captures": [], "comparisons": []}
+    captures = {}
+    states = {}
+    for aspect, phase, api, host in product(ASPECTS, PHASES, APIS, HOSTS):
+        label = f"{aspect}-{phase}-{api}-{host}"
+        state = json.loads((root / f"{label}.json").read_text(encoding="utf-8"))
+        check_scene_state(state, aspect, phase, api, host)
+        log_bytes = (root / f"{label}.log").read_bytes()
+        log = log_bytes.decode("utf-16" if log_bytes.startswith(b"\xff\xfe")
+                               else "utf-8", errors="replace")
+        assert f"[ParityContract][{DISPLAY[api]}] PASS" in log, label
+        viewport = (state["exploration"]["viewport"] if host == "editor"
+                    else [0, 0, *ASPECTS[aspect]])
+        data = pixels(root / f"{label}.png", viewport)
+        metrics = visible_content(data, *ASPECTS[aspect])
+        captures[(aspect, phase, api, host)] = data
+        states[(aspect, phase, api, host)] = state
+        report["captures"].append({"label": label,
+            "viewport_sha256": hashlib.sha256(data).hexdigest(),
+            "player": state["exploration"]["player"],
+            "support": state["exploration"]["support"],
+            "animation": state["animation"]["state"], "content": metrics})
+    for aspect, phase in product(ASPECTS, PHASES):
+        reference = states[(aspect, phase, "opengl", "runtime")]
+        for api, host in product(APIS, HOSTS):
+            state = states[(aspect, phase, api, host)]
+            for key in ("player", "velocity", "ground", "support", "sensor",
+                        "enter", "stay", "exit", "resets"):
+                assert state["exploration"][key] == reference["exploration"][key], (
+                    aspect, phase, api, host, key)
+            assert state["animation"] == reference["animation"], (
+                aspect, phase, api, host, "animation")
+        for host in HOSTS:
+            baseline = captures[(aspect, phase, "opengl", host)]
+            for api in APIS[1:]:
+                difference = compare(baseline, captures[(aspect, phase, api, host)])
+                assert (difference["mae_8bit"] <= 1 and
+                        difference["changed_over_8_ratio"] <= .05), (
+                        aspect, phase, host, api, difference)
+                report["comparisons"].append(
+                    {"aspect": aspect, "phase": phase, "host": host, "api": api,
+                     **difference})
+        for api in APIS:
+            difference = compare(captures[(aspect, phase, api, "runtime")],
+                                 captures[(aspect, phase, api, "editor")])
+            assert difference["mae_8bit"] == 0, (aspect, phase, api, difference)
+            report["comparisons"].append(
+                {"aspect": aspect, "phase": phase, "host": "runtime/editor",
+                 "api": api, **difference})
+    (root / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    print(f"PASS {len(report['captures'])} M2 scene captures, "
+          f"{len(report['comparisons'])} image comparisons")
+
+
+if __name__ == "__main__":
+    import sys
+    main(Path(sys.argv[1]))

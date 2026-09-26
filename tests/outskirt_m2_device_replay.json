@@ -1,0 +1,21 @@
+{
+  "schema": "phlosion-sdl-replay-v1",
+  "events": [
+    {"frame": 1, "type": "attach"},
+    {"frame": 2, "type": "button", "index": 6, "value": 1},
+    {"frame": 3, "type": "button", "index": 6, "value": 0},
+    {"frame": 11, "type": "key", "key": "W", "down": true},
+    {"frame": 20, "type": "state", "focus": false},
+    {"frame": 31, "type": "state", "focus": true, "viewport_focus": false},
+    {"frame": 32, "type": "key", "key": "W", "down": false},
+    {"frame": 33, "type": "state", "viewport_focus": true},
+    {"frame": 35, "type": "key", "key": "W", "down": true},
+    {"frame": 49, "type": "key", "key": "W", "down": false},
+    {"frame": 50, "type": "detach"},
+    {"frame": 55, "type": "attach"},
+    {"frame": 56, "type": "button", "index": 6, "value": 1},
+    {"frame": 57, "type": "button", "index": 6, "value": 0},
+    {"frame": 60, "type": "axis", "index": 1, "value": -32767},
+    {"frame": 75, "type": "axis", "index": 1, "value": 0}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "schema": "phlosion-sdl-replay-v1",
+  "events": [
+    {"frame": 1, "type": "attach"},
+    {"frame": 2, "type": "button", "index": 6, "value": 1},
+    {"frame": 3, "type": "button", "index": 6, "value": 0},
+    {"frame": 11, "type": "key", "key": "W", "down": true},
+    {"frame": 11, "type": "key", "key": "Left Shift", "down": true},
+    {"frame": 111, "type": "key", "key": "W", "down": false},
+    {"frame": 111, "type": "key", "key": "Left Shift", "down": false}
+  ]
+}
