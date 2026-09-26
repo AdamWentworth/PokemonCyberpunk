@@ -1,0 +1,124 @@
+"""Compact visual regression signatures for the Outskirt battle captures.
+
+The baseline stores only color statistics and difference hashes, never retail
+textures or screenshots. Detailed source-asset and text checks live in
+verify_outskirt_battle_rules.py.
+"""
+
+import argparse
+import hashlib
+import json
+from pathlib import Path
+
+from PIL import Image, ImageStat
+
+from verify_outskirt_encounter import ASPECTS, pixels
+
+
+BASELINE = Path(__file__).resolve().parent.parent / "tests/battle_hud_visual_baseline.json"
+PHASES = ("command", "move", "move-second", "target", "target-second",
+          "resolving", "next-turn")
+
+
+def visual_signature(data: bytes, width: int, height: int) -> dict:
+    """Summarize fixed screen regions without retaining recoverable image data."""
+    image = Image.frombytes("RGB", (width, height), data)
+    scale = min(1, height / 480, width / 640)
+    regions = {"frame": (0, 0, width, height),
+               "field": (0, round(180 * scale), width,
+                         round(height - 160 * scale)),
+               "lower": (0, round(height - 170 * scale), width,
+                         round(height - 12 * scale))}
+    field_top, field_bottom = regions["field"][1], regions["field"][3]
+    for index in range(3):
+        regions[f"field_{index}"] = (round(index * width / 3), field_top,
+                                     round((index + 1) * width / 3), field_bottom)
+    for index, (source_x, source_y) in enumerate(
+            ((37, 48), (13, 114), (378, 48), (402, 114))):
+        x = source_x * scale if index < 2 else width - (640 - source_x) * scale
+        regions[f"status_{index}"] = (round(x), round(source_y * scale),
+                                      round(x + 225 * scale),
+                                      round((source_y + 65) * scale))
+    result = {}
+    for name, bounds in regions.items():
+        crop = image.crop(bounds)
+        gray = crop.convert("L").resize((9, 8), Image.Resampling.BILINEAR)
+        bits = "".join("1" if gray.getpixel((x, y)) > gray.getpixel((x + 1, y)) + 2
+                       else "0" for y in range(8) for x in range(8))
+        result[name] = {
+            "dhash": f"{int(bits, 2):016x}",
+            "mean_rgb": [round(value, 2) for value in ImageStat.Stat(crop).mean],
+        }
+    return result
+
+
+def compare_signature(actual: dict, expected: dict, label: str) -> None:
+    assert actual.keys() == expected.keys(), (label, "visual regions changed")
+    for name, signature in actual.items():
+        reference = expected[name]
+        hash_distance = (int(signature["dhash"], 16) ^
+                         int(reference["dhash"], 16)).bit_count()
+        color_difference = max(abs(a - b) for a, b in
+                               zip(signature["mean_rgb"], reference["mean_rgb"]))
+        # The qualified native matrix varies by at most three bits and 0.39
+        # mean RGB levels; allow one extra bit and up to one RGB level.
+        assert hash_distance <= 4 and color_difference <= 1.0, (
+            label, name, "visual baseline changed", hash_distance,
+            round(color_difference, 2))
+
+
+def check_visual_baseline(data: bytes, width: int, height: int,
+                          aspect: str, phase: str, label: str,
+                          baseline: dict) -> None:
+    reference = baseline["captures"].get(f"{aspect}-{phase}")
+    if reference is not None:
+        compare_signature(visual_signature(data, width, height),
+                          reference["signature"], label)
+
+
+def record(root: Path) -> None:
+    captures = {}
+    for aspect in ASPECTS:
+        width, height = ASPECTS[aspect]
+        for phase in PHASES:
+            label = f"{aspect}-{phase}-opengl-runtime"
+            path = root / f"{label}.png"
+            if not path.is_file():
+                raise FileNotFoundError(path)
+            data = pixels(path, [0, 0, width, height])
+            captures[f"{aspect}-{phase}"] = {
+                "source": label,
+                "viewport_sha256": hashlib.sha256(data).hexdigest(),
+                "signature": visual_signature(data, width, height),
+            }
+    BASELINE.write_text(json.dumps({
+        "schema": "pokemon-cyberpunk-battle-hud-visual-baseline-v1",
+        "captures": captures,
+    }, indent=2) + "\n", encoding="utf-8")
+    print(f"Recorded {len(captures)} battle HUD visual baselines: {BASELINE}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path, help="Capture directory")
+    parser.add_argument("--record", action="store_true",
+                        help="Replace the reviewed numerical baseline")
+    args = parser.parse_args()
+    if args.record:
+        record(args.root)
+    else:
+        baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
+        for aspect in ASPECTS:
+            width, height = ASPECTS[aspect]
+            for phase in PHASES:
+                for api in ("opengl", "vulkan", "d3d12"):
+                    for host in ("runtime", "editor"):
+                        label = f"{aspect}-{phase}-{api}-{host}"
+                        path = args.root / f"{label}.png"
+                        state = json.loads((args.root / f"{label}.json").read_text(
+                            encoding="utf-8"))
+                        viewport = (state["exploration"]["viewport"] if host == "editor"
+                                    else [0, 0, width, height])
+                        check_visual_baseline(pixels(path, viewport), width, height,
+                                              aspect, phase, label, baseline)
+        print("PASS battle HUD visual baseline")

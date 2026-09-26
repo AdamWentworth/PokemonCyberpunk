@@ -174,8 +174,11 @@ if ($Gamepad) {
     } else {
         'PASS gamepad command, move, target, and turn resolution'
     })
-} elseif ($BattleRules -and -not ($SkipReport -or $OnlyRenderer -or $OnlyAspect -or $OnlyPhase)) {
-    & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_battle_rules.py') $output
+} elseif ($BattleRules -and -not ($SkipReport -or $OnlyRenderer -or $OnlyAspect) -and
+          $OnlyPhase -notin @('result', 'battle-returned')) {
+    $reportArgs = @($output)
+    if ($OnlyPhase) { $reportArgs += @('--phases', $OnlyPhase) }
+    & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_battle_rules.py') @reportArgs
     if ($LASTEXITCODE -ne 0) { throw 'Interactive battle parity verification failed' }
 } elseif ($Controls) {
     foreach ($aspect in $aspects) {

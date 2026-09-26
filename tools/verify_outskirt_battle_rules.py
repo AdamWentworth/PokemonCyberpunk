@@ -9,6 +9,7 @@ from itertools import product
 from pathlib import Path
 from PIL import Image
 
+from battle_hud_visual_baseline import BASELINE, PHASES as VISUAL_PHASES, check_visual_baseline
 from verify_outskirt_encounter import APIS, ASPECTS, BATTLE_IMPORTS, DISPLAY, HOSTS, compare, pixels
 
 PHASES = {"command": 52, "move": 57, "move-second": 60, "target": 72,
@@ -472,6 +473,10 @@ def content(data: bytes, width: int, height: int,
 
 
 def main(root: Path, phases: dict[str, int] = PHASES) -> None:
+    baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
+    assert baseline["schema"] == "pokemon-cyberpunk-battle-hud-visual-baseline-v1"
+    assert set(baseline["captures"]) == {
+        f"{aspect}-{phase}" for aspect in ASPECTS for phase in VISUAL_PHASES}
     captured = {}
     states = {}
     face_references = load_face_references()
@@ -534,6 +539,7 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
         viewport = state["exploration"]["viewport"] if host == "editor" else [0, 0, *ASPECTS[aspect]]
         assert viewport[2:] == list(ASPECTS[aspect]), label
         data = pixels(root / f"{label}.png", viewport)
+        check_visual_baseline(data, *ASPECTS[aspect], aspect, phase, label, baseline)
         target_index = -1
         if phase in ("target", "target-second"):
             selected = rules["options"][rules["cursor"]]["label"]
