@@ -230,8 +230,11 @@ ExplorationSession::ExplorationSession(std::string name, bool automation, camera
     }
     collision::CharacterSettings playerSettings;
     if (encounterScene_) { playerSettings.walkSpeed = encounterScene_->walkSpeed; playerSettings.runSpeed = encounterScene_->runSpeed; }
+    playerSettings.collideWithCharacters = outskirt;
     require(world_.createCharacter(playerSettings,encounterScene_ ? encounterScene_->playerSpawn : caseSpawn(case_),playerId_,&error),error);
-    require(world_.createCharacter({}, encounterScene_ ? encounterScene_->willieSpawn :
+    collision::CharacterSettings npcSettings;
+    npcSettings.collideWithCharacters = outskirt;
+    require(world_.createCharacter(npcSettings, encounterScene_ ? encounterScene_->willieSpawn :
         case_ == "outskirt" ? glm::vec3(-5,.9f,3) : glm::vec3(-1,.9f,3),npcId_,&error),error);
     reset(false); resets_ = 0;
 }
@@ -256,9 +259,12 @@ void ExplorationSession::reset(bool safe) {
     world_.removeCharacter(playerId_); world_.removeCharacter(npcId_);
     collision::CharacterSettings playerSettings;
     if (encounterScene_) { playerSettings.walkSpeed = encounterScene_->walkSpeed; playerSettings.runSpeed = encounterScene_->runSpeed; }
+    playerSettings.collideWithCharacters = case_ == "outskirt" || encounterScene_.has_value();
     require(world_.createCharacter(playerSettings,encounterScene_ ? encounterScene_->playerSpawn :
         safe && case_ != "outskirt" ? caseSpawn("walk") : caseSpawn(case_),playerId_,&error),error);
-    require(world_.createCharacter({}, encounterScene_ ? encounterScene_->willieSpawn :
+    collision::CharacterSettings npcSettings;
+    npcSettings.collideWithCharacters = playerSettings.collideWithCharacters;
+    require(world_.createCharacter(npcSettings, encounterScene_ ? encounterScene_->willieSpawn :
         case_ == "outskirt" ? glm::vec3(-5,.9f,3) : glm::vec3(-1,.9f,3),npcId_,&error),error);
     require(world_.characterState(playerId_,playerState_,&error),error);
     require(world_.characterState(npcId_,npcState_,&error),error);

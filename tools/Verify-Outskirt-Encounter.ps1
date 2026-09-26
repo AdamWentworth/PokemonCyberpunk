@@ -2,7 +2,7 @@
 param(
     [ValidateSet('opengl', 'vulkan', 'd3d12')][string]$OnlyRenderer = '',
     [ValidateSet('16x9', '21x9')][string]$OnlyAspect = '',
-    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'second-command', 'move', 'move-second', 'target', 'target-second', 'resolving', 'next-turn', 'result', 'battle-returned', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-step-before', 'm2-step-up', 'm2-ramp', 'm2-wall', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
+    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'second-command', 'move', 'move-second', 'target', 'target-second', 'resolving', 'next-turn', 'result', 'battle-returned', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-step-before', 'm2-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
     [switch]$Controls,
     [switch]$BattleRules,
     [switch]$Gamepad,
@@ -77,7 +77,7 @@ if ($BattleRules) {
 if ($Controls) { $needed += "$projectRoot/tests/outskirt_encounter_controls_replay.json" }
 if ($BattleRules) { $needed += "$projectRoot/tests/outskirt_battle_rules_replay.json"; $needed += "$projectRoot/tests/outskirt_battle_rules_move_cursor_replay.json" }
 if ($Gamepad) { $needed += "$projectRoot/tests/outskirt_battle_rules_gamepad_replay.json" }
-if ($M2Scene) { $needed += @('walk', 'ramp', 'wall', 'device', 'mouse_camera', 'gamepad_camera', 'analog_slow', 'analog_walk', 'analog_blend', 'analog_run' | ForEach-Object {
+if ($M2Scene) { $needed += @('walk', 'ramp', 'wall', 'npc_block', 'device', 'mouse_camera', 'gamepad_camera', 'analog_slow', 'analog_walk', 'analog_blend', 'analog_run' | ForEach-Object {
     "$projectRoot/tests/outskirt_m2_${_}_replay.json"
 }) }
 foreach ($path in $needed) {
@@ -101,7 +101,7 @@ try {
     $phases = if ($OnlyPhase) { @($OnlyPhase) } elseif ($M2Scene) {
         @('m2-idle', 'm2-walk', 'm2-walk-step-before', 'm2-walk-step-up',
             'm2-run', 'm2-step-before', 'm2-step-up',
-            'm2-ramp', 'm2-wall', 'm2-reset', 'm2-focus-lost', 'm2-resume',
+            'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume',
             'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera',
             'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')
     } elseif ($Gamepad) {
@@ -118,7 +118,7 @@ try {
         'm2-idle' = 5; 'm2-walk' = 45; 'm2-run' = 25;
         'm2-walk-step-before' = 70; 'm2-walk-step-up' = 75;
         'm2-step-before' = 36; 'm2-step-up' = 38;
-        'm2-ramp' = 70; 'm2-wall' = 105; 'm2-reset' = 130;
+        'm2-ramp' = 70; 'm2-wall' = 105; 'm2-npc-block' = 100; 'm2-reset' = 130;
         'm2-focus-lost' = 25; 'm2-resume' = 45; 'm2-hotplug' = 70;
         'm2-mouse-camera' = 20; 'm2-gamepad-camera' = 25;
         'm2-analog-slow' = 25; 'm2-analog-walk' = 25;
@@ -138,6 +138,7 @@ try {
                     elseif ($phase -in @('m2-focus-lost', 'm2-resume', 'm2-hotplug')) { 'outskirt_m2_device_replay.json' }
                     elseif ($phase -eq 'm2-mouse-camera') { 'outskirt_m2_mouse_camera_replay.json' }
                     elseif ($phase -eq 'm2-gamepad-camera') { 'outskirt_m2_gamepad_camera_replay.json' }
+                    elseif ($phase -eq 'm2-npc-block') { 'outskirt_m2_npc_block_replay.json' }
                     elseif ($phase -like 'm2-analog-*') { "outskirt_$($phase.Replace('-', '_'))_replay.json" }
                     else { 'outskirt_m2_wall_replay.json' }
                 } else { $replay }
@@ -184,8 +185,12 @@ try {
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
 }
-if ($M2Scene -and -not ($SkipReport -or $OnlyRenderer -or $OnlyAspect -or $OnlyPhase)) {
-    & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_m2_scene.py') $output
+if ($M2Scene -and -not ($SkipReport -or $OnlyRenderer -or $OnlyAspect)) {
+    if ($OnlyPhase) {
+        & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_m2_scene.py') $output $OnlyPhase
+    } else {
+        & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_m2_scene.py') $output
+    }
     if ($LASTEXITCODE -ne 0) { throw 'Outskirt M2 scene verification failed' }
 } elseif ($Gamepad) {
     foreach ($aspect in $aspects) {

@@ -13,7 +13,7 @@ from verify_outskirt_encounter import (
 PHASES = {"m2-idle": 5, "m2-walk": 45, "m2-run": 25,
           "m2-walk-step-before": 70, "m2-walk-step-up": 75,
           "m2-step-before": 36, "m2-step-up": 38, "m2-ramp": 70,
-          "m2-wall": 105, "m2-reset": 130, "m2-focus-lost": 25,
+          "m2-wall": 105, "m2-npc-block": 100, "m2-reset": 130, "m2-focus-lost": 25,
           "m2-resume": 45, "m2-hotplug": 70,
           "m2-mouse-camera": 20, "m2-gamepad-camera": 25,
           "m2-analog-slow": 25, "m2-analog-walk": 25,
@@ -23,7 +23,7 @@ PHASES = {"m2-idle": 5, "m2-walk": 45, "m2-run": 25,
 ANIMATIONS = {"m2-idle": "idle", "m2-walk": "walk", "m2-run": "run",
               "m2-walk-step-before": "walk", "m2-walk-step-up": "run",
               "m2-step-before": "run", "m2-step-up": "run",
-              "m2-ramp": "run", "m2-wall": "idle", "m2-reset": "idle",
+              "m2-ramp": "run", "m2-wall": "idle", "m2-npc-block": "idle", "m2-reset": "idle",
               "m2-focus-lost": "idle", "m2-resume": "walk", "m2-hotplug": "run",
               "m2-mouse-camera": "idle", "m2-gamepad-camera": "idle",
               "m2-analog-slow": "idle", "m2-analog-walk": "walk",
@@ -120,6 +120,12 @@ def check_scene_state(state: dict, aspect: str, phase: str, api: str, host: str)
         assert 1.5 < player[2] < 2 and -2.2 < velocity[2] < -1.8, label
     elif phase == "m2-run":
         assert 1.5 < player[2] < 2 and velocity[2] < -4, label
+    elif phase == "m2-npc-block":
+        npc = scene["npc"]
+        assert (abs(npc[0] + 5) < .01 and abs(npc[2] - 3) < .01 and
+                .69 < player[0] - npc[0] < .78 and
+                abs(player[2] - npc[2]) < .05 and
+                abs(velocity[0]) < .05 and scene["can_interact"]), label
     elif phase == "m2-ramp":
         assert (1.5 < player[1] < 2 and -1.5 < player[2] < -1 and
                 velocity[2] < -3), label
@@ -141,7 +147,8 @@ def check_scene_state(state: dict, aspect: str, phase: str, api: str, host: str)
                 abs(camera["desired"] - 7) < .001), label
 
 
-def main(root: Path) -> None:
+def main(root: Path, phases: tuple[str, ...] = tuple(PHASES)) -> None:
+    assert phases and all(phase in PHASES for phase in phases)
     scene_path = Path(__file__).resolve().parent.parent / "config/scenes/outskirt_overworld_preview.json"
     scene = json.loads(scene_path.read_text(encoding="utf-8"))
     assert scene["schema"] == "pokemon-cyberpunk-outskirt-encounter-v4"
@@ -169,7 +176,7 @@ def main(root: Path) -> None:
               "captures": [], "comparisons": []}
     captures = {}
     states = {}
-    for aspect, phase, api, host in product(ASPECTS, PHASES, APIS, HOSTS):
+    for aspect, phase, api, host in product(ASPECTS, phases, APIS, HOSTS):
         label = f"{aspect}-{phase}-{api}-{host}"
         state = json.loads((root / f"{label}.json").read_text(encoding="utf-8"))
         check_scene_state(state, aspect, phase, api, host)
@@ -181,6 +188,15 @@ def main(root: Path) -> None:
                     else [0, 0, *ASPECTS[aspect]])
         data = pixels(root / f"{label}.png", viewport)
         metrics = visible_content(data, *ASPECTS[aspect])
+        if phase == "m2-npc-block":
+            width, height = ASPECTS[aspect]
+            warm = 0
+            for y in range(int(height * .45), int(height * .78)):
+                for x in range(int(width * .37), int(width * .48)):
+                    r, g, b = data[(y * width + x) * 3:(y * width + x) * 3 + 3]
+                    warm += r > 65 and r > b * 1.3 and .28 * r < g < .9 * r
+            assert warm > 600, (label, "Willie missing from blocking frame", warm)
+            metrics["willie_warm"] = warm
         captures[(aspect, phase, api, host)] = data
         states[(aspect, phase, api, host)] = state
         report["captures"].append({"label": label,
@@ -188,7 +204,7 @@ def main(root: Path) -> None:
             "player": state["exploration"]["player"],
             "support": state["exploration"]["support"],
             "animation": state["animation"]["state"], "content": metrics})
-    for aspect, phase in product(ASPECTS, PHASES):
+    for aspect, phase in product(ASPECTS, phases):
         reference = states[(aspect, phase, "opengl", "runtime")]
         for api, host in product(APIS, HOSTS):
             state = states[(aspect, phase, api, host)]
@@ -215,11 +231,12 @@ def main(root: Path) -> None:
             report["comparisons"].append(
                 {"aspect": aspect, "phase": phase, "host": "runtime/editor",
                  "api": api, **difference})
-    (root / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    report_name = "report.json" if len(phases) == len(PHASES) else f"report-{'-'.join(phases)}.json"
+    (root / report_name).write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"PASS {len(report['captures'])} M2 scene captures, "
           f"{len(report['comparisons'])} image comparisons")
 
 
 if __name__ == "__main__":
     import sys
-    main(Path(sys.argv[1]))
+    main(Path(sys.argv[1]), tuple(sys.argv[2:]) or tuple(PHASES))
