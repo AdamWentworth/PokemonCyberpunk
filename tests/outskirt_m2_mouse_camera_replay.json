@@ -1,0 +1,9 @@
+{
+  "schema": "phlosion-sdl-replay-v1",
+  "events": [
+    {"frame": 5, "type": "mouse", "down": true},
+    {"frame": 6, "type": "motion", "x": 40, "y": -20},
+    {"frame": 7, "type": "mouse", "down": false},
+    {"frame": 8, "type": "wheel", "y": 1}
+  ]
+}

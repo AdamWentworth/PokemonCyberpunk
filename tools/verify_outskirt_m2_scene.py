@@ -11,11 +11,17 @@ from verify_outskirt_encounter import (
 
 
 PHASES = {"m2-idle": 5, "m2-walk": 45, "m2-run": 25,
-          "m2-ramp": 70, "m2-wall": 105, "m2-reset": 130,
-          "m2-focus-lost": 25, "m2-resume": 45, "m2-hotplug": 70}
+          "m2-walk-step-before": 70, "m2-walk-step-up": 75,
+          "m2-step-before": 36, "m2-step-up": 38, "m2-ramp": 70,
+          "m2-wall": 105, "m2-reset": 130, "m2-focus-lost": 25,
+          "m2-resume": 45, "m2-hotplug": 70,
+          "m2-mouse-camera": 20, "m2-gamepad-camera": 25}
 ANIMATIONS = {"m2-idle": "idle", "m2-walk": "walk", "m2-run": "run",
+              "m2-walk-step-before": "walk", "m2-walk-step-up": "walk",
+              "m2-step-before": "run", "m2-step-up": "run",
               "m2-ramp": "run", "m2-wall": "idle", "m2-reset": "idle",
-              "m2-focus-lost": "idle", "m2-resume": "walk", "m2-hotplug": "walk"}
+              "m2-focus-lost": "idle", "m2-resume": "walk", "m2-hotplug": "walk",
+              "m2-mouse-camera": "idle", "m2-gamepad-camera": "idle"}
 
 
 def visible_content(data: bytes, width: int, height: int) -> dict:
@@ -50,19 +56,22 @@ def check_scene_state(state: dict, aspect: str, phase: str, api: str, host: str)
     assert (animation["state"] == ANIMATIONS[phase] and
             animation["tick"] == scene["tick"]), label
     input_state = scene["input"]
-    assert (input_state["playing"] and input_state["selected"] and
+    assert (input_state["playing"] and
+            input_state["selected"] == (phase != "m2-mouse-camera") and
             input_state["focus"] == (phase != "m2-focus-lost") and
             input_state["enabled"] == (phase != "m2-focus-lost")), label
-    if phase in ("m2-focus-lost", "m2-resume", "m2-hotplug"):
+    if phase in ("m2-focus-lost", "m2-resume", "m2-hotplug", "m2-gamepad-camera"):
         assert (input_state["synthetic"] and input_state["background_controller_input"] and
                 any(device["selected"] and device["name"] == "Phlosion owned replay controller"
                     for device in input_state["devices"])), label
     assert not scene["encounter_requested"], label
-    assert scene["support"] == (3 if phase == "m2-ramp" else 1), label
-    assert scene["sensor"] == (phase in ("m2-walk", "m2-run", "m2-resume", "m2-hotplug")), label
+    assert scene["support"] == (3 if phase in ("m2-walk-step-up", "m2-step-up", "m2-ramp") else 1), label
+    assert scene["sensor"] == (phase in ("m2-walk", "m2-run", "m2-step-before",
+                                        "m2-step-up", "m2-walk-step-before",
+                                        "m2-walk-step-up", "m2-resume", "m2-hotplug")), label
     assert scene["resets"] == (phase == "m2-reset"), label
     player, velocity = scene["player"], scene["velocity"]
-    if phase in ("m2-idle", "m2-reset"):
+    if phase in ("m2-idle", "m2-reset", "m2-mouse-camera", "m2-gamepad-camera"):
         assert (abs(player[0] + 2) < .01 and abs(player[1] - .905) < .02 and
                 abs(player[2] - 3) < .01 and
                 max(abs(v) for v in velocity) < .01), label
@@ -76,6 +85,18 @@ def check_scene_state(state: dict, aspect: str, phase: str, api: str, host: str)
     elif phase == "m2-hotplug":
         assert (1.7 < player[2] < 2 and -2.2 < velocity[2] < -1.8 and
                 input_state["move"][1] < -.9), label
+    elif phase == "m2-walk-step-before":
+        assert (.89 < player[1] < .92 and .95 < player[2] < 1.05 and
+                -2.2 < velocity[2] < -1.8 and scene["support"] == 1), label
+    elif phase == "m2-walk-step-up":
+        assert (1.0 < player[1] < 1.04 and .8 < player[2] < .9 and
+                velocity[2] < -1.8 and scene["support"] == 3), label
+    elif phase == "m2-step-before":
+        assert (.89 < player[1] < .92 and 1.0 < player[2] < 1.1 and
+                velocity[2] < -4 and scene["support"] == 1), label
+    elif phase == "m2-step-up":
+        assert (.97 < player[1] < 1.01 and .8 < player[2] < .95 and
+                velocity[2] < -4 and scene["support"] == 3), label
     elif phase == "m2-walk":
         assert 1.5 < player[2] < 2 and -2.2 < velocity[2] < -1.8, label
     elif phase == "m2-run":
@@ -86,17 +107,45 @@ def check_scene_state(state: dict, aspect: str, phase: str, api: str, host: str)
     else:
         assert (.2 < player[0] < .35 and 1.15 < player[2] < 1.3 and
                 abs(velocity[2]) < .1), label
+    camera = scene["camera"]
+    if phase == "m2-mouse-camera":
+        assert (abs(camera["yaw"] + .24) < .001 and
+                abs(camera["pitch"] - .36) < .001 and
+                abs(camera["desired"] - 6.5) < .001), label
+    elif phase == "m2-gamepad-camera":
+        assert (-.13 < camera["yaw"] < -.08 and
+                abs(camera["pitch"] - .48) < .001 and
+                abs(camera["desired"] - 7) < .001), label
+    elif phase == "m2-idle":
+        assert (abs(camera["yaw"]) < .001 and
+                abs(camera["pitch"] - .48) < .001 and
+                abs(camera["desired"] - 7) < .001), label
 
 
 def main(root: Path) -> None:
     scene_path = Path(__file__).resolve().parent.parent / "config/scenes/outskirt_overworld_preview.json"
     scene = json.loads(scene_path.read_text(encoding="utf-8"))
-    assert scene["schema"] == "pokemon-cyberpunk-outskirt-encounter-v2"
+    assert scene["schema"] == "pokemon-cyberpunk-outskirt-encounter-v3"
+    assert scene["camera"] == {
+        "pivot_offset": [0.0, 0.45, 0.0], "distance": 7.0,
+        "pitch_radians": 0.48, "yaw_radians": 0.0,
+        "follow_half_life_seconds": 0.08, "far_plane": 100.0}
     assert len(scene["collision"]["mesh_nodes"]) == 4
     assert {box["name"] for box in scene["collision"]["boxes"]} == {
         "approach", "train-right", "train-left"}
+    audit_path = Path("D:/ProjectData/Research/PokemonColosseum/OutskirtStand/outdoor_collision_audit.json")
+    audit_bytes = audit_path.read_bytes()
+    samples = json.loads(audit_bytes)["samples"]
+    assert all(hit["object"] != "S1_out_mesh_0.002" for hit in samples["-2.0,-0.8"])
+    ramp = next(hit["z"] for hit in samples["-2.0,-0.6"]
+                if hit["object"] == "S1_out_mesh_0.002")
+    forecourt = next(hit["z"] for hit in samples["-2.0,-0.6"]
+                     if hit["object"] == "S1_out_mesh_007")
+    assert .12 < ramp - forecourt < .18
     report = {"schema": "pokemon-cyberpunk-outskirt-m2-scene-v1",
               "scene_sha256": hashlib.sha256(scene_path.read_bytes()).hexdigest(),
+              "source_audit_sha256": hashlib.sha256(audit_bytes).hexdigest(),
+              "ramp_lip_height": ramp - forecourt,
               "captures": [], "comparisons": []}
     captures = {}
     states = {}
@@ -124,7 +173,7 @@ def main(root: Path) -> None:
         for api, host in product(APIS, HOSTS):
             state = states[(aspect, phase, api, host)]
             for key in ("player", "velocity", "ground", "support", "sensor",
-                        "enter", "stay", "exit", "resets"):
+                        "enter", "stay", "exit", "resets", "camera"):
                 assert state["exploration"][key] == reference["exploration"][key], (
                     aspect, phase, api, host, key)
             assert state["animation"] == reference["animation"], (

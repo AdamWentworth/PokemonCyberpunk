@@ -2,7 +2,7 @@
 param(
     [ValidateSet('opengl', 'vulkan', 'd3d12')][string]$OnlyRenderer = '',
     [ValidateSet('16x9', '21x9')][string]$OnlyAspect = '',
-    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'second-command', 'move', 'move-second', 'target', 'target-second', 'resolving', 'next-turn', 'result', 'battle-returned', 'm2-idle', 'm2-walk', 'm2-run', 'm2-ramp', 'm2-wall', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug')][string]$OnlyPhase = '',
+    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'second-command', 'move', 'move-second', 'target', 'target-second', 'resolving', 'next-turn', 'result', 'battle-returned', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-step-before', 'm2-step-up', 'm2-ramp', 'm2-wall', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera')][string]$OnlyPhase = '',
     [switch]$Controls,
     [switch]$BattleRules,
     [switch]$Gamepad,
@@ -76,7 +76,7 @@ if ($BattleRules) {
 if ($Controls) { $needed += "$projectRoot/tests/outskirt_encounter_controls_replay.json" }
 if ($BattleRules) { $needed += "$projectRoot/tests/outskirt_battle_rules_replay.json"; $needed += "$projectRoot/tests/outskirt_battle_rules_move_cursor_replay.json" }
 if ($Gamepad) { $needed += "$projectRoot/tests/outskirt_battle_rules_gamepad_replay.json" }
-if ($M2Scene) { $needed += @('walk', 'ramp', 'wall', 'device' | ForEach-Object {
+if ($M2Scene) { $needed += @('walk', 'ramp', 'wall', 'device', 'mouse_camera', 'gamepad_camera' | ForEach-Object {
     "$projectRoot/tests/outskirt_m2_${_}_replay.json"
 }) }
 foreach ($path in $needed) {
@@ -98,8 +98,10 @@ try {
     $aspects = if ($OnlyAspect) { @($OnlyAspect) } else { @('16x9', '21x9') }
     $apis = if ($OnlyRenderer) { @($OnlyRenderer) } else { @('opengl', 'vulkan', 'd3d12') }
     $phases = if ($OnlyPhase) { @($OnlyPhase) } elseif ($M2Scene) {
-        @('m2-idle', 'm2-walk', 'm2-run', 'm2-ramp', 'm2-wall', 'm2-reset',
-            'm2-focus-lost', 'm2-resume', 'm2-hotplug')
+        @('m2-idle', 'm2-walk', 'm2-walk-step-before', 'm2-walk-step-up',
+            'm2-run', 'm2-step-before', 'm2-step-up',
+            'm2-ramp', 'm2-wall', 'm2-reset', 'm2-focus-lost', 'm2-resume',
+            'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera')
     } elseif ($Gamepad) {
         @('next-turn')
     } elseif ($BattleRules) {
@@ -112,8 +114,11 @@ try {
         command = 52; 'second-command' = 63; move = 57; 'move-second' = 60; target = 72; 'target-second' = 75; resolving = 100; 'next-turn' = 181;
         result = 260; 'battle-returned' = 273;
         'm2-idle' = 5; 'm2-walk' = 45; 'm2-run' = 25;
+        'm2-walk-step-before' = 70; 'm2-walk-step-up' = 75;
+        'm2-step-before' = 36; 'm2-step-up' = 38;
         'm2-ramp' = 70; 'm2-wall' = 105; 'm2-reset' = 130;
-        'm2-focus-lost' = 25; 'm2-resume' = 45; 'm2-hotplug' = 70 }
+        'm2-focus-lost' = 25; 'm2-resume' = 45; 'm2-hotplug' = 70;
+        'm2-mouse-camera' = 20; 'm2-gamepad-camera' = 25 }
     $replay = if ($Gamepad) { 'outskirt_battle_rules_gamepad_replay.json' } elseif ($BattleRules) { 'outskirt_battle_rules_replay.json' } elseif ($Controls) { 'outskirt_encounter_controls_replay.json' } else { 'outskirt_encounter_replay.json' }
     Push-Location $engineRoot
     try {
@@ -124,9 +129,11 @@ try {
                 $phaseReplay = if ($phase -eq 'move-second') {
                     'outskirt_battle_rules_move_cursor_replay.json'
                 } elseif ($M2Scene) {
-                    if ($phase -in @('m2-idle', 'm2-walk')) { 'outskirt_m2_walk_replay.json' }
-                    elseif ($phase -in @('m2-run', 'm2-ramp')) { 'outskirt_m2_ramp_replay.json' }
+                    if ($phase -in @('m2-idle', 'm2-walk', 'm2-walk-step-before', 'm2-walk-step-up')) { 'outskirt_m2_walk_replay.json' }
+                    elseif ($phase -in @('m2-run', 'm2-ramp', 'm2-step-before', 'm2-step-up')) { 'outskirt_m2_ramp_replay.json' }
                     elseif ($phase -in @('m2-focus-lost', 'm2-resume', 'm2-hotplug')) { 'outskirt_m2_device_replay.json' }
+                    elseif ($phase -eq 'm2-mouse-camera') { 'outskirt_m2_mouse_camera_replay.json' }
+                    elseif ($phase -eq 'm2-gamepad-camera') { 'outskirt_m2_gamepad_camera_replay.json' }
                     else { 'outskirt_m2_wall_replay.json' }
                 } else { $replay }
                 foreach ($api in $apis) {
