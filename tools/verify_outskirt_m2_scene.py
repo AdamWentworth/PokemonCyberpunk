@@ -15,13 +15,23 @@ PHASES = {"m2-idle": 5, "m2-walk": 45, "m2-run": 25,
           "m2-step-before": 36, "m2-step-up": 38, "m2-ramp": 70,
           "m2-wall": 105, "m2-reset": 130, "m2-focus-lost": 25,
           "m2-resume": 45, "m2-hotplug": 70,
-          "m2-mouse-camera": 20, "m2-gamepad-camera": 25}
+          "m2-mouse-camera": 20, "m2-gamepad-camera": 25,
+          "m2-analog-slow": 25, "m2-analog-walk": 25,
+          "m2-analog-blend": 25, "m2-analog-run": 25}
+# Animation follows measured displacement: ramp contact can briefly add lateral
+# velocity to a keyboard walk, and a full stick after hotplug now runs.
 ANIMATIONS = {"m2-idle": "idle", "m2-walk": "walk", "m2-run": "run",
-              "m2-walk-step-before": "walk", "m2-walk-step-up": "walk",
+              "m2-walk-step-before": "walk", "m2-walk-step-up": "run",
               "m2-step-before": "run", "m2-step-up": "run",
               "m2-ramp": "run", "m2-wall": "idle", "m2-reset": "idle",
-              "m2-focus-lost": "idle", "m2-resume": "walk", "m2-hotplug": "walk",
-              "m2-mouse-camera": "idle", "m2-gamepad-camera": "idle"}
+              "m2-focus-lost": "idle", "m2-resume": "walk", "m2-hotplug": "run",
+              "m2-mouse-camera": "idle", "m2-gamepad-camera": "idle",
+              "m2-analog-slow": "idle", "m2-analog-walk": "walk",
+              "m2-analog-blend": "run", "m2-analog-run": "run"}
+ANALOG = {"m2-analog-slow": (.2, .5, 1, 2, .625),
+          "m2-analog-walk": (.8, 1.6667, 2, -1, 0),
+          "m2-analog-blend": (1.5, 3.25, 2, 3, .5),
+          "m2-analog-run": (2.0, 4.5, 2, 3, 1.0)}
 
 
 def visible_content(data: bytes, width: int, height: int) -> dict:
@@ -60,7 +70,7 @@ def check_scene_state(state: dict, aspect: str, phase: str, api: str, host: str)
             input_state["selected"] == (phase != "m2-mouse-camera") and
             input_state["focus"] == (phase != "m2-focus-lost") and
             input_state["enabled"] == (phase != "m2-focus-lost")), label
-    if phase in ("m2-focus-lost", "m2-resume", "m2-hotplug", "m2-gamepad-camera"):
+    if phase in ("m2-focus-lost", "m2-resume", "m2-hotplug", "m2-gamepad-camera") or phase in ANALOG:
         assert (input_state["synthetic"] and input_state["background_controller_input"] and
                 any(device["selected"] and device["name"] == "Phlosion owned replay controller"
                     for device in input_state["devices"])), label
@@ -68,13 +78,22 @@ def check_scene_state(state: dict, aspect: str, phase: str, api: str, host: str)
     assert scene["support"] == (3 if phase in ("m2-walk-step-up", "m2-step-up", "m2-ramp") else 1), label
     assert scene["sensor"] == (phase in ("m2-walk", "m2-run", "m2-step-before",
                                         "m2-step-up", "m2-walk-step-before",
-                                        "m2-walk-step-up", "m2-resume", "m2-hotplug")), label
+                                        "m2-walk-step-up", "m2-resume", "m2-hotplug",
+                                        "m2-analog-blend", "m2-analog-run")), label
     assert scene["resets"] == (phase == "m2-reset"), label
     player, velocity = scene["player"], scene["velocity"]
     if phase in ("m2-idle", "m2-reset", "m2-mouse-camera", "m2-gamepad-camera"):
         assert (abs(player[0] + 2) < .01 and abs(player[1] - .905) < .02 and
                 abs(player[2] - 3) < .01 and
                 max(abs(v) for v in velocity) < .01), label
+    elif phase in ANALOG:
+        amount, speed, base, target, weight = ANALOG[phase]
+        assert (abs(input_state["motion_amount"] - amount) < .02 and
+                abs(velocity[2] + speed) < .06 and
+                abs(player[2] - (3 - speed * 15 / 60)) < .06 and
+                animation["base_clip"] == base and
+                animation["target_clip"] == target and
+                abs(animation["weight"] - weight) < .05), label
     elif phase == "m2-focus-lost":
         assert (abs(player[2] - 2.7) < .02 and
                 max(abs(v) for v in velocity) < .01 and
@@ -83,7 +102,7 @@ def check_scene_state(state: dict, aspect: str, phase: str, api: str, host: str)
         assert (2.2 < player[2] < 2.5 and -2.2 < velocity[2] < -1.8 and
                 input_state["move"][1] < -.9), label
     elif phase == "m2-hotplug":
-        assert (1.7 < player[2] < 2 and -2.2 < velocity[2] < -1.8 and
+        assert (1.3 < player[2] < 1.5 and -4.6 < velocity[2] < -4.4 and
                 input_state["move"][1] < -.9), label
     elif phase == "m2-walk-step-before":
         assert (.89 < player[1] < .92 and .95 < player[2] < 1.05 and
@@ -125,7 +144,8 @@ def check_scene_state(state: dict, aspect: str, phase: str, api: str, host: str)
 def main(root: Path) -> None:
     scene_path = Path(__file__).resolve().parent.parent / "config/scenes/outskirt_overworld_preview.json"
     scene = json.loads(scene_path.read_text(encoding="utf-8"))
-    assert scene["schema"] == "pokemon-cyberpunk-outskirt-encounter-v3"
+    assert scene["schema"] == "pokemon-cyberpunk-outskirt-encounter-v4"
+    assert scene["locomotion"] == {"walk_speed": 2.0, "run_speed": 4.5}
     assert scene["camera"] == {
         "pivot_offset": [0.0, 0.45, 0.0], "distance": 7.0,
         "pitch_radians": 0.48, "yaw_radians": 0.0,

@@ -1,11 +1,15 @@
 {
-  "schema": "pokemon-cyberpunk-outskirt-encounter-v3",
+  "schema": "pokemon-cyberpunk-outskirt-encounter-v4",
   "wes_spawn": [-2.0, 0.9, 3.0],
   "willie_spawn": [-5.0, 0.9, 3.0],
   "willie_yaw_degrees": 90.0,
   "interaction_radius": 2.0,
   "willie_model": "willie/output/willie_engine.glb",
   "willie_idle_animation": "rider_m_a1_1_Idle",
+  "locomotion": {
+    "walk_speed": 2.0,
+    "run_speed": 4.5
+  },
   "camera": {
     "pivot_offset": [0.0, 0.45, 0.0],
     "distance": 7.0,
