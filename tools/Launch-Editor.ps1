@@ -45,6 +45,14 @@ $wes = Join-Path $depotRoot 'Wes/jacket/output/wes_field_controller_loops.glb'
 $hud = Join-Path $depotRoot 'BattleHud/previews/fight_common-menu_048.png'
 $portraitFrame = Join-Path $depotRoot 'BattleHud/vanilla/menu001_upright.png'
 $statusDetails = Join-Path $depotRoot 'BattleHud/vanilla/menu003_upright.png'
+$commandFrame = Join-Path $depotRoot 'BattleHud/vanilla/menu_009_upright.png'
+$moveType = Join-Path $depotRoot 'BattleHud/vanilla/menu005_upright.png'
+$commandFont = Join-Path $depotRoot 'BattleHud/retail_fonts/font1/font1_ascii.png'
+$commandFontManifest = Join-Path $depotRoot 'BattleHud/retail_fonts/font1/manifest.json'
+$moveFont = Join-Path $depotRoot 'BattleHud/retail_fonts/font3/font3_ascii.png'
+$moveFontManifest = Join-Path $depotRoot 'BattleHud/retail_fonts/font3/manifest.json'
+$messageFont = Join-Path $depotRoot 'BattleHud/retail_fonts/font0/font0_ascii.png'
+$messageFontManifest = Join-Path $depotRoot 'BattleHud/retail_fonts/font0/manifest.json'
 $portraits = Join-Path $depotRoot 'BattleHud/colosseum_faces'
 $portraitManifest = Join-Path $portraits 'manifest.json'
 $font = Join-Path $depotRoot 'BattleHud/status_reference_font/status_reference_ascii.png'
@@ -54,7 +62,7 @@ $gcCastRoot = Join-Path $depotRoot 'BattleCast'
 $castScene = Join-Path $projectRoot 'config/scenes/outskirt_battle_preview.json'
 $encounterScene = Join-Path $projectRoot 'config/scenes/outskirt_overworld_preview.json'
 
-foreach ($path in @($project, $field, $outdoor, $wes, $hud, $portraitFrame, $statusDetails, $font, $fontManifest,
+foreach ($path in @($project, $field, $outdoor, $wes, $hud, $portraitFrame, $statusDetails, $commandFrame, $moveType, $commandFont, $commandFontManifest, $moveFont, $moveFontManifest, $messageFont, $messageFontManifest, $font, $fontManifest,
         $castScene, $encounterScene, $rulesConfig)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing project input: $path" }
 }
@@ -63,6 +71,38 @@ if (-not (Test-Path -LiteralPath $portraitManifest -PathType Leaf)) {
 }
 $faceManifest = Get-Content -LiteralPath $portraitManifest -Raw | ConvertFrom-Json
 $fontRecord = Get-Content -LiteralPath $fontManifest -Raw | ConvertFrom-Json
+$commandFontRecord = Get-Content -LiteralPath $commandFontManifest -Raw | ConvertFrom-Json
+$moveFontRecord = Get-Content -LiteralPath $moveFontManifest -Raw | ConvertFrom-Json
+$messageFontRecord = Get-Content -LiteralPath $messageFontManifest -Raw | ConvertFrom-Json
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $moveType).Hash -ne
+        '39E82E3672456D2A942B740B4C6EB2436F05FFD921A6AF18E7275B7D93C58CCC' -or
+    (Get-FileHash -Algorithm SHA256 -LiteralPath $commandFrame).Hash -ne
+        '7FCCE6CE8A59AF63D2468F580AB82AE392DCD5D4364069DFB7A01FC312DCCC51' -or
+    $commandFontRecord.font_id -ne 1 -or
+    $moveFontRecord.font_id -ne 3 -or
+    [string]$commandFontRecord.source_sha1 -ne '870e8b9693ca780782d80f22a6a4572d8ba9458f' -or
+    [string]$moveFontRecord.source_sha1 -ne [string]$commandFontRecord.source_sha1 -or
+    (Get-FileHash -Algorithm SHA1 -LiteralPath $commandFontRecord.source).Hash.ToLowerInvariant() -ne
+        [string]$commandFontRecord.source_sha1 -or
+    [string]$commandFontRecord.source_rel_sha256 -ne '0c89e679305f5e84eff3c774b542120c727ff350a0841cfc516235b3556df69e' -or
+    (Get-FileHash -Algorithm SHA256 -LiteralPath $commandFontRecord.source_rel).Hash.ToLowerInvariant() -ne
+        [string]$commandFontRecord.source_rel_sha256 -or
+    (Get-FileHash -Algorithm SHA256 -LiteralPath $commandFont).Hash.ToLowerInvariant() -ne
+        [string]$commandFontRecord.atlas_sha256 -or
+    @($commandFontRecord.advances_ascii).Count -ne 96) {
+    throw "Colosseum command art/font provenance differs: $commandFrame, $commandFontManifest"
+}
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $moveFont).Hash.ToLowerInvariant() -ne
+        [string]$moveFontRecord.atlas_sha256 -or
+    @($moveFontRecord.advances_ascii).Count -ne 96) {
+    throw "Colosseum move font provenance differs: $moveFontManifest"
+}
+if ((Get-FileHash -Algorithm SHA256 -LiteralPath $messageFont).Hash.ToLowerInvariant() -ne
+        [string]$messageFontRecord.atlas_sha256 -or
+    [int]$messageFontRecord.font_id -ne 0 -or
+    @($messageFontRecord.advances_ascii).Count -ne 96) {
+    throw "Colosseum message font provenance differs: $messageFontManifest"
+}
 if ($fontRecord.original_ipl_font -ne $false -or
     (Get-FileHash -Algorithm SHA256 -LiteralPath $font).Hash.ToLowerInvariant() -ne
         [string]$fontRecord.atlas_sha256 -or
@@ -206,7 +246,7 @@ $names = @('PHLOSION_OUTSKIRT_BATTLE_GLB', 'PHLOSION_OUTSKIRT_ENVIRONMENT_GLB',
     'PHLOSION_OUTSKIRT_ENCOUNTER_JSON', 'PHLOSION_OUTSKIRT_WES_GLB',
     'PHLOSION_BATTLE_CAST_ROOT', 'PHLOSION_BATTLE_SCENE_JSON',
     'PHLOSION_BATTLE_POKEMON_ROOT', 'PHLOSION_BATTLE_POKEMON_PLUGIN',
-    'PHLOSION_BATTLE_HUD_PNG', 'PHLOSION_BATTLE_PORTRAIT_DIR', 'PHLOSION_BATTLE_PORTRAIT_FRAME_PNG', 'PHLOSION_BATTLE_STATUS_DETAILS_PNG', 'PHLOSION_BATTLE_FONT_PNG', 'PHLOSION_BATTLE_VFX_PLUGIN',
+    'PHLOSION_BATTLE_HUD_PNG', 'PHLOSION_BATTLE_PORTRAIT_DIR', 'PHLOSION_BATTLE_PORTRAIT_FRAME_PNG', 'PHLOSION_BATTLE_STATUS_DETAILS_PNG', 'PHLOSION_BATTLE_FONT_PNG', 'PHLOSION_BATTLE_COMMAND_FRAME_PNG', 'PHLOSION_BATTLE_COMMAND_FONT_PNG', 'PHLOSION_BATTLE_MOVE_FONT_PNG', 'PHLOSION_BATTLE_MESSAGE_FONT_PNG', 'PHLOSION_BATTLE_MOVE_TYPE_PNG', 'PHLOSION_BATTLE_VFX_PLUGIN',
     'PHLOSION_BATTLE_RULES_PLUGIN', 'PHLOSION_BATTLE_RULES_JSON',
     'PHLOSION_EXPLORATION_CASE', 'PHLOSION_EXPLORATION_API',
     'PHLOSION_EXPLORATION_AUTOMATION', 'PHLOSION_EXPLORATION_HANDSHAKE',
@@ -228,6 +268,11 @@ try {
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_PORTRAIT_FRAME_PNG', $portraitFrame.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_STATUS_DETAILS_PNG', $statusDetails.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_FONT_PNG', $font.Replace('\', '/'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_COMMAND_FRAME_PNG', $commandFrame.Replace('\', '/'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_COMMAND_FONT_PNG', $commandFont.Replace('\', '/'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_MOVE_FONT_PNG', $moveFont.Replace('\', '/'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_MESSAGE_FONT_PNG', $messageFont.Replace('\', '/'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_MOVE_TYPE_PNG', $moveType.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_VFX_PLUGIN', $gamePlugin.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_RULES_PLUGIN', $rulesPlugin.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_RULES_JSON', $rulesConfig.Replace('\', '/'), 'Process')

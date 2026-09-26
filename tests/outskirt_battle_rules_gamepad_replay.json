@@ -10,6 +10,9 @@
     {"frame": 42, "type": "key", "key": "A", "down": false},
     {"frame": 45, "type": "key", "key": "E", "down": true},
     {"frame": 46, "type": "key", "key": "E", "down": false},
+    {"frame": 50, "type": "axis", "index": 0, "value": 26000},
+    {"frame": 54, "type": "axis", "index": 0, "value": -26000},
+    {"frame": 55, "type": "axis", "index": 0, "value": 0},
     {"frame": 55, "type": "button", "index": 0, "value": 1},
     {"frame": 56, "type": "button", "index": 0, "value": 0},
     {"frame": 58, "type": "button", "index": 0, "value": 1},
@@ -22,8 +25,8 @@
     {"frame": 68, "type": "button", "index": 12, "value": 0},
     {"frame": 70, "type": "button", "index": 0, "value": 1},
     {"frame": 71, "type": "button", "index": 0, "value": 0},
-    {"frame": 73, "type": "button", "index": 12, "value": 1},
-    {"frame": 74, "type": "button", "index": 12, "value": 0},
+    {"frame": 73, "type": "axis", "index": 1, "value": 26000},
+    {"frame": 74, "type": "axis", "index": 1, "value": 0},
     {"frame": 76, "type": "button", "index": 0, "value": 1},
     {"frame": 77, "type": "button", "index": 0, "value": 0}
   ]

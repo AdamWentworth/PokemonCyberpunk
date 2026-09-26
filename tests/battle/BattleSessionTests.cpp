@@ -68,6 +68,8 @@ void firstTurn() {
     check(state(battle)["party"][2]["hp"] == 52, "Queued action resolved too early");
     chooseMove(battle, 1, 1); // Espeon Swift targets Poochyena.
     check(state(battle)["screen"] == "resolving", "Both commands must start a turn");
+    check(state(battle)["message"] == "Umbreon USED Quick Attack ON Zigzagoon",
+          "Move narration must begin with the first queued action");
     battle.step();
     check(state(battle)["party"][2]["hp"] == 52, "Actions should advance on fixed ticks");
     resolve(battle);

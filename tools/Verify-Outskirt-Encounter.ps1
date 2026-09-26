@@ -2,7 +2,7 @@
 param(
     [ValidateSet('opengl', 'vulkan', 'd3d12')][string]$OnlyRenderer = '',
     [ValidateSet('16x9', '21x9')][string]$OnlyAspect = '',
-    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'move', 'target', 'resolving', 'next-turn', 'result', 'battle-returned')][string]$OnlyPhase = '',
+    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'second-command', 'move', 'move-second', 'target', 'target-second', 'resolving', 'next-turn', 'result', 'battle-returned')][string]$OnlyPhase = '',
     [switch]$Controls,
     [switch]$BattleRules,
     [switch]$Gamepad,
@@ -30,6 +30,11 @@ $inputs = @{
     PHLOSION_BATTLE_STATUS_DETAILS_PNG = "$depot/BattleHud/vanilla/menu003_upright.png"
     PHLOSION_BATTLE_PORTRAIT_DIR = "$depot/BattleHud/colosseum_faces"
     PHLOSION_BATTLE_FONT_PNG = "$depot/BattleHud/status_reference_font/status_reference_ascii.png"
+    PHLOSION_BATTLE_COMMAND_FRAME_PNG = "$depot/BattleHud/vanilla/menu_009_upright.png"
+    PHLOSION_BATTLE_COMMAND_FONT_PNG = "$depot/BattleHud/retail_fonts/font1/font1_ascii.png"
+    PHLOSION_BATTLE_MOVE_FONT_PNG = "$depot/BattleHud/retail_fonts/font3/font3_ascii.png"
+    PHLOSION_BATTLE_MESSAGE_FONT_PNG = "$depot/BattleHud/retail_fonts/font0/font0_ascii.png"
+    PHLOSION_BATTLE_MOVE_TYPE_PNG = "$depot/BattleHud/vanilla/menu005_upright.png"
     PHLOSION_BATTLE_VFX_PLUGIN = "$projectRoot/build/Debug/CyberpunkBattleVfx.dll"
     PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
     PHLOSION_EXPLORATION_AUTOMATION = '1'
@@ -61,7 +66,7 @@ if ($BattleRules) {
     })
 }
 if ($Controls) { $needed += "$projectRoot/tests/outskirt_encounter_controls_replay.json" }
-if ($BattleRules) { $needed += "$projectRoot/tests/outskirt_battle_rules_replay.json" }
+if ($BattleRules) { $needed += "$projectRoot/tests/outskirt_battle_rules_replay.json"; $needed += "$projectRoot/tests/outskirt_battle_rules_move_cursor_replay.json" }
 if ($Gamepad) { $needed += "$projectRoot/tests/outskirt_battle_rules_gamepad_replay.json" }
 foreach ($path in $needed) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing encounter input: $path" }
@@ -84,13 +89,13 @@ try {
     $phases = if ($OnlyPhase) { @($OnlyPhase) } elseif ($Gamepad) {
         @('next-turn')
     } elseif ($BattleRules) {
-        @('command', 'move', 'target', 'resolving', 'next-turn')
+        @('command', 'move', 'move-second', 'target', 'target-second', 'resolving', 'next-turn')
     } elseif ($Controls) {
         @('cancelled', 'gamepad', 'skipped')
     } else { @('too-far', 'near', 'battle', 'impact', 'returned') }
     $frameByPhase = @{ 'too-far' = 8; near = 44; battle = 50; impact = 140; returned = 201;
         cancelled = 75; gamepad = 85; skipped = 95;
-        command = 52; move = 57; target = 72; resolving = 100; 'next-turn' = 181;
+        command = 52; 'second-command' = 63; move = 57; 'move-second' = 60; target = 72; 'target-second' = 75; resolving = 100; 'next-turn' = 181;
         result = 260; 'battle-returned' = 273 }
     $replay = if ($Gamepad) { 'outskirt_battle_rules_gamepad_replay.json' } elseif ($BattleRules) { 'outskirt_battle_rules_replay.json' } elseif ($Controls) { 'outskirt_encounter_controls_replay.json' } else { 'outskirt_encounter_replay.json' }
     Push-Location $engineRoot
@@ -99,6 +104,7 @@ try {
             $width = if ($aspect -eq '21x9') { 840 } else { 832 }
             $height = if ($aspect -eq '21x9') { 360 } else { 468 }
             foreach ($phase in $phases) {
+                $phaseReplay = if ($phase -eq 'move-second') { 'outskirt_battle_rules_move_cursor_replay.json' } else { $replay }
                 foreach ($api in $apis) {
                     foreach ($hostName in @('runtime', 'editor')) {
                         $frame = $frameByPhase[$phase] + [int]($hostName -eq 'editor')
@@ -116,13 +122,13 @@ try {
                             if ($hostName -eq 'runtime') {
                                 & "$bin/ExplorationFixtureRuntime.exe" "--api=$api" '--case=outskirt-encounter' '--hidden' `
                                     "--frames=$($frame+1)" "--width=$width" "--height=$height" `
-                                    "--input-replay=$projectRoot/tests/$replay" "--handshake=$handshake" *> $log
+                                    "--input-replay=$projectRoot/tests/$phaseReplay" "--handshake=$handshake" *> $log
                             } else {
                                 & "$bin/PhlosionEditor.exe" "--project=$projectRoot/phlosion.project.json" "--renderer=$api" '--hidden' `
                                     "--state-directory=$output/editor-state-$api-$aspect" '--fixed-delta=0.016666667' `
                                     "--frames=$($frame+1)" '--game-preview=exploration' '--play-game-preview' `
                                     "--game-aspect=$($aspect.Replace('x', ':'))" `
-                                    "--input-replay=$projectRoot/tests/$replay" *> $log
+                                    "--input-replay=$projectRoot/tests/$phaseReplay" *> $log
                             }
                             $nativeExitCode = $LASTEXITCODE
                         } finally { $ErrorActionPreference = 'Stop' }
@@ -146,16 +152,28 @@ if ($Gamepad) {
     foreach ($aspect in $aspects) {
         foreach ($api in $apis) {
             foreach ($hostName in @('runtime', 'editor')) {
-                $state = Get-Content -LiteralPath (Join-Path $output "$aspect-next-turn-$api-$hostName.json") -Raw | ConvertFrom-Json
-                if ($state.mode -ne 'battle' -or $state.battle.rules.turn -ne 2 -or
-                    $state.battle.rules.screen -ne 'command' -or
-                    @($state.battle.rules.history).Count -ne 4) {
+                $phase = if ($OnlyPhase) { $OnlyPhase } else { 'next-turn' }
+                $state = Get-Content -LiteralPath (Join-Path $output "$aspect-$phase-$api-$hostName.json") -Raw | ConvertFrom-Json
+                $rules = $state.battle.rules
+                $valid = if ($phase -eq 'command') {
+                    $rules.turn -eq 1 -and $rules.screen -eq 'command' -and $rules.cursor -eq 2
+                } else {
+                    $rules.turn -eq 2 -and $rules.screen -eq 'command' -and
+                    @($rules.history).Count -eq 4 -and
+                    $rules.history[0] -like 'Espeon USED Swift ON Poochyena*' -and
+                    $rules.party[3].hp -eq 19
+                }
+                if ($state.mode -ne 'battle' -or -not $valid) {
                     throw "Gamepad battle input failed: $aspect $api $hostName"
                 }
             }
         }
     }
-    Write-Host 'PASS gamepad command, move, target, and turn resolution'
+    Write-Host $(if ($OnlyPhase -eq 'command') {
+        'PASS left-stick command selection'
+    } else {
+        'PASS gamepad command, move, target, and turn resolution'
+    })
 } elseif ($BattleRules -and -not ($SkipReport -or $OnlyRenderer -or $OnlyAspect -or $OnlyPhase)) {
     & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_battle_rules.py') $output
     if ($LASTEXITCODE -ne 0) { throw 'Interactive battle parity verification failed' }

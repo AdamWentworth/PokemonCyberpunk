@@ -207,7 +207,19 @@ void BattleSession::startResolution() {
         return a.actor < b.actor;
     });
     screen_ = "resolving";
-    message_ = "TURN " + std::to_string(turn_) + " IS RESOLVING";
+    if (!order_.empty()) {
+        const auto& first = order_.front();
+        if (first.kind == ActionKind::Move) {
+            const auto& moveName = first.move == -2 ? "Struggle" :
+                                   party_[first.actor].moves[first.move].name;
+            message_ = party_[first.actor].name + " USED " + moveName +
+                       " ON " + party_[first.target].name;
+        } else if (first.kind == ActionKind::Potion) {
+            message_ = "Wes used a POTION!";
+        } else {
+            message_ = "Wes called " + party_[first.actor].name + "!";
+        }
+    }
     cursor_ = 0;
     actionIndex_ = 0;
     actionDelay_ = 0;
