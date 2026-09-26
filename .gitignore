@@ -1,6 +1,7 @@
 /build/
 /build-*/
 /artifacts/
+/cache/
 /.vs/
 /.vscode/
 /.phlosion/

@@ -20,7 +20,8 @@ if ($M2Scene -and $OnlyPhase -and $OnlyPhase -notlike 'm2-*') {
 }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
-$bin = Join-Path $engineRoot 'build-presentation/Debug'
+$engineBin = Join-Path $engineRoot 'build-presentation/Debug'
+$gameBin = Join-Path $projectRoot 'build/Debug'
 $depot = 'D:/ProjectData/Research/PokemonColosseum'
 $output = Join-Path $projectRoot $(if ($M2Scene) { 'artifacts/outskirt-m2-scene' } elseif ($Gamepad) { 'artifacts/outskirt-battle-rules-gamepad' } elseif ($BattleRules) { 'artifacts/outskirt-battle-rules' } else { 'artifacts/outskirt-encounter' })
 $inputs = @{
@@ -59,9 +60,9 @@ $inputs.PHLOSION_BATTLE_POKEMON_ROOT = $inputs.PHLOSION_BATTLE_POKEMON_ROOT.Repl
 $inputs.PHLOSION_BATTLE_POKEMON_PLUGIN = $inputs.PHLOSION_BATTLE_POKEMON_PLUGIN.Replace('\', '/')
 $inputs.PHLOSION_BATTLE_VFX_PLUGIN = $inputs.PHLOSION_BATTLE_VFX_PLUGIN.Replace('\', '/')
 $needed = @(
-    "$bin/ExplorationFixtureRuntime.exe", "$bin/PhlosionEditor.exe",
-    "$bin/ExplorationFixtureEditorPlugin.dll",
-    "$projectRoot/.phlosion/editor/Debug/ExplorationFixtureEditorPlugin.dll",
+    "$gameBin/CyberpunkPreviewRuntime.exe", "$engineBin/PhlosionEditor.exe",
+    "$gameBin/CyberpunkEditorPlugin.dll",
+    "$projectRoot/.phlosion/editor/Debug/CyberpunkEditorPlugin.dll",
     "$projectRoot/phlosion.project.json", "$projectRoot/tests/outskirt_encounter_replay.json",
     "$projectRoot/config/render/world_materials.json"
 )
@@ -82,8 +83,8 @@ if ($M2Scene) { $needed += @('walk', 'ramp', 'wall', 'device', 'mouse_camera', '
 foreach ($path in $needed) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing encounter input: $path" }
 }
-$builtEditorPlugin = "$bin/ExplorationFixtureEditorPlugin.dll"
-$stagedEditorPlugin = "$projectRoot/.phlosion/editor/Debug/ExplorationFixtureEditorPlugin.dll"
+$builtEditorPlugin = "$gameBin/CyberpunkEditorPlugin.dll"
+$stagedEditorPlugin = "$projectRoot/.phlosion/editor/Debug/CyberpunkEditorPlugin.dll"
 if ((Get-FileHash -LiteralPath $builtEditorPlugin).Hash -ne
     (Get-FileHash -LiteralPath $stagedEditorPlugin).Hash) {
     throw 'Staged exploration editor plugin is stale; run tools/Launch-Editor.ps1 before verifying'
@@ -155,11 +156,11 @@ try {
                         $ErrorActionPreference = 'Continue'
                         try {
                             if ($hostName -eq 'runtime') {
-                                & "$bin/ExplorationFixtureRuntime.exe" "--api=$api" '--case=outskirt-encounter' '--hidden' `
+                                & "$gameBin/CyberpunkPreviewRuntime.exe" "--api=$api" '--case=outskirt-encounter' '--hidden' `
                                     "--frames=$($frame+1)" "--width=$width" "--height=$height" `
                                     "--input-replay=$projectRoot/tests/$phaseReplay" "--handshake=$handshake" *> $log
                             } else {
-                                & "$bin/PhlosionEditor.exe" "--project=$projectRoot/phlosion.project.json" "--renderer=$api" '--hidden' `
+                                & "$engineBin/PhlosionEditor.exe" "--project=$projectRoot/phlosion.project.json" "--renderer=$api" '--hidden' `
                                     "--state-directory=$output/editor-state-$api-$aspect" '--fixed-delta=0.016666667' `
                                     "--frames=$($frame+1)" '--game-preview=exploration' '--play-game-preview' `
                                     "--game-aspect=$($aspect.Replace('x', ':'))" `

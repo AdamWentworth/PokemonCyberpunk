@@ -15,8 +15,8 @@
 
 namespace {
 
-using engine::exploration_fixture::BattleVfxFrame;
-using engine::exploration_fixture::BattleVfxPluginApi;
+using cyberpunk::preview::BattleVfxFrame;
+using cyberpunk::preview::BattleVfxPluginApi;
 using vfx::runtime::EffectHost;
 using vfx::runtime::HostedEffect;
 using vfx::runtime::authored_batches::WorldIndexedBatch;
@@ -191,12 +191,12 @@ void destroy(void* context) noexcept { delete static_cast<BattleVfxAdapter*>(con
 
 BATTLE_VFX_EXPORT bool phlosionBattleVfxPluginCreate(
     std::uint32_t requestedAbi, BattleVfxPluginApi* out) noexcept {
-    if (requestedAbi != engine::exploration_fixture::battleVfxPluginAbi || !out)
+    if (requestedAbi != cyberpunk::preview::battleVfxPluginAbi || !out)
         return false;
     auto* adapter = new (std::nothrow) BattleVfxAdapter();
     if (!adapter) return false;
     *out = {
-        engine::exploration_fixture::battleVfxPluginAbi,
+        cyberpunk::preview::battleVfxPluginAbi,
         sizeof(BattleVfxPluginApi),
         adapter,
         &spawnImpact,

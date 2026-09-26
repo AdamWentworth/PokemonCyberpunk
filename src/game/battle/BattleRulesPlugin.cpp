@@ -21,8 +21,8 @@ template <typename Fn> void invoke(void* opaque, Fn fn) noexcept {
 
 extern "C" __declspec(dllexport) bool phlosionBattleRulesPluginCreate(
     std::uint32_t abi, const char* configPath,
-    engine::exploration_fixture::BattleRulesPluginApi* api) noexcept {
-    using namespace engine::exploration_fixture;
+    cyberpunk::preview::BattleRulesPluginApi* api) noexcept {
+    using namespace cyberpunk::preview;
     if (abi != battleRulesPluginAbi || !configPath || !api) return false;
     try {
         std::ifstream file(configPath);

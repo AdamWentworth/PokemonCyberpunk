@@ -5,10 +5,10 @@
 
 extern "C" bool phlosionBattleVfxPluginCreate(
     std::uint32_t requestedAbi,
-    engine::exploration_fixture::BattleVfxPluginApi* out) noexcept;
+    cyberpunk::preview::BattleVfxPluginApi* out) noexcept;
 
 int main() {
-    using namespace engine::exploration_fixture;
+    using namespace cyberpunk::preview;
     const auto require = [](bool value) {
         if (!value) throw std::runtime_error("Battle VFX lifecycle contract failed");
     };
