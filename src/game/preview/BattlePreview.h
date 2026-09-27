@@ -13,6 +13,7 @@
 #include "vfx/portable/PortableAudio.h"
 
 #include <array>
+#include <cstdint>
 #include <SDL.h>
 #include <nlohmann/json.hpp>
 #include <vector>
@@ -100,6 +101,16 @@ private:
     bool cameraProbe_ = false;
     bool cameraProbeApplied_ = false;
     int cameraProbeAspectNumerator_ = 0;
+    int cameraSubject_ = -1;
+    int cameraMotion_ = 0;
+    int cameraMotionFrames_ = 0;
+    int cameraMotionDuration_ = 0;
+    int cameraPreviousSubject_ = -1;
+    int cameraPreviousMotion_ = -1;
+    int cameraIdleFrames_ = 0;
+    int cameraFloorFrames_ = 0;
+    int cameraLastTick_ = -1;
+    std::uint32_t cameraRandom_ = 0x1970251u;
     BattleSequence sequence_;
     BattleHudAtlas hudAtlas_;
     std::string portraitRoot_;

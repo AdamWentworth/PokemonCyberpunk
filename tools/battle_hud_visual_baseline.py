@@ -16,8 +16,10 @@ from verify_outskirt_encounter import ASPECTS, pixels
 
 
 BASELINE = Path(__file__).resolve().parent.parent / "tests/battle_hud_visual_baseline.json"
-PHASES = ("command", "move", "move-second", "target", "target-second",
-          "resolving", "next-turn")
+PHASES = ("command", "command-idle", "move", "move-second", "target", "target-second",
+          "resolving", "bite-attack", "bite-damage", "next-turn",
+          "move-orbit-start", "move-orbit-middle", "move-orbit-far",
+          "move-orbit-return")
 
 
 def visual_signature(data: bytes, width: int, height: int) -> dict:

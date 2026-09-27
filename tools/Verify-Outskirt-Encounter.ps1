@@ -2,7 +2,7 @@
 param(
     [ValidateSet('opengl', 'vulkan', 'd3d12')][string]$OnlyRenderer = '',
     [ValidateSet('16x9', '21x9')][string]$OnlyAspect = '',
-    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'second-command', 'move', 'move-second', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage', 'opponent-bite', 'next-turn', 'result', 'battle-returned', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-step-before', 'm2-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
+    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage', 'opponent-bite', 'next-turn', 'result', 'battle-returned', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-step-before', 'm2-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
     [switch]$Controls,
     [switch]$BattleRules,
     [switch]$Gamepad,
@@ -89,7 +89,7 @@ if ($BattleRules) {
     })
 }
 if ($Controls) { $needed += "$projectRoot/tests/outskirt_encounter_controls_replay.json" }
-if ($BattleRules) { $needed += "$projectRoot/tests/outskirt_battle_rules_replay.json"; $needed += "$projectRoot/tests/outskirt_battle_rules_move_cursor_replay.json" }
+if ($BattleRules) { $needed += "$projectRoot/tests/outskirt_battle_rules_replay.json"; $needed += "$projectRoot/tests/outskirt_battle_rules_move_cursor_replay.json"; $needed += "$projectRoot/tests/outskirt_battle_command_camera_replay.json"; $needed += "$projectRoot/tests/outskirt_battle_move_camera_replay.json" }
 if ($Gamepad) { $needed += "$projectRoot/tests/outskirt_battle_rules_gamepad_replay.json" }
 if ($M2Scene) { $needed += @('walk', 'ramp', 'wall', 'npc_block', 'device', 'mouse_camera', 'gamepad_camera', 'analog_slow', 'analog_walk', 'analog_blend', 'analog_run' | ForEach-Object {
     "$projectRoot/tests/outskirt_m2_${_}_replay.json"
@@ -122,13 +122,16 @@ try {
     } elseif ($Gamepad) {
         @('next-turn')
     } elseif ($BattleRules) {
-        @('command', 'move', 'move-second', 'target', 'target-second', 'resolving', 'next-turn')
+        @('command', 'move', 'move-second', 'target', 'target-second',
+            'resolving', 'bite-attack', 'bite-damage', 'next-turn')
     } elseif ($Controls) {
         @('cancelled', 'gamepad', 'skipped')
     } else { @('too-far', 'near', 'battle', 'impact', 'returned') }
     $frameByPhase = @{ 'too-far' = 8; near = 44; battle = 50; impact = 140; returned = 201;
         cancelled = 75; gamepad = 85; skipped = 95;
-        command = 52; 'second-command' = 63; move = 57; 'move-second' = 60; target = 72; 'target-second' = 75; resolving = 100;
+        command = 52; 'command-idle' = 280; 'second-command' = 63; move = 57; 'move-second' = 60;
+        'move-orbit-start' = 58; 'move-orbit-middle' = 150; 'move-orbit-far' = 250; 'move-orbit-return' = 440;
+        target = 72; 'target-second' = 75; resolving = 100;
         'bite-attack' = 125; 'bite-damage' = 165; 'opponent-bite' = 270; 'next-turn' = 405;
         result = 598; 'battle-returned' = 605;
         'm2-idle' = 5; 'm2-walk' = 45; 'm2-run' = 25;
@@ -146,7 +149,11 @@ try {
             $width = if ($StatusViewport -eq 'compact') { 512 } elseif ($StatusViewport -eq 'expanded') { 1280 } elseif ($aspect -eq '21x9') { 840 } else { 832 }
             $height = if ($StatusViewport -eq 'compact') { 288 } elseif ($StatusViewport -eq 'expanded') { 720 } elseif ($aspect -eq '21x9') { 360 } else { 468 }
             foreach ($phase in $phases) {
-                $phaseReplay = if ($phase -eq 'move-second') {
+                $phaseReplay = if ($phase -eq 'command-idle') {
+                    'outskirt_battle_command_camera_replay.json'
+                } elseif ($phase -like 'move-orbit-*') {
+                    'outskirt_battle_move_camera_replay.json'
+                } elseif ($phase -eq 'move-second') {
                     'outskirt_battle_rules_move_cursor_replay.json'
                 } elseif ($M2Scene) {
                     if ($phase -in @('m2-idle', 'm2-walk', 'm2-walk-step-before', 'm2-walk-step-up')) { 'outskirt_m2_walk_replay.json' }

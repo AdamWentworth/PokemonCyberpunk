@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <numbers>
 #include <stdexcept>
 
 namespace cyberpunk::preview {
@@ -58,6 +59,40 @@ camera::BattleCameraShot shot(float yaw, float pitch, float fov) {
     value.maxDistance = 20.0f;
     value.farPlane = 2500.0f;
     return value;
+}
+
+camera::BattleCameraPose colosseumFloorPose(int frame, float aspect,
+                                            glm::vec3 center) {
+    // GC6E01 0x7B1800 camera: end frame 1201 at half-rate, measured
+    // against the retail battle command screen in Dolphin.
+    constexpr float radius = 15.645f;
+    constexpr float height = 7.0f;
+    constexpr float inward = 4.6053f;
+    constexpr float downward = 1.7888f;
+    constexpr float fov = 30.3043f;
+    const float angle = 2.0f * std::numbers::pi_v<float> *
+        (static_cast<float>(frame) / 2400.0f);
+    const glm::vec3 outward{-std::sin(angle), 0.0f, std::cos(angle)};
+    const glm::vec3 eye = center + radius * outward +
+                          glm::vec3(0.0f, height, 0.0f);
+    const glm::vec3 forward = glm::normalize(
+        -inward * outward + glm::vec3(0.0f, -downward, 0.0f));
+    const glm::vec3 focus = eye + forward * (height / -forward.y);
+    const glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
+    camera::BattleCameraPose pose;
+    pose.position = eye;
+    pose.lookTarget = focus;
+    pose.forward = forward;
+    pose.right = right;
+    pose.up = glm::normalize(glm::cross(right, forward));
+    pose.yawRadians = std::atan2(outward.x, outward.z);
+    pose.pitchRadians = std::atan2(downward, inward);
+    pose.distance = glm::length(focus - eye);
+    pose.aspectRatio = aspect;
+    pose.verticalFovDegrees = fov;
+    pose.nearPlane = .01f;
+    pose.farPlane = 3276.8f;
+    return pose;
 }
 
 std::array<camera::BattleCameraTarget, 6> targets() {
@@ -425,6 +460,16 @@ void BattlePreview::reset() {
     navigationSeconds_ = 0.0f;
     rightMouseDown_ = false;
     cameraProbeApplied_ = false;
+    cameraSubject_ = -1;
+    cameraMotion_ = 0;
+    cameraMotionFrames_ = 0;
+    cameraMotionDuration_ = 0;
+    cameraPreviousSubject_ = -1;
+    cameraPreviousMotion_ = -1;
+    cameraIdleFrames_ = 0;
+    cameraFloorFrames_ = 0;
+    cameraLastTick_ = -1;
+    cameraRandom_ = 0x1970251u;
     activeEffect_ = false;
     lastAudioPeak_ = 0.0f;
     phase_ = "wide";
@@ -569,11 +614,129 @@ void BattlePreview::frameCamera(int tick, float aspect) {
     const std::array<camera::BattleCameraTarget, 2> first{all[0], all[2]};
     const std::array<camera::BattleCameraTarget, 2> second{all[1], all[3]};
     const std::span<const camera::BattleCameraTarget> wide(all.data(), castEnabled_ ? 6u : 4u);
-    camera_.reset();
     auto wideShot = shot(.10f, castEnabled_ ? .25f : .38f, 48.0f);
     if (castEnabled_) wideShot.focusOffset.y = -.4f;
-    const bool opened = camera_.cut(wideShot, wide, aspect, cameraPose_, &error);
-    require(opened, error);
+    if (usesRules()) {
+        const auto rules = rulesState();
+        const std::string screen = rules.at("screen").get<std::string>();
+        if (screen != "result") {
+            auto commandTargets = all;
+            for (std::size_t index = 0; index < commandTargets.size(); ++index)
+                commandTargets[index].radius = index >= 4 ? .55f : .3f;
+            auto subjectTargets = [&](int index) {
+                return std::span<const camera::BattleCameraTarget>(&commandTargets[index], 1);
+            };
+            auto actorShot = [&](int index, int motion) {
+                const bool ally = index == 0 || index == 1 || index == 4;
+                const float sign = ally ? 1.0f : -1.0f;
+                const float yaw[] = {.55f, .80f, 1.45f, 1.75f};
+                const float pitch[] = {.04f, .16f, .02f, .12f};
+                const float distance[] = {1.85f, 2.6f, 2.2f, 3.0f};
+                auto value = shot(sign * yaw[motion], pitch[motion], 45.0f);
+                value.minDistance = distance[motion] * (index >= 4 ? 2.1f : 1.0f);
+                value.maxDistance = 14.0f;
+                value.marginFraction = .08f;
+                value.focusOffset = glm::vec3(std::cos(value.yawRadians), 0.0f,
+                                              -std::sin(value.yawRadians)) * .25f;
+                value.focusOffset.y = index >= 4 ? 0.0f : -.2f;
+                return value;
+            };
+            const int elapsed = cameraLastTick_ < 0 ? 0 : std::max(0, tick - cameraLastTick_);
+            cameraLastTick_ = tick;
+            if (screen == "resolving" && rules["current_action"].is_object()) {
+                const auto& action = rules["current_action"];
+                const int actor = std::clamp(action.at("actor").get<int>(), 0, 3);
+                const int target = std::clamp(action.at("target").get<int>(), 0, 3);
+                const int delay = rules.at("action_delay").get<int>();
+                const bool move = action.value("kind", "") == "move";
+                const bool bite = action.value("vfx_cue", "") == "bite";
+                const bool targetEffect = move && delay >= (bite ? 24 : 12);
+                const bool impact = targetEffect && delay >=
+                    (bite ? 37 : 24);
+                const int subject = targetEffect ? target : actor;
+                const std::string phase = impact ? "impact" :
+                                          targetEffect ? "effect" : "attack";
+                if (cameraSubject_ != subject || (phase_ != "attack" &&
+                    phase_ != "effect" && phase_ != "impact")) {
+                    cameraSubject_ = subject;
+                    cameraMotion_ = 0;
+                    cameraIdleFrames_ = 0;
+                    require(camera_.cut(actorShot(subject, 0), subjectTargets(subject),
+                                        aspect, cameraPose_, &error), error);
+                }
+                require(camera_.step(subjectTargets(subject), aspect,
+                                     std::min(elapsed, 15) * battleFixedDelta,
+                                     false, cameraPose_, &error), error);
+                phase_ = phase;
+                return;
+            }
+            // The floor clip continues behind idle actor shots; move/action
+            // sequences replace it until selection resumes.
+            cameraFloorFrames_ = (cameraFloorFrames_ + elapsed) % 2400;
+            if (phase_ == "idle") {
+                cameraMotionFrames_ += elapsed;
+                if (cameraMotionFrames_ >= cameraMotionDuration_) {
+                    phase_ = "floor";
+                    cameraSubject_ = -1;
+                    cameraMotionFrames_ = 0;
+                    cameraIdleFrames_ = 0;
+                }
+            }
+            if (phase_ != "idle") {
+                if (phase_ != "floor") {
+                    camera_.reset();
+                    cameraSubject_ = -1;
+                    cameraIdleFrames_ = 0;
+                }
+                const glm::vec3 center = (all[0].position + all[1].position +
+                                          all[2].position + all[3].position) * .25f;
+                cameraPose_ = colosseumFloorPose(cameraFloorFrames_, aspect,
+                                                 glm::vec3(center.x, 0.0f, center.z));
+                phase_ = "floor";
+            }
+            if (screen == "command" || screen == "move" || screen == "target" ||
+                screen == "item" || screen == "pokemon" || screen == "inspect") {
+                if (phase_ == "floor") cameraIdleFrames_ += elapsed;
+                while (cameraIdleFrames_ >= 200) {
+                    cameraIdleFrames_ -= 200;
+                    cameraRandom_ = cameraRandom_ * 1664525u + 1013904223u;
+                    if (cameraRandom_ & 1u) continue;
+                    constexpr std::array<int, 6> order{4, 0, 1, 5, 2, 3};
+                    std::array<int, 6> candidates{};
+                    int count = 0;
+                    for (int index : order)
+                        if (index != cameraPreviousSubject_ &&
+                            (index < 4 ? rules["party"][index]["hp"].get<int>() > 0 : castEnabled_))
+                            candidates[count++] = index;
+                    if (count == 0) continue;
+                    cameraSubject_ = candidates[(cameraRandom_ >> 8) % count];
+                    cameraPreviousSubject_ = cameraSubject_;
+                    do {
+                        cameraRandom_ = cameraRandom_ * 1664525u + 1013904223u;
+                        cameraMotion_ = static_cast<int>((cameraRandom_ >> 8) % 4u);
+                    } while (cameraMotion_ == cameraPreviousMotion_);
+                    cameraPreviousMotion_ = cameraMotion_;
+                    constexpr std::array<int, 6> duration{118, 180, 98, 118, 120, 60};
+                    cameraMotionDuration_ = duration[cameraSubject_];
+                    cameraMotionFrames_ = 0;
+                    require(camera_.cut(actorShot(cameraSubject_, cameraMotion_),
+                                        subjectTargets(cameraSubject_), aspect,
+                                        cameraPose_, &error), error);
+                    phase_ = "idle";
+                }
+            }
+            if (phase_ == "idle")
+                require(camera_.step(subjectTargets(cameraSubject_), aspect,
+                                     std::min(elapsed, 15) * battleFixedDelta,
+                                     false, cameraPose_, &error), error);
+            return;
+        }
+        cameraSubject_ = -1;
+        cameraIdleFrames_ = 0;
+        cameraLastTick_ = tick;
+    }
+    camera_.reset();
+    require(camera_.cut(wideShot, wide, aspect, cameraPose_, &error), error);
     phase_ = "wide";
     for (int current = 1; current <= (usesRules() ? 0 : tick); ++current) {
         if (current == 30) {
@@ -946,6 +1109,7 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
                          {"right", vec(cameraPose_.right)},
                          {"up", vec(cameraPose_.up)},
                          {"distance", cameraPose_.distance},
+                         {"yaw", cameraPose_.yawRadians},
                          {"aspect", cameraPose_.aspectRatio},
                          {"fov", cameraPose_.verticalFovDegrees},
                          {"blend", cameraPose_.blendProgress},
@@ -954,7 +1118,11 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
     if (usesRules()) {
         const auto& rules = result["rules"];
         result["phase"] = "interactive";
-        result["camera_mode"] = freeCamera_.active() ? "free" : "wide";
+        result["camera_mode"] = freeCamera_.active() ? "free" : phase_;
+        result["camera_subject"] = cameraSubject_;
+        result["camera_motion"] = cameraMotion_;
+        result["camera_idle_frames"] = cameraIdleFrames_;
+        result["camera_floor_frames"] = cameraFloorFrames_;
         auto& status = result["encounter"];
         status["tick"] = rulesTick_;
         status["active"] = !rules["complete"].get<bool>();
