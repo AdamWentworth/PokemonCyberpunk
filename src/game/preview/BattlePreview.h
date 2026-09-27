@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BattleSequence.h"
+#include "BattleIdleCamera.h"
 #include "BattleHudAtlas.h"
 #include "BattlePreviewFreeCamera.h"
 #include "BattleVfxPlugin.h"
@@ -66,6 +67,7 @@ private:
         float yawRadians = 0.0f;
         float scale = 1.0f;
         float focusHeight = 0.9f;
+        int cameraTargetNode = -1;
         std::string idleAnimation;
         std::string gestureAnimation;
     };
@@ -105,12 +107,15 @@ private:
     int cameraMotion_ = 0;
     int cameraMotionFrames_ = 0;
     int cameraMotionDuration_ = 0;
+    BattleIdleShot cameraIdleShot_{};
+    glm::vec3 cameraIdleAim_{0.0f};
+    bool cameraIdleAimValid_ = false;
     int cameraPreviousSubject_ = -1;
     int cameraPreviousMotion_ = -1;
     int cameraIdleFrames_ = 0;
     int cameraFloorFrames_ = 0;
     int cameraLastTick_ = -1;
-    std::uint32_t cameraRandom_ = 0x1970251u;
+    std::uint32_t cameraRandom_ = 1u;
     BattleSequence sequence_;
     BattleHudAtlas hudAtlas_;
     std::string portraitRoot_;

@@ -2,7 +2,7 @@
 param(
     [ValidateSet('opengl', 'vulkan', 'd3d12')][string]$OnlyRenderer = '',
     [ValidateSet('16x9', '21x9')][string]$OnlyAspect = '',
-    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage', 'opponent-bite', 'next-turn', 'result', 'battle-returned', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-step-before', 'm2-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
+    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-hold', 'move-idle-hold-zoom', 'move-idle-orbit', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage', 'opponent-bite', 'next-turn', 'result', 'battle-returned', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-step-before', 'm2-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
     [switch]$Controls,
     [switch]$BattleRules,
     [switch]$Gamepad,
@@ -131,6 +131,8 @@ try {
         cancelled = 75; gamepad = 85; skipped = 95;
         command = 52; 'command-idle' = 280; 'second-command' = 63; move = 57; 'move-second' = 60;
         'move-orbit-start' = 58; 'move-orbit-middle' = 150; 'move-orbit-far' = 250; 'move-orbit-return' = 440;
+        'move-idle-dolly' = 850; 'move-idle-hold' = 1130;
+        'move-idle-hold-zoom' = 1165; 'move-idle-orbit' = 1450;
         target = 72; 'target-second' = 75; resolving = 100;
         'bite-attack' = 125; 'bite-damage' = 165; 'opponent-bite' = 270; 'next-turn' = 405;
         result = 598; 'battle-returned' = 605;
@@ -151,7 +153,7 @@ try {
             foreach ($phase in $phases) {
                 $phaseReplay = if ($phase -eq 'command-idle') {
                     'outskirt_battle_command_camera_replay.json'
-                } elseif ($phase -like 'move-orbit-*') {
+                } elseif ($phase -like 'move-orbit-*' -or $phase -like 'move-idle-*') {
                     'outskirt_battle_move_camera_replay.json'
                 } elseif ($phase -eq 'move-second') {
                     'outskirt_battle_rules_move_cursor_replay.json'

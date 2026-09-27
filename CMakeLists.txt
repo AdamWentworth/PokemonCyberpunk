@@ -19,6 +19,7 @@ add_subdirectory("${PHLOSION_VFX_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/phlosion-vf
 set(CYBERPUNK_PREVIEW_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src/game/preview")
 add_library(cyberpunk_preview STATIC
     src/game/preview/BattleHudAtlas.cpp
+    src/game/preview/BattleIdleCamera.cpp
     src/game/preview/BattlePreview.cpp
     src/game/preview/BattleRulesOverlay.cpp
     src/game/preview/BattleSequence.cpp
@@ -60,6 +61,11 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(CyberpunkBattleIdleCameraTests
+        src/game/preview/BattleIdleCamera.cpp tests/battle/BattleIdleCameraTests.cpp)
+    target_link_libraries(CyberpunkBattleIdleCameraTests PRIVATE Engine)
+    target_include_directories(CyberpunkBattleIdleCameraTests PRIVATE "${CYBERPUNK_PREVIEW_ROOT}")
+    add_test(NAME CyberpunkBattleIdleCamera COMMAND CyberpunkBattleIdleCameraTests)
     add_executable(CyberpunkCookedModelsTests tests/model/TestCyberpunkCookedModels.cpp)
     target_link_libraries(CyberpunkCookedModelsTests PRIVATE Engine)
     add_test(NAME CyberpunkCookedModels COMMAND CyberpunkCookedModelsTests

@@ -190,6 +190,19 @@ BattlePreview::BattlePreview(bool audioOutput)
                     return static_cast<int>(found - animations.begin());
                 };
                 castIdleClips_[index] = findClip(actor.idleAnimation);
+                constexpr std::array<int, 6> idlePartIds{
+                    0x2A, 0x3E, 0x35, 0x3B, 0x19, 0x06};
+                const int partId = idlePartIds[index];
+                const std::string partName = "Bone_" +
+                    std::string(partId < 10 ? "0" : "") + std::to_string(partId);
+                const auto& nodes = castModels_[index]->nodes;
+                const auto part = std::find_if(nodes.begin(), nodes.end(),
+                    [&](const auto& node) {
+                        return node.name == partName ||
+                               node.name.starts_with(partName + "_");
+                    });
+                require(part != nodes.end(), "Missing idle camera target part " + partName);
+                actor.cameraTargetNode = static_cast<int>(part - nodes.begin());
                 if (!actor.gestureAnimation.empty()) {
                     require(index == 4u, "Only the ally trainer can drive the preview gesture");
                     castGestureClip_ = findClip(actor.gestureAnimation);
@@ -464,12 +477,13 @@ void BattlePreview::reset() {
     cameraMotion_ = 0;
     cameraMotionFrames_ = 0;
     cameraMotionDuration_ = 0;
+    cameraIdleAimValid_ = false;
     cameraPreviousSubject_ = -1;
     cameraPreviousMotion_ = -1;
     cameraIdleFrames_ = 0;
     cameraFloorFrames_ = 0;
     cameraLastTick_ = -1;
-    cameraRandom_ = 0x1970251u;
+    cameraRandom_ = 1u;
     activeEffect_ = false;
     lastAudioPeak_ = 0.0f;
     phase_ = "wide";
@@ -626,6 +640,24 @@ void BattlePreview::frameCamera(int tick, float aspect) {
             auto subjectTargets = [&](int index) {
                 return std::span<const camera::BattleCameraTarget>(&commandTargets[index], 1);
             };
+            auto animatedPart = [&](int index) -> std::optional<glm::vec3> {
+                if (!castEnabled_ || castActors_[index].cameraTargetNode < 0)
+                    return std::nullopt;
+                const auto& actor = castActors_[index];
+                const auto& model = castModels_[index];
+                const int clip = castIdleClips_[index];
+                const float sampleTime = std::fmod(tick * battleFixedDelta + index * .17f,
+                                                   model->animations[clip].durationSec);
+                GltfScenePose pose;
+                require(sampleGltfScenePose(model, sampleTime, clip, pose, &error), error);
+                const glm::mat4 placement = glm::translate(glm::mat4(1.0f), actor.position) *
+                    glm::rotate(glm::mat4(1.0f), actor.yawRadians,
+                                glm::vec3(0.0f, 1.0f, 0.0f)) *
+                    glm::scale(glm::mat4(1.0f), glm::vec3(actor.scale)) *
+                    glm::translate(glm::mat4(1.0f), actor.modelOffset);
+                return glm::vec3(placement * pose.global[actor.cameraTargetNode] *
+                                 glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+            };
             auto actorShot = [&](int index, int motion) {
                 const bool ally = index == 0 || index == 1 || index == 4;
                 const float sign = ally ? 1.0f : -1.0f;
@@ -675,7 +707,9 @@ void BattlePreview::frameCamera(int tick, float aspect) {
             cameraFloorFrames_ = (cameraFloorFrames_ + elapsed) % 2400;
             if (phase_ == "idle") {
                 cameraMotionFrames_ += elapsed;
-                if (cameraMotionFrames_ >= cameraMotionDuration_) {
+                // Retail mode 8 presents the final actor frame for one more
+                // camera callback before the running floor clip takes over.
+                if (cameraMotionFrames_ >= cameraMotionDuration_ + 2) {
                     phase_ = "floor";
                     cameraSubject_ = -1;
                     cameraMotionFrames_ = 0;
@@ -699,8 +733,7 @@ void BattlePreview::frameCamera(int tick, float aspect) {
                 if (phase_ == "floor") cameraIdleFrames_ += elapsed;
                 while (cameraIdleFrames_ >= 200) {
                     cameraIdleFrames_ -= 200;
-                    cameraRandom_ = cameraRandom_ * 1664525u + 1013904223u;
-                    if (cameraRandom_ & 1u) continue;
+                    if (battleIdleRandom(cameraRandom_) > .5f) continue;
                     constexpr std::array<int, 6> order{4, 0, 1, 5, 2, 3};
                     std::array<int, 6> candidates{};
                     int count = 0;
@@ -709,26 +742,52 @@ void BattlePreview::frameCamera(int tick, float aspect) {
                             (index < 4 ? rules["party"][index]["hp"].get<int>() > 0 : castEnabled_))
                             candidates[count++] = index;
                     if (count == 0) continue;
-                    cameraSubject_ = candidates[(cameraRandom_ >> 8) % count];
+                    cameraSubject_ = candidates[std::min(count - 1,
+                        static_cast<int>(battleIdleRandom(cameraRandom_) * count))];
                     cameraPreviousSubject_ = cameraSubject_;
+                    constexpr std::array<int, 4> motions{3, 0, 1, 2};
                     do {
-                        cameraRandom_ = cameraRandom_ * 1664525u + 1013904223u;
-                        cameraMotion_ = static_cast<int>((cameraRandom_ >> 8) % 4u);
+                        cameraMotion_ = motions[std::min(3,
+                            static_cast<int>(battleIdleRandom(cameraRandom_) * 4))];
                     } while (cameraMotion_ == cameraPreviousMotion_);
                     cameraPreviousMotion_ = cameraMotion_;
-                    constexpr std::array<int, 6> duration{118, 180, 98, 118, 120, 60};
-                    cameraMotionDuration_ = duration[cameraSubject_];
+                    constexpr std::array<int, 6> duration{118, 180, 98, 118, 60, 60};
+                    const bool trainer = cameraSubject_ >= 4;
+                    const bool reverse = cameraSubject_ == 0 || cameraSubject_ == 1 ||
+                                         cameraSubject_ == 4;
+                    const glm::vec3 root = castEnabled_ ? castActors_[cameraSubject_].position
+                                                        : slots[cameraSubject_ % 4].position;
+                    const float yaw = castEnabled_ ? castActors_[cameraSubject_].yawRadians
+                                                   : (reverse ? 1.57079637f : -1.57079637f);
+                    const float focusHeight = castEnabled_
+                        ? castActors_[cameraSubject_].focusHeight : .9f;
+                    const bool wesPattern = cameraSubject_ == 4;
+                    const float subjectSpan = wesPattern ? 1.8136784f : focusHeight * 1.4f;
+                    cameraIdleShot_ = makeBattleIdleShot(root, yaw, focusHeight,
+                        subjectSpan, trainer, wesPattern, reverse,
+                        duration[cameraSubject_], cameraMotion_, cameraRandom_);
+                    cameraMotionDuration_ = cameraIdleShot_.durationTicks;
                     cameraMotionFrames_ = 0;
-                    require(camera_.cut(actorShot(cameraSubject_, cameraMotion_),
-                                        subjectTargets(cameraSubject_), aspect,
-                                        cameraPose_, &error), error);
+                    cameraIdleAimValid_ = false;
                     phase_ = "idle";
                 }
             }
-            if (phase_ == "idle")
-                require(camera_.step(subjectTargets(cameraSubject_), aspect,
-                                     std::min(elapsed, 15) * battleFixedDelta,
-                                     false, cameraPose_, &error), error);
+            if (phase_ == "idle") {
+                const auto raw = sampleBattleIdleShot(cameraIdleShot_, cameraMotionFrames_,
+                    cameraSubject_, aspect, animatedPart(cameraSubject_));
+                if (!cameraIdleAimValid_) {
+                    cameraIdleAim_ = raw.lookTarget;
+                    cameraIdleAimValid_ = true;
+                } else {
+                    // Retail cameraMoveTargetOfs uses 0.2 seconds. The source
+                    // callback runs at 30 Hz (2 battle ticks), so one callback
+                    // closes 1/6 of the gap to the newly sampled model part.
+                    const float follow = 1.0f - std::pow(5.0f / 6.0f,
+                        static_cast<float>(elapsed) * .5f);
+                    cameraIdleAim_ = glm::mix(cameraIdleAim_, raw.lookTarget, follow);
+                }
+                cameraPose_ = aimBattleIdlePose(raw, cameraIdleAim_);
+            }
             return;
         }
         cameraSubject_ = -1;

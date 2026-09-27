@@ -18,11 +18,17 @@ PHASES = {"command": 52, "move": 57, "move-second": 60, "target": 72,
           "next-turn": 405}
 EXTRA_PHASES = {"command-idle": 280, "second-command": 63, "opponent-bite": 270,
                 "move-orbit-start": 58, "move-orbit-middle": 150,
-                "move-orbit-far": 250, "move-orbit-return": 440}
+                "move-orbit-far": 250, "move-orbit-return": 440,
+                "move-idle-dolly": 850, "move-idle-hold": 1130,
+                "move-idle-hold-zoom": 1165,
+                "move-idle-orbit": 1450}
 SCREENS = {"command": "command", "command-idle": "command", "second-command": "command",
            "move": "move", "move-second": "move", "target": "target",
            "move-orbit-start": "move", "move-orbit-middle": "move",
            "move-orbit-far": "move", "move-orbit-return": "move",
+           "move-idle-dolly": "move", "move-idle-hold": "move",
+           "move-idle-hold-zoom": "move",
+           "move-idle-orbit": "move",
            "target-second": "target",
            "resolving": "resolving", "bite-attack": "resolving",
            "bite-damage": "resolving", "opponent-bite": "resolving",
@@ -713,7 +719,9 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
         }.get(phase)
         if expected_camera:
             assert (battle["camera_mode"], battle["camera_subject"]) == expected_camera, label
-        elif phase in ("command-idle", "move-orbit-far"):
+        elif phase in ("command-idle", "move-orbit-far",
+                       "move-idle-dolly", "move-idle-hold",
+                       "move-idle-hold-zoom", "move-idle-orbit"):
             assert battle["camera_mode"] == "idle" and 0 <= battle["camera_subject"] < 6, label
         else:
             assert battle["camera_mode"] == "floor" and battle["camera_subject"] == -1, label
@@ -721,11 +729,18 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
             assert battle["camera_motion"] == 0, label
             assert 15 <= battle["camera"]["distance"] < 25, label
         if phase == "command-idle":
-            assert battle["camera_subject"] == 5 and battle["camera_motion"] == 0, label
+            assert battle["camera_subject"] == 1 and battle["camera_motion"] == 1, label
             assert 0 <= battle["camera_idle_frames"] < 200, label
         if phase == "move-orbit-far":
-            assert battle["camera_subject"] == 5 and battle["camera_motion"] == 0, label
-        if phase == "command-idle" or phase.startswith("move-orbit-"):
+            assert battle["camera_subject"] == 1 and battle["camera_motion"] == 1, label
+        expected_idle = {"move-idle-dolly": (2, 0),
+                         "move-idle-hold": (4, 3),
+                         "move-idle-hold-zoom": (4, 3),
+                         "move-idle-orbit": (1, 2)}.get(phase)
+        if expected_idle:
+            assert (battle["camera_subject"], battle["camera_motion"]) == expected_idle, label
+            assert 15 <= battle["camera"]["fov"] <= 85, label
+        if phase == "command-idle" or phase.startswith(("move-orbit-", "move-idle-")):
             assert battle["camera_floor_frames"] == phases[phase] - 45, label
         if battle["camera_mode"] == "floor":
             camera = battle["camera"]
@@ -868,6 +883,18 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
             after = captured[(aspect, orbit_phases[2], api, host)]
             assert compare(before, after)["changed_over_8_ratio"] > .08, (
                 aspect, api, host, "orbit did not change the image")
+    if {"move-idle-hold", "move-idle-hold-zoom"} <= set(phases):
+        for aspect, api, host in product(ASPECTS, APIS, HOSTS):
+            before = states[(aspect, "move-idle-hold", api, host)]["battle"]["camera"]
+            after = states[(aspect, "move-idle-hold-zoom", api, host)]["battle"]["camera"]
+            assert max(abs(a - b) for a, b in zip(before["position"],
+                                                  after["position"])) < .001, (
+                aspect, api, host, "held actor eye moved")
+            assert after["fov"] > before["fov"] + 3, (
+                aspect, api, host, "Wes FOV key ramp missing")
+            assert max(abs(a - b) for a, b in zip(before["target"],
+                                                  after["target"])) > .001, (
+                aspect, api, host, "animated camera target stopped")
     if {"move", "move-second"} <= set(phases):
         for aspect, api, host in product(ASPECTS, APIS, HOSTS):
             width, height = ASPECTS[aspect]
