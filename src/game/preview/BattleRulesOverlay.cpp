@@ -264,6 +264,47 @@ float fittedTextScale(const FontAtlas& font, const std::string& value,
     return width > availableWidth ? preferred * availableWidth / width : preferred;
 }
 
+void statusNumber(std::vector<Quad>& quads, const FontAtlas& font,
+                  const std::string& value, float anchorX, float y,
+                  float preferredScale, Rect field, bool rightAligned) {
+    // Logical edges can land a few float ULPs below an exact device pixel.
+    const float left = std::ceil(field.x - .0001f);
+    const float top = std::ceil(field.y - .0001f);
+    const float right = std::floor(field.x + field.w + .0001f);
+    const float bottom = std::floor(field.y + field.h + .0001f);
+    float scale = fittedTextScale(font, value, preferredScale, field.w);
+    for (int attempt = 0; attempt < 8; ++attempt) {
+        const auto first = quads.size();
+        const float x = rightAligned ? anchorX - textWidth(font, value, scale) : anchorX;
+        textLabel(quads, font, value, x, y, ink, scale,
+                  static_cast<int>(value.size()));
+        float inkLeft = std::numeric_limits<float>::infinity();
+        float inkTop = inkLeft, inkRight = -inkLeft, inkBottom = -inkLeft;
+        for (std::size_t i = first; i < quads.size(); ++i) {
+            const auto& q = quads[i];
+            if (q.r != ink.r || q.g != ink.g || q.b != ink.b) continue;
+            inkLeft = std::min(inkLeft, q.x);
+            inkTop = std::min(inkTop, q.y);
+            inkRight = std::max(inkRight, q.x + q.w);
+            inkBottom = std::max(inkBottom, q.y + q.h);
+        }
+        if (inkRight - inkLeft <= right - left &&
+            inkBottom - inkTop <= bottom - top) {
+            const float dx = inkLeft < left ? left - inkLeft :
+                             inkRight > right ? right - inkRight : 0.0f;
+            const float dy = inkTop < top ? top - inkTop :
+                             inkBottom > bottom ? bottom - inkBottom : 0.0f;
+            for (std::size_t i = first; i < quads.size(); ++i) {
+                quads[i].x += dx;
+                quads[i].y += dy;
+            }
+            return;
+        }
+        quads.resize(first);
+        scale *= .9f;
+    }
+}
+
 std::pair<float, float> messageInkRows(const FontAtlas& font,
                                       const std::vector<std::string>& lines,
                                       float scale, float linePitch) {
@@ -547,7 +588,9 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
                 origin.y+28*t, 126.0f*t*hp/maxHp, 7*t};
             const float gaugeX = hp*4 <= maxHp ? 64.0f : hp*2 <= maxHp ? 32.0f : 0.0f;
             sprites.push_back(croppedSprite(statusDetailAtlasPath, gauge,
-                {gaugeX,36,31,7}, 256, 239));
+                // The 31st atlas column is transparent padding. Sampling it
+                // with linear filtering darkens the gauge's rightmost pixels.
+                {gaugeX,36,30,7}, 256, 239));
         }
         if (i < 2) {
             sprites.push_back(croppedSprite(statusDetailAtlasPath,
@@ -679,38 +722,44 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
         const auto& p = party[i];
         const auto name = upperAscii(p.at("name").get<std::string>());
         const float fontScale = (18.0f/7.0f)*t;
-        const auto nameScale = fittedTextScale(font, name, fontScale, 83.0f*t);
+        const auto gender = p.at("gender").get<std::string>();
+        const std::string symbol = gender == "male" ? "{" :
+                                   gender == "female" ? "}" : "";
+        // The retail name widget is 84 units wide, including its gender glyph.
+        // Reserve one device pixel between their visible masks at every size.
+        const auto nameScale = fittedTextScale(font, name + symbol, fontScale,
+                                               84.0f*t - 1.0f);
         const float nameX = origin.x + (i < 2 ? 12.0f : 69.0f)*t;
         textLabel(quads, font, name, nameX, origin.y + 6*t,
                   ink, nameScale, static_cast<int>(name.size()));
-        const auto gender = p.at("gender").get<std::string>();
-        if (gender == "male" || gender == "female") {
+        if (!symbol.empty()) {
             // Colosseum's status callback measures the name, then draws a
             // message-font symbol. The atlas stores those source glyphs in
             // two otherwise unused ASCII cells.
-            textLabel(quads, font, gender == "male" ? "{" : "}",
-                      nameX + textWidth(font, name, nameScale) - 2*t,
+            textLabel(quads, font, symbol,
+                      nameX + textWidth(font, name, nameScale) + 1.0f,
                       origin.y + 6*t,
                       gender == "male" ? Color{.06f,.43f,.9f,1} :
                                          Color{.91f,.12f,.28f,1},
-                      fontScale, 1);
+                      nameScale, 1);
         }
         const auto level = std::to_string(p.at("level").get<int>());
-        textLabel(quads, font, level,
-                  origin.x + (i < 2 ? 154.0f : 211.0f)*t -
-                      textWidth(font, level, fontScale), origin.y + 7*t,
-                  ink, fontScale, 3);
+        const float levelOffset = i < 2 ? 0.0f : 57.0f;
+        statusNumber(quads, font, level,
+                     origin.x + (154.0f + levelOffset)*t, origin.y + 7*t,
+                     fontScale,
+                     {origin.x + (121.0f + levelOffset)*t,
+                      origin.y + 12*t, 33*t, 14*t}, true);
         if (i < 2) {
             const auto hp = std::to_string(p.at("hp").get<int>());
             const auto maxHp = std::to_string(p.at("max_hp").get<int>());
-            textLabel(quads, font, hp,
-                      origin.x + 58*t - textWidth(font, hp, fontScale),
-                      origin.y + 33*t, ink, fontScale, 3);
-            textLabel(quads, font, "/", origin.x + 65*t,
-                      origin.y + 33*t, ink, fontScale, 1);
-            textLabel(quads, font, maxHp,
-                      origin.x + 111*t - textWidth(font, maxHp, fontScale),
-                      origin.y + 33*t, ink, fontScale, 3);
+            const Rect hpField{origin.x + 34*t, origin.y + 38*t, 77*t, 14*t};
+            statusNumber(quads, font, hp, origin.x + 58*t, origin.y + 33*t,
+                         fontScale, hpField, true);
+            statusNumber(quads, font, "/", origin.x + 65*t, origin.y + 33*t,
+                         fontScale, hpField, false);
+            statusNumber(quads, font, maxHp, origin.x + 111*t, origin.y + 33*t,
+                         fontScale, hpField, true);
         }
     }
     const std::string heading = screen == "command" || screen == "move"

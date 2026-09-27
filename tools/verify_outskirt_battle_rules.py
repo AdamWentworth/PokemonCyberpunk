@@ -14,12 +14,15 @@ from verify_outskirt_encounter import APIS, ASPECTS, BATTLE_IMPORTS, DISPLAY, HO
 
 PHASES = {"command": 52, "move": 57, "move-second": 60, "target": 72,
           "target-second": 75,
-          "resolving": 100, "next-turn": 181}
-EXTRA_PHASES = {"second-command": 63}
+          "resolving": 100, "next-turn": 405}
+EXTRA_PHASES = {"second-command": 63, "bite-attack": 125, "bite-damage": 165,
+                "opponent-bite": 270}
 SCREENS = {"command": "command", "second-command": "command",
            "move": "move", "move-second": "move", "target": "target",
            "target-second": "target",
-           "resolving": "resolving", "next-turn": "command"}
+           "resolving": "resolving", "bite-attack": "resolving",
+           "bite-damage": "resolving", "opponent-bite": "resolving",
+           "next-turn": "command"}
 FACE_ROOT = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/colosseum_faces")
 FACES = ("umbreon", "espeon", "zigzagoon", "poochyena")
 FONT_ROOT = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/status_reference_font")
@@ -34,6 +37,9 @@ STATUS_NAMES = ("UMBREON", "ESPEON", "ZIGZAGOON", "POOCHYENA")
 
 def load_status_font() -> list[int]:
     manifest = json.loads((FONT_ROOT / "manifest.json").read_text())
+    expected_atlas = "8ebe2e1bc50a5109dff6f001cdd036a108a4296a8239b6229e717b20b9741ae7"
+    assert manifest["atlas_sha256"] == expected_atlas
+    assert hashlib.sha256((FONT_ROOT / "status_reference_ascii.png").read_bytes()).hexdigest() == expected_atlas
     needed = set("".join(STATUS_NAMES) + "0123456789/")
     assert needed <= set(manifest["reference_glyphs"]), "status text uses substitute glyphs"
     assert manifest["gender_glyphs"] == {"male": "{", "female": "}"}
@@ -43,6 +49,155 @@ def load_status_font() -> list[int]:
         x, y = index % 21 * 24, index // 21 * 24
         assert atlas.crop((x, y, x + 24, y + 24)).getchannel("A").getbbox(), char
     return manifest["advances_ascii"]
+
+
+@lru_cache(maxsize=1)
+def status_atlas() -> Image.Image:
+    return Image.open(FONT_ROOT / "status_reference_ascii.png").getchannel("A")
+
+
+def check_status_name(data: bytes, width: int, height: int,
+                      name: str, index: int, advances: list[int]) -> None:
+    """Match every visible status-name glyph, including the lower-row S and P."""
+    scale = min(1, height / 480, width / 640)
+    source_x = (37, 13, 378, 402)[index]
+    x = source_x * scale if index < 2 else width - (640 - source_x) * scale
+    x += (12 if index < 2 else 69) * scale
+    y = (48 if index in (0, 2) else 114) * scale + 6 * scale
+    symbol = "}" if index == 3 else "{"
+    group_width = sum(advances[ord(c) - 32] + 1 for c in name + symbol)
+    name_scale = min(scale, (84 * scale - 1) / group_width)
+    cell = math.floor(24 * name_scale + .5)
+    atlas = status_atlas()
+    expected = set()
+    for char in name:
+        glyph = ord(char) - 32
+        left, top = math.floor(x + .5), math.floor(y + .5)
+        glyph_expected = set()
+        for row in range(cell):
+            for col in range(cell):
+                alpha = atlas.getpixel((glyph % 21 * 24 + col * 24 // cell,
+                                        glyph // 21 * 24 + row * 24 // cell))
+                if alpha > 170:
+                    glyph_expected.add((left + col, top + row))
+        expected.update(glyph_expected)
+        if index in (1, 3) and char in "SP":
+            white = 0
+            for col, row in glyph_expected:
+                red, green, blue = data[(row * width + col) * 3:
+                                        (row * width + col) * 3 + 3]
+                white += min(red, green, blue) > 170 and \
+                    max(red, green, blue) - min(red, green, blue) < 30
+            assert white >= .96 * len(glyph_expected), (
+                width, height, name, char, "lower status glyph top clipped",
+                white, len(glyph_expected))
+        x += (advances[glyph] + 1) * name_scale
+    x0, x1 = min(x for x, _ in expected) - 1, max(x for x, _ in expected) + 1
+    y0, y1 = min(y for _, y in expected) - 1, max(y for _, y in expected) + 1
+    actual = set()
+    for row in range(max(0, y0), min(height, y1 + 1)):
+        for col in range(max(0, x0), min(width, x1 + 1)):
+            red, green, blue = data[(row * width + col) * 3:(row * width + col) * 3 + 3]
+            if min(red, green, blue) > 170 and max(red, green, blue) - min(red, green, blue) < 30:
+                actual.add((col, row))
+    best = max(len({(x + dx, y + dy) for x, y in expected} & actual)
+               for dx in (-1, 0, 1) for dy in (-1, 0, 1))
+    assert best >= .85 * len(expected) and best >= .85 * len(actual), (
+        width, height, name, "status name mask differs", best,
+        len(expected), len(actual))
+
+
+def check_status_text_fit(data: bytes, width: int, height: int,
+                          advances: list[int]) -> list[int]:
+    """Check real name, symbol, level and HP pixels against retail text fields."""
+    scale = min(1, height / 480, width / 640)
+
+    def pixels_where(x: float, y: float, w: float, h: float,
+                     predicate) -> list[tuple[int, int]]:
+        points = []
+        for row in range(max(0, math.floor(y)), min(height, math.ceil(y + h))):
+            for col in range(max(0, math.floor(x)), min(width, math.ceil(x + w))):
+                rgb = data[(row * width + col) * 3:(row * width + col) * 3 + 3]
+                if predicate(*rgb):
+                    points.append((col, row))
+        return points
+
+    def white_points(x: float, y: float, w: float, h: float) -> list[tuple[int, int]]:
+        return pixels_where(x, y, w, h,
+                            lambda r, g, b: min(r, g, b) > 170 and
+                            max(r, g, b) - min(r, g, b) < 30)
+
+    def check_number_field(x: float, y: float, w: float, h: float, label: str) -> None:
+        points = white_points(x - 3, y - 3, w + 6, h + 6)
+        assert points, (width, height, label, "number missing")
+        assert all(math.ceil(x - 1e-4) <= col < math.floor(x + w + 1e-4) and
+                   math.ceil(y - 1e-4) <= row < math.floor(y + h + 1e-4)
+                   for col, row in points), (width, height, label, "number outside retail field")
+
+    gender_ink = []
+    for index, name in enumerate(STATUS_NAMES):
+        check_status_name(data, width, height, name, index, advances)
+        source_x = (37, 13, 378, 402)[index]
+        origin_x = source_x * scale if index < 2 else width - (640 - source_x) * scale
+        origin_y = (48 if index in (0, 2) else 114) * scale
+        name_x = origin_x + (12 if index < 2 else 69) * scale
+        glyph = "}" if index == 3 else "{"
+        total_width = sum(advances[ord(c) - 32] + 1 for c in name + glyph)
+        name_scale = min(scale, (84 * scale - 1) / total_width)
+        name_width = sum(advances[ord(c) - 32] + 1 for c in name) * name_scale
+        symbol = pixels_where(name_x + name_width + 1, origin_y + 10 * scale,
+                              15 * scale, 15 * scale,
+                              (lambda r, g, b: r > g * 1.5 and r > b * 1.3 and r > 95)
+                              if index == 3 else
+                              (lambda r, g, b: b > r * 1.3 and b > g * 1.12 and b > 95))
+        assert len(symbol) >= max(8, round(12 * scale)), (
+            width, height, index, "gender message glyph missing", len(symbol))
+        name_pixels = white_points(name_x, origin_y + 10 * scale,
+                                   84 * scale + 2, 16 * scale)
+        assert name_pixels and \
+            max(col for col, _ in name_pixels) < min(col for col, _ in symbol), (
+                width, height, index, "name and gender overlap")
+        assert max(col for col, _ in symbol) < math.ceil(name_x + 84 * scale + 2), (
+            width, height, index, "gender outside name field")
+        level_x = origin_x + (121 if index < 2 else 178) * scale
+        check_number_field(level_x, origin_y + 12 * scale,
+                           33 * scale, 14 * scale, f"level {index}")
+        if index < 2:
+            check_number_field(origin_x + 34 * scale, origin_y + 38 * scale,
+                               77 * scale, 14 * scale, f"HP {index}")
+        gender_ink.append(len(symbol))
+    return gender_ink
+
+
+@lru_cache(maxsize=1)
+def check_hp_strip_source() -> None:
+    atlas = Image.open(TARGET_ATLAS).convert("RGBA")
+    for left in (0, 32, 64):
+        for y in range(36, 43):
+            assert all(atlas.getpixel((x, y))[3] == 255
+                       for x in range(left, left + 31))
+            assert atlas.getpixel((left + 31, y))[3] == 0
+
+
+def check_full_hp_edges(data: bytes, width: int, height: int,
+                        hp_values: list[tuple[int, int]]) -> None:
+    check_hp_strip_source()
+    scale = min(1, height / 480, width / 640)
+    for index, (hp, maximum) in enumerate(hp_values):
+        if hp <= 0 or hp != maximum:
+            continue
+        source_x = (37, 13, 378, 402)[index]
+        origin_x = source_x * scale if index < 2 else width - (640 - source_x) * scale
+        origin_y = (48 if index in (0, 2) else 114) * scale
+        fill_left = 33 if index < 2 else 90
+        right = math.floor(origin_x + (fill_left + 126) * scale + .5)
+        row = math.floor(origin_y + 32 * scale + .5)
+        edge = data[(row * width + right - 1) * 3:(row * width + right) * 3]
+        inside_x = right - max(3, math.floor(5 * scale + .5))
+        inside = data[(row * width + inside_x) * 3:
+                      (row * width + inside_x + 1) * 3]
+        assert edge[1] >= .8 * inside[1] and edge[1] > 100, (
+            width, height, index, "full HP right edge darkened", edge, inside)
 
 
 def check_retail_font(root: Path, font_id: int, expected_hash: str) -> set[str]:
@@ -172,7 +327,8 @@ def content(data: bytes, width: int, height: int,
             command_name: str = "UMBREON",
             selected_move_type: str = "",
             selected_move_pp: tuple[int, int] | None = None,
-            cursor_index: int = 0) -> dict:
+            cursor_index: int = 0,
+            message_words: tuple[str, str] = ("ESPEON used", "SWIFT!")) -> dict:
     scale = min(1, height / 400, width / 640)
     status_scale = min(1, height / 480, width / 640)
 
@@ -196,26 +352,13 @@ def content(data: bytes, width: int, height: int,
     portrait_errors = []
     frame_metal = []
     exp_fill = []
-    gender_ink = []
+    gender_ink = check_status_text_fit(data, width, height, font_advances)
+    if hp_values:
+        check_full_hp_edges(data, width, height, hp_values)
     for index in range(4):
         x = (37, 13, 378, 402)[index]
         origin_x = x * status_scale if index < 2 else width - (640 - x) * status_scale
         origin_y = (48 if index in (0, 2) else 114) * status_scale
-        name_x = origin_x + (12 if index < 2 else 69) * status_scale
-        name_width = sum(font_advances[ord(c) - 32] + 1
-                         for c in STATUS_NAMES[index]) * status_scale
-        symbol = region(name_x + name_width - 2 * status_scale,
-                        origin_y + 10 * status_scale,
-                        15 * status_scale, 15 * status_scale)
-        if index == 3:
-            colored_symbol = sum(r > g * 1.5 and r > b * 1.3 and r > 95
-                                 for r, g, b in symbol)
-        else:
-            colored_symbol = sum(b > r * 1.3 and b > g * 1.12 and b > 95
-                                 for r, g, b in symbol)
-        assert colored_symbol >= max(8, round(12 * status_scale)), (
-            width, height, index, "gender message glyph missing", colored_symbol)
-        gender_ink.append(colored_symbol)
         portrait_x = origin_x + (165 if index < 2 else 2) * status_scale
         portrait_y = origin_y + 2 * status_scale
         face_size = round(42 * status_scale)
@@ -430,8 +573,8 @@ def content(data: bytes, width: int, height: int,
                                         sum(text_y) / len(text_y)) <= 2.5, (
             width, height, "menu pointer vertically misaligned", cursor_index)
     if screen == "resolving":
-        check_retail_text(data, width, height, "ESPEON used", 0, 53, 378)
-        check_retail_text(data, width, height, "SWIFT!", 0, 53, 411)
+        check_retail_text(data, width, height, message_words[0], 0, 53, 378)
+        check_retail_text(data, width, height, message_words[1], 0, 53, 411)
         panel_mid = height - (42 + (24 + 33) / 2) * status_scale
         glyph_rows = []
         for y in range(round(panel_mid - 27 * status_scale),
@@ -472,6 +615,50 @@ def content(data: bytes, width: int, height: int,
             "menu_white": white, "menu_red": red, "strip_saturated": saturated}
 
 
+def resized_status(root: Path, viewport: str) -> None:
+    width, height = (512, 288) if viewport == "compact" else (1280, 720)
+    advances = load_status_font()
+    captures = {}
+    rules = None
+    for api in APIS:
+        label = f"16x9-command-{api}-runtime"
+        state = json.loads((root / f"{label}.json").read_text(encoding="utf-8"))
+        log_bytes = (root / f"{label}.log").read_bytes()
+        log = log_bytes.decode("utf-16" if log_bytes.startswith(b"\xff\xfe") else "utf-8",
+                               errors="replace")
+        assert f"[ParityContract][{DISPLAY[api]}] PASS" in log, label
+        assert (state["width"], state["height"]) == (width, height), label
+        assert state["api"] == api and state["host"] == "runtime", label
+        assert state["battle"]["rules"]["screen"] == "command", label
+        if rules is None:
+            rules = state["battle"]["rules"]
+        else:
+            assert state["battle"]["rules"] == rules, label
+        data = pixels(root / f"{label}.png", [0, 0, width, height])
+        check_status_text_fit(data, width, height, advances)
+        check_full_hp_edges(data, width, height,
+                            [(member["hp"], member["max_hp"])
+                             for member in state["battle"]["rules"]["party"]])
+        captures[api] = data
+    for api in APIS[1:]:
+        difference = compare(captures["opengl"], captures[api])
+        assert difference["mae_8bit"] <= 1.0 and \
+            difference["changed_over_8_ratio"] <= .05, (api, difference)
+    print(f"PASS 3 {viewport} status captures, text fields and full-HP edges")
+
+
+def bite_visible_pixels(data: bytes, width: int, height: int) -> int:
+    count = 0
+    for y in range(int(height * .28), int(height * .76)):
+        for x in range(int(width * .52), int(width * .91)):
+            offset = (y * width + x) * 3
+            red, green, blue = data[offset:offset + 3]
+            if blue > red + 5 and red > green + 10 and \
+                    blue > green + 30 and red > 95:
+                count += 1
+    return count
+
+
 def main(root: Path, phases: dict[str, int] = PHASES) -> None:
     baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
     assert baseline["schema"] == "pokemon-cyberpunk-battle-hud-visual-baseline-v1"
@@ -502,7 +689,17 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
         battle = state["battle"]
         rules = battle["rules"]
         assert battle["interactive"] and battle["phase"] == "interactive", label
-        assert battle["encounter"]["hud_visible"] and not battle["encounter"]["effect_visible"], label
+        assert battle["encounter"]["hud_visible"], label
+        if phase.startswith("bite-"):
+            assert battle["encounter"]["effect_visible"] and \
+                battle["encounter"]["vfx_active"], label
+            assert battle["encounter"]["audio_voices"] > 0 and \
+                battle["encounter"]["audio_peak"] > .01, label
+            assert rules["current_action"]["move"] == "Bite" and \
+                rules["current_action"]["target"] == 2 and \
+                rules["current_action"]["vfx_cue"] == "bite", label
+        else:
+            assert not battle["encounter"]["effect_visible"], label
         assert rules["screen"] == SCREENS[phase] and rules["outcome"] == "none", label
         assert len(rules["party"]) == 4 and len(battle["actors"]) == 6, label
         assert [member["name"] for member in rules["party"]] == [
@@ -532,6 +729,16 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
             assert rules["cursor"] == (1 if phase == "target-second" else 0), label
         if phase == "resolving":
             assert len(rules["history"]) >= 1 and rules["party"][3]["hp"] < 55, label
+        if phase == "bite-attack":
+            assert rules["party"][2]["hp"] == 52, label
+        if phase == "bite-damage":
+            assert rules["party"][2]["hp"] < 52, label
+        if phase == "opponent-bite":
+            assert rules["current_action"]["actor"] == 3 and \
+                rules["current_action"]["move"] == "Bite" and \
+                rules["current_action"]["vfx_cue"] == "" and \
+                rules["message"].startswith("Poochyena USED Bite"), label
+            assert battle["encounter"]["audio_voices"] == 0, label
         if phase == "next-turn":
             assert rules["turn"] == 2 and len(rules["history"]) == 4, label
             assert rules["party"][2]["hp"] < 52 and rules["party"][3]["hp"] < 55, label
@@ -540,6 +747,10 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
         assert viewport[2:] == list(ASPECTS[aspect]), label
         data = pixels(root / f"{label}.png", viewport)
         check_visual_baseline(data, *ASPECTS[aspect], aspect, phase, label, baseline)
+        if phase.startswith("bite-"):
+            width, height = ASPECTS[aspect]
+            purple = bite_visible_pixels(data, width, height)
+            assert purple > 250, (label, "Bite jaws or impact missing", purple)
         target_index = -1
         if phase in ("target", "target-second"):
             selected = rules["options"][rules["cursor"]]["label"]
@@ -553,7 +764,10 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
                           if phase in ("move", "move-second") else "",
                           (selected["pp"], selected["max_pp"])
                           if phase in ("move", "move-second") else None,
-                          rules["cursor"])
+                          rules["cursor"],
+                          ("UMBREON used", "BITE!") if phase in ("bite-attack", "bite-damage")
+                          else ("POOCHYENA used", "BITE!") if phase == "opponent-bite"
+                          else ("ESPEON used", "SWIFT!"))
         captured[(aspect, phase, api, host)] = data
         states[(aspect, phase, api, host)] = state
         report["captures"].append({"label": label, "screen": rules["screen"],
@@ -615,8 +829,12 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
+    parser.add_argument("--status-viewport", choices=("compact", "expanded"))
     parser.add_argument("--phases", nargs="+", choices=(*PHASES, *EXTRA_PHASES),
                         default=list(PHASES))
     args = parser.parse_args()
     all_phases = {**PHASES, **EXTRA_PHASES}
-    main(args.root, {phase: all_phases[phase] for phase in args.phases})
+    if args.status_viewport:
+        resized_status(args.root, args.status_viewport)
+    else:
+        main(args.root, {phase: all_phases[phase] for phase in args.phases})

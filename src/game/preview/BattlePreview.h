@@ -10,10 +10,12 @@
 #include "engine/audio/SdlAudioOutput.h"
 #include "engine/camera/BattleCamera.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
+#include "vfx/portable/PortableAudio.h"
 
 #include <array>
 #include <SDL.h>
 #include <nlohmann/json.hpp>
+#include <vector>
 
 namespace cyberpunk::preview {
 using namespace engine;
@@ -68,6 +70,8 @@ private:
     };
     void frameCamera(int tick, float aspect);
     void dispatch(BattleCue cue);
+    void startBiteAudio(int phase, const glm::vec3& position);
+    void tickBiteAudio();
     nlohmann::json rulesState() const;
 
     std::shared_ptr<const render::gltf::scene::GltfSceneAsset> field_, wes_;
@@ -114,6 +118,14 @@ private:
     audio::AudioMixer mixer_;
     audio::SdlAudioOutput audioOutput_;
     std::shared_ptr<const audio::AudioClip> impactClip_;
+    struct ScheduledBiteAudio {
+        int ticks = 0;
+        std::shared_ptr<const audio::AudioClip> clip;
+        glm::vec3 position{0.0f};
+    };
+    std::array<std::vector<vfx::portable::AudioCue>, 2> biteAudio_{};
+    std::array<bool, 2> biteAudioLoaded_{};
+    std::vector<ScheduledBiteAudio> scheduledBiteAudio_;
     bool activeEffect_ = false;
     float lastAudioPeak_ = 0.0f;
     std::string automationAction_;

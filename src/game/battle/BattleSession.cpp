@@ -82,6 +82,7 @@ void BattleSession::reset() {
     inspected_ = 0;
     actionIndex_ = 0;
     actionDelay_ = 0;
+    lastMoveHit_ = false;
     complete_ = false;
     randomState_ = 0x4d595df4u;
 }
@@ -207,22 +208,24 @@ void BattleSession::startResolution() {
         return a.actor < b.actor;
     });
     screen_ = "resolving";
-    if (!order_.empty()) {
-        const auto& first = order_.front();
-        if (first.kind == ActionKind::Move) {
-            const auto& moveName = first.move == -2 ? "Struggle" :
-                                   party_[first.actor].moves[first.move].name;
-            message_ = party_[first.actor].name + " USED " + moveName +
-                       " ON " + party_[first.target].name;
-        } else if (first.kind == ActionKind::Potion) {
-            message_ = "Wes used a POTION!";
-        } else {
-            message_ = "Wes called " + party_[first.actor].name + "!";
-        }
-    }
+    if (!order_.empty()) announce(order_.front());
     cursor_ = 0;
     actionIndex_ = 0;
     actionDelay_ = 0;
+    lastMoveHit_ = false;
+}
+
+void BattleSession::announce(const Action& action) {
+    if (action.kind == ActionKind::Move) {
+        const auto& moveName = action.move == -2 ? "Struggle" :
+                               party_[action.actor].moves[action.move].name;
+        message_ = party_[action.actor].name + " USED " + moveName +
+                   " ON " + party_[effectiveTarget(action)].name;
+    } else if (action.kind == ActionKind::Potion) {
+        message_ = "Wes used a POTION!";
+    } else {
+        message_ = "Wes called " + party_[action.actor].name + "!";
+    }
 }
 
 float BattleSession::effectiveness(const Move& move, const Pokemon& target) const {
@@ -245,14 +248,11 @@ int BattleSession::damage(const Pokemon& attacker, const Pokemon& target, const 
 }
 
 void BattleSession::execute(const Action& action) {
+    lastMoveHit_ = false;
     auto& user = party_[action.actor];
     if (user.hp <= 0) { log(user.name + " COULD NOT ACT"); return; }
-    int targetIndex = action.target;
-    if (party_[targetIndex].hp <= 0) {
-        targetIndex = firstLiving(action.kind == ActionKind::Move ?
-            (action.actor < 2 ? 1 : 0) : 0);
-        if (targetIndex < 0) return;
-    }
+    const int targetIndex = effectiveTarget(action);
+    if (targetIndex < 0) return;
     auto& target = party_[targetIndex];
     if (action.kind == ActionKind::Call) {
         user.accuracyStage = std::min(3, user.accuracyStage + 1);
@@ -281,6 +281,7 @@ void BattleSession::execute(const Action& action) {
         return;
     }
     const int dealt = std::min(target.hp, damage(user, target, move));
+    lastMoveHit_ = dealt > 0;
     target.hp -= dealt;
     std::string result = user.name + " USED " + move.name + " ON " + target.name;
     if (dealt == 0) result += " - NO EFFECT";
@@ -290,11 +291,35 @@ void BattleSession::execute(const Action& action) {
     if (action.move == -2) user.hp = std::max(0, user.hp - std::max(1, dealt / 4));
 }
 
+bool BattleSession::usesBiteCue(const Action& action) const {
+    return action.kind == ActionKind::Move && action.actor == 0 && action.move >= 0 &&
+        party_[action.actor].hp > 0 && effectiveTarget(action) >= 0 &&
+        party_[action.actor].name == "Umbreon" &&
+        party_[action.actor].moves[action.move].name == "Bite";
+}
+
+int BattleSession::effectiveTarget(const Action& action) const {
+    if (party_[action.target].hp > 0) return action.target;
+    return firstLiving(action.kind == ActionKind::Move ?
+        (action.actor < 2 ? 1 : 0) : 0);
+}
+
 void BattleSession::step() {
     if (screen_ != "resolving") return;
-    if (++actionDelay_ < 24) return;
+    const auto& action = order_[actionIndex_];
+    const bool bite = usesBiteCue(action);
+    const int executionTick = bite ? 37 : 24;
+    const int completionTick = bite ? 138 : 24;
+    ++actionDelay_;
+    if (actionDelay_ == 1) {
+        lastMoveHit_ = false;
+        announce(action);
+    }
+    if (bite && actionDelay_ == executionTick) execute(action);
+    if (actionDelay_ < completionTick) return;
     actionDelay_ = 0;
-    if (actionIndex_ < static_cast<int>(order_.size())) execute(order_[actionIndex_++]);
+    if (!bite) execute(action);
+    ++actionIndex_;
     if (sideDefeated(1) || sideDefeated(0)) {
         outcome_ = sideDefeated(1) ? "victory" : "defeat";
         screen_ = "result";
@@ -410,12 +435,23 @@ nlohmann::json BattleSession::state() const {
             std::to_string(party_[inspected_].maxHp) + " HP" :
         screen_ == "result" ? (outcome_ == "victory" ? "VICTORY" : "BATTLE OVER") :
         "TURN RESOLVING";
+    nlohmann::json currentAction;
+    if (screen_ == "resolving" && actionIndex_ < static_cast<int>(order_.size())) {
+        const auto& action = order_[actionIndex_];
+        currentAction = {{"actor", action.actor}, {"target", effectiveTarget(action)},
+            {"kind", action.kind == ActionKind::Move ? "move" :
+                action.kind == ActionKind::Potion ? "potion" : "call"},
+            {"move", action.kind == ActionKind::Move
+                ? (action.move == -2 ? "Struggle" : party_[action.actor].moves[action.move].name)
+                : ""}, {"vfx_cue", usesBiteCue(action) ? "bite" : ""}};
+    }
     return {{"schema", "pokemon-cyberpunk-battle-state-v1"}, {"screen", screen_},
         {"outcome", outcome_}, {"complete", complete_}, {"turn", turn_},
         {"actor", actor_}, {"cursor", cursor_}, {"title", title},
         {"message", message_}, {"options", options()}, {"party", std::move(members)},
         {"history", history_}, {"potion_count", potionCount_},
-        {"action_index", actionIndex_}, {"action_delay", actionDelay_}};
+        {"action_index", actionIndex_}, {"action_delay", actionDelay_},
+        {"current_action", std::move(currentAction)}, {"last_move_hit", lastMoveHit_}};
 }
 
 } // namespace cyberpunk::battle

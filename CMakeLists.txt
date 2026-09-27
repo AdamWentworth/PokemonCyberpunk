@@ -26,11 +26,11 @@ add_library(cyberpunk_preview STATIC
     src/game/preview/ExplorationSession.cpp
     src/game/preview/ExplorationPresentation.cpp)
 target_include_directories(cyberpunk_preview PUBLIC "${CYBERPUNK_PREVIEW_ROOT}")
-target_link_libraries(cyberpunk_preview PUBLIC Engine Phlosion::Camera Phlosion::AudioSdl engine_sdl_replay)
+target_link_libraries(cyberpunk_preview PUBLIC Engine Phlosion::Camera Phlosion::AudioSdl PhlosionVFX::Portable engine_sdl_replay)
 add_executable(CyberpunkPreviewRuntime src/game/preview/ExplorationRuntimeMain.cpp)
 target_link_libraries(CyberpunkPreviewRuntime PRIVATE cyberpunk_preview)
 add_library(CyberpunkEditorPlugin MODULE src/game/preview/ExplorationEditorPlugin.cpp)
-target_link_libraries(CyberpunkEditorPlugin PRIVATE cyberpunk_preview engine_editor_core)
+target_link_libraries(CyberpunkEditorPlugin PRIVATE cyberpunk_preview engine_editor_core PhlosionVFX::Portable)
 target_compile_definitions(CyberpunkEditorPlugin PRIVATE
     PHLOSION_EDITOR_BUILD_CONFIGURATION="$<CONFIG>")
 set_target_properties(CyberpunkEditorPlugin PROPERTIES PREFIX "")
@@ -39,7 +39,7 @@ target_link_libraries(CyberpunkPreviewGuard PRIVATE cyberpunk_preview scene_fixt
 add_library(CyberpunkBattleVfx MODULE src/game/vfx/BattleVfxPlugin.cpp)
 target_include_directories(CyberpunkBattleVfx PRIVATE
     "${CYBERPUNK_PREVIEW_ROOT}")
-target_link_libraries(CyberpunkBattleVfx PRIVATE PhlosionVFX::Runtime)
+target_link_libraries(CyberpunkBattleVfx PRIVATE PhlosionVFX::Portable)
 set_target_properties(CyberpunkBattleVfx PROPERTIES PREFIX "")
 find_package(nlohmann_json CONFIG REQUIRED)
 add_library(CyberpunkBattleRules MODULE
@@ -76,8 +76,10 @@ if(BUILD_TESTING)
         src/game/vfx/BattleVfxPlugin.cpp tests/vfx/BattleVfxPluginTests.cpp)
     target_include_directories(CyberpunkBattleVfxTests PRIVATE
         "${CYBERPUNK_PREVIEW_ROOT}")
-    target_link_libraries(CyberpunkBattleVfxTests PRIVATE PhlosionVFX::Runtime)
+    target_link_libraries(CyberpunkBattleVfxTests PRIVATE PhlosionVFX::Portable)
     add_test(NAME CyberpunkBattleVfxLifecycle COMMAND CyberpunkBattleVfxTests)
+    set_tests_properties(CyberpunkBattleVfxLifecycle PROPERTIES
+        ENVIRONMENT "PHLOSION_VFX_LIBRARY_ROOT=${PHLOSION_VFX_LIBRARY_SOURCE_DIR}")
     add_executable(CyberpunkPreviewTests tests/preview/TestExplorationFixture.cpp)
     target_link_libraries(CyberpunkPreviewTests PRIVATE cyberpunk_preview)
     add_test(NAME CyberpunkPreviewContracts COMMAND CyberpunkPreviewTests)

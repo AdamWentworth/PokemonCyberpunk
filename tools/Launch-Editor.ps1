@@ -24,6 +24,7 @@ function Copy-StagedFile([string]$Source, [string]$Destination) {
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 & (Join-Path $PSScriptRoot 'Attach-Autochess-Pokemon-Catalog.ps1')
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
+$vfxLibraryRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/VFXLibrary')).Path
 $depotRoot = (Resolve-Path -LiteralPath $DepotRoot).Path
 $engineBuild = Join-Path $engineRoot 'build-presentation'
 $engineBin = Join-Path $engineBuild 'Debug'
@@ -63,7 +64,9 @@ $castScene = Join-Path $projectRoot 'config/scenes/outskirt_battle_preview.json'
 $encounterScene = Join-Path $projectRoot 'config/scenes/outskirt_overworld_preview.json'
 
 foreach ($path in @($project, $field, $outdoor, $wes, $hud, $portraitFrame, $statusDetails, $commandFrame, $moveType, $commandFont, $commandFontManifest, $moveFont, $moveFontManifest, $messageFont, $messageFontManifest, $font, $fontManifest,
-        $castScene, $encounterScene, $rulesConfig)) {
+        $castScene, $encounterScene, $rulesConfig,
+        (Join-Path $vfxLibraryRoot 'effects/colosseum/bite/attack.vfx.json'),
+        (Join-Path $vfxLibraryRoot 'effects/colosseum/bite/damage.vfx.json'))) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing project input: $path" }
 }
 if (-not (Test-Path -LiteralPath $portraitManifest -PathType Leaf)) {
@@ -222,7 +225,27 @@ $shaderTarget = Join-Path $projectRoot '.phlosion/materials/world'
 New-Item -ItemType Directory -Path (Split-Path $profileTarget),$shaderTarget -Force | Out-Null
 Copy-StagedFile $worldMaterialProfile $profileTarget
 Get-ChildItem -LiteralPath $worldMaterialShaders -File | ForEach-Object {
+    if ($_.Name -in @('world.frag.spv', 'world_dual_source.frag.spv',
+            'world_indirect.frag.spv', 'world_indirect_dual_source.frag.spv')) { return }
     Copy-StagedFile $_.FullName (Join-Path $shaderTarget $_.Name)
+}
+$glslang = Join-Path $engineRoot 'build/vcpkg_installed/x64-windows/tools/glslang/glslangValidator.exe'
+if (-not (Test-Path -LiteralPath $glslang -PathType Leaf)) {
+    $glslang = (Get-Command glslangValidator.exe -ErrorAction Stop).Source
+}
+$engineShaders = Join-Path $engineRoot 'assets/shaders/vulkan'
+foreach ($variant in @(
+        @{ Name = 'world'; Source = 'world.frag'; Dual = $false },
+        @{ Name = 'world_dual_source'; Source = 'world.frag'; Dual = $true },
+        @{ Name = 'world_indirect'; Source = 'world_indirect.frag'; Dual = $false },
+        @{ Name = 'world_indirect_dual_source'; Source = 'world_indirect.frag'; Dual = $true })) {
+    $source = Join-Path $engineShaders $variant.Source
+    $output = Join-Path $shaderTarget "$($variant.Name).frag.spv"
+    $flags = @('-V', '--target-env', 'vulkan1.1', '-DPHLOSION_PROJECT_MATERIAL',
+        "-I$engineShaders", "-I$shaderTarget", '-o', $output, $source)
+    if ($variant.Dual) { $flags = @('-DPHLOSION_VULKAN_DUAL_SOURCE_BLEND') + $flags }
+    & $glslang @flags | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Could not compile project Vulkan shader: $source" }
 }
 $pluginDirectory = Join-Path $projectRoot '.phlosion/editor/Debug'
 New-Item -ItemType Directory -Path $pluginDirectory -Force | Out-Null
@@ -253,6 +276,7 @@ $names = @('PHLOSION_OUTSKIRT_BATTLE_GLB', 'PHLOSION_OUTSKIRT_ENVIRONMENT_GLB',
     'PHLOSION_BATTLE_POKEMON_ROOT', 'PHLOSION_BATTLE_POKEMON_PLUGIN',
     'PHLOSION_BATTLE_HUD_PNG', 'PHLOSION_BATTLE_PORTRAIT_DIR', 'PHLOSION_BATTLE_PORTRAIT_FRAME_PNG', 'PHLOSION_BATTLE_STATUS_DETAILS_PNG', 'PHLOSION_BATTLE_FONT_PNG', 'PHLOSION_BATTLE_COMMAND_FRAME_PNG', 'PHLOSION_BATTLE_COMMAND_FONT_PNG', 'PHLOSION_BATTLE_MOVE_FONT_PNG', 'PHLOSION_BATTLE_MESSAGE_FONT_PNG', 'PHLOSION_BATTLE_MOVE_TYPE_PNG', 'PHLOSION_BATTLE_VFX_PLUGIN',
     'PHLOSION_BATTLE_RULES_PLUGIN', 'PHLOSION_BATTLE_RULES_JSON',
+    'PHLOSION_VFX_LIBRARY_ROOT',
     'PHLOSION_EXPLORATION_CASE', 'PHLOSION_EXPLORATION_API',
     'PHLOSION_EXPLORATION_AUTOMATION', 'PHLOSION_EXPLORATION_HANDSHAKE',
     'PHLOSION_BACKEND_SCREENSHOT_PATH', 'PHLOSION_BACKEND_SCREENSHOT_FRAME',
@@ -279,6 +303,7 @@ try {
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_MESSAGE_FONT_PNG', $messageFont.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_MOVE_TYPE_PNG', $moveType.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_VFX_PLUGIN', $gamePlugin.Replace('\', '/'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_VFX_LIBRARY_ROOT', $vfxLibraryRoot.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_RULES_PLUGIN', $rulesPlugin.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_RULES_JSON', $rulesConfig.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_CASE', 'outskirt-encounter', 'Process')

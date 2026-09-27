@@ -19,7 +19,7 @@ BattleVfxPlugin::BattleVfxPlugin(const std::string& path) {
     const auto create = reinterpret_cast<CreateBattleVfxPlugin>(symbol);
     if (!create(battleVfxPluginAbi, &api_) || api_.abi != battleVfxPluginAbi ||
         api_.size != sizeof(BattleVfxPluginApi) || !api_.context ||
-        !api_.spawnImpact || !api_.step || !api_.render || !api_.stopAll ||
+        !api_.spawnImpact || !api_.spawnBite || !api_.step || !api_.render || !api_.stopAll ||
         !api_.activeCount || !api_.destroy) {
         if (api_.context && api_.destroy) api_.destroy(api_.context);
         SDL_UnloadObject(library_);
@@ -38,6 +38,10 @@ BattleVfxPlugin::~BattleVfxPlugin() {
 void BattleVfxPlugin::spawnImpact(float x, float y, float z) {
     if (library_ && !api_.spawnImpact(api_.context, x, y, z))
         throw std::runtime_error("Battle VFX spawn failed");
+}
+
+bool BattleVfxPlugin::spawnBite(int phase, float x, float y, float z) {
+    return library_ && api_.spawnBite(api_.context, phase, x, y, z);
 }
 
 void BattleVfxPlugin::step(float dt) {

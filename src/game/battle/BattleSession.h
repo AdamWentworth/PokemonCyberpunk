@@ -43,9 +43,12 @@ public:
 private:
     void queue(Action action);
     void startResolution();
+    void announce(const Action& action);
     void execute(const Action& action);
     void finishResolution();
     void log(std::string message);
+    bool usesBiteCue(const Action& action) const;
+    int effectiveTarget(const Action& action) const;
     int firstLiving(int side) const;
     int nextPlayer(int after) const;
     bool sideDefeated(int side) const;
@@ -62,6 +65,7 @@ private:
     ActionKind targetKind_ = ActionKind::Move;
     int turn_ = 1, actor_ = 0, cursor_ = 0, chosenMove_ = -1, inspected_ = 0;
     int potionCount_ = 0, actionIndex_ = 0, actionDelay_ = 0;
+    bool lastMoveHit_ = false;
     bool complete_ = false;
     std::uint32_t randomState_ = 0x4d595df4u;
 };

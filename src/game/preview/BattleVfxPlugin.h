@@ -9,7 +9,7 @@
 namespace cyberpunk::preview {
 using namespace engine;
 
-inline constexpr std::uint32_t battleVfxPluginAbi = 1;
+inline constexpr std::uint32_t battleVfxPluginAbi = 2;
 
 struct BattleVfxFrame {
     IRenderBackend* renderer = nullptr;
@@ -27,6 +27,7 @@ struct BattleVfxPluginApi {
     std::uint32_t size = 0;
     void* context = nullptr;
     bool (*spawnImpact)(void*, float, float, float) noexcept = nullptr;
+    bool (*spawnBite)(void*, int, float, float, float) noexcept = nullptr;
     bool (*step)(void*, float) noexcept = nullptr;
     bool (*render)(void*, const BattleVfxFrame*) noexcept = nullptr;
     void (*stopAll)(void*) noexcept = nullptr;
@@ -45,6 +46,7 @@ public:
 
     bool available() const noexcept { return library_ != nullptr; }
     void spawnImpact(float x, float y, float z);
+    bool spawnBite(int phase, float x, float y, float z);
     void step(float dt);
     void render(const BattleVfxFrame& frame) const;
     void stopAll() noexcept;

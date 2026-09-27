@@ -2,11 +2,14 @@
 param(
     [ValidateSet('opengl', 'vulkan', 'd3d12')][string]$OnlyRenderer = '',
     [ValidateSet('16x9', '21x9')][string]$OnlyAspect = '',
-    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'second-command', 'move', 'move-second', 'target', 'target-second', 'resolving', 'next-turn', 'result', 'battle-returned', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-step-before', 'm2-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
+    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'second-command', 'move', 'move-second', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage', 'opponent-bite', 'next-turn', 'result', 'battle-returned', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-step-before', 'm2-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
     [switch]$Controls,
     [switch]$BattleRules,
     [switch]$Gamepad,
     [switch]$M2Scene,
+    [ValidateSet('compact', 'expanded')][string]$StatusViewport = '',
+    [switch]$RuntimeOnly,
+    [switch]$EditorOnly,
     [switch]$SkipReport
 )
 $ErrorActionPreference = 'Stop'
@@ -18,12 +21,18 @@ if ($OnlyPhase -like 'm2-*' -and -not $M2Scene) { throw 'M2 phases require -M2Sc
 if ($M2Scene -and $OnlyPhase -and $OnlyPhase -notlike 'm2-*') {
     throw '-M2Scene requires an M2 phase'
 }
+if ($StatusViewport -and (-not $BattleRules -or $OnlyPhase -ne 'command' -or $OnlyAspect)) {
+    throw '-StatusViewport requires -BattleRules -OnlyPhase command without -OnlyAspect'
+}
+if ($RuntimeOnly -and -not $BattleRules) { throw '-RuntimeOnly requires -BattleRules' }
+if ($EditorOnly -and -not $BattleRules) { throw '-EditorOnly requires -BattleRules' }
+if ($EditorOnly -and $RuntimeOnly) { throw 'Choose one capture host' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
 $engineBin = Join-Path $engineRoot 'build-presentation/Debug'
 $gameBin = Join-Path $projectRoot 'build/Debug'
 $depot = 'D:/ProjectData/Research/PokemonColosseum'
-$output = Join-Path $projectRoot $(if ($M2Scene) { 'artifacts/outskirt-m2-scene' } elseif ($Gamepad) { 'artifacts/outskirt-battle-rules-gamepad' } elseif ($BattleRules) { 'artifacts/outskirt-battle-rules' } else { 'artifacts/outskirt-encounter' })
+$output = Join-Path $projectRoot $(if ($StatusViewport) { "artifacts/outskirt-battle-rules-$StatusViewport" } elseif ($M2Scene) { 'artifacts/outskirt-m2-scene' } elseif ($Gamepad) { 'artifacts/outskirt-battle-rules-gamepad' } elseif ($BattleRules) { 'artifacts/outskirt-battle-rules' } else { 'artifacts/outskirt-encounter' })
 $inputs = @{
     PHLOSION_OUTSKIRT_ENVIRONMENT_GLB = "$depot/OutskirtStand/output/outskirt_outdoor_engine.glb"
     PHLOSION_OUTSKIRT_BATTLE_GLB = "$depot/OutskirtStand/output/outskirt_battle_engine.glb"
@@ -45,6 +54,7 @@ $inputs = @{
     PHLOSION_BATTLE_MESSAGE_FONT_PNG = "$depot/BattleHud/retail_fonts/font0/font0_ascii.png"
     PHLOSION_BATTLE_MOVE_TYPE_PNG = "$depot/BattleHud/vanilla/menu005_upright.png"
     PHLOSION_BATTLE_VFX_PLUGIN = "$projectRoot/build/Debug/CyberpunkBattleVfx.dll"
+    PHLOSION_VFX_LIBRARY_ROOT = "$projectRoot/../../Phlosion/VFXLibrary"
     PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
     PHLOSION_EXPLORATION_AUTOMATION = '1'
     PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
@@ -59,6 +69,7 @@ $inputs.PHLOSION_BATTLE_SCENE_JSON = $inputs.PHLOSION_BATTLE_SCENE_JSON.Replace(
 $inputs.PHLOSION_BATTLE_POKEMON_ROOT = $inputs.PHLOSION_BATTLE_POKEMON_ROOT.Replace('\', '/')
 $inputs.PHLOSION_BATTLE_POKEMON_PLUGIN = $inputs.PHLOSION_BATTLE_POKEMON_PLUGIN.Replace('\', '/')
 $inputs.PHLOSION_BATTLE_VFX_PLUGIN = $inputs.PHLOSION_BATTLE_VFX_PLUGIN.Replace('\', '/')
+$inputs.PHLOSION_VFX_LIBRARY_ROOT = ([IO.Path]::GetFullPath($inputs.PHLOSION_VFX_LIBRARY_ROOT)).Replace('\', '/')
 $needed = @(
     "$gameBin/CyberpunkPreviewRuntime.exe", "$engineBin/PhlosionEditor.exe",
     "$gameBin/CyberpunkEditorPlugin.dll",
@@ -70,6 +81,9 @@ $needed += @($inputs.Values | Where-Object {
     $_ -match '^[A-Za-z]:[/\\]' -and $_ -match '\.(glb|json|png|dll)$'
 })
 if ($BattleRules) {
+    $needed += @('attack', 'damage' | ForEach-Object {
+        "$($inputs.PHLOSION_VFX_LIBRARY_ROOT)/effects/colosseum/bite/$_.vfx.json"
+    })
     $needed += @('umbreon', 'espeon', 'zigzagoon', 'poochyena' | ForEach-Object {
         "$depot/BattleHud/colosseum_faces/$_.png"
     })
@@ -96,8 +110,9 @@ foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVari
 try {
     foreach ($name in $inputs.Keys) { [Environment]::SetEnvironmentVariable($name, $inputs[$name], 'Process') }
     New-Item -ItemType Directory -Path $output -Force | Out-Null
-    $aspects = if ($OnlyAspect) { @($OnlyAspect) } else { @('16x9', '21x9') }
+    $aspects = if ($StatusViewport) { @('16x9') } elseif ($OnlyAspect) { @($OnlyAspect) } else { @('16x9', '21x9') }
     $apis = if ($OnlyRenderer) { @($OnlyRenderer) } else { @('opengl', 'vulkan', 'd3d12') }
+    $hosts = if ($EditorOnly) { @('editor') } elseif ($StatusViewport -or $RuntimeOnly) { @('runtime') } else { @('runtime', 'editor') }
     $phases = if ($OnlyPhase) { @($OnlyPhase) } elseif ($M2Scene) {
         @('m2-idle', 'm2-walk', 'm2-walk-step-before', 'm2-walk-step-up',
             'm2-run', 'm2-step-before', 'm2-step-up',
@@ -113,8 +128,9 @@ try {
     } else { @('too-far', 'near', 'battle', 'impact', 'returned') }
     $frameByPhase = @{ 'too-far' = 8; near = 44; battle = 50; impact = 140; returned = 201;
         cancelled = 75; gamepad = 85; skipped = 95;
-        command = 52; 'second-command' = 63; move = 57; 'move-second' = 60; target = 72; 'target-second' = 75; resolving = 100; 'next-turn' = 181;
-        result = 260; 'battle-returned' = 273;
+        command = 52; 'second-command' = 63; move = 57; 'move-second' = 60; target = 72; 'target-second' = 75; resolving = 100;
+        'bite-attack' = 125; 'bite-damage' = 165; 'opponent-bite' = 270; 'next-turn' = 405;
+        result = 598; 'battle-returned' = 605;
         'm2-idle' = 5; 'm2-walk' = 45; 'm2-run' = 25;
         'm2-walk-step-before' = 70; 'm2-walk-step-up' = 75;
         'm2-step-before' = 36; 'm2-step-up' = 38;
@@ -127,8 +143,8 @@ try {
     Push-Location $engineRoot
     try {
         foreach ($aspect in $aspects) {
-            $width = if ($aspect -eq '21x9') { 840 } else { 832 }
-            $height = if ($aspect -eq '21x9') { 360 } else { 468 }
+            $width = if ($StatusViewport -eq 'compact') { 512 } elseif ($StatusViewport -eq 'expanded') { 1280 } elseif ($aspect -eq '21x9') { 840 } else { 832 }
+            $height = if ($StatusViewport -eq 'compact') { 288 } elseif ($StatusViewport -eq 'expanded') { 720 } elseif ($aspect -eq '21x9') { 360 } else { 468 }
             foreach ($phase in $phases) {
                 $phaseReplay = if ($phase -eq 'move-second') {
                     'outskirt_battle_rules_move_cursor_replay.json'
@@ -143,7 +159,7 @@ try {
                     else { 'outskirt_m2_wall_replay.json' }
                 } else { $replay }
                 foreach ($api in $apis) {
-                    foreach ($hostName in @('runtime', 'editor')) {
+                    foreach ($hostName in $hosts) {
                         $frame = $frameByPhase[$phase] + [int]($hostName -eq 'editor')
                         $label = "$aspect-$phase-$api-$hostName"
                         $png = Join-Path $output "$label.png"
@@ -185,7 +201,10 @@ try {
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
 }
-if ($M2Scene -and -not ($SkipReport -or $OnlyRenderer -or $OnlyAspect)) {
+if ($StatusViewport -and -not ($SkipReport -or $OnlyRenderer)) {
+    & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_battle_rules.py') $output '--status-viewport' $StatusViewport
+    if ($LASTEXITCODE -ne 0) { throw 'Resized battle status verification failed' }
+} elseif ($M2Scene -and -not ($SkipReport -or $OnlyRenderer -or $OnlyAspect)) {
     if ($OnlyPhase) {
         & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_m2_scene.py') $output $OnlyPhase
     } else {
@@ -218,7 +237,7 @@ if ($M2Scene -and -not ($SkipReport -or $OnlyRenderer -or $OnlyAspect)) {
     } else {
         'PASS gamepad command, move, target, and turn resolution'
     })
-} elseif ($BattleRules -and -not ($SkipReport -or $OnlyRenderer -or $OnlyAspect) -and
+} elseif ($BattleRules -and -not ($SkipReport -or $StatusViewport -or $RuntimeOnly -or $EditorOnly -or $OnlyRenderer -or $OnlyAspect) -and
           $OnlyPhase -notin @('result', 'battle-returned')) {
     $reportArgs = @($output)
     if ($OnlyPhase) { $reportArgs += @('--phases', $OnlyPhase) }

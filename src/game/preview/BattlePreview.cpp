@@ -375,6 +375,38 @@ void BattlePreview::dispatch(BattleCue cue) {
     }
 }
 
+void BattlePreview::startBiteAudio(int phase, const glm::vec3& position) {
+    require(phase == 0 || phase == 1, "Invalid Bite audio phase");
+    if (!biteAudioLoaded_[static_cast<std::size_t>(phase)]) {
+        const auto root = env::get("PHLOSION_VFX_LIBRARY_ROOT");
+        require(root && !root->empty(), "Bite audio needs PHLOSION_VFX_LIBRARY_ROOT");
+        biteAudio_[static_cast<std::size_t>(phase)] = vfx::portable::loadAudio(
+            fs::path(*root) / "effects/colosseum/bite" /
+            (phase == 0 ? "attack.vfx.json" : "damage.vfx.json"));
+        biteAudioLoaded_[static_cast<std::size_t>(phase)] = true;
+    }
+    for (const auto& cue : biteAudio_[static_cast<std::size_t>(phase)])
+        scheduledBiteAudio_.push_back({(cue.startMs * 60 + 999) / 1000 + 1,
+            cue.clip, position});
+}
+
+void BattlePreview::tickBiteAudio() {
+    for (auto& cue : scheduledBiteAudio_) {
+        if (cue.ticks > 0) --cue.ticks;
+        if (cue.ticks != 0) continue;
+        audio::AudioPlayOptions options;
+        options.bus = audio::AudioBus::Sfx;
+        options.spatial = cue.clip->channels() == 1u;
+        options.emitterPosition = cue.position;
+        audio::AudioVoiceId voice = 0;
+        std::string error;
+        require(mixer_.play(cue.clip, options, voice, &error), error);
+        cue.ticks = -1;
+    }
+    std::erase_if(scheduledBiteAudio_,
+        [](const ScheduledBiteAudio& cue) { return cue.ticks < 0; });
+}
+
 void BattlePreview::reset() {
     if (usesRules()) { rulesApi_.reset(rulesApi_.context); rulesTick_ = 0; }
     menuStickController_ = -1;
@@ -382,6 +414,7 @@ void BattlePreview::reset() {
     menuStickDirection_ = 0;
     sequence_.reset();
     audioOutput_.stopAll();
+    scheduledBiteAudio_.clear();
     vfxPlugin_.stopAll();
     mixer_.reset();
     camera_.reset();
@@ -451,7 +484,15 @@ void BattlePreview::navigationFrame(float deltaSeconds) {
 }
 
 void BattlePreview::cancel() {
-    if (usesRules()) { rulesApi_.abort(rulesApi_.context); return; }
+    if (usesRules()) {
+        rulesApi_.abort(rulesApi_.context);
+        vfxPlugin_.stopAll();
+        audioOutput_.stopAll();
+        scheduledBiteAudio_.clear();
+        mixer_.reset();
+        lastAudioPeak_ = 0.0f;
+        return;
+    }
     for (const auto cue : sequence_.cancel()) dispatch(cue);
 }
 
@@ -608,6 +649,30 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         ++rulesTick_;
         const char* issue = rulesApi_.lastError(rulesApi_.context);
         require(!issue || !*issue, std::string("Battle rules failed: ") + issue);
+        const auto actionFrame = rulesState();
+        const auto& action = actionFrame.at("current_action");
+        if (action.is_object() && action.value("vfx_cue", "") == "bite") {
+            const int targetIndex = action.at("target").get<int>();
+            require(targetIndex >= 0 && targetIndex < 4, "Invalid Bite target slot");
+            const auto position = castEnabled_ ? castActors_[targetIndex].position :
+                slots[targetIndex].position;
+            const int delay = actionFrame.at("action_delay").get<int>();
+            if (delay == 1 || (delay == 37 &&
+                actionFrame.at("last_move_hit").get<bool>())) {
+                const int phase = delay == 1 ? 0 : 1;
+                require(vfxPlugin_.spawnBite(phase,
+                    position.x, position.y + .8f, position.z),
+                    "Portable Bite VFX could not start");
+                startBiteAudio(phase, position);
+            }
+        }
+        tickBiteAudio();
+        vfxPlugin_.step(battleFixedDelta);
+        if (!audioOutput_.pump(800u, &error)) {
+            require(error.starts_with("SDL audio queue failed:"), error);
+            std::cerr << "[BattlePreview] Audio device lost; using null sink: " << error << '\n';
+        }
+        lastAudioPeak_ = audioOutput_.lastPeak();
     }
     while (!usesRules() && sequence_.state().active && sequence_.state().tick < tick) {
         for (const auto cue : sequence_.advance()) dispatch(cue);
@@ -774,7 +839,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
     effectFrame.cameraForward[2] = cameraPose_.forward.z;
     effectFrame.width = width;
     effectFrame.height = height;
-    if (!usesRules()) vfxPlugin_.render(effectFrame);
+    vfxPlugin_.render(effectFrame);
 }
 
 void BattlePreview::drawOverlay(IRenderBackend& renderer, int width, int height) const {
@@ -896,11 +961,9 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
         status["cancelled"] = rules["outcome"] == "aborted";
         status["skipped"] = false;
         status["hud_visible"] = true;
-        status["effect_visible"] = false;
-        status["vfx_active"] = false;
+        status["effect_visible"] = vfxPlugin_.activeCount() > 0;
+        status["vfx_active"] = vfxPlugin_.activeCount() > 0;
         status["gesture_clip"] = 0;
-        status["audio_voices"] = 0;
-        status["audio_peak"] = 0.0f;
         status["health"] = nlohmann::json::array();
         for (const auto& member : rules["party"])
             status["health"].push_back(static_cast<float>(member["hp"].get<int>()) /

@@ -25,7 +25,7 @@ void chooseMove(BattleSession& battle, int move, int target) {
     battle.select(target);
 }
 void resolve(BattleSession& battle) {
-    for (int tick = 0; tick < 250 && state(battle)["screen"] == "resolving"; ++tick)
+    for (int tick = 0; tick < 650 && state(battle)["screen"] == "resolving"; ++tick)
         battle.step();
     check(state(battle)["screen"] != "resolving", "Turn did not resolve");
 }
@@ -72,6 +72,13 @@ void firstTurn() {
           "Move narration must begin with the first queued action");
     battle.step();
     check(state(battle)["party"][2]["hp"] == 52, "Actions should advance on fixed ticks");
+    for (int tick = 1; tick < 24; ++tick) battle.step();
+    check(state(battle)["current_action"]["actor"] == 1,
+          "The next queued action must become current after execution");
+    battle.step();
+    check(state(battle)["message"] == "Espeon USED Swift ON Poochyena" &&
+          state(battle)["action_delay"] == 1,
+          "Narration must change when the next action starts");
     resolve(battle);
     const auto after = state(battle);
     check(after["turn"] == 2 && after["screen"] == "command", "Next turn missing");
@@ -133,6 +140,88 @@ void immunityAndOutcome() {
     battle.confirm();
     check(battle.complete(), "Continue must end the encounter");
 }
+void biteCue() {
+    auto rules = config();
+    rules["pokemon"][0]["speed"] = 999;
+    BattleSession battle(rules);
+    chooseMove(battle, 0, 0); // Umbreon Bite.
+    chooseMove(battle, 0, 1); // Espeon Confusion.
+    battle.step();
+    auto current = state(battle);
+    check(current["current_action"]["actor"] == 0 &&
+          current["current_action"]["target"] == 2 &&
+          current["current_action"]["move"] == "Bite" &&
+          current["current_action"]["vfx_cue"] == "bite" &&
+          current["action_delay"] == 1, "Bite attack cue must be structured");
+    for (int tick = 1; tick < 37; ++tick) battle.step();
+    current = state(battle);
+    check(current["action_delay"] == 37 &&
+          current["last_move_hit"] == true &&
+          current["party"][2]["hp"] < 52,
+          "Bite damage cue must follow a successful hit");
+    for (int tick = 37; tick < 138; ++tick) battle.step();
+    current = state(battle);
+    check(current["action_index"] == 1 && current["action_delay"] == 0,
+          "Bite must hold resolution through both effect phases");
+}
+void biteNarrationTransition() {
+    BattleSession battle(config());
+    chooseMove(battle, 0, 0); // Umbreon Bite.
+    chooseMove(battle, 1, 1); // Espeon Swift acts first.
+    for (int tick = 0; tick < 100; ++tick) {
+        battle.step();
+        const auto current = state(battle);
+        if (current["current_action"].is_object() &&
+            current["current_action"]["actor"] == 0 &&
+            current["action_delay"] == 1) {
+            check(current["message"] == "Umbreon USED Bite ON Zigzagoon" &&
+                  current["current_action"]["vfx_cue"] == "bite" &&
+                  current["last_move_hit"] == false &&
+                  current["party"][2]["hp"] == 52,
+                  "Bite attack must announce Umbreon before its VFX and damage");
+            return;
+        }
+    }
+    check(false, "Umbreon Bite did not follow Espeon's action");
+}
+void opponentBiteHasNoUmbreonCue() {
+    BattleSession battle(config());
+    chooseMove(battle, 0, 0); // Umbreon Bite.
+    chooseMove(battle, 1, 1); // Espeon Swift.
+    for (int tick = 0; tick < 300; ++tick) {
+        battle.step();
+        const auto current = state(battle);
+        if (current["current_action"].is_object() &&
+            current["current_action"]["actor"] == 3 &&
+            current["action_delay"] == 1) {
+            check(current["current_action"]["move"] == "Bite" &&
+                  current["current_action"]["vfx_cue"] == "" &&
+                  current["message"] == "Poochyena USED Bite ON Espeon",
+                  "Opponent Bite must not trigger Umbreon's effect");
+            for (int remaining = 1; remaining < 24; ++remaining) battle.step();
+            check(state(battle)["screen"] == "command" &&
+                  state(battle)["turn"] == 2,
+                  "Opponent Bite must use the regular move timeline");
+            return;
+        }
+    }
+    check(false, "Poochyena Bite did not follow the player moves");
+}
+void biteRetargetsLivingOpponent() {
+    auto rules = config();
+    rules["pokemon"][2]["max_hp"] = 1;
+    BattleSession battle(rules);
+    chooseMove(battle, 0, 0); // Umbreon targets Zigzagoon.
+    chooseMove(battle, 1, 0); // Faster Espeon knocks it out first.
+    for (int tick = 0; tick < 25; ++tick) battle.step();
+    const auto current = state(battle);
+    check(current["party"][2]["hp"] == 0 &&
+          current["current_action"]["actor"] == 0 &&
+          current["current_action"]["target"] == 3 &&
+          current["current_action"]["vfx_cue"] == "bite" &&
+          current["message"] == "Umbreon USED Bite ON Poochyena",
+          "Bite's cue and narration must follow the live target");
+}
 void defeat() {
     auto rules = config();
     for (int index = 0; index < 2; ++index) {
@@ -152,7 +241,10 @@ void defeat() {
 } // namespace
 
 int main() {
-    try { commandLayout(); firstTurn(); utilityCommands(); immunityAndOutcome(); defeat();
+    try { commandLayout(); firstTurn(); utilityCommands(); biteCue();
+          biteNarrationTransition(); opponentBiteHasNoUmbreonCue();
+          biteRetargetsLivingOpponent();
+          immunityAndOutcome(); defeat();
           std::cout << "Cyberpunk battle rules PASS\n"; return 0; }
     catch (const std::exception& e) {
         std::cerr << "Cyberpunk battle rules FAIL: " << e.what() << '\n'; return 1;

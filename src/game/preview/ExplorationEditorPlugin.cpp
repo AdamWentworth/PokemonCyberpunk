@@ -2,8 +2,14 @@
 #include "ExplorationPresentation.h"
 #include "engine/core/Environment.h"
 #include "engine/editor/EditorProjectPlugin.h"
+#include "vfx/portable/PortableEffect.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <glm/glm.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 namespace {
 using namespace engine;
@@ -15,6 +21,7 @@ class Runtime final : public editor::IEditorProjectRuntime {
 public:
     bool open(const editor::EditorProjectOpenContext&,std::string* outError) override {
         try {
+        portableRoot_=env::get("PHLOSION_VFX_LIBRARY_ROOT").value_or("");
         automation_=env::get("PHLOSION_EXPLORATION_AUTOMATION").value_or("0")=="1";
         const auto caseName=env::get("PHLOSION_EXPLORATION_CASE").value_or("walk");
         battleMode_=caseName=="outskirt-battle";
@@ -98,9 +105,73 @@ public:
         selected_=true;return true;
     }
     bool gamePreviewReady() const noexcept override {return ready_;}
-    bool selectAssetPreview(const char*,const char*,std::string* outError) override {
-        if(outError)*outError="The temporary exploration fixture does not render cooked model previews.";
-        return false;
+    std::size_t assetCount() const noexcept override {
+        return portableRoot_.empty() ? 0u : 2u;
+    }
+    editor::EditorProjectAsset asset(std::size_t index) const noexcept override {
+        if (index == 0) return {"vfx/bite-attack", "Bite - Attack", "Visual Effect",
+            "Battle VFX", "vfxlibrary://bite/attack", "Portable Bite jaw phase", true, false};
+        if (index == 1) return {"vfx/bite-damage", "Bite - Damage", "Visual Effect",
+            "Battle VFX", "vfxlibrary://bite/damage", "Portable Bite impact phase", true, false};
+        return {};
+    }
+    bool selectAssetPreview(const char* id,const char*,std::string* outError) override {
+        try {
+            const std::string_view selected = id ? id : "";
+            if (selected != "vfx/bite-attack" && selected != "vfx/bite-damage") {
+                if (outError) *outError = "This asset has no visual-effect preview.";
+                return false;
+            }
+            const char* phase = selected == "vfx/bite-attack" ? "attack" : "damage";
+            auto effect = std::make_unique<vfx::portable::PortableEffect>(
+                std::filesystem::path(portableRoot_) / "effects/colosseum/bite" /
+                (std::string(phase) + ".vfx.json"));
+            portablePreview_ = std::move(effect);
+            portableAssetId_ = std::string(selected);
+            portableSeconds_ = 0.0f;
+            if (outError) outError->clear();
+            return true;
+        } catch (const std::exception& error) {
+            if (outError) *outError = error.what();
+            return false;
+        }
+    }
+    editor::EditorProjectAssetPreviewInfo assetPreviewInfo() const noexcept override {
+        if (!portablePreview_) return {};
+        return {.kind=editor::EditorProjectAssetPreviewKind::VisualEffect,
+            .assetId=portableAssetId_.c_str(), .status="VFXLibrary portable Bite package",
+            .activeElementCount=portableActiveElements_, .animationCount=1,
+            .animationIndex=0, .animationTimeSeconds=portableSeconds_,
+            .animationDurationSeconds=portablePreview_->effect().durationMs/1000.0f,
+            .boundsRadius=1.5f, .ready=true};
+    }
+    editor::EditorProjectAssetAnimation assetPreviewAnimation(std::size_t index) const noexcept override {
+        if (index != 0 || !portablePreview_) return {};
+        return {"Effect loop", portablePreview_->effect().durationMs/1000.0f};
+    }
+    void setAssetPreviewOptions(const editor::EditorProjectAssetPreviewOptions& options) override {
+        portableOptions_=options;
+        if (portablePreview_ && options.seekRequested)
+            portableSeconds_=std::clamp(options.seekTimeSeconds, 0.0f,
+                portablePreview_->effect().durationMs/1000.0f);
+    }
+    void updateAssetPreview(float deltaSeconds) override {
+        if (!portablePreview_ || !portableOptions_.animationPlaying) return;
+        const float duration=portablePreview_->effect().durationMs/1000.0f;
+        portableSeconds_=std::fmod(portableSeconds_+
+            std::max(0.0f,deltaSeconds)*std::max(0.0f,portableOptions_.playbackSpeed),duration);
+    }
+    void renderAssetPreview(const editor::EditorProjectRenderContext& context) override {
+        if (!portablePreview_ || !context.renderer || !context.viewProjectionMatrix4x4) return;
+        const glm::vec3 forward=context.cameraForward3
+            ? glm::make_vec3(context.cameraForward3) : glm::vec3(0,0,-1);
+        const glm::vec3 right=glm::normalize(glm::cross(forward,glm::vec3(0,1,0)));
+        const glm::vec3 up=glm::normalize(glm::cross(right,forward));
+        const auto timeMs=static_cast<std::int64_t>(portableSeconds_*1000.0f);
+        portableActiveElements_=static_cast<std::uint32_t>(portablePreview_->sample(
+            timeMs,glm::mat4(1.0f),right,up).size());
+        portablePreview_->render(*context.renderer,timeMs,glm::mat4(1.0f),right,up,
+            context.viewProjectionMatrix4x4,context.surfaceWidth,context.surfaceHeight);
     }
     void resetGamePreview() override {
         if (encounterMode_) {
@@ -223,6 +294,11 @@ private:
     int frames_=0,battleTicks_=0,encounterCount_=0;
     std::string lastOutcome_="none";
     std::chrono::steady_clock::time_point cameraUpdateTime_{};
+    std::string portableRoot_, portableAssetId_;
+    std::unique_ptr<vfx::portable::PortableEffect> portablePreview_;
+    editor::EditorProjectAssetPreviewOptions portableOptions_{};
+    float portableSeconds_=0.0f;
+    std::uint32_t portableActiveElements_=0;
 };
 editor::IEditorProjectRuntime* create(){return new Runtime;}
 void destroy(editor::IEditorProjectRuntime* r){delete r;}
