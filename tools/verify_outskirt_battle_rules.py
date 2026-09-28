@@ -18,17 +18,17 @@ PHASES = {"command": 52, "move": 57, "move-second": 60, "target": 72,
           "next-turn": 405}
 EXTRA_PHASES = {"command-idle": 280, "second-command": 63, "opponent-bite": 270,
                 "move-orbit-start": 58, "move-orbit-middle": 150,
-                "move-orbit-far": 250, "move-orbit-return": 440,
-                "move-idle-dolly": 850, "move-idle-hold": 1130,
-                "move-idle-hold-zoom": 1165,
-                "move-idle-orbit": 1450}
+                "move-orbit-far": 300, "move-orbit-return": 440,
+                "move-idle-dolly": 1100, "move-idle-hold": 1460,
+                "move-idle-hold-zoom": 1510,
+                "move-idle-orbit": 620, "move-idle-willie": 1860}
 SCREENS = {"command": "command", "command-idle": "command", "second-command": "command",
            "move": "move", "move-second": "move", "target": "target",
            "move-orbit-start": "move", "move-orbit-middle": "move",
            "move-orbit-far": "move", "move-orbit-return": "move",
            "move-idle-dolly": "move", "move-idle-hold": "move",
            "move-idle-hold-zoom": "move",
-           "move-idle-orbit": "move",
+           "move-idle-orbit": "move", "move-idle-willie": "move",
            "target-second": "target",
            "resolving": "resolving", "bite-attack": "resolving",
            "bite-damage": "resolving", "opponent-bite": "resolving",
@@ -615,7 +615,14 @@ def content(data: bytes, width: int, height: int,
 
     strip = region(width / 2 - 90 * scale, height - 44 * scale,
                    180 * scale, 42 * scale)
-    saturated = sum(max(color) - min(color) > 65 for color in strip)
+    # The removed controller strip used green A/red B buttons. Battle models
+    # can now pass behind this area; Zigzagoon's brown coat and gold eye must
+    # not count as a controller button.
+    saturated = sum(
+        max(color) - min(color) > 65 and
+        ((color[0] > color[1] * 1.3 and color[0] > color[2] * 1.3 and color[0] > 90) or
+         (color[1] > color[0] * 1.25 and color[1] > color[2] * 1.25 and color[1] > 90))
+        for color in strip)
     assert saturated < len(strip) * .025, (
         width, height, "old controller strip", saturated)
     return {"portrait_detail": portraits, "portrait_mae": portrait_errors,
@@ -721,7 +728,8 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
             assert (battle["camera_mode"], battle["camera_subject"]) == expected_camera, label
         elif phase in ("command-idle", "move-orbit-far",
                        "move-idle-dolly", "move-idle-hold",
-                       "move-idle-hold-zoom", "move-idle-orbit"):
+                       "move-idle-hold-zoom", "move-idle-orbit",
+                       "move-idle-willie"):
             assert battle["camera_mode"] == "idle" and 0 <= battle["camera_subject"] < 6, label
         else:
             assert battle["camera_mode"] == "floor" and battle["camera_subject"] == -1, label
@@ -729,34 +737,66 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
             assert battle["camera_motion"] == 0, label
             assert 15 <= battle["camera"]["distance"] < 25, label
         if phase == "command-idle":
-            assert battle["camera_subject"] == 1 and battle["camera_motion"] == 1, label
+            assert battle["camera_subject"] == 0 and battle["camera_motion"] == 1, label
             assert 0 <= battle["camera_idle_frames"] < 200, label
+            assert max(abs(actual - expected) for actual, expected in zip(
+                battle["camera"]["target"], (-3.251, .386, -2.625))) < .002, label
         if phase == "move-orbit-far":
-            assert battle["camera_subject"] == 1 and battle["camera_motion"] == 1, label
-        expected_idle = {"move-idle-dolly": (2, 0),
+            assert battle["camera_subject"] == 0 and battle["camera_motion"] == 1, label
+        expected_idle = {"move-idle-dolly": (1, 0),
                          "move-idle-hold": (4, 3),
                          "move-idle-hold-zoom": (4, 3),
-                         "move-idle-orbit": (1, 2)}.get(phase)
+                         "move-idle-orbit": (2, 2),
+                         "move-idle-willie": (5, 1)}.get(phase)
         if expected_idle:
             assert (battle["camera_subject"], battle["camera_motion"]) == expected_idle, label
             assert 15 <= battle["camera"]["fov"] <= 85, label
+        if phase == "move-idle-dolly":
+            assert max(abs(actual - expected) for actual, expected in zip(
+                battle["camera"]["target"], (-3.370, .354, 2.542))) < .002, label
+        if phase == "move-idle-willie":
+            # Scene replay golden at the middle of Willie's lateral move;
+            # this guards the staged result, not an untraced retail arena eye.
+            assert max(abs(actual - expected) for actual, expected in zip(
+                battle["camera"]["position"],
+                (2.13042, .633633, 3.51923))) < .01, label
+            assert abs(battle["camera"]["fov"] - 38.68719) < .01, label
         if phase == "command-idle" or phase.startswith(("move-orbit-", "move-idle-")):
             assert battle["camera_floor_frames"] == phases[phase] - 45, label
         if battle["camera_mode"] == "floor":
             camera = battle["camera"]
-            angle = 2 * math.pi * battle["camera_floor_frames"] / 2400
-            expected_position = (-15.645 * math.sin(angle), 7.0,
-                                 15.645 * math.cos(angle))
+            # Native Willie HSD eye samples, interpolated between adjacent
+            # traced source frames where a replay phase falls between them.
+            native_eye = {
+                7: (-.15675, 6.99847, 15.68569),
+                12: (-.35311, 6.99848, 15.68165),
+                13: (-.39239, 6.99848, 15.68085),
+                15: (-.47128, 6.99848, 15.67855),
+                27: (-.95082, 6.99856, 15.65072),
+                30: (-1.07177, 6.99858, 15.64092),
+                105: (-4.12566, 6.99869, 15.09470),
+                150: (-5.87091, 6.99857, 14.49732),
+                395: (-13.39278, 6.99875, 8.11270),
+            }
+            expected_position = native_eye.get(battle["camera_floor_frames"])
+            assert expected_position is not None, (label, "unqualified floor eye phase")
             assert max(abs(actual - expected) for actual, expected in
-                       zip(camera["position"], expected_position)) < .02, label
-            assert abs(camera["fov"] - 30.3043) < .01, label
+                       zip(camera["position"], expected_position)) < .025, label
+            # Independent synchronized retail Outskirt lens readings at these
+            # replay phases (the clip advances one frame per two battle ticks).
+            native_fov = {7: 39.0902, 12: 39.0900, 13: 39.0899,
+                          15: 39.0898, 27: 39.0889, 30: 39.0885,
+                          105: 39.0765, 150: 36.7385, 395: 30.3044}
+            expected_fov = native_fov.get(battle["camera_floor_frames"])
+            assert expected_fov is not None, (label, "unqualified floor lens phase")
+            assert abs(camera["fov"] - expected_fov) < .06, label
             assert abs(camera["forward"][1] +
                        1.7888 / math.hypot(4.6053, 1.7888)) < .01, label
             if phase == "move-orbit-return":
-                # Midpoint of live GC6E01 eye samples at animation frames 197/198.
-                source_eye = (-13.3716911, 6.9987301, 8.1482548)
+                # Midpoint of live Willie eye samples at frames 197/198.
+                source_eye = (-13.39278, 6.99875, 8.11270)
                 assert max(abs(actual - expected) for actual, expected in
-                           zip(camera["position"], source_eye)) < .2, label
+                           zip(camera["position"], source_eye)) < .005, label
         assert len(rules["party"]) == 4 and len(battle["actors"]) == 6, label
         assert [member["name"] for member in rules["party"]] == [
             "Umbreon", "Espeon", "Zigzagoon", "Poochyena"], label
@@ -873,7 +913,10 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
             assert age == sorted(age) and len(set(age)) == 4, (aspect, api, host, age)
             floor = [state for state in sequence if state["camera_mode"] == "floor"]
             yaw = [state["camera"]["yaw"] for state in floor]
-            assert all(abs(value + 2 * math.pi * state["camera_floor_frames"] / 2400) < .01
+            native_yaw = {13: math.atan2(-.39239, 15.68085),
+                          105: math.atan2(-4.12566, 15.09470),
+                          395: math.atan2(-13.39278, 8.11270)}
+            assert all(abs(value - native_yaw[state["camera_floor_frames"]]) < .002
                        for value, state in zip(yaw, floor)), (aspect, api, host, yaw, age)
             assert yaw == sorted(yaw, reverse=True) and len(set(yaw)) == 3, (
                 aspect, api, host, yaw)
@@ -890,7 +933,7 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
             assert max(abs(a - b) for a, b in zip(before["position"],
                                                   after["position"])) < .001, (
                 aspect, api, host, "held actor eye moved")
-            assert after["fov"] > before["fov"] + 3, (
+            assert after["fov"] < before["fov"] - 3, (
                 aspect, api, host, "Wes FOV key ramp missing")
             assert max(abs(a - b) for a, b in zip(before["target"],
                                                   after["target"])) > .001, (
@@ -916,8 +959,9 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
                 assert difference["changed_over_8_ratio"] > minimum, (
                     aspect, api, host, "highlighted move did not update " + region_name,
                     difference)
-    report_name = "report.json" if set(phases) == set(PHASES) else \
-        "report-" + "-".join(phases) + ".json"
+    report_name = ("report.json" if set(phases) == set(PHASES) else
+                   "report-full-battle-camera.json" if set(phases) == set(VISUAL_PHASES)
+                   else "report-" + "-".join(phases) + ".json")
     (root / report_name).write_text(json.dumps(report, indent=2), encoding="utf-8")
     print(f"PASS {len(report['captures'])} battle captures, {len(report['comparisons'])} image comparisons")
 

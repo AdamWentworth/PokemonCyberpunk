@@ -8,10 +8,13 @@
       "native_object": "content/phlosion/objects/0197_Umbreon_SV-8e269931cce33e2b/0197_Umbreon_SV.phlo",
       "native_sha256": "342f28f9a21870ff028794210704488b1efec321e3f962dca391358d696247fb",
       "native_stats": {"primitives": 5, "vertices": 5472, "indices": 13482, "materials": 4, "clips": 77},
-      "position": [-4.0, 0.0, -3.0],
+      "position": [-3.5, 0.0, -2.625],
       "yaw_degrees": 90.0,
       "scale": 1.4,
       "focus_height": 0.55,
+      "camera_source_height_max": 0.9948917,
+      "camera_source_span": 1.0943809,
+      "camera_target_offset": [0.249, 0.386, 0.0],
       "idle_animation": "pm0197_00_00_00001_battlewait01_loop"
     },
     {
@@ -21,10 +24,13 @@
       "native_object": "content/phlosion/objects/0196_Espeon_SV-16f51e6e120f8f96/0196_Espeon_SV.phlo",
       "native_sha256": "51565f64acd6db41d0b848290449607686b4d4aeee0f2ef3d8dfcb609f03430c",
       "native_stats": {"primitives": 5, "vertices": 9002, "indices": 14616, "materials": 5, "clips": 77},
-      "position": [-4.0, 0.0, 3.0],
+      "position": [-3.5, 0.0, 2.625],
       "yaw_degrees": 90.0,
       "scale": 1.4,
       "focus_height": 0.55,
+      "camera_source_height_max": 0.8707726,
+      "camera_source_span": 0.9820458,
+      "camera_target_offset": [0.130, 0.354, -0.083],
       "idle_animation": "pm0196_00_00_00001_battlewait01_loop"
     },
     {
@@ -33,10 +39,12 @@
       "source_game": "colosseum-temporary-no-sv-model",
       "model": "zigzagoon/output/zigzagoon_engine.glb",
       "sha256": "520e2bcfaf6649230c40d7dd5db1385eec282ba7741c827d8826c39c2d86730e",
-      "position": [4.0, 0.0, 3.0],
+      "position": [3.5, 0.0, 2.625],
       "yaw_degrees": -90.0,
       "scale": 1.4,
       "focus_height": 0.55,
+      "camera_source_height_max": 0.9,
+      "camera_source_span": 0.6139539,
       "idle_animation": "ziguzaguma_0_Idle"
     },
     {
@@ -46,10 +54,12 @@
       "native_object": "content/phlosion/objects/0261_Poochyena_SV-5c867f275719b47d/0261_Poochyena_SV.phlo",
       "native_sha256": "15ce6f25bda29dbaa13b5e15ebd3f7a8a1976771a4f1a5e372c01976da80fcd6",
       "native_stats": {"primitives": 4, "vertices": 5258, "indices": 11994, "materials": 4, "clips": 49},
-      "position": [4.0, 0.0, -3.0],
+      "position": [3.5, 0.0, -2.625],
       "yaw_degrees": -90.0,
       "scale": 1.4,
       "focus_height": 0.55,
+      "camera_source_height_max": 0.9,
+      "camera_source_span": 0.5751364,
       "idle_animation": "pm0261_00_00_00001_battlewait01_loop"
     },
     {
@@ -58,9 +68,12 @@
       "source_game": "colosseum-temporary",
       "model": "wes/output/wes_engine.glb",
       "sha256": "d6d9b499b6f1bc6e828eab56b560a51b1c2ca97c8f98f9486f60f36146886b6b",
-      "position": [-6.5, 0.0, 0.0],
+      "position": [-5.6875, 0.0, 0.0],
       "yaw_degrees": 90.0,
       "focus_height": 0.9,
+      "camera_source_height_max": 1.5081402,
+      "camera_source_span": 1.8136784,
+      "camera_source_fov_keys": true,
       "idle_animation": "ken_a1_01_Anim",
       "gesture_animation": "ken_a1_02_Anim_2"
     },
@@ -70,9 +83,11 @@
       "source_game": "colosseum-temporary",
       "model": "willie/output/willie_engine.glb",
       "sha256": "7019f4ab6f23e8a49c79825de3a515cf3737e63a185bab90527abb45e37cfe5f",
-      "position": [6.5, 0.0, 0.0],
+      "position": [5.6875, 0.0, 0.0],
       "yaw_degrees": -90.0,
       "focus_height": 0.9,
+      "camera_source_height_max": 1.7317545,
+      "camera_source_span": 2.0819790,
       "idle_animation": "rider_m_a1_1_Idle"
     }
   ]

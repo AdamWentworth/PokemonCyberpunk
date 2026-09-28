@@ -61,19 +61,91 @@ camera::BattleCameraShot shot(float yaw, float pitch, float fov) {
     return value;
 }
 
-camera::BattleCameraPose colosseumFloorPose(int frame, float aspect,
+float colosseumFloorFov(float frame) {
+    // Synchronized HSD lens samples from the Outskirt 0x7B1800 loop. Dense
+    // keys preserve its three short transitions; the long holds need few keys.
+    struct Key { float frame, fov; };
+    static constexpr auto keys = std::to_array<Key>({
+        {0.0f, 39.0903f}, {20.5f, 39.0871f}, {40.0f, 39.0804f},
+        {60.0f, 39.0750f}, {65.5f, 39.0747f}, {67.0f, 39.0651f},
+        {68.5f, 38.9255f}, {70.0f, 38.6321f}, {71.5f, 38.2008f},
+        {73.0f, 37.6476f}, {74.5f, 36.9883f}, {76.0f, 36.2389f},
+        {79.0f, 34.5333f}, {83.5f, 31.6965f}, {88.0f, 28.9074f},
+        {91.0f, 27.2866f}, {92.5f, 26.5956f}, {94.0f, 26.0052f},
+        {95.5f, 25.5315f}, {97.0f, 25.1904f}, {98.5f, 24.9978f},
+        {100.0f, 24.9597f}, {146.5f, 24.9597f}, {148.0f, 25.0308f},
+        {149.5f, 25.2307f}, {151.0f, 25.5390f}, {152.5f, 25.9354f},
+        {155.5f, 26.9112f}, {160.0f, 28.5273f}, {163.0f, 29.4692f},
+        {164.5f, 29.8385f}, {166.0f, 30.1130f}, {167.5f, 30.2722f},
+        {169.0f, 30.3043f}, {200.0f, 30.3045f}, {350.0f, 30.3070f},
+        {500.0f, 30.3079f}, {544.0f, 30.3079f}, {545.5f, 30.3558f},
+        {547.0f, 30.5937f}, {548.5f, 31.0053f}, {550.0f, 31.5616f},
+        {551.5f, 32.2336f}, {553.0f, 32.9925f}, {557.5f, 35.5006f},
+        {560.5f, 37.0763f}, {562.0f, 37.7483f}, {563.5f, 38.3046f},
+        {565.0f, 38.7162f}, {566.5f, 38.9542f}, {568.0f, 39.0020f},
+        {700.0f, 39.0120f},
+        {800.0f, 39.0290f}, {900.0f, 39.0500f}, {1000.0f, 39.0690f},
+        {1100.0f, 39.0840f}, {1200.0f, 39.0903f},
+    });
+    frame = std::fmod(std::max(0.0f, frame), 1200.0f);
+    const auto upper = std::upper_bound(keys.begin(), keys.end(), frame,
+        [](float value, const Key& key) { return value < key.frame; });
+    if (upper == keys.begin()) return upper->fov;
+    const auto lower = upper - 1;
+    if (upper == keys.end()) return lower->fov;
+    const float fraction = (frame - lower->frame) / (upper->frame - lower->frame);
+    return std::lerp(lower->fov, upper->fov, fraction);
+}
+
+camera::BattleCameraPose colosseumFloorPose(double elapsedSeconds, float aspect,
                                             glm::vec3 center) {
     // GC6E01 0x7B1800 camera: end frame 1201 at half-rate, measured
-    // against the retail battle command screen in Dolphin.
-    constexpr float radius = 15.645f;
-    constexpr float height = 7.0f;
+    // against the Willie battle in Dolphin. Its eye has a small repeatable
+    // deviation from a circle; Fourier coefficients fit the HSD eye over the
+    // full loop, with <=0.1 GC-unit error on interleaved held-out samples.
+    struct Harmonic { float cosine, sine; };
+    static constexpr std::array<Harmonic, 16> radiusHarmonics{{
+        { .1051635f, .1145841f}, { .0873150f,-.0086425f},
+        {-.0646467f,-.0037672f}, { .0354046f, .0874181f},
+        { .0771379f,-.0802340f}, {-.0515417f,-.1423360f},
+        {-.0366101f, .0219683f}, { .1405276f, .2121601f},
+        { .0776528f,-.0314852f}, { .0052499f,-.0046901f},
+        { .0238453f, .0038511f}, { .0024876f,-.0199121f},
+        { .0019499f,-.0122573f}, { .0012881f,-.0061524f},
+        { .0005305f,-.0067590f}, { .0405884f, .0017902f},
+    }};
+    static constexpr std::array<Harmonic, 16> phaseHarmonics{{
+        {-.0407775f, .4105960f}, { .2673434f, .3493774f},
+        {-.3356881f, .2277807f}, {-.0416929f,-.1740491f},
+        { .1727851f, .2039543f}, {-.3274749f, .2459805f},
+        {-.0347267f, .2561789f}, { .6756852f,-.0049205f},
+        {-.0297357f,-.1417270f}, {-.0628542f,-.0581292f},
+        { .0465149f,-.0278743f}, {-.0065162f, .0092204f},
+        { .0071782f,-.0015849f}, { .0237849f, .0012412f},
+        { .0164183f,-.0055011f}, { .0350890f,-.1720889f},
+    }};
     constexpr float inward = 4.6053f;
     constexpr float downward = 1.7888f;
-    constexpr float fov = 30.3043f;
+    const float frame = static_cast<float>(elapsedSeconds / battleCameraSeconds(2));
+    const float fov = colosseumFloorFov(frame);
+    const float baseAngle = 2.0f * std::numbers::pi_v<float> * frame / 1200.0f;
+    const float baseCosine = std::cos(baseAngle), baseSine = std::sin(baseAngle);
+    float harmonicCosine = 1.0f, harmonicSine = 0.0f;
+    float radius = 156.4217801f, phaseFrames = -2.2247064f;
+    for (std::size_t index = 0; index < radiusHarmonics.size(); ++index) {
+        const float nextCosine = harmonicCosine * baseCosine - harmonicSine * baseSine;
+        harmonicSine = harmonicSine * baseCosine + harmonicCosine * baseSine;
+        harmonicCosine = nextCosine;
+        radius += radiusHarmonics[index].cosine * harmonicCosine +
+                  radiusHarmonics[index].sine * harmonicSine;
+        phaseFrames += phaseHarmonics[index].cosine * harmonicCosine +
+                       phaseHarmonics[index].sine * harmonicSine;
+    }
     const float angle = 2.0f * std::numbers::pi_v<float> *
-        (static_cast<float>(frame) / 2400.0f);
+        (frame + phaseFrames) / 1200.0f;
     const glm::vec3 outward{-std::sin(angle), 0.0f, std::cos(angle)};
-    const glm::vec3 eye = center + radius * outward +
+    const float height = 6.9989216f;
+    const glm::vec3 eye = center + .1f * radius * outward +
                           glm::vec3(0.0f, height, 0.0f);
     const glm::vec3 forward = glm::normalize(
         -inward * outward + glm::vec3(0.0f, -downward, 0.0f));
@@ -166,6 +238,18 @@ BattlePreview::BattlePreview(bool audioOutput)
             actor.yawRadians = glm::radians(authored.at("yaw_degrees").get<float>());
             actor.scale = authored.value("scale", 1.0f);
             actor.focusHeight = authored.at("focus_height").get<float>();
+            actor.cameraSourceHeightMax = authored.at("camera_source_height_max").get<float>();
+            actor.cameraSourceSpan = authored.at("camera_source_span").get<float>();
+            actor.cameraSourceFovKeys = authored.value("camera_source_fov_keys", false);
+            if (const auto target = authored.find("camera_target_offset");
+                target != authored.end()) {
+                require(target->is_array() && target->size() == 3,
+                        "Invalid battle camera target offset");
+                actor.cameraTargetOffset = {(*target)[0].get<float>(),
+                                            (*target)[1].get<float>(),
+                                            (*target)[2].get<float>()};
+                actor.cameraTargetOffsetAuthored = true;
+            }
             actor.idleAnimation = authored.at("idle_animation").get<std::string>();
             actor.gestureAnimation = authored.value("gesture_animation", std::string{});
             require(std::isfinite(actor.position.x) && std::isfinite(actor.position.y) &&
@@ -173,7 +257,15 @@ BattlePreview::BattlePreview(bool audioOutput)
                     std::isfinite(actor.modelOffset.x) && std::isfinite(actor.modelOffset.y) &&
                     std::isfinite(actor.modelOffset.z) && std::isfinite(actor.scale) &&
                     actor.scale > 0.0f && actor.scale < 4.0f &&
-                    actor.focusHeight > 0.0f && actor.focusHeight < 4.0f,
+                    actor.focusHeight > 0.0f && actor.focusHeight < 4.0f &&
+                    std::isfinite(actor.cameraSourceHeightMax) &&
+                    actor.cameraSourceHeightMax >= .6f &&
+                    actor.cameraSourceHeightMax <= 2.0f &&
+                    std::isfinite(actor.cameraSourceSpan) &&
+                    actor.cameraSourceSpan > 0.0f && actor.cameraSourceSpan < 4.0f &&
+                    std::isfinite(actor.cameraTargetOffset.x) &&
+                    std::isfinite(actor.cameraTargetOffset.y) &&
+                    std::isfinite(actor.cameraTargetOffset.z),
                     "Invalid battle cast placement");
             if (actor.nativeObject.empty()) {
                 const fs::path relative(actor.model);
@@ -475,15 +567,16 @@ void BattlePreview::reset() {
     cameraProbeApplied_ = false;
     cameraSubject_ = -1;
     cameraMotion_ = 0;
-    cameraMotionFrames_ = 0;
-    cameraMotionDuration_ = 0;
+    cameraMotionSeconds_ = 0.0;
     cameraIdleAimValid_ = false;
     cameraPreviousSubject_ = -1;
     cameraPreviousMotion_ = -1;
-    cameraIdleFrames_ = 0;
-    cameraFloorFrames_ = 0;
+    cameraIdleTimer_.reset();
+    cameraFloorSeconds_ = 0.0;
     cameraLastTick_ = -1;
-    cameraRandom_ = 1u;
+    // Fixed local stream exercises all four source idle modes during the
+    // long selection replay; the retail stream depends on earlier gameplay.
+    cameraRandom_ = 64u;
     activeEffect_ = false;
     lastAudioPeak_ = 0.0f;
     phase_ = "wide";
@@ -641,9 +734,13 @@ void BattlePreview::frameCamera(int tick, float aspect) {
                 return std::span<const camera::BattleCameraTarget>(&commandTargets[index], 1);
             };
             auto animatedPart = [&](int index) -> std::optional<glm::vec3> {
-                if (!castEnabled_ || castActors_[index].cameraTargetNode < 0)
-                    return std::nullopt;
+                if (!castEnabled_) return std::nullopt;
                 const auto& actor = castActors_[index];
+                if (actor.cameraTargetNode < 0) {
+                    if (actor.cameraTargetOffsetAuthored)
+                        return actor.position + actor.cameraTargetOffset;
+                    return std::nullopt;
+                }
                 const auto& model = castModels_[index];
                 const int clip = castIdleClips_[index];
                 const float sampleTime = std::fmod(tick * battleFixedDelta + index * .17f,
@@ -674,6 +771,7 @@ void BattlePreview::frameCamera(int tick, float aspect) {
                 return value;
             };
             const int elapsed = cameraLastTick_ < 0 ? 0 : std::max(0, tick - cameraLastTick_);
+            const double elapsedSeconds = battleCameraSeconds(elapsed);
             cameraLastTick_ = tick;
             if (screen == "resolving" && rules["current_action"].is_object()) {
                 const auto& action = rules["current_action"];
@@ -692,7 +790,7 @@ void BattlePreview::frameCamera(int tick, float aspect) {
                     phase_ != "effect" && phase_ != "impact")) {
                     cameraSubject_ = subject;
                     cameraMotion_ = 0;
-                    cameraIdleFrames_ = 0;
+                    cameraIdleTimer_.reset();
                     require(camera_.cut(actorShot(subject, 0), subjectTargets(subject),
                                         aspect, cameraPose_, &error), error);
                 }
@@ -704,46 +802,47 @@ void BattlePreview::frameCamera(int tick, float aspect) {
             }
             // The floor clip continues behind idle actor shots; move/action
             // sequences replace it until selection resumes.
-            cameraFloorFrames_ = (cameraFloorFrames_ + elapsed) % 2400;
+            cameraFloorSeconds_ = std::fmod(cameraFloorSeconds_ + elapsedSeconds,
+                                            battleCameraSeconds(2400));
             if (phase_ == "idle") {
-                cameraMotionFrames_ += elapsed;
+                cameraMotionSeconds_ += elapsedSeconds;
                 // Retail mode 8 presents the final actor frame for one more
                 // camera callback before the running floor clip takes over.
-                if (cameraMotionFrames_ >= cameraMotionDuration_ + 2) {
+                if (cameraMotionSeconds_ + 1e-9 >=
+                    battleCameraSeconds(cameraIdleShot_.durationTicks + 2)) {
                     phase_ = "floor";
                     cameraSubject_ = -1;
-                    cameraMotionFrames_ = 0;
-                    cameraIdleFrames_ = 0;
+                    cameraMotionSeconds_ = 0.0;
+                    cameraIdleTimer_.reset();
                 }
             }
             if (phase_ != "idle") {
                 if (phase_ != "floor") {
                     camera_.reset();
                     cameraSubject_ = -1;
-                    cameraIdleFrames_ = 0;
+                    cameraIdleTimer_.reset();
                 }
                 const glm::vec3 center = (all[0].position + all[1].position +
                                           all[2].position + all[3].position) * .25f;
-                cameraPose_ = colosseumFloorPose(cameraFloorFrames_, aspect,
+                cameraPose_ = colosseumFloorPose(cameraFloorSeconds_, aspect,
                                                  glm::vec3(center.x, 0.0f, center.z));
                 phase_ = "floor";
             }
             if (screen == "command" || screen == "move" || screen == "target" ||
                 screen == "item" || screen == "pokemon" || screen == "inspect") {
-                if (phase_ == "floor") cameraIdleFrames_ += elapsed;
-                while (cameraIdleFrames_ >= 200) {
-                    cameraIdleFrames_ -= 200;
+                if (phase_ == "floor") cameraIdleTimer_.advance(elapsedSeconds);
+                while (cameraIdleTimer_.consumeInterval()) {
                     if (battleIdleRandom(cameraRandom_) > .5f) continue;
                     constexpr std::array<int, 6> order{4, 0, 1, 5, 2, 3};
                     std::array<int, 6> candidates{};
                     int count = 0;
                     for (int index : order)
-                        if (index != cameraPreviousSubject_ &&
-                            (index < 4 ? rules["party"][index]["hp"].get<int>() > 0 : castEnabled_))
+                        if (index < 4 ? rules["party"][index]["hp"].get<int>() > 0 : castEnabled_)
                             candidates[count++] = index;
                     if (count == 0) continue;
-                    cameraSubject_ = candidates[std::min(count - 1,
-                        static_cast<int>(battleIdleRandom(cameraRandom_) * count))];
+                    do {
+                        cameraSubject_ = candidates[battleIdleRandomIndex(cameraRandom_, count)];
+                    } while (count > 1 && cameraSubject_ == cameraPreviousSubject_);
                     cameraPreviousSubject_ = cameraSubject_;
                     constexpr std::array<int, 4> motions{3, 0, 1, 2};
                     do {
@@ -761,19 +860,22 @@ void BattlePreview::frameCamera(int tick, float aspect) {
                                                    : (reverse ? 1.57079637f : -1.57079637f);
                     const float focusHeight = castEnabled_
                         ? castActors_[cameraSubject_].focusHeight : .9f;
-                    const bool wesPattern = cameraSubject_ == 4;
-                    const float subjectSpan = wesPattern ? 1.8136784f : focusHeight * 1.4f;
+                    const float sourceHeightMax = castEnabled_
+                        ? castActors_[cameraSubject_].cameraSourceHeightMax : .9f;
+                    const float subjectSpan = castEnabled_
+                        ? castActors_[cameraSubject_].cameraSourceSpan : focusHeight * 1.4f;
                     cameraIdleShot_ = makeBattleIdleShot(root, yaw, focusHeight,
-                        subjectSpan, trainer, wesPattern, reverse,
+                        sourceHeightMax, subjectSpan, trainer,
+                        castEnabled_ && castActors_[cameraSubject_].cameraSourceFovKeys,
+                        reverse,
                         duration[cameraSubject_], cameraMotion_, cameraRandom_);
-                    cameraMotionDuration_ = cameraIdleShot_.durationTicks;
-                    cameraMotionFrames_ = 0;
+                    cameraMotionSeconds_ = 0.0;
                     cameraIdleAimValid_ = false;
                     phase_ = "idle";
                 }
             }
             if (phase_ == "idle") {
-                const auto raw = sampleBattleIdleShot(cameraIdleShot_, cameraMotionFrames_,
+                const auto raw = sampleBattleIdleShot(cameraIdleShot_, cameraMotionSeconds_,
                     cameraSubject_, aspect, animatedPart(cameraSubject_));
                 if (!cameraIdleAimValid_) {
                     cameraIdleAim_ = raw.lookTarget;
@@ -783,7 +885,7 @@ void BattlePreview::frameCamera(int tick, float aspect) {
                     // callback runs at 30 Hz (2 battle ticks), so one callback
                     // closes 1/6 of the gap to the newly sampled model part.
                     const float follow = 1.0f - std::pow(5.0f / 6.0f,
-                        static_cast<float>(elapsed) * .5f);
+                        static_cast<float>(elapsedSeconds * 30.0));
                     cameraIdleAim_ = glm::mix(cameraIdleAim_, raw.lookTarget, follow);
                 }
                 cameraPose_ = aimBattleIdlePose(raw, cameraIdleAim_);
@@ -791,7 +893,7 @@ void BattlePreview::frameCamera(int tick, float aspect) {
             return;
         }
         cameraSubject_ = -1;
-        cameraIdleFrames_ = 0;
+        cameraIdleTimer_.reset();
         cameraLastTick_ = tick;
     }
     camera_.reset();
@@ -909,6 +1011,14 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         lastAudioPeak_ = audioOutput_.lastPeak();
         vfxPlugin_.step(battleFixedDelta);
     }
+    // Headless camera qualification advances every gameplay and camera tick,
+    // then draws the final frames. This avoids rendering thousands of unused
+    // intermediate battle frames without changing the captured frame.
+    static const int captureFastForwardUntil = [] {
+        const auto value = env::get("PHLOSION_BATTLE_CAPTURE_FAST_FORWARD_UNTIL");
+        return value ? std::stoi(*value) : -1;
+    }();
+    if (tick < captureFastForwardUntil) return;
     const auto rulesFrame = usesRules() ? rulesState() : nlohmann::json();
     Camera3D camera(cameraPose_.verticalFovDegrees,
                     static_cast<float>(width) / height,
@@ -1180,8 +1290,11 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
         result["camera_mode"] = freeCamera_.active() ? "free" : phase_;
         result["camera_subject"] = cameraSubject_;
         result["camera_motion"] = cameraMotion_;
-        result["camera_idle_frames"] = cameraIdleFrames_;
-        result["camera_floor_frames"] = cameraFloorFrames_;
+        result["camera_idle_frames"] =
+            static_cast<int>(std::lround(cameraIdleTimer_.elapsedSeconds /
+                                         battleCameraSourceTickSeconds));
+        result["camera_floor_frames"] =
+            static_cast<int>(std::lround(cameraFloorSeconds_ / battleCameraSourceTickSeconds));
         auto& status = result["encounter"];
         status["tick"] = rulesTick_;
         status["active"] = !rules["complete"].get<bool>();

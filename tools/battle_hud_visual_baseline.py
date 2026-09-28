@@ -21,7 +21,7 @@ PHASES = ("command", "command-idle", "move", "move-second", "target", "target-se
           "move-orbit-start", "move-orbit-middle", "move-orbit-far",
           "move-orbit-return", "move-idle-dolly", "move-idle-hold",
           "move-idle-hold-zoom",
-          "move-idle-orbit")
+          "move-idle-orbit", "move-idle-willie")
 
 
 def visual_signature(data: bytes, width: int, height: int) -> dict:
@@ -64,8 +64,8 @@ def compare_signature(actual: dict, expected: dict, label: str) -> None:
                          int(reference["dhash"], 16)).bit_count()
         color_difference = max(abs(a - b) for a, b in
                                zip(signature["mean_rgb"], reference["mean_rgb"]))
-        # The qualified native matrix varies by at most three bits and 0.39
-        # mean RGB levels; allow one extra bit and up to one RGB level.
+        # Keep the established four-bit and one-level guards. Newly recorded
+        # references are centered on the reviewed three-API native matrix.
         assert hash_distance <= 4 and color_difference <= 1.0, (
             label, name, "visual baseline changed", hash_distance,
             round(color_difference, 2))
@@ -80,36 +80,60 @@ def check_visual_baseline(data: bytes, width: int, height: int,
                           reference["signature"], label)
 
 
-def record(root: Path) -> None:
-    captures = {}
+def native_reference(signatures: list[dict]) -> dict:
+    """Center the reference on the three qualified native renderers."""
+    assert len(signatures) == 3 and all(value.keys() == signatures[0].keys()
+                                        for value in signatures)
+    result = {}
+    for region in signatures[0]:
+        hashes = [int(value[region]["dhash"], 16) for value in signatures]
+        colors = [value[region]["mean_rgb"] for value in signatures]
+        result[region] = {
+            "dhash": f"{((hashes[0] & hashes[1]) | (hashes[0] & hashes[2]) | (hashes[1] & hashes[2])):016x}",
+            "mean_rgb": [round((min(channel) + max(channel)) / 2, 2)
+                         for channel in zip(*colors)],
+        }
+    return result
+
+
+def record(root: Path, phases=PHASES) -> None:
+    captures = (json.loads(BASELINE.read_text(encoding="utf-8"))["captures"]
+                if tuple(phases) != PHASES else {})
     for aspect in ASPECTS:
         width, height = ASPECTS[aspect]
-        for phase in PHASES:
-            label = f"{aspect}-{phase}-opengl-runtime"
-            path = root / f"{label}.png"
-            if not path.is_file():
-                raise FileNotFoundError(path)
-            data = pixels(path, [0, 0, width, height])
+        for phase in phases:
+            labels = [f"{aspect}-{phase}-{api}-runtime"
+                      for api in ("opengl", "vulkan", "d3d12")]
+            data = []
+            for label in labels:
+                path = root / f"{label}.png"
+                if not path.is_file():
+                    raise FileNotFoundError(path)
+                data.append(pixels(path, [0, 0, width, height]))
             captures[f"{aspect}-{phase}"] = {
-                "source": label,
-                "viewport_sha256": hashlib.sha256(data).hexdigest(),
-                "signature": visual_signature(data, width, height),
+                "source": labels[0],
+                "reference_sources": labels,
+                "viewport_sha256": hashlib.sha256(data[0]).hexdigest(),
+                "signature": native_reference([visual_signature(value, width, height)
+                                               for value in data]),
             }
     BASELINE.write_text(json.dumps({
         "schema": "pokemon-cyberpunk-battle-hud-visual-baseline-v1",
         "captures": captures,
     }, indent=2) + "\n", encoding="utf-8")
-    print(f"Recorded {len(captures)} battle HUD visual baselines: {BASELINE}")
+    print(f"Recorded {len(phases) * len(ASPECTS)} battle HUD visual baselines: {BASELINE}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="Capture directory")
     parser.add_argument("--record", action="store_true",
-                        help="Replace the reviewed numerical baseline")
+                        help="Record reviewed numerical baselines from captures")
+    parser.add_argument("--phases", nargs="+", choices=PHASES,
+                        help="Update only these reviewed phases with --record")
     args = parser.parse_args()
     if args.record:
-        record(args.root)
+        record(args.root, tuple(args.phases) if args.phases else PHASES)
     else:
         baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
         for aspect in ASPECTS:

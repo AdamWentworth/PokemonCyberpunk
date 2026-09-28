@@ -134,7 +134,10 @@ int main(int argc,char** argv) {
             const int capture=std::stoi(engine::env::get("PHLOSION_BACKEND_SCREENSHOT_FRAME").value_or("160"));
             while(running && (a.frames==0||frame<a.frames)) {
                 ++frame; const auto now=std::chrono::steady_clock::now();
-                const float delta=(replay || (battle && a.hidden))?cyberpunk::preview::fixedDelta:std::min(.05f,std::chrono::duration<float>(now-previous).count());previous=now;
+                const float elapsed=std::chrono::duration<float>(now-previous).count();
+                const float delta=(replay || (battle && a.hidden))?cyberpunk::preview::fixedDelta:
+                    battle?elapsed:std::min(.05f,elapsed);
+                previous=now;
                 context.viewport={0,0,width,height}; if(replay)replay->frame(context);if(session&&!battle)session->begin(context);
                 if(battle)battle->setNavigationEnabled(context.windowFocused&&
                     (!battle->usesRules()||!context.paused));
@@ -189,7 +192,9 @@ int main(int argc,char** argv) {
                 if(session&&!battle)session->end(context);
                 if(battle)battle->navigationFrame(delta);
                 if(context.playing&&!context.paused) {
-                    accumulator+=delta;int ticks=0;while(accumulator>=cyberpunk::preview::fixedDelta&&ticks<4) {
+                    accumulator+=delta;int ticks=0;
+                    const int catchupLimit=battle?120:4;
+                    while(accumulator>=cyberpunk::preview::fixedDelta&&ticks<catchupLimit) {
                         if (encounterMode) {
                             if (battle) {
                                 if (battle->complete()) {
@@ -211,7 +216,7 @@ int main(int argc,char** argv) {
                         } else if(battle)++battleTicks;else session->tick();
                         accumulator-=cyberpunk::preview::fixedDelta;++ticks;
                     }
-                    if(ticks==4)accumulator=0;
+                    if(ticks==4&&!battle)accumulator=0;
                 }
                 renderer.beginFrame(.035f,.05f,.085f,1);renderer.beginWorldSceneColorPass(width,height);
                 if(battle)battle->draw(renderer,battleTicks,width,height);

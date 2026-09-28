@@ -2,7 +2,7 @@
 param(
     [ValidateSet('opengl', 'vulkan', 'd3d12')][string]$OnlyRenderer = '',
     [ValidateSet('16x9', '21x9')][string]$OnlyAspect = '',
-    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-hold', 'move-idle-hold-zoom', 'move-idle-orbit', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage', 'opponent-bite', 'next-turn', 'result', 'battle-returned', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-step-before', 'm2-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
+    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-hold', 'move-idle-hold-zoom', 'move-idle-orbit', 'move-idle-willie', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage', 'opponent-bite', 'next-turn', 'result', 'battle-returned', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-step-before', 'm2-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
     [switch]$Controls,
     [switch]$BattleRules,
     [switch]$Gamepad,
@@ -10,7 +10,8 @@ param(
     [ValidateSet('compact', 'expanded')][string]$StatusViewport = '',
     [switch]$RuntimeOnly,
     [switch]$EditorOnly,
-    [switch]$SkipReport
+    [switch]$SkipReport,
+    [switch]$NoFastForward
 )
 $ErrorActionPreference = 'Stop'
 if ($Gamepad -and -not $BattleRules) { throw '-Gamepad requires -BattleRules' }
@@ -105,7 +106,8 @@ if ((Get-FileHash -LiteralPath $builtEditorPlugin).Hash -ne
 }
 $previous = @{}
 $names = @($inputs.Keys) + @('PHLOSION_EXPLORATION_API', 'PHLOSION_EXPLORATION_HANDSHAKE',
-    'PHLOSION_BACKEND_SCREENSHOT_PATH', 'PHLOSION_BACKEND_SCREENSHOT_FRAME')
+    'PHLOSION_BACKEND_SCREENSHOT_PATH', 'PHLOSION_BACKEND_SCREENSHOT_FRAME',
+    'PHLOSION_BATTLE_CAPTURE_FAST_FORWARD_UNTIL')
 foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 try {
     foreach ($name in $inputs.Keys) { [Environment]::SetEnvironmentVariable($name, $inputs[$name], 'Process') }
@@ -130,9 +132,10 @@ try {
     $frameByPhase = @{ 'too-far' = 8; near = 44; battle = 50; impact = 140; returned = 201;
         cancelled = 75; gamepad = 85; skipped = 95;
         command = 52; 'command-idle' = 280; 'second-command' = 63; move = 57; 'move-second' = 60;
-        'move-orbit-start' = 58; 'move-orbit-middle' = 150; 'move-orbit-far' = 250; 'move-orbit-return' = 440;
-        'move-idle-dolly' = 850; 'move-idle-hold' = 1130;
-        'move-idle-hold-zoom' = 1165; 'move-idle-orbit' = 1450;
+        'move-orbit-start' = 58; 'move-orbit-middle' = 150; 'move-orbit-far' = 300; 'move-orbit-return' = 440;
+        'move-idle-dolly' = 1100; 'move-idle-hold' = 1460;
+        'move-idle-hold-zoom' = 1510; 'move-idle-orbit' = 620;
+        'move-idle-willie' = 1860;
         target = 72; 'target-second' = 75; resolving = 100;
         'bite-attack' = 125; 'bite-damage' = 165; 'opponent-bite' = 270; 'next-turn' = 405;
         result = 598; 'battle-returned' = 605;
@@ -178,6 +181,12 @@ try {
                         [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_HANDSHAKE', $handshake.Replace('\', '/'), 'Process')
                         [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_PATH', $png.Replace('\', '/'), 'Process')
                         [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_FRAME', "$frame", 'Process')
+                        $fastForward = if (-not $NoFastForward -and $BattleRules -and ($phase -eq 'command-idle' -or
+                            $phase -like 'move-orbit-*' -or $phase -like 'move-idle-*')) {
+                            [Math]::Max(0, $frame - 65)
+                        } else { 0 }
+                        [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_CAPTURE_FAST_FORWARD_UNTIL',
+                            "$fastForward", 'Process')
                         $started = [DateTime]::UtcNow
                         $ErrorActionPreference = 'Continue'
                         try {

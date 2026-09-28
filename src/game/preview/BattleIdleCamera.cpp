@@ -18,17 +18,104 @@ float clampFov(float degrees) {
     return std::clamp(degrees, 15.0f, 85.0f);
 }
 
+struct FovStep {
+    int mode;
+    int durationMode;
+    float threshold0;
+    float threshold2;
+    int initialFlags;
+    int flags;
+    int timingMode;
+};
+
+struct FovPattern {
+    float weight;
+    std::array<FovStep, 2> steps;
+};
+
+// The eight short-table patterns at GC6E01 Start.dol 0x80371F60. Idle
+// Pokemon and trainers in motion modes 1..3 choose from this table; trainers
+// also execute its two FOV-key instructions. Only thresholds 0 and 2 are
+// read by these entries' duration modes (2, 5, and 13).
+constexpr std::array<FovPattern, 8> fovPatterns{{
+    {.2f,  {{{3, 13, .2f, .7f, 6, 1, 1}, {4, 5, .8f, .2f, 0, 2, 1}}}},
+    {.25f, {{{3, 13, .3f, .4f, 4, 2, 2}, {0, 0, 0, 0, 0, 0, 0}}}},
+    {.2f,  {{{1, 0, 0, 0, 1, 0, 0}, {4, 5, .8f, .2f, 0, 2, 1}}}},
+    {.1f,  {{{4, 13, .1f, .2f, 1, 2, 2}, {0, 0, 0, 0, 0, 0, 0}}}},
+    {.05f, {{{1, 0, 0, 0, 1, 0, 0}, {0, 0, 0, 0, 0, 0, 0}}}},
+    {.05f, {{{1, 0, 0, 0, 2, 0, 0}, {0, 0, 0, 0, 0, 0, 0}}}},
+    {.05f, {{{1, 0, 0, 0, 4, 0, 0}, {0, 0, 0, 0, 0, 0, 0}}}},
+    {.1f,  {{{4, 2, 0, 0, 1, 2, 2}, {0, 0, 0, 0, 0, 0, 0}}}},
+}};
+
+float fovMix(int flags, std::uint32_t& randomState) {
+    float lower = 0.0f;
+    float upper = 1.0f;
+    bool first = false;
+    bool second = false;
+    if (flags & 1) {
+        upper = .2f;
+        first = true;
+    }
+    if (flags & 2) {
+        if (!first) lower = .35f;
+        upper = .6f;
+        second = true;
+    }
+    if (flags & 4) {
+        if (!second) lower = .75f;
+        upper = 1.0f;
+    }
+    return lower + (upper - lower) * battleIdleRandom(randomState);
+}
+
+float sourceFov(float span, float range, int flags, std::uint32_t& randomState) {
+    const float low = clampFov(2.0f * std::atan2(.5f * span, range) * radiansToDegrees);
+    const float high = clampFov(2.0f * std::atan2(2.0f * span, range) * radiansToDegrees);
+    return low + (high - low) * fovMix(flags, randomState);
+}
+
+int sourceFovDuration(const FovStep& step, int span, std::uint32_t& randomState) {
+    if (step.durationMode == 2) return std::min(span, 20);
+    if (step.durationMode == 5)
+        return battleIdleRandom(randomState) < step.threshold0
+            ? std::min(span, 12) : std::min(span, 45);
+    if (step.durationMode == 13) {
+        const float random = battleIdleRandom(randomState);
+        if (random < step.threshold0) return std::min(span, 12);
+        if (random < step.threshold2) return std::min(span, 45);
+    }
+    return span;
+}
+
 } // namespace
 
+void BattleIdleCountdown::advance(double deltaSeconds) {
+    elapsedSeconds += std::max(0.0, deltaSeconds);
+}
+
+bool BattleIdleCountdown::consumeInterval() {
+    if (elapsedSeconds + 1e-9 < battleIdleIntervalSeconds) return false;
+    elapsedSeconds = std::max(0.0, elapsedSeconds - battleIdleIntervalSeconds);
+    return true;
+}
+
 float battleIdleRandom(std::uint32_t& state) {
-    state = state * 1664525u + 1013904223u;
-    return static_cast<float>(static_cast<double>(state) / 4294967296.0);
+    state = state * 0x343FDu + 0x269EC3u;
+    return static_cast<float>(state >> 16) / 65536.0f;
+}
+
+int battleIdleRandomIndex(std::uint32_t& state, int count) {
+    const std::uint32_t low = static_cast<std::uint32_t>(battleIdleRandom(state) * 65536.0f);
+    const std::uint32_t high = static_cast<std::uint32_t>(battleIdleRandom(state) * 65536.0f);
+    return static_cast<int>(((high << 16) | low) % static_cast<std::uint32_t>(count));
 }
 
 BattleIdleShot makeBattleIdleShot(glm::vec3 root, float actorYaw,
-                                   float focusHeight, float subjectSpan,
-                                   bool trainer, bool wesPattern,
-                                   bool reverse, int patternTicks, int motion,
+                                   float focusHeight, float sourceHeightMax,
+                                   float subjectSpan, bool trainer,
+                                   bool sourceFovKeys, bool reverse,
+                                   int patternTicks, int motion,
                                    std::uint32_t& randomState) {
     BattleIdleShot result;
     result.motion = motion;
@@ -44,8 +131,9 @@ BattleIdleShot makeBattleIdleShot(glm::vec3 root, float actorYaw,
     const float distanceMin = 20.0f * units;
     const float distanceMax = (trainer ? 60.0f : 52.5f) * units;
     const float heightMin = 6.0f * units;
-    const float heightMax = 9.0f * units;
+    const float heightMax = sourceHeightMax;
     float fovRange = distanceMin;
+    float fovMidRange = distanceMin;
 
     if (motion == 0) {
         const bool alternate = battleIdleRandom(randomState) <= .7f;
@@ -54,10 +142,10 @@ BattleIdleShot makeBattleIdleShot(glm::vec3 root, float actorYaw,
         if (battleIdleRandom(randomState) >= lower) {
             if (battleIdleRandom(randomState) < upper) {
                 result.durationTicks = std::max(result.durationTicks / 2,
-                    static_cast<int>(battleIdleRandom(randomState) * result.durationTicks));
+                    battleIdleRandomIndex(randomState, result.durationTicks));
             } else {
                 const int delay = std::min(result.durationTicks / 2,
-                    static_cast<int>(battleIdleRandom(randomState) * result.durationTicks));
+                    battleIdleRandomIndex(randomState, result.durationTicks));
                 result.durationTicks -= delay;
             }
         }
@@ -71,11 +159,13 @@ BattleIdleShot makeBattleIdleShot(glm::vec3 root, float actorYaw,
         const float height = heightMin +
             (heightMax - heightMin) * battleIdleRandom(randomState);
         const float yaw = reverse
-            ? actorYaw - rotationMin - (rotationMax - rotationMin) * battleIdleRandom(randomState)
+            ? actorYaw - rotationMin -
+                (rotationMax - rotationMin) * battleIdleRandom(randomState)
             : actorYaw + rotationMin + (rotationMax - rotationMin) * battleIdleRandom(randomState);
         result.eyeStart = root + polar(yaw, nearDistance, height);
         result.eyeEnd = root + polar(yaw, farDistance, height);
         fovRange = std::hypot(nearDistance, height);
+        fovMidRange = std::hypot(.5f * (nearDistance + farDistance), height);
     } else if (motion == 1) {
         // The retail lateral track starts one unit to the owner's side and
         // translates out to 2.5..3.5 units while keeping its Z coordinate.
@@ -84,8 +174,9 @@ BattleIdleShot makeBattleIdleShot(glm::vec3 root, float actorYaw,
         const float distance = (20.0f + 30.0f * battleIdleRandom(randomState)) * units;
         const float sign = reverse ? 1.0f : -1.0f;
         result.eyeStart = root + glm::vec3(sign * units * 10.0f, height, distance);
-        result.eyeEnd = root + glm::vec3(sign * offset, height, distance);
+        result.eyeEnd = result.eyeStart + glm::vec3(sign * offset, 0.0f, 0.0f);
         fovRange = std::hypot(offset, height);
+        fovMidRange = .5f * (fovRange + std::hypot(distance, fovRange));
     } else if (motion == 2) {
         const float distance = distanceMin +
             (distanceMax - distanceMin) * battleIdleRandom(randomState);
@@ -93,7 +184,8 @@ BattleIdleShot makeBattleIdleShot(glm::vec3 root, float actorYaw,
             (heightMax - heightMin) * battleIdleRandom(randomState);
         auto angle = [&] {
             return reverse
-                ? actorYaw - rotationMax + (rotationMax - rotationMin) * battleIdleRandom(randomState)
+                ? actorYaw - rotationMin -
+                    (rotationMax - rotationMin) * battleIdleRandom(randomState)
                 : actorYaw + rotationMin + (rotationMax - rotationMin) * battleIdleRandom(randomState);
         };
         result.yawStart = angle();
@@ -104,6 +196,9 @@ BattleIdleShot makeBattleIdleShot(glm::vec3 root, float actorYaw,
         result.eyeStart = root + polar(result.yawStart, distance, height);
         result.eyeEnd = root + polar(result.yawEnd, distance, height);
         fovRange = std::hypot(distance, height);
+        // The live GC6E01 mode-2 params expose the same length in all three
+        // slots, despite the candidate decompilation's second sqrt branch.
+        fovMidRange = fovRange;
     } else {
         // Mode 3 deliberately moves to its own position: start and end are
         // identical. The head/part target can still move during this hold.
@@ -112,39 +207,73 @@ BattleIdleShot makeBattleIdleShot(glm::vec3 root, float actorYaw,
         const float height = heightMin +
             (heightMax - heightMin) * battleIdleRandom(randomState);
         const float yaw = reverse
-            ? (actorYaw - rotationMin) * (battleIdleRandom(randomState) - 1.0f)
+            ? actorYaw - rotationMin -
+                (rotationMax - rotationMin) * battleIdleRandom(randomState)
             : actorYaw + rotationMin + (rotationMax - rotationMin) * battleIdleRandom(randomState);
         result.eyeStart = result.eyeEnd = root + polar(yaw, distance, height);
         fovRange = std::sqrt(distance * distance + height * height + yaw * yaw * units * units);
+        fovMidRange = fovRange;
     }
 
-    // Source computes FOV from model bounds and shot range, then clamps it to
-    // 15..85 degrees. Our Scarlet/Violet replacements do not share those
-    // bounds, so their scene-authored focus heights supply the subject span.
-    const float span = subjectSpan;
-    const float low = clampFov(2.0f * std::atan2(.5f * span, fovRange) * radiansToDegrees);
-    const float high = clampFov(2.0f * std::atan2(2.0f * span, fovRange) * radiansToDegrees);
-    const float mix = motion == 3 ? .75f + .25f * battleIdleRandom(randomState)
-                                  : .35f + .25f * battleIdleRandom(randomState);
-    result.fovDegrees = low + (high - low) * mix;
+    // Mode 0 uses the direct middle FOV band and returns before the pattern
+    // selector, including for trainers. The other idle modes choose from the
+    // GC6E01 short table; trainer entries also execute two FOV instructions.
+    if (motion == 0) {
+        result.fovDegrees = result.fovEndDegrees =
+            sourceFov(subjectSpan, fovRange, 2, randomState);
+        return result;
+    }
+    const float selection = battleIdleRandom(randomState);
+    float cumulative = 0.0f;
+    for (int index = 0; index < static_cast<int>(fovPatterns.size()); ++index) {
+        cumulative += fovPatterns[index].weight;
+        if (selection < cumulative || index == static_cast<int>(fovPatterns.size()) - 1) {
+            result.fovPatternIndex = index;
+            break;
+        }
+    }
+    const auto& pattern = fovPatterns[result.fovPatternIndex];
+    result.fovDegrees = sourceFov(subjectSpan, fovRange,
+                                  pattern.steps[0].initialFlags, randomState);
     result.fovEndDegrees = result.fovDegrees;
-    if (wesPattern && motion != 0) {
-        // Wes's active PKX entry has times [0, 42, 60, 70]. The live
-        // mode-2 trace read FOV keys [44,84] and [84,120] after trainer
-        // doubling. The first rendered callback has already advanced 2 ticks.
-        result.fovRampStartTick = 42;
-        result.fovRampEndTick = 82;
-        result.fovDegrees = low + (high - low) * (.05f * mix);
-        result.fovEndDegrees = low + (high - low) * mix;
+    if (trainer && sourceFovKeys) {
+        // Wes's active count-4 idle entry uses [0, 42, 60, 70], shifted
+        // once to battle time units. Willie's count-2 entry has no keys.
+        constexpr std::array<int, 2> nextFrames{42, 60};
+        int previousFrame = 0;
+        float currentFov = result.fovDegrees;
+        for (int index = 0; index < 2; ++index) {
+            const auto& step = pattern.steps[index];
+            auto& key = result.fovKeys[index];
+            key.startDegrees = key.endDegrees = currentFov;
+            key.startTick = previousFrame * 2;
+            key.endTick = nextFrames[index] * 2;
+            if ((step.mode == 3 || step.mode == 4) &&
+                previousFrame != nextFrames[index]) {
+                const int duration = sourceFovDuration(
+                    step, nextFrames[index] - previousFrame, randomState);
+                key.endDegrees = sourceFov(subjectSpan, fovMidRange,
+                                            step.flags, randomState);
+                if (step.timingMode == 2) {
+                    key.startTick = (nextFrames[index] - duration) * 2;
+                } else {
+                    key.endTick = (previousFrame + duration) * 2;
+                }
+            }
+            currentFov = key.endDegrees;
+            previousFrame = nextFrames[index];
+        }
+        result.fovKeyCount = 2;
+        result.fovEndDegrees = currentFov;
     }
     return result;
 }
 
 engine::camera::BattleCameraPose sampleBattleIdleShot(
-    const BattleIdleShot& shot, int elapsedTicks, int subject,
+    const BattleIdleShot& shot, double elapsedSeconds, int subject,
     float aspectRatio, std::optional<glm::vec3> animatedPart) {
-    const float t = std::clamp(static_cast<float>(elapsedTicks) /
-                              std::max(1, shot.durationTicks), 0.0f, 1.0f);
+    const float t = static_cast<float>(std::clamp(
+        elapsedSeconds / battleCameraSeconds(std::max(1, shot.durationTicks)), 0.0, 1.0));
     glm::vec3 eye = glm::mix(shot.eyeStart, shot.eyeEnd, t);
     if (shot.motion == 2) {
         const float height = shot.eyeStart.y - shot.root.y;
@@ -154,7 +283,8 @@ engine::camera::BattleCameraPose sampleBattleIdleShot(
     // Colosseum resolves an animated model part each callback. The replacement
     // models have no equivalent PKX part ID; a bounded idle sway keeps the
     // target live without claiming source-identical bone motion.
-    const float phase = elapsedTicks * .075f + subject * .91f;
+    const float phase = static_cast<float>(elapsedSeconds / battleCameraSourceTickSeconds) *
+                        .075f + subject * .91f;
     const float sway = .008f * std::sin(phase);
     const glm::vec3 focus = animatedPart.value_or(
         shot.focus + glm::vec3(sway, .004f * std::sin(phase * 1.4f),
@@ -162,11 +292,22 @@ engine::camera::BattleCameraPose sampleBattleIdleShot(
     engine::camera::BattleCameraPose pose;
     pose.position = eye;
     pose.aspectRatio = aspectRatio;
-    const float fovT = shot.fovRampEndTick > shot.fovRampStartTick
-        ? std::clamp(static_cast<float>(elapsedTicks - shot.fovRampStartTick) /
-                     (shot.fovRampEndTick - shot.fovRampStartTick), 0.0f, 1.0f)
-        : 0.0f;
-    pose.verticalFovDegrees = glm::mix(shot.fovDegrees, shot.fovEndDegrees, fovT);
+    pose.verticalFovDegrees = shot.fovDegrees;
+    const double sourceTick = elapsedSeconds / battleCameraSourceTickSeconds + 2.0;
+    for (int index = 0; index < shot.fovKeyCount; ++index) {
+        const auto& key = shot.fovKeys[index];
+        if (sourceTick <= key.startTick) {
+            pose.verticalFovDegrees = key.startDegrees;
+            break;
+        }
+        if (sourceTick <= key.endTick) {
+            const float keyProgress = static_cast<float>((sourceTick - key.startTick) /
+                std::max(1, key.endTick - key.startTick));
+            pose.verticalFovDegrees = glm::mix(key.startDegrees, key.endDegrees, keyProgress);
+            break;
+        }
+        pose.verticalFovDegrees = key.endDegrees;
+    }
     pose.nearPlane = .01f;
     pose.farPlane = 3276.8f;
     return aimBattleIdlePose(pose, focus);
