@@ -9,7 +9,7 @@
 namespace cyberpunk::preview {
 using namespace engine;
 
-inline constexpr std::uint32_t battleVfxPluginAbi = 5;
+inline constexpr std::uint32_t battleVfxPluginAbi = 6;
 
 struct BattleVfxFrame {
     IRenderBackend* renderer = nullptr;
@@ -36,6 +36,10 @@ struct BattleVfxPluginApi {
     std::size_t (*activeCount)(void*) noexcept = nullptr;
     std::size_t (*activeBiteCount)(void*, int) noexcept = nullptr;
     void (*destroy)(void*) noexcept = nullptr;
+    bool (*spawnConfusion)(void*, int, float, float, float, float, float) noexcept = nullptr;
+    bool (*prewarmConfusion)(void*) noexcept = nullptr;
+    bool (*stopConfusion)(void*, int) noexcept = nullptr;
+    std::size_t (*activeConfusionCount)(void*, int) noexcept = nullptr;
 };
 
 using CreateBattleVfxPlugin = bool (*)(std::uint32_t, BattleVfxPluginApi*) noexcept;
@@ -57,6 +61,10 @@ public:
     void stopAll() noexcept;
     std::size_t activeCount() const noexcept;
     std::size_t activeBiteCount(int phase) const noexcept;
+    bool spawnConfusion(int phase, float x, float y, float z, float yawRadians, float scale);
+    bool prewarmConfusion();
+    bool stopConfusion(int phase);
+    std::size_t activeConfusionCount(int phase) const noexcept;
 
 private:
     void* library_ = nullptr;

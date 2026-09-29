@@ -1,0 +1,113 @@
+{
+  "schema": "phlosion-sdl-replay-v1",
+  "events": [
+    {
+      "frame": 6,
+      "type": "key",
+      "key": "E",
+      "down": true
+    },
+    {
+      "frame": 7,
+      "type": "key",
+      "key": "E",
+      "down": false
+    },
+    {
+      "frame": 11,
+      "type": "key",
+      "key": "A",
+      "down": true
+    },
+    {
+      "frame": 42,
+      "type": "key",
+      "key": "A",
+      "down": false
+    },
+    {
+      "frame": 45,
+      "type": "key",
+      "key": "E",
+      "down": true
+    },
+    {
+      "frame": 46,
+      "type": "key",
+      "key": "E",
+      "down": false
+    },
+    {
+      "frame": 55,
+      "type": "key",
+      "key": "Return",
+      "down": true
+    },
+    {
+      "frame": 56,
+      "type": "key",
+      "key": "Return",
+      "down": false
+    },
+    {
+      "frame": 58,
+      "type": "key",
+      "key": "Return",
+      "down": true
+    },
+    {
+      "frame": 59,
+      "type": "key",
+      "key": "Return",
+      "down": false
+    },
+    {
+      "frame": 61,
+      "type": "key",
+      "key": "Return",
+      "down": true
+    },
+    {
+      "frame": 62,
+      "type": "key",
+      "key": "Return",
+      "down": false
+    },
+    {
+      "frame": 64,
+      "type": "key",
+      "key": "Return",
+      "down": true
+    },
+    {
+      "frame": 65,
+      "type": "key",
+      "key": "Return",
+      "down": false
+    },
+    {
+      "frame": 70,
+      "type": "key",
+      "key": "Return",
+      "down": true
+    },
+    {
+      "frame": 71,
+      "type": "key",
+      "key": "Return",
+      "down": false
+    },
+    {
+      "frame": 76,
+      "type": "key",
+      "key": "Return",
+      "down": true
+    },
+    {
+      "frame": 77,
+      "type": "key",
+      "key": "Return",
+      "down": false
+    }
+  ]
+}

@@ -4,6 +4,7 @@
 #include "BattleIdleCamera.h"
 #include "BattleHudAtlas.h"
 #include "BattlePreviewFreeCamera.h"
+#include "BattleWazaCamera.h"
 #include "BattleVfxPlugin.h"
 #include "BattleRulesPlugin.h"
 #include "engine/render/ModelRenderPlugin.h"
@@ -18,6 +19,7 @@
 #include <SDL.h>
 #include <nlohmann/json.hpp>
 #include <vector>
+#include <unordered_map>
 
 namespace cyberpunk::preview {
 using namespace engine;
@@ -73,15 +75,21 @@ private:
         glm::vec3 cameraTargetOffset{0.0f};
         bool cameraTargetOffsetAuthored = false;
         int cameraTargetNode = -1;
+        int confusionDamageCameraRootNode = -1;
+        glm::vec3 confusionDamageCameraFocusFromRoot{0.0f};
+        glm::vec3 confusionDamageRootRest{0.0f};
         std::string idleAnimation;
         std::string gestureAnimation;
         std::string biteAnimation;
+        std::string confusionAnimation;
         std::string damageAnimation;
         std::string faintAnimation;
         float biteDuration = 0.0f;
+        float confusionDuration = 0.0f;
         float damageDuration = 0.0f;
         float faintDuration = 0.0f;
         int biteClip = -1;
+        int confusionClip = -1;
         int damageClip = -1;
         int faintClip = -1;
     };
@@ -94,14 +102,24 @@ private:
     CastMotion castMotion(std::size_t index, const nlohmann::json& rules,
                           int tick) const;
     void frameCamera(int tick, float aspect);
+    struct MoveCameraCue {
+        int startTick = 0;
+        BattleWazaCameraSequence sequence;
+    };
+    BattleWazaCameraShot makeMoveCameraShot(const MoveCameraCue& cue,
+                                            int subject, int turn) const;
+    camera::BattleCameraPose confusionCameraPose(int delay, float aspect,
+                                                 bool targetFainted = false) const;
     void dispatch(BattleCue cue);
-    void loadBiteAudio(int phase);
-    void startBiteAudio(int phase, const glm::vec3& position);
-    void tickBiteAudio();
+    void loadMoveAudio(bool confusion, int phase);
+    void startMoveAudio(bool confusion, int phase, const glm::vec3& position);
+    void tickMoveAudio();
     nlohmann::json rulesState() const;
 
     std::shared_ptr<const render::gltf::scene::GltfSceneAsset> field_, wes_;
     std::array<CastActor, 6> castActors_{};
+    std::vector<std::array<float, 7>> confusionCameraSamples_;
+    std::unordered_map<std::string, std::array<MoveCameraCue, 2>> moveCameraSequences_;
     std::array<std::shared_ptr<const render::gltf::scene::GltfSceneAsset>, 6> castModels_{};
     std::array<render::gltf::scene::GltfScenePose, 6> castPoses_{};
     std::array<render::gltf::scene::GltfScenePose, 4> standInPoses_{};
@@ -158,14 +176,16 @@ private:
     audio::SdlAudioOutput audioOutput_;
     bool audioOutputRequested_ = false;
     std::shared_ptr<const audio::AudioClip> impactClip_;
-    struct ScheduledBiteAudio {
+    struct ScheduledMoveAudio {
         int ticks = 0;
         std::shared_ptr<const audio::AudioClip> clip;
         glm::vec3 position{0.0f};
     };
     std::array<std::vector<vfx::portable::AudioCue>, 2> biteAudio_{};
     std::array<bool, 2> biteAudioLoaded_{};
-    std::vector<ScheduledBiteAudio> scheduledBiteAudio_;
+    std::array<std::vector<vfx::portable::AudioCue>, 2> confusionAudio_{};
+    std::array<bool, 2> confusionAudioLoaded_{};
+    std::vector<ScheduledMoveAudio> scheduledMoveAudio_;
     bool activeEffect_ = false;
     float lastAudioPeak_ = 0.0f;
     std::string automationAction_;

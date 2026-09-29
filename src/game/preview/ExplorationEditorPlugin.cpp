@@ -106,25 +106,33 @@ public:
     }
     bool gamePreviewReady() const noexcept override {return ready_;}
     std::size_t assetCount() const noexcept override {
-        return portableRoot_.empty() ? 0u : 2u;
+        return portableRoot_.empty() ? 0u : 4u;
     }
     editor::EditorProjectAsset asset(std::size_t index) const noexcept override {
         if (index == 0) return {"vfx/bite-attack", "Bite - Attack", "Visual Effect",
             "Battle VFX", "vfxlibrary://bite/attack", "Portable Bite jaw phase", true, false};
         if (index == 1) return {"vfx/bite-damage", "Bite - Damage", "Visual Effect",
             "Battle VFX", "vfxlibrary://bite/damage", "Portable Bite impact phase", true, false};
+        if (index == 2) return {"vfx/confusion-attack", "Confusion - Attack", "Visual Effect",
+            "Battle VFX", "vfxlibrary://confusion/attack-3d", "Portable Confusion fixed-plane phase", true, false};
+        if (index == 3) return {"vfx/confusion-damage", "Confusion - Damage", "Visual Effect",
+            "Battle VFX", "vfxlibrary://confusion/damage", "Portable Confusion impact phase", true, false};
         return {};
     }
     bool selectAssetPreview(const char* id,const char*,std::string* outError) override {
         try {
             const std::string_view selected = id ? id : "";
-            if (selected != "vfx/bite-attack" && selected != "vfx/bite-damage") {
+            const bool confusion = selected.starts_with("vfx/confusion-");
+            if (selected != "vfx/bite-attack" && selected != "vfx/bite-damage" &&
+                selected != "vfx/confusion-attack" && selected != "vfx/confusion-damage") {
                 if (outError) *outError = "This asset has no visual-effect preview.";
                 return false;
             }
-            const char* phase = selected == "vfx/bite-attack" ? "attack" : "damage";
+            const bool attack = selected.ends_with("-attack");
+            const char* phase = attack ? (confusion ? "attack-3d" : "attack") : "damage";
             auto effect = std::make_unique<vfx::portable::PortableEffect>(
-                std::filesystem::path(portableRoot_) / "effects/colosseum/bite" /
+                std::filesystem::path(portableRoot_) / "effects/colosseum" /
+                (confusion ? "confusion" : "bite") /
                 (std::string(phase) + ".vfx.json"));
             portablePreview_ = std::move(effect);
             portableAssetId_ = std::string(selected);
@@ -139,11 +147,12 @@ public:
     editor::EditorProjectAssetPreviewInfo assetPreviewInfo() const noexcept override {
         if (!portablePreview_) return {};
         return {.kind=editor::EditorProjectAssetPreviewKind::VisualEffect,
-            .assetId=portableAssetId_.c_str(), .status="VFXLibrary portable Bite package",
+            .assetId=portableAssetId_.c_str(), .status="VFXLibrary portable battle package",
             .activeElementCount=portableActiveElements_, .animationCount=1,
             .animationIndex=0, .animationTimeSeconds=portableSeconds_,
             .animationDurationSeconds=portablePreview_->effect().durationMs/1000.0f,
-            .boundsRadius=1.5f, .ready=true};
+            .boundsRadius=portableAssetId_ == "vfx/confusion-damage" ? 0.5f : 1.5f,
+            .ready=true};
     }
     editor::EditorProjectAssetAnimation assetPreviewAnimation(std::size_t index) const noexcept override {
         if (index != 0 || !portablePreview_) return {};

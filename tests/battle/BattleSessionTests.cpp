@@ -1,5 +1,6 @@
 #include "BattleSession.h"
 #include "BiteTimeline.h"
+#include "ConfusionTimeline.h"
 
 #include <fstream>
 #include <iostream>
@@ -7,6 +8,7 @@
 
 using cyberpunk::battle::BattleSession;
 namespace bite = cyberpunk::battle::bite;
+namespace confusion = cyberpunk::battle::confusion;
 using nlohmann::json;
 
 namespace {
@@ -27,7 +29,7 @@ void chooseMove(BattleSession& battle, int move, int target) {
     battle.select(target);
 }
 void resolve(BattleSession& battle) {
-    for (int tick = 0; tick < 650 && state(battle)["screen"] == "resolving"; ++tick)
+    for (int tick = 0; tick < 1200 && state(battle)["screen"] == "resolving"; ++tick)
         battle.step();
     check(state(battle)["screen"] != "resolving", "Turn did not resolve");
 }
@@ -171,6 +173,58 @@ void biteCue() {
     check(current["action_index"] == 1 && current["action_delay"] == 0,
           "Bite must hold resolution through both effect phases");
 }
+void confusionCue() {
+    auto rules = config();
+    rules["pokemon"][1]["speed"] = 999;
+    BattleSession battle(rules);
+    chooseMove(battle, 0, 0);
+    chooseMove(battle, 0, 0);
+    battle.step();
+    auto current = state(battle);
+    check(current["current_action"]["actor"] == 1 &&
+          current["current_action"]["target"] == 2 &&
+          current["current_action"]["move"] == "Confusion" &&
+          current["current_action"]["vfx_cue"] == "confusion" &&
+          current["action_delay"] == 1,
+          "Espeon Confusion must own its attack cue");
+    const int hp = current["party"][2]["hp"];
+    for (int tick = 1; tick < confusion::damageVfxTick - 1; ++tick) battle.step();
+    current = state(battle);
+    check(current["action_delay"] == confusion::damageVfxTick - 1 &&
+          current["party"][2]["hp"] == hp,
+          "Confusion must finish attack VFX before damage");
+    battle.step();
+    current = state(battle);
+    check(current["action_delay"] == confusion::damageVfxTick &&
+          current["last_move_hit"] == true &&
+          current["party"][2]["hp"] < hp,
+          "Confusion damage VFX must follow its hit");
+    for (int tick = confusion::damageVfxTick; tick < confusion::completionTick; ++tick)
+        battle.step();
+    current = state(battle);
+    check(current["action_index"] == 1 && current["action_delay"] == 0,
+          "Confusion must hold resolution through its damage effect");
+}
+void lethalConfusionKeepsItsTarget() {
+    auto rules = config();
+    rules["pokemon"][1]["speed"] = 999;
+    rules["pokemon"][2]["max_hp"] = 1;
+    BattleSession battle(rules);
+    chooseMove(battle, 0, 1); // Umbreon targets Poochyena.
+    chooseMove(battle, 0, 0); // Espeon targets Zigzagoon.
+    for (int tick = 0; tick < confusion::damageVfxTick; ++tick) battle.step();
+    const auto hit = state(battle);
+    check(hit["party"][2]["hp"] == 0 &&
+          hit["current_action"]["target"] == 2 &&
+          hit["current_action"]["vfx_cue"] == "confusion" &&
+          hit["last_move_hit"],
+          "Lethal Confusion must retain its target for damage VFX");
+    for (int tick = confusion::damageVfxTick; tick < confusion::completionTick - 1;
+         ++tick) battle.step();
+    check(state(battle)["current_action"]["target"] == 2 &&
+          state(battle)["current_action"]["vfx_cue"] == "confusion",
+          "Lethal Confusion must finish its target effect before the next move");
+}
 void biteNarrationTransition() {
     BattleSession battle(config());
     chooseMove(battle, 0, 0); // Umbreon Bite.
@@ -219,7 +273,7 @@ void biteRetargetsLivingOpponent() {
     rules["pokemon"][2]["max_hp"] = 1;
     BattleSession battle(rules);
     chooseMove(battle, 0, 0); // Umbreon targets Zigzagoon.
-    chooseMove(battle, 1, 0); // Faster Espeon knocks it out first.
+    chooseMove(battle, 1, 0); // Faster Espeon's Swift knocks it out first.
     for (int tick = 0; tick < 25; ++tick) battle.step();
     const auto current = state(battle);
     check(current["party"][2]["hp"] == 0 &&
@@ -291,7 +345,8 @@ void defeat() {
 } // namespace
 
 int main() {
-    try { commandLayout(); firstTurn(); utilityCommands(); biteCue();
+    try { commandLayout(); firstTurn(); utilityCommands(); biteCue(); confusionCue();
+          lethalConfusionKeepsItsTarget();
           biteNarrationTransition(); opponentBiteHasNoUmbreonCue();
           biteRetargetsLivingOpponent(); lethalBiteKeepsItsTargetAndCue();
           lethalBiteFinishesBeforeVictory();

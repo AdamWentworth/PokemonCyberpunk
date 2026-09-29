@@ -22,10 +22,13 @@ int main() {
     require(api.activeCount(api.context) == 0);
     require(api.spawnBite != nullptr && api.prewarmBite != nullptr && api.stopBite != nullptr &&
             api.activeBiteCount != nullptr);
+    require(api.spawnConfusion && api.prewarmConfusion && api.stopConfusion &&
+            api.activeConfusionCount);
     require(!api.stopBite(api.context, -1));
     require(!api.spawnBite(api.context, -1, 0.0f, 1.0f, 0.0f, 0.0f, 1.0f));
     require(!api.spawnBite(api.context, 0, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f));
     require(api.prewarmBite(api.context));
+    require(api.prewarmConfusion(api.context));
     require(api.activeCount(api.context) == 0);
     const auto firstStart = std::chrono::steady_clock::now();
     require(api.spawnBite(api.context, 0, -0.8f, 1.0f, 2.0f, 1.57f, 0.4f));
@@ -42,6 +45,13 @@ int main() {
     require(api.activeCount(api.context) == 2);
     require(api.activeBiteCount(api.context, 0) == 1);
     require(api.activeBiteCount(api.context, 1) == 1);
+    require(api.spawnConfusion(api.context, 0, -0.8f, 1.0f, 2.0f, 0.0f, 0.8f));
+    require(api.spawnConfusion(api.context, 1, 0.8f, 1.0f, 2.0f, 0.0f, 0.8f));
+    require(api.activeConfusionCount(api.context, 0) == 1);
+    require(api.activeConfusionCount(api.context, 1) == 1);
+    require(api.stopConfusion(api.context, 0));
+    require(api.activeConfusionCount(api.context, 0) == 0);
+    require(api.stopConfusion(api.context, 1));
     for (int i = 0; i < 18; ++i)
         require(api.step(api.context, 1.0f / 60.0f));
     require(api.activeCount(api.context) == 2);

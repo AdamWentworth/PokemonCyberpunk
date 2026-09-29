@@ -45,6 +45,14 @@ int main(int argc, char** argv) {
             std::cerr << "Unexpected cooked model metadata: " << model.objectId << '\n';
             return 1;
         }
+        if (model.objectId == "0196_Espeon_SV" &&
+            std::none_of(model.clips.begin(), model.clips.end(), [](const auto& clip) {
+                return clip.name == "pm0196_00_00_00450_rangeattack01" &&
+                    clip.durationSeconds > 1.9f;
+            })) {
+            std::cerr << "Espeon is missing rangeattack01 for Confusion\n";
+            return 1;
+        }
     }
     if (std::any_of(seen.begin(), seen.end(), [](unsigned count) { return count != 1u; })) {
         std::cerr << "Expected eight distinct cooked Scarlet/Violet models\n";

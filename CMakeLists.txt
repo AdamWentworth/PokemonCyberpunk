@@ -20,6 +20,7 @@ set(CYBERPUNK_PREVIEW_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src/game/preview")
 add_library(cyberpunk_preview STATIC
     src/game/preview/BattleHudAtlas.cpp
     src/game/preview/BattleIdleCamera.cpp
+    src/game/preview/BattleWazaCamera.cpp
     src/game/preview/BattlePreview.cpp
     src/game/preview/BattleRulesOverlay.cpp
     src/game/preview/BattleSequence.cpp
@@ -66,6 +67,13 @@ if(BUILD_TESTING)
     target_link_libraries(CyberpunkBattleIdleCameraTests PRIVATE Engine)
     target_include_directories(CyberpunkBattleIdleCameraTests PRIVATE "${CYBERPUNK_PREVIEW_ROOT}")
     add_test(NAME CyberpunkBattleIdleCamera COMMAND CyberpunkBattleIdleCameraTests)
+    add_executable(CyberpunkBattleWazaCameraTests
+        src/game/preview/BattleIdleCamera.cpp
+        src/game/preview/BattleWazaCamera.cpp
+        tests/battle/BattleWazaCameraTests.cpp)
+    target_link_libraries(CyberpunkBattleWazaCameraTests PRIVATE Engine)
+    target_include_directories(CyberpunkBattleWazaCameraTests PRIVATE "${CYBERPUNK_PREVIEW_ROOT}")
+    add_test(NAME CyberpunkBattleWazaCamera COMMAND CyberpunkBattleWazaCameraTests)
     add_executable(CyberpunkCookedModelsTests tests/model/TestCyberpunkCookedModels.cpp)
     target_link_libraries(CyberpunkCookedModelsTests PRIVATE Engine)
     add_test(NAME CyberpunkCookedModels COMMAND CyberpunkCookedModelsTests

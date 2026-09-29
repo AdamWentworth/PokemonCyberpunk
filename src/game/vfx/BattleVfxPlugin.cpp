@@ -70,6 +70,7 @@ struct PortableState {
     std::shared_ptr<const vfx::portable::PortableEffect> effect;
     vfx::runtime::EffectId id = 0;
     int phase = -1;
+    bool confusion = false;
     glm::mat4 world{1.0f};
     float age = 0.0f;
     bool active = true;
@@ -125,17 +126,33 @@ public:
         return loadBiteEffect(0) && loadBiteEffect(1);
     }
 
+    bool prewarmConfusion() {
+        return loadConfusionEffect(0) && loadConfusionEffect(1);
+    }
+
     bool spawnBite(int phase, float x, float y, float z,
                    float yawRadians, float scale) {
-        if (phase < 0 || phase >= static_cast<int>(biteEffects_.size())) return false;
+        return spawnPortable(false, phase, x, y, z, yawRadians, scale);
+    }
+
+    bool spawnConfusion(int phase, float x, float y, float z,
+                        float yawRadians, float scale) {
+        return spawnPortable(true, phase, x, y, z, yawRadians, scale);
+    }
+
+    bool spawnPortable(bool confusion, int phase, float x, float y, float z,
+                       float yawRadians, float scale) {
+        if (phase < 0 || phase >= 2) return false;
         if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
             !std::isfinite(yawRadians) || !std::isfinite(scale) || scale <= 0.0f)
             return false;
-        if (!loadBiteEffect(phase)) return false;
-        const auto& effect = biteEffects_[static_cast<std::size_t>(phase)];
+        if (!(confusion ? loadConfusionEffect(phase) : loadBiteEffect(phase))) return false;
+        const auto& effect = confusion ? confusionEffects_[static_cast<std::size_t>(phase)]
+                                       : biteEffects_[static_cast<std::size_t>(phase)];
         auto state = std::make_shared<PortableState>();
         state->effect = effect;
         state->phase = phase;
+        state->confusion = confusion;
         const glm::mat4 world =
             glm::translate(glm::mat4(1.0f), glm::vec3(x, y, z)) *
             glm::rotate(glm::mat4(1.0f), yawRadians, glm::vec3(0.0f, 1.0f, 0.0f)) *
@@ -152,12 +169,20 @@ public:
     }
 
     bool stopBite(int phase) {
-        if (phase < 0 || phase >= static_cast<int>(biteEffects_.size())) return false;
+        return stopPortable(false, phase);
+    }
+
+    bool stopConfusion(int phase) {
+        return stopPortable(true, phase);
+    }
+
+    bool stopPortable(bool confusion, int phase) {
+        if (phase < 0 || phase >= 2) return false;
         for (const auto& state : portableStates_)
-            if (state->phase == phase && state->active && !host_.stop(state->id))
+            if (state->confusion == confusion && state->phase == phase && state->active && !host_.stop(state->id))
                 return false;
         std::erase_if(portableStates_,
-            [phase](const auto& state) { return state->phase == phase; });
+            [confusion, phase](const auto& state) { return state->confusion == confusion && state->phase == phase; });
         return true;
     }
 
@@ -226,8 +251,16 @@ public:
     std::size_t activeCount() const { return host_.activeCount(); }
 
     std::size_t activeBiteCount(int phase) const {
+        return activePortableCount(false, phase);
+    }
+
+    std::size_t activeConfusionCount(int phase) const {
+        return activePortableCount(true, phase);
+    }
+
+    std::size_t activePortableCount(bool confusion, int phase) const {
         return std::count_if(portableStates_.begin(), portableStates_.end(),
-            [phase](const auto& state) { return state->phase == phase && state->active; });
+            [confusion, phase](const auto& state) { return state->confusion == confusion && state->phase == phase && state->active; });
     }
 
 private:
@@ -242,9 +275,21 @@ private:
         return true;
     }
 
+    bool loadConfusionEffect(int phase) {
+        auto& effect = confusionEffects_[static_cast<std::size_t>(phase)];
+        if (effect) return true;
+        const auto root = engine::env::get("PHLOSION_VFX_LIBRARY_ROOT");
+        if (!root || root->empty()) return false;
+        const char* name = phase == 0 ? "attack-3d.vfx.json" : "damage.vfx.json";
+        effect = std::make_shared<vfx::portable::PortableEffect>(
+            std::filesystem::path(*root) / "effects/colosseum/confusion" / name);
+        return true;
+    }
+
     EffectHost host_;
     std::vector<std::shared_ptr<PulseState>> states_;
     std::array<std::shared_ptr<vfx::portable::PortableEffect>, 2> biteEffects_{};
+    std::array<std::shared_ptr<vfx::portable::PortableEffect>, 2> confusionEffects_{};
     std::vector<std::shared_ptr<PortableState>> portableStates_;
 };
 
@@ -257,6 +302,23 @@ bool spawnBite(void* context, int phase, float x, float y, float z,
 
 bool prewarmBite(void* context) noexcept {
     try { return static_cast<BattleVfxAdapter*>(context)->prewarmBite(); }
+    catch (...) { return false; }
+}
+
+bool spawnConfusion(void* context, int phase, float x, float y, float z,
+                    float yawRadians, float scale) noexcept {
+    try { return static_cast<BattleVfxAdapter*>(context)->spawnConfusion(
+        phase, x, y, z, yawRadians, scale); }
+    catch (...) { return false; }
+}
+
+bool prewarmConfusion(void* context) noexcept {
+    try { return static_cast<BattleVfxAdapter*>(context)->prewarmConfusion(); }
+    catch (...) { return false; }
+}
+
+bool stopConfusion(void* context, int phase) noexcept {
+    try { return static_cast<BattleVfxAdapter*>(context)->stopConfusion(phase); }
     catch (...) { return false; }
 }
 
@@ -293,6 +355,10 @@ std::size_t activeBiteCount(void* context, int phase) noexcept {
     return static_cast<BattleVfxAdapter*>(context)->activeBiteCount(phase);
 }
 
+std::size_t activeConfusionCount(void* context, int phase) noexcept {
+    return static_cast<BattleVfxAdapter*>(context)->activeConfusionCount(phase);
+}
+
 void destroy(void* context) noexcept { delete static_cast<BattleVfxAdapter*>(context); }
 
 } // namespace
@@ -323,6 +389,10 @@ BATTLE_VFX_EXPORT bool phlosionBattleVfxPluginCreate(
         &activeCount,
         &activeBiteCount,
         &destroy,
+        &spawnConfusion,
+        &prewarmConfusion,
+        &stopConfusion,
+        &activeConfusionCount,
     };
     return true;
 }

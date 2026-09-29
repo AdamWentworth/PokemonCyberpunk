@@ -64,9 +64,12 @@ $castScene = Join-Path $projectRoot 'config/scenes/outskirt_battle_preview.json'
 $encounterScene = Join-Path $projectRoot 'config/scenes/outskirt_overworld_preview.json'
 
 foreach ($path in @($project, $field, $outdoor, $wes, $hud, $portraitFrame, $statusDetails, $commandFrame, $moveType, $commandFont, $commandFontManifest, $moveFont, $moveFontManifest, $messageFont, $messageFontManifest, $font, $fontManifest,
-        $castScene, $encounterScene, $rulesConfig,
+        $castScene, (Join-Path $projectRoot 'config/scenes/outskirt_confusion_camera.json'),
+        $encounterScene, $rulesConfig,
         (Join-Path $vfxLibraryRoot 'effects/colosseum/bite/attack.vfx.json'),
-        (Join-Path $vfxLibraryRoot 'effects/colosseum/bite/damage.vfx.json'))) {
+        (Join-Path $vfxLibraryRoot 'effects/colosseum/bite/damage.vfx.json'),
+        (Join-Path $vfxLibraryRoot 'effects/colosseum/confusion/attack-3d.vfx.json'),
+        (Join-Path $vfxLibraryRoot 'effects/colosseum/confusion/damage.vfx.json'))) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing project input: $path" }
 }
 if (-not (Test-Path -LiteralPath $portraitManifest -PathType Leaf)) {

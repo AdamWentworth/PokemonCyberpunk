@@ -745,9 +745,9 @@ def main(root: Path, phases: dict[str, int] = PHASES,
         if expected_camera:
             assert (battle["camera_mode"], battle["camera_subject"]) == expected_camera, label
             measured_bite = {
-                "resolving": ((1.2870, .7536, -.4111), (-3.2480, .3341, -2.6361), 45.2581),
-                "bite-attack": ((.0749, .7536, -.6789), (-3.2480, .2369, -2.6241), 45.2581),
-                "bite-damage": ((.6907, .6223, 4.6508), (3.5356, .4037, 2.6179), 24.4531),
+                "resolving": ((1.1240, .7536, -.4024), (-3.2510, .3860, -2.6250), 45.2581),
+                "bite-attack": ((1.2452, .7536, -.6746), (-3.2510, .3860, -2.6250), 45.2581),
+                "bite-damage": ((.6907, .6223, 4.6508), (4.8368, .1755, 2.5893), 24.4531),
             }.get(phase)
             if measured_bite:
                 eye, interest, fov = measured_bite

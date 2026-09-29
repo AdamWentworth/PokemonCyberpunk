@@ -1,5 +1,6 @@
 #include "BattleSession.h"
 #include "BiteTimeline.h"
+#include "ConfusionTimeline.h"
 
 #include <algorithm>
 #include <cmath>
@@ -302,6 +303,13 @@ bool BattleSession::usesBiteCue(const Action& action) const {
         party_[action.actor].moves[action.move].name == "Bite";
 }
 
+bool BattleSession::usesConfusionCue(const Action& action) const {
+    return action.kind == ActionKind::Move && action.actor == 1 && action.move >= 0 &&
+        party_[action.actor].hp > 0 && action.target >= 0 &&
+        party_[action.actor].name == "Espeon" &&
+        party_[action.actor].moves[action.move].name == "Confusion";
+}
+
 int BattleSession::effectiveTarget(const Action& action) const {
     if (party_[action.target].hp > 0) return action.target;
     return firstLiving(action.kind == ActionKind::Move ?
@@ -312,17 +320,20 @@ void BattleSession::step() {
     if (screen_ != "resolving") return;
     const auto& action = order_[actionIndex_];
     const bool bite = usesBiteCue(action);
-    const int executionTick = bite ? bite::damageVfxTick : 24;
-    const int completionTick = bite ? bite::completionTick : 24;
+    const bool confusion = usesConfusionCue(action);
+    const int executionTick = bite ? bite::damageVfxTick :
+                              confusion ? confusion::damageVfxTick : 24;
+    const int completionTick = bite ? bite::completionTick :
+                               confusion ? confusion::completionTick : 24;
     ++actionDelay_;
     if (actionDelay_ == 1) {
         lastMoveHit_ = false;
         announce(action);
     }
-    if (bite && actionDelay_ == executionTick) execute(action);
+    if ((bite || confusion) && actionDelay_ == executionTick) execute(action);
     if (actionDelay_ < completionTick) return;
     actionDelay_ = 0;
-    if (!bite) execute(action);
+    if (!bite && !confusion) execute(action);
     ++actionIndex_;
     if (sideDefeated(1) || sideDefeated(0)) {
         outcome_ = sideDefeated(1) ? "victory" : "defeat";
@@ -448,7 +459,8 @@ nlohmann::json BattleSession::state() const {
                 action.kind == ActionKind::Potion ? "potion" : "call"},
             {"move", action.kind == ActionKind::Move
                 ? (action.move == -2 ? "Struggle" : party_[action.actor].moves[action.move].name)
-                : ""}, {"vfx_cue", usesBiteCue(action) ? "bite" : ""}};
+                : ""}, {"vfx_cue", usesBiteCue(action) ? "bite" :
+                                     usesConfusionCue(action) ? "confusion" : ""}};
     }
     return {{"schema", "pokemon-cyberpunk-battle-state-v1"}, {"screen", screen_},
         {"outcome", outcome_}, {"complete", complete_}, {"turn", turn_},

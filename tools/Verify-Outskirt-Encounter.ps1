@@ -2,9 +2,10 @@
 param(
     [ValidateSet('opengl', 'vulkan', 'd3d12')][string]$OnlyRenderer = '',
     [ValidateSet('16x9', '21x9')][string]$OnlyAspect = '',
-    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-hold', 'move-idle-hold-zoom', 'move-idle-orbit', 'move-idle-willie', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'next-turn', 'result', 'battle-returned', 'bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
+    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-hold', 'move-idle-hold-zoom', 'move-idle-orbit', 'move-idle-willie', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'next-turn', 'result', 'battle-returned', 'bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery', 'confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
     [switch]$Controls,
     [switch]$BattleRules,
+    [switch]$Confusion,
     [switch]$PacedBattle,
     [switch]$Gamepad,
     [switch]$M2Scene,
@@ -17,6 +18,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($Gamepad -and -not $BattleRules) { throw '-Gamepad requires -BattleRules' }
+if ($Confusion -and (-not $BattleRules -or $PacedBattle -or $M2Scene -or $Gamepad -or
+    ($OnlyPhase -and $OnlyPhase -notlike 'confusion-*'))) {
+    throw '-Confusion requires -BattleRules and a Confusion phase or no phase'
+}
 if ($PacedBattle -and (-not $BattleRules -or ($OnlyPhase -and $OnlyPhase -notlike 'bite-pace-*') -or $Controls -or $Gamepad -or
         $M2Scene -or $StatusViewport -or $RuntimeOnly -or $EditorOnly)) {
     throw '-PacedBattle requires -BattleRules and a Bite pacing phase or no phase'
@@ -25,6 +30,7 @@ if ($M2Scene -and ($Controls -or $BattleRules -or $Gamepad)) {
     throw '-M2Scene cannot be combined with battle or controls replay modes'
 }
 if ($OnlyPhase -like 'm2-*' -and -not $M2Scene) { throw 'M2 phases require -M2Scene' }
+if ($OnlyPhase -like 'confusion-*' -and -not $Confusion) { throw 'Confusion phases require -Confusion' }
 if ($M2Scene -and $OnlyPhase -and $OnlyPhase -notlike 'm2-*') {
     throw '-M2Scene requires an M2 phase'
 }
@@ -41,7 +47,7 @@ $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion
 $engineBin = Join-Path $engineRoot 'build-presentation/Debug'
 $gameBin = Join-Path $projectRoot 'build/Debug'
 $depot = 'D:/ProjectData/Research/PokemonColosseum'
-$output = Join-Path $projectRoot $(if ($PacedBattle) { 'artifacts/outskirt-bite-pacing' } elseif ($OnlyPhase -in @('bite-lethal', 'bite-faint')) { 'artifacts/outskirt-bite-lethal' } elseif ($StatusViewport) { "artifacts/outskirt-battle-rules-$StatusViewport" } elseif ($M2Scene) { 'artifacts/outskirt-m2-scene' } elseif ($Gamepad) { 'artifacts/outskirt-battle-rules-gamepad' } elseif ($BattleRules) { 'artifacts/outskirt-battle-rules' } else { 'artifacts/outskirt-encounter' })
+$output = Join-Path $projectRoot $(if ($Confusion) { 'artifacts/outskirt-confusion' } elseif ($PacedBattle) { 'artifacts/outskirt-bite-pacing' } elseif ($OnlyPhase -in @('bite-lethal', 'bite-faint')) { 'artifacts/outskirt-bite-lethal' } elseif ($StatusViewport) { "artifacts/outskirt-battle-rules-$StatusViewport" } elseif ($M2Scene) { 'artifacts/outskirt-m2-scene' } elseif ($Gamepad) { 'artifacts/outskirt-battle-rules-gamepad' } elseif ($BattleRules) { 'artifacts/outskirt-battle-rules' } else { 'artifacts/outskirt-encounter' })
 $inputs = @{
     PHLOSION_OUTSKIRT_ENVIRONMENT_GLB = "$depot/OutskirtStand/output/outskirt_outdoor_engine.glb"
     PHLOSION_OUTSKIRT_BATTLE_GLB = "$depot/OutskirtStand/output/outskirt_battle_engine.glb"
@@ -103,9 +109,16 @@ if ($BattleRules) {
     $needed += @('attack', 'damage' | ForEach-Object {
         "$($inputs.PHLOSION_VFX_LIBRARY_ROOT)/effects/colosseum/bite/$_.vfx.json"
     })
+    $needed += @('attack-3d', 'damage' | ForEach-Object {
+        "$($inputs.PHLOSION_VFX_LIBRARY_ROOT)/effects/colosseum/confusion/$_.vfx.json"
+    })
     $needed += @('umbreon', 'espeon', 'zigzagoon', 'poochyena' | ForEach-Object {
         "$depot/BattleHud/colosseum_faces/$_.png"
     })
+}
+if ($Confusion) {
+    $needed += "$projectRoot/tests/outskirt_confusion_replay.json"
+    $needed += "$projectRoot/config/scenes/outskirt_confusion_camera.json"
 }
 if ($Controls) { $needed += "$projectRoot/tests/outskirt_encounter_controls_replay.json" }
 if ($BattleRules) { $needed += "$projectRoot/tests/outskirt_battle_rules_replay.json"; $needed += "$projectRoot/tests/outskirt_battle_rules_move_cursor_replay.json"; $needed += "$projectRoot/tests/outskirt_battle_command_camera_replay.json"; $needed += "$projectRoot/tests/outskirt_battle_move_camera_replay.json" }
@@ -134,7 +147,7 @@ try {
     $aspects = if ($StatusViewport) { @('16x9') } elseif ($OnlyAspect) { @($OnlyAspect) } else { @('16x9', '21x9') }
     $apis = if ($OnlyRenderer) { @($OnlyRenderer) } else { @('opengl', 'vulkan', 'd3d12') }
     $hosts = if ($PacedBattle -or $EditorOnly) { @('editor') } elseif ($StatusViewport -or $RuntimeOnly) { @('runtime') } else { @('runtime', 'editor') }
-    $phases = if ($PacedBattle) { if ($OnlyPhase) { @($OnlyPhase) } else { @('bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery') } } elseif ($OnlyPhase) { @($OnlyPhase) } elseif ($M2Scene) {
+    $phases = if ($Confusion) { if ($OnlyPhase) { @($OnlyPhase) } else { @('confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery') } } elseif ($PacedBattle) { if ($OnlyPhase) { @($OnlyPhase) } else { @('bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery') } } elseif ($OnlyPhase) { @($OnlyPhase) } elseif ($M2Scene) {
         @('m2-idle', 'm2-walk', 'm2-walk-step-before', 'm2-walk-step-up',
             'm2-run', 'm2-step-before', 'm2-step-up',
             'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume',
@@ -161,6 +174,9 @@ try {
         'bite-pace-windup' = 50; 'bite-pace-overlap' = 84; 'bite-pace-attack' = 86;
         'bite-pace-damage-start' = 88; 'bite-pace-damage-onset' = 96;
         'bite-pace-impact' = 102; 'bite-pace-damage-tail' = 114; 'bite-pace-recovery' = 140;
+        'confusion-lead' = 105; 'confusion-attack' = 190; 'confusion-preimpact' = 308;
+        'confusion-hit-onset' = 323; 'confusion-damage' = 330; 'confusion-launch' = 334;
+        'confusion-recoil' = 350; 'confusion-recovery' = 380;
         result = 1222; 'battle-returned' = 1229;
         'm2-idle' = 5; 'm2-walk' = 45; 'm2-run' = 25;
         'm2-walk-step-before' = 70; 'm2-walk-step-up' = 75;
@@ -170,7 +186,7 @@ try {
         'm2-mouse-camera' = 20; 'm2-gamepad-camera' = 25;
         'm2-analog-slow' = 25; 'm2-analog-walk' = 25;
         'm2-analog-blend' = 25; 'm2-analog-run' = 25 }
-    $replay = if ($PacedBattle) { 'outskirt_battle_paced_replay.json' } elseif ($Gamepad) { 'outskirt_battle_rules_gamepad_replay.json' } elseif ($BattleRules) { 'outskirt_battle_rules_replay.json' } elseif ($Controls) { 'outskirt_encounter_controls_replay.json' } else { 'outskirt_encounter_replay.json' }
+    $replay = if ($Confusion) { 'outskirt_confusion_replay.json' } elseif ($PacedBattle) { 'outskirt_battle_paced_replay.json' } elseif ($Gamepad) { 'outskirt_battle_rules_gamepad_replay.json' } elseif ($BattleRules) { 'outskirt_battle_rules_replay.json' } elseif ($Controls) { 'outskirt_encounter_controls_replay.json' } else { 'outskirt_encounter_replay.json' }
     Push-Location $engineRoot
     try {
         foreach ($aspect in $aspects) {
@@ -204,7 +220,7 @@ try {
                         [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_HANDSHAKE', $handshake.Replace('\', '/'), 'Process')
                         [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_PATH', $png.Replace('\', '/'), 'Process')
                         [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_FRAME', "$frame", 'Process')
-                        $fastForward = if (-not $NoFastForward -and $BattleRules -and ($PacedBattle -or $phase -in @('resolving', 'bite-attack', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'next-turn', 'result', 'battle-returned') -or $phase -eq 'command-idle' -or
+                        $fastForward = if (-not $NoFastForward -and $BattleRules -and ($Confusion -or $PacedBattle -or $phase -in @('resolving', 'bite-attack', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'next-turn', 'result', 'battle-returned') -or $phase -eq 'command-idle' -or
                             $phase -like 'move-orbit-*' -or $phase -like 'move-idle-*')) {
                             [Math]::Max(0, $frame - 65)
                         } else { 0 }
@@ -249,7 +265,16 @@ try {
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
 }
-if ($OnlyPhase -in @('bite-lethal', 'bite-faint') -and -not $SkipReport) {
+if ($Confusion -and -not $SkipReport) {
+    $reportArgs = @($output)
+    if ($OnlyPhase) { $reportArgs += @('--phases', $OnlyPhase) }
+    if ($OnlyAspect) { $reportArgs += @('--aspects', $OnlyAspect) }
+    if ($OnlyRenderer) { $reportArgs += @('--apis', $OnlyRenderer) }
+    if ($RuntimeOnly) { $reportArgs += @('--hosts', 'runtime') }
+    if ($EditorOnly) { $reportArgs += @('--hosts', 'editor') }
+    & py -3.13 (Join-Path $PSScriptRoot 'verify_confusion.py') @reportArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Confusion parity verification failed' }
+} elseif ($OnlyPhase -in @('bite-lethal', 'bite-faint') -and -not $SkipReport) {
     $reportArgs = @($output, '--phase', $OnlyPhase)
     if ($OnlyAspect) { $reportArgs += @('--aspects', $OnlyAspect) }
     if ($OnlyRenderer) { $reportArgs += @('--apis', $OnlyRenderer) }

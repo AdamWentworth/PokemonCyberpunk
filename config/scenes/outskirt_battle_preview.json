@@ -1,5 +1,24 @@
 {
   "schema": "pokemon-cyberpunk-outskirt-battle-preview-v1",
+  "confusion_camera": "outskirt_confusion_camera.json",
+  "move_camera_sequences": {
+    "bite": {
+      "attack": {"start_tick": 56, "flags": 2101320, "motion": 2,
+                 "random_state": 3750540264, "duration_ticks": 100,
+                 "fov_pattern": 6},
+      "damage": {"start_tick": 161, "flags": 2099272, "motion": 3,
+                 "random_state": 38738753, "duration_ticks": 377,
+                 "fov_pattern": 5}
+    },
+    "confusion": {
+      "attack": {"start_tick": 54, "flags": 2099272, "motion": 3,
+                 "random_state": 194472205, "duration_ticks": 144,
+                 "fov_pattern": 5},
+      "damage": {"start_tick": 198, "flags": 72, "motion": 2,
+                 "random_state": 877216435, "duration_ticks": 190,
+                 "fov_pattern": 1, "fov_transition_ticks": 45}
+    }
+  },
   "actors": [
     {
       "slot": "ally-left",
@@ -35,6 +54,7 @@
       "camera_source_span": 0.9820458,
       "camera_target_offset": [0.130, 0.354, -0.083],
       "idle_animation": "pm0196_00_00_00001_battlewait01_loop",
+      "confusion_animation": "pm0196_00_00_00450_rangeattack01",
       "damage_animation": "pm0196_00_00_00500_damage01",
       "faint_animation": "pm0196_00_00_00520_down01_start"
     },
@@ -52,6 +72,7 @@
       "camera_source_span": 0.6139539,
       "idle_animation": "ziguzaguma_0_Idle",
       "damage_animation": "ziguzaguma_2_Damage",
+      "confusion_damage_camera_root": "Bone_01",
       "faint_animation": "ziguzaguma_3_Faint"
     },
     {

@@ -48,6 +48,7 @@ private:
     void finishResolution();
     void log(std::string message);
     bool usesBiteCue(const Action& action) const;
+    bool usesConfusionCue(const Action& action) const;
     int effectiveTarget(const Action& action) const;
     int firstLiving(int side) const;
     int nextPlayer(int after) const;
