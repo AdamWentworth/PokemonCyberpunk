@@ -27,7 +27,7 @@ public:
         battleMode_=caseName=="outskirt-battle";
         encounterMode_=caseName=="outskirt-encounter";
         if(battleMode_) battle_=std::make_unique<cyberpunk::preview::BattlePreview>(
-            !automation_ || env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("0")=="1");
+            env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1");
         else {
             session_=std::make_unique<cyberpunk::preview::ExplorationSession>(caseName,automation_,cyberpunk::preview::configuredCameraSettings());
             session_->setTrace(env::get("PHLOSION_EXPLORATION_TRACE").value_or(""));
@@ -197,7 +197,7 @@ public:
                 if (session_->takeEncounterRequest()) {
                     presentation_->release();
                     battle_=std::make_unique<cyberpunk::preview::BattlePreview>(
-                        !automation_ || env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("0")=="1");
+                        env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1");
                     ++encounterCount_;battleTicks_=0;cameraUpdateTime_={};
                     session_->suspendInput();
                 }

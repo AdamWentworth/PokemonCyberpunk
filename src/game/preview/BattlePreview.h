@@ -75,9 +75,27 @@ private:
         int cameraTargetNode = -1;
         std::string idleAnimation;
         std::string gestureAnimation;
+        std::string biteAnimation;
+        std::string damageAnimation;
+        std::string faintAnimation;
+        float biteDuration = 0.0f;
+        float damageDuration = 0.0f;
+        float faintDuration = 0.0f;
+        int biteClip = -1;
+        int damageClip = -1;
+        int faintClip = -1;
     };
+    struct CastMotion {
+        const std::string* animation = nullptr;
+        int clip = -1;
+        float time = 0.0f;
+        bool reacting = false;
+    };
+    CastMotion castMotion(std::size_t index, const nlohmann::json& rules,
+                          int tick) const;
     void frameCamera(int tick, float aspect);
     void dispatch(BattleCue cue);
+    void loadBiteAudio(int phase);
     void startBiteAudio(int phase, const glm::vec3& position);
     void tickBiteAudio();
     nlohmann::json rulesState() const;
@@ -88,6 +106,7 @@ private:
     std::array<render::gltf::scene::GltfScenePose, 6> castPoses_{};
     std::array<render::gltf::scene::GltfScenePose, 4> standInPoses_{};
     std::array<int, 6> castIdleClips_{};
+    std::array<int, 4> damageStartTicks_{{-1, -1, -1, -1}};
     void* battlePokemonLibrary_ = nullptr;
     render::ModelRenderPluginApi battlePokemonApi_{};
     int castGestureClip_ = -1;
@@ -137,6 +156,7 @@ private:
     int rulesTick_ = 0;
     audio::AudioMixer mixer_;
     audio::SdlAudioOutput audioOutput_;
+    bool audioOutputRequested_ = false;
     std::shared_ptr<const audio::AudioClip> impactClip_;
     struct ScheduledBiteAudio {
         int ticks = 0;

@@ -9,7 +9,7 @@
 namespace cyberpunk::preview {
 using namespace engine;
 
-inline constexpr std::uint32_t battleVfxPluginAbi = 2;
+inline constexpr std::uint32_t battleVfxPluginAbi = 5;
 
 struct BattleVfxFrame {
     IRenderBackend* renderer = nullptr;
@@ -27,11 +27,14 @@ struct BattleVfxPluginApi {
     std::uint32_t size = 0;
     void* context = nullptr;
     bool (*spawnImpact)(void*, float, float, float) noexcept = nullptr;
-    bool (*spawnBite)(void*, int, float, float, float) noexcept = nullptr;
+    bool (*spawnBite)(void*, int, float, float, float, float, float) noexcept = nullptr;
+    bool (*prewarmBite)(void*) noexcept = nullptr;
+    bool (*stopBite)(void*, int) noexcept = nullptr;
     bool (*step)(void*, float) noexcept = nullptr;
     bool (*render)(void*, const BattleVfxFrame*) noexcept = nullptr;
     void (*stopAll)(void*) noexcept = nullptr;
     std::size_t (*activeCount)(void*) noexcept = nullptr;
+    std::size_t (*activeBiteCount)(void*, int) noexcept = nullptr;
     void (*destroy)(void*) noexcept = nullptr;
 };
 
@@ -46,11 +49,14 @@ public:
 
     bool available() const noexcept { return library_ != nullptr; }
     void spawnImpact(float x, float y, float z);
-    bool spawnBite(int phase, float x, float y, float z);
+    bool spawnBite(int phase, float x, float y, float z, float yawRadians, float scale);
+    bool prewarmBite();
+    bool stopBite(int phase);
     void step(float dt);
     void render(const BattleVfxFrame& frame) const;
     void stopAll() noexcept;
     std::size_t activeCount() const noexcept;
+    std::size_t activeBiteCount(int phase) const noexcept;
 
 private:
     void* library_ = nullptr;

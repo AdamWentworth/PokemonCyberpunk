@@ -14,9 +14,9 @@ from verify_outskirt_encounter import APIS, ASPECTS, BATTLE_IMPORTS, DISPLAY, HO
 
 PHASES = {"command": 52, "move": 57, "move-second": 60, "target": 72,
           "target-second": 75,
-          "resolving": 100, "bite-attack": 125, "bite-damage": 165,
-          "next-turn": 405}
-EXTRA_PHASES = {"command-idle": 280, "second-command": 63, "opponent-bite": 270,
+          "resolving": 185, "bite-attack": 249, "bite-damage": 291,
+          "next-turn": 717}
+EXTRA_PHASES = {"command-idle": 280, "second-command": 63, "opponent-bite": 679,
                 "move-orbit-start": 58, "move-orbit-middle": 150,
                 "move-orbit-far": 300, "move-orbit-return": 440,
                 "move-idle-dolly": 1100, "move-idle-hold": 1460,
@@ -667,7 +667,7 @@ def resized_status(root: Path, viewport: str) -> None:
 def bite_visible_pixels(data: bytes, width: int, height: int) -> int:
     count = 0
     for y in range(int(height * .28), int(height * .76)):
-        for x in range(int(width * .52), int(width * .91)):
+        for x in range(int(width * .35), int(width * .80)):
             offset = (y * width + x) * 3
             red, green, blue = data[offset:offset + 3]
             if blue > red + 5 and red > green + 10 and \
@@ -676,7 +676,22 @@ def bite_visible_pixels(data: bytes, width: int, height: int) -> int:
     return count
 
 
-def main(root: Path, phases: dict[str, int] = PHASES) -> None:
+def bite_attack_visible_pixels(data: bytes, width: int, height: int,
+                               lower: bool = False) -> int:
+    count = 0
+    start, end = (.46, .72) if lower else (.03, .38)
+    for y in range(int(height * start), int(height * end)):
+        for x in range(int(width * .25), int(width * .75)):
+            offset = (y * width + x) * 3
+            red, green, blue = data[offset:offset + 3]
+            if blue > red + 5 and red > green + 10 and \
+                    blue > green + 30 and red > 95:
+                count += 1
+    return count
+
+
+def main(root: Path, phases: dict[str, int] = PHASES,
+         hosts: tuple[str, ...] = HOSTS) -> None:
     baseline = json.loads(BASELINE.read_text(encoding="utf-8"))
     assert baseline["schema"] == "pokemon-cyberpunk-battle-hud-visual-baseline-v1"
     assert set(baseline["captures"]) == {
@@ -690,7 +705,7 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
     check_message_font_sources()
     report = {"schema": "pokemon-cyberpunk-battle-rules-parity-v1",
               "captures": [], "comparisons": []}
-    for aspect, phase, api, host in product(ASPECTS, phases, APIS, HOSTS):
+    for aspect, phase, api, host in product(ASPECTS, phases, APIS, hosts):
         label = f"{aspect}-{phase}-{api}-{host}"
         state = json.loads((root / f"{label}.json").read_text(encoding="utf-8"))
         log_bytes = (root / f"{label}.log").read_bytes()
@@ -707,9 +722,12 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
         rules = battle["rules"]
         assert battle["interactive"] and battle["phase"] == "interactive", label
         assert battle["encounter"]["hud_visible"], label
-        if phase.startswith("bite-") or phase == "resolving":
+        if phase.startswith("bite-"):
             assert battle["encounter"]["effect_visible"] and \
                 battle["encounter"]["vfx_active"], label
+            assert (battle["encounter"]["bite_attack_vfx_active"],
+                    battle["encounter"]["bite_damage_vfx_active"]) == \
+                (phase == "bite-attack", phase == "bite-damage"), label
             assert battle["encounter"]["audio_voices"] > 0 and \
                 battle["encounter"]["audio_peak"] > .01, label
             assert rules["current_action"]["move"] == "Bite" and \
@@ -720,12 +738,23 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
         assert rules["screen"] == SCREENS[phase] and rules["outcome"] == "none", label
         expected_camera = {
             "resolving": ("attack", 0),
-            "bite-attack": ("effect", 2),
+            "bite-attack": ("effect", 0),
             "bite-damage": ("impact", 2),
             "opponent-bite": ("attack", 3),
         }.get(phase)
         if expected_camera:
             assert (battle["camera_mode"], battle["camera_subject"]) == expected_camera, label
+            measured_bite = {
+                "resolving": ((1.2870, .7536, -.4111), (-3.2480, .3341, -2.6361), 45.2581),
+                "bite-attack": ((.0749, .7536, -.6789), (-3.2480, .2369, -2.6241), 45.2581),
+                "bite-damage": ((.6907, .6223, 4.6508), (3.5356, .4037, 2.6179), 24.4531),
+            }.get(phase)
+            if measured_bite:
+                eye, interest, fov = measured_bite
+                assert max(abs(a - b) for a, b in
+                           zip(battle["camera"]["position"], eye)) < .015, label
+                assert math.dist(battle["camera"]["target"], interest) < .055, label
+                assert abs(battle["camera"]["fov"] - fov) < .01, label
         elif phase in ("command-idle", "move-orbit-far",
                        "move-idle-dolly", "move-idle-hold",
                        "move-idle-hold-zoom", "move-idle-orbit",
@@ -774,6 +803,8 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
                 15: (-.47128, 6.99848, 15.67855),
                 27: (-.95082, 6.99856, 15.65072),
                 30: (-1.07177, 6.99858, 15.64092),
+                # Polar interpolation between native Willie frames 30/105.
+                53: (-2.01961, 6.99861, 15.53793),
                 105: (-4.12566, 6.99869, 15.09470),
                 150: (-5.87091, 6.99857, 14.49732),
                 395: (-13.39278, 6.99875, 8.11270),
@@ -786,6 +817,7 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
             # replay phases (the clip advances one frame per two battle ticks).
             native_fov = {7: 39.0902, 12: 39.0900, 13: 39.0899,
                           15: 39.0898, 27: 39.0889, 30: 39.0885,
+                          53: 39.08482,
                           105: 39.0765, 150: 36.7385, 395: 30.3044}
             expected_fov = native_fov.get(battle["camera_floor_frames"])
             assert expected_fov is not None, (label, "unqualified floor lens phase")
@@ -825,16 +857,26 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
             assert rules["cursor"] == (1 if phase == "target-second" else 0), label
         if phase == "resolving":
             assert len(rules["history"]) >= 1 and rules["party"][3]["hp"] < 55, label
+            assert battle["actors"][0]["animation"].endswith("battlewait01_loop") and \
+                rules["party"][2]["hp"] == 52, label
         if phase == "bite-attack":
             assert rules["party"][2]["hp"] == 52, label
+            assert battle["actors"][0]["animation"].endswith("_attack01") and \
+                battle["actors"][2]["animation"] == "ziguzaguma_0_Idle", label
         if phase == "bite-damage":
             assert rules["party"][2]["hp"] < 52, label
+            assert battle["actors"][2]["animation"] == "ziguzaguma_2_Damage" and \
+                battle["actors"][2]["damage_reaction"] and \
+                .15 < battle["actors"][2]["animation_time"] < .45, label
         if phase == "opponent-bite":
             assert rules["current_action"]["actor"] == 3 and \
                 rules["current_action"]["move"] == "Bite" and \
                 rules["current_action"]["vfx_cue"] == "" and \
                 rules["message"].startswith("Poochyena USED Bite"), label
             assert battle["encounter"]["audio_voices"] == 0, label
+            assert battle["actors"][0]["animation"].endswith("battlewait01_loop") and \
+                battle["actors"][1]["animation"].endswith("_damage01") and \
+                battle["actors"][1]["damage_reaction"], label
         if phase == "next-turn":
             assert rules["turn"] == 2 and len(rules["history"]) == 4, label
             assert rules["party"][2]["hp"] < 52 and rules["party"][3]["hp"] < 55, label
@@ -845,8 +887,13 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
         check_visual_baseline(data, *ASPECTS[aspect], aspect, phase, label, baseline)
         if phase.startswith("bite-"):
             width, height = ASPECTS[aspect]
-            purple = bite_visible_pixels(data, width, height)
+            purple = (bite_attack_visible_pixels(data, width, height)
+                      if phase == "bite-attack" else
+                      bite_visible_pixels(data, width, height))
             assert purple > 250, (label, "Bite jaws or impact missing", purple)
+            if phase == "bite-attack":
+                lower = bite_attack_visible_pixels(data, width, height, lower=True)
+                assert lower > 250, (label, "Bite lower jaw missing", lower)
         target_index = -1
         if phase in ("target", "target-second"):
             selected = rules["options"][rules["cursor"]]["label"]
@@ -871,10 +918,10 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
             "content": metrics})
     for aspect, phase in product(ASPECTS, phases):
         reference = states[(aspect, phase, "opengl", "runtime")]["battle"]["rules"]
-        for api, host in product(APIS, HOSTS):
+        for api, host in product(APIS, hosts):
             state = states[(aspect, phase, api, host)]["battle"]["rules"]
             assert state == reference, (aspect, phase, api, host, "rules")
-        for host in HOSTS:
+        for host in hosts:
             baseline = captured[(aspect, phase, "opengl", host)]
             for api in APIS[1:]:
                 difference = compare(baseline, captured[(aspect, phase, api, host)])
@@ -882,23 +929,24 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
                     aspect, phase, host, api, difference)
                 report["comparisons"].append({"aspect": aspect, "phase": phase,
                     "host": host, "api": api, **difference})
-        for api in APIS:
-            difference = compare(captured[(aspect, phase, api, "runtime")],
-                                 captured[(aspect, phase, api, "editor")])
-            # The transparent status edge can inherit two one-step background pixels.
-            total_delta = difference["mae_8bit"] * len(captured[(aspect, phase, api, "runtime")])
-            assert total_delta <= 2.01 and difference["changed_over_8_ratio"] == 0, (
-                aspect, phase, api, difference)
-            report["comparisons"].append({"aspect": aspect, "phase": phase,
-                "host": "runtime/editor", "api": api, **difference})
-    for phase, api, host in product(phases, APIS, HOSTS):
+        if "editor" in hosts:
+            for api in APIS:
+                difference = compare(captured[(aspect, phase, api, "runtime")],
+                                     captured[(aspect, phase, api, "editor")])
+                # The transparent status edge can inherit two one-step background pixels.
+                total_delta = difference["mae_8bit"] * len(captured[(aspect, phase, api, "runtime")])
+                assert total_delta <= 2.01 and difference["changed_over_8_ratio"] == 0, (
+                    aspect, phase, api, difference)
+                report["comparisons"].append({"aspect": aspect, "phase": phase,
+                    "host": "runtime/editor", "api": api, **difference})
+    for phase, api, host in product(phases, APIS, hosts):
         left = states[("16x9", phase, api, host)]["battle"]["rules"]
         right = states[("21x9", phase, api, host)]["battle"]["rules"]
         assert left == right, (phase, api, host, "aspect rules")
     camera_transition = ("command", "move", "target", "resolving",
                          "bite-attack", "bite-damage", "next-turn")
     if set(camera_transition) <= set(phases):
-        for aspect, api, host in product(ASPECTS, APIS, HOSTS):
+        for aspect, api, host in product(ASPECTS, APIS, hosts):
             age = [states[(aspect, phase, api, host)]["battle"]["camera_floor_frames"]
                    for phase in camera_transition]
             assert age[0] < age[1] < age[2] <= age[3], (aspect, api, host, age)
@@ -906,7 +954,7 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
     orbit_phases = ("move-orbit-start", "move-orbit-middle",
                     "move-orbit-far", "move-orbit-return")
     if set(orbit_phases) <= set(phases):
-        for aspect, api, host in product(ASPECTS, APIS, HOSTS):
+        for aspect, api, host in product(ASPECTS, APIS, hosts):
             sequence = [states[(aspect, phase, api, host)]["battle"]
                         for phase in orbit_phases]
             age = [state["camera_floor_frames"] for state in sequence]
@@ -927,7 +975,7 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
             assert compare(before, after)["changed_over_8_ratio"] > .08, (
                 aspect, api, host, "orbit did not change the image")
     if {"move-idle-hold", "move-idle-hold-zoom"} <= set(phases):
-        for aspect, api, host in product(ASPECTS, APIS, HOSTS):
+        for aspect, api, host in product(ASPECTS, APIS, hosts):
             before = states[(aspect, "move-idle-hold", api, host)]["battle"]["camera"]
             after = states[(aspect, "move-idle-hold-zoom", api, host)]["battle"]["camera"]
             assert max(abs(a - b) for a, b in zip(before["position"],
@@ -939,7 +987,7 @@ def main(root: Path, phases: dict[str, int] = PHASES) -> None:
                                                   after["target"])) > .001, (
                 aspect, api, host, "animated camera target stopped")
     if {"move", "move-second"} <= set(phases):
-        for aspect, api, host in product(ASPECTS, APIS, HOSTS):
+        for aspect, api, host in product(ASPECTS, APIS, hosts):
             width, height = ASPECTS[aspect]
             scale = min(1, height / 480, width / 640)
             before = captured[(aspect, "move", api, host)]
@@ -972,9 +1020,11 @@ if __name__ == "__main__":
     parser.add_argument("--status-viewport", choices=("compact", "expanded"))
     parser.add_argument("--phases", nargs="+", choices=(*PHASES, *EXTRA_PHASES),
                         default=list(PHASES))
+    parser.add_argument("--runtime-only", action="store_true")
     args = parser.parse_args()
     all_phases = {**PHASES, **EXTRA_PHASES}
     if args.status_viewport:
         resized_status(args.root, args.status_viewport)
     else:
-        main(args.root, {phase: all_phases[phase] for phase in args.phases})
+        main(args.root, {phase: all_phases[phase] for phase in args.phases},
+             ("runtime",) if args.runtime_only else HOSTS)

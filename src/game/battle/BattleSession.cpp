@@ -1,4 +1,5 @@
 #include "BattleSession.h"
+#include "BiteTimeline.h"
 
 #include <algorithm>
 #include <cmath>
@@ -208,7 +209,10 @@ void BattleSession::startResolution() {
         return a.actor < b.actor;
     });
     screen_ = "resolving";
-    if (!order_.empty()) announce(order_.front());
+    if (!order_.empty()) {
+        order_.front().target = effectiveTarget(order_.front());
+        announce(order_.front());
+    }
     cursor_ = 0;
     actionIndex_ = 0;
     actionDelay_ = 0;
@@ -220,7 +224,7 @@ void BattleSession::announce(const Action& action) {
         const auto& moveName = action.move == -2 ? "Struggle" :
                                party_[action.actor].moves[action.move].name;
         message_ = party_[action.actor].name + " USED " + moveName +
-                   " ON " + party_[effectiveTarget(action)].name;
+                   " ON " + party_[action.target].name;
     } else if (action.kind == ActionKind::Potion) {
         message_ = "Wes used a POTION!";
     } else {
@@ -251,7 +255,7 @@ void BattleSession::execute(const Action& action) {
     lastMoveHit_ = false;
     auto& user = party_[action.actor];
     if (user.hp <= 0) { log(user.name + " COULD NOT ACT"); return; }
-    const int targetIndex = effectiveTarget(action);
+    const int targetIndex = action.target;
     if (targetIndex < 0) return;
     auto& target = party_[targetIndex];
     if (action.kind == ActionKind::Call) {
@@ -293,7 +297,7 @@ void BattleSession::execute(const Action& action) {
 
 bool BattleSession::usesBiteCue(const Action& action) const {
     return action.kind == ActionKind::Move && action.actor == 0 && action.move >= 0 &&
-        party_[action.actor].hp > 0 && effectiveTarget(action) >= 0 &&
+        party_[action.actor].hp > 0 && action.target >= 0 &&
         party_[action.actor].name == "Umbreon" &&
         party_[action.actor].moves[action.move].name == "Bite";
 }
@@ -308,8 +312,8 @@ void BattleSession::step() {
     if (screen_ != "resolving") return;
     const auto& action = order_[actionIndex_];
     const bool bite = usesBiteCue(action);
-    const int executionTick = bite ? 37 : 24;
-    const int completionTick = bite ? 138 : 24;
+    const int executionTick = bite ? bite::damageVfxTick : 24;
+    const int completionTick = bite ? bite::completionTick : 24;
     ++actionDelay_;
     if (actionDelay_ == 1) {
         lastMoveHit_ = false;
@@ -326,6 +330,7 @@ void BattleSession::step() {
         message_ = outcome_ == "victory" ? "WES WON THE BATTLE" : "WES LOST THE BATTLE";
         cursor_ = 0;
     } else if (actionIndex_ >= static_cast<int>(order_.size())) finishResolution();
+    else order_[actionIndex_].target = effectiveTarget(order_[actionIndex_]);
 }
 
 void BattleSession::finishResolution() {
@@ -438,7 +443,7 @@ nlohmann::json BattleSession::state() const {
     nlohmann::json currentAction;
     if (screen_ == "resolving" && actionIndex_ < static_cast<int>(order_.size())) {
         const auto& action = order_[actionIndex_];
-        currentAction = {{"actor", action.actor}, {"target", effectiveTarget(action)},
+        currentAction = {{"actor", action.actor}, {"target", action.target},
             {"kind", action.kind == ActionKind::Move ? "move" :
                 action.kind == ActionKind::Potion ? "potion" : "call"},
             {"move", action.kind == ActionKind::Move

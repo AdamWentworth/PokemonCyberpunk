@@ -68,6 +68,8 @@ private:
 
 struct PortableState {
     std::shared_ptr<const vfx::portable::PortableEffect> effect;
+    vfx::runtime::EffectId id = 0;
+    int phase = -1;
     glm::mat4 world{1.0f};
     float age = 0.0f;
     bool active = true;
@@ -119,19 +121,25 @@ void appendQuad(WorldIndexedBatch& batch, const glm::vec3& center,
 
 class BattleVfxAdapter {
 public:
-    bool spawnBite(int phase, float x, float y, float z) {
+    bool prewarmBite() {
+        return loadBiteEffect(0) && loadBiteEffect(1);
+    }
+
+    bool spawnBite(int phase, float x, float y, float z,
+                   float yawRadians, float scale) {
         if (phase < 0 || phase >= static_cast<int>(biteEffects_.size())) return false;
-        const auto root = engine::env::get("PHLOSION_VFX_LIBRARY_ROOT");
-        if (!root || root->empty()) return false;
-        auto& effect = biteEffects_[static_cast<std::size_t>(phase)];
-        if (!effect) {
-            const char* name = phase == 0 ? "attack.vfx.json" : "damage.vfx.json";
-            effect = std::make_shared<vfx::portable::PortableEffect>(
-                std::filesystem::path(*root) / "effects/colosseum/bite" / name);
-        }
+        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
+            !std::isfinite(yawRadians) || !std::isfinite(scale) || scale <= 0.0f)
+            return false;
+        if (!loadBiteEffect(phase)) return false;
+        const auto& effect = biteEffects_[static_cast<std::size_t>(phase)];
         auto state = std::make_shared<PortableState>();
         state->effect = effect;
-        const glm::mat4 world = glm::translate(glm::mat4(1.0f), glm::vec3(x, y, z));
+        state->phase = phase;
+        const glm::mat4 world =
+            glm::translate(glm::mat4(1.0f), glm::vec3(x, y, z)) *
+            glm::rotate(glm::mat4(1.0f), yawRadians, glm::vec3(0.0f, 1.0f, 0.0f)) *
+            glm::scale(glm::mat4(1.0f), glm::vec3(scale));
         portableStates_.push_back(state);
         vfx::runtime::EffectId id = 0;
         if (!host_.spawn(std::make_unique<HostedPortable>(state), world,
@@ -139,6 +147,17 @@ public:
             portableStates_.pop_back();
             return false;
         }
+        state->id = id;
+        return true;
+    }
+
+    bool stopBite(int phase) {
+        if (phase < 0 || phase >= static_cast<int>(biteEffects_.size())) return false;
+        for (const auto& state : portableStates_)
+            if (state->phase == phase && state->active && !host_.stop(state->id))
+                return false;
+        std::erase_if(portableStates_,
+            [phase](const auto& state) { return state->phase == phase; });
         return true;
     }
 
@@ -206,15 +225,43 @@ public:
 
     std::size_t activeCount() const { return host_.activeCount(); }
 
+    std::size_t activeBiteCount(int phase) const {
+        return std::count_if(portableStates_.begin(), portableStates_.end(),
+            [phase](const auto& state) { return state->phase == phase && state->active; });
+    }
+
 private:
+    bool loadBiteEffect(int phase) {
+        auto& effect = biteEffects_[static_cast<std::size_t>(phase)];
+        if (effect) return true;
+        const auto root = engine::env::get("PHLOSION_VFX_LIBRARY_ROOT");
+        if (!root || root->empty()) return false;
+        const char* name = phase == 0 ? "attack.vfx.json" : "damage.vfx.json";
+        effect = std::make_shared<vfx::portable::PortableEffect>(
+            std::filesystem::path(*root) / "effects/colosseum/bite" / name);
+        return true;
+    }
+
     EffectHost host_;
     std::vector<std::shared_ptr<PulseState>> states_;
     std::array<std::shared_ptr<vfx::portable::PortableEffect>, 2> biteEffects_{};
     std::vector<std::shared_ptr<PortableState>> portableStates_;
 };
 
-bool spawnBite(void* context, int phase, float x, float y, float z) noexcept {
-    try { return static_cast<BattleVfxAdapter*>(context)->spawnBite(phase, x, y, z); }
+bool spawnBite(void* context, int phase, float x, float y, float z,
+               float yawRadians, float scale) noexcept {
+    try { return static_cast<BattleVfxAdapter*>(context)->spawnBite(
+        phase, x, y, z, yawRadians, scale); }
+    catch (...) { return false; }
+}
+
+bool prewarmBite(void* context) noexcept {
+    try { return static_cast<BattleVfxAdapter*>(context)->prewarmBite(); }
+    catch (...) { return false; }
+}
+
+bool stopBite(void* context, int phase) noexcept {
+    try { return static_cast<BattleVfxAdapter*>(context)->stopBite(phase); }
     catch (...) { return false; }
 }
 
@@ -242,6 +289,10 @@ std::size_t activeCount(void* context) noexcept {
     return static_cast<BattleVfxAdapter*>(context)->activeCount();
 }
 
+std::size_t activeBiteCount(void* context, int phase) noexcept {
+    return static_cast<BattleVfxAdapter*>(context)->activeBiteCount(phase);
+}
+
 void destroy(void* context) noexcept { delete static_cast<BattleVfxAdapter*>(context); }
 
 } // namespace
@@ -264,10 +315,13 @@ BATTLE_VFX_EXPORT bool phlosionBattleVfxPluginCreate(
         adapter,
         &spawnImpact,
         &spawnBite,
+        &prewarmBite,
+        &stopBite,
         &step,
         &render,
         &stopAll,
         &activeCount,
+        &activeBiteCount,
         &destroy,
     };
     return true;

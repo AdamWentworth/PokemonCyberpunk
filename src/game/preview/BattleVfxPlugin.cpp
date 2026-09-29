@@ -19,8 +19,8 @@ BattleVfxPlugin::BattleVfxPlugin(const std::string& path) {
     const auto create = reinterpret_cast<CreateBattleVfxPlugin>(symbol);
     if (!create(battleVfxPluginAbi, &api_) || api_.abi != battleVfxPluginAbi ||
         api_.size != sizeof(BattleVfxPluginApi) || !api_.context ||
-        !api_.spawnImpact || !api_.spawnBite || !api_.step || !api_.render || !api_.stopAll ||
-        !api_.activeCount || !api_.destroy) {
+        !api_.spawnImpact || !api_.spawnBite || !api_.prewarmBite || !api_.stopBite || !api_.step || !api_.render || !api_.stopAll ||
+        !api_.activeCount || !api_.activeBiteCount || !api_.destroy) {
         if (api_.context && api_.destroy) api_.destroy(api_.context);
         SDL_UnloadObject(library_);
         library_ = nullptr;
@@ -40,8 +40,18 @@ void BattleVfxPlugin::spawnImpact(float x, float y, float z) {
         throw std::runtime_error("Battle VFX spawn failed");
 }
 
-bool BattleVfxPlugin::spawnBite(int phase, float x, float y, float z) {
-    return library_ && api_.spawnBite(api_.context, phase, x, y, z);
+bool BattleVfxPlugin::spawnBite(int phase, float x, float y, float z,
+                                float yawRadians, float scale) {
+    return library_ && api_.spawnBite(api_.context, phase, x, y, z,
+                                      yawRadians, scale);
+}
+
+bool BattleVfxPlugin::prewarmBite() {
+    return library_ && api_.prewarmBite(api_.context);
+}
+
+bool BattleVfxPlugin::stopBite(int phase) {
+    return library_ && api_.stopBite(api_.context, phase);
 }
 
 void BattleVfxPlugin::step(float dt) {
@@ -60,6 +70,10 @@ void BattleVfxPlugin::stopAll() noexcept {
 
 std::size_t BattleVfxPlugin::activeCount() const noexcept {
     return library_ ? api_.activeCount(api_.context) : 0u;
+}
+
+std::size_t BattleVfxPlugin::activeBiteCount(int phase) const noexcept {
+    return library_ ? api_.activeBiteCount(api_.context, phase) : 0u;
 }
 
 } // namespace cyberpunk::preview

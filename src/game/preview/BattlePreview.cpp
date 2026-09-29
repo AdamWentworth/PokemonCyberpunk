@@ -1,8 +1,10 @@
 #include "BattlePreview.h"
 
 #include "engine/core/Environment.h"
+#include "engine/assets/phlosion/PhlosionCookedModelPackage.h"
 #include "engine/render/Camera3D.h"
 #include "BattleRulesOverlay.h"
+#include "../battle/BiteTimeline.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -59,6 +61,171 @@ camera::BattleCameraShot shot(float yaw, float pitch, float fov) {
     value.maxDistance = 20.0f;
     value.farPlane = 2500.0f;
     return value;
+}
+
+struct BiteCameraKey {
+    int frame;
+    glm::vec3 eye;
+    glm::vec3 interest;
+};
+
+// HSD camera samples from the armed Willie battle. Coordinates are in source
+// GameCube units; the battle scene uses the established 0.1 world scale.
+// Piecewise linear keys bound the captured interest-path error to 0.5 source
+// units (0.05 world units) across every drawn frame in each move sequence.
+constexpr std::array biteAttackKeys{
+    BiteCameraKey{55, {10.6602f, 7.5358f, -2.8568f}, {-32.4802f, 3.8748f, -26.2500f}},
+    BiteCameraKey{94, {11.4593f, 7.5358f, -4.4869f}, {-34.5536f, 3.1806f, -26.3944f}},
+    BiteCameraKey{117, {11.8845f, 7.5358f, -5.4187f}, {-34.5906f, 3.2063f, -26.4129f}},
+    BiteCameraKey{125, {12.0345f, 7.5358f, -5.7596f}, {-34.1290f, 2.5561f, -26.3450f}},
+    BiteCameraKey{129, {12.1085f, 7.5358f, -5.9304f}, {-32.9136f, 2.6925f, -26.3061f}},
+    BiteCameraKey{132, {12.1820f, 7.5358f, -6.1015f}, {-30.9629f, 3.1425f, -26.3371f}},
+    BiteCameraKey{133, {12.1820f, 7.5358f, -6.1015f}, {-30.9629f, 3.1425f, -26.3371f}},
+    BiteCameraKey{134, {12.2184f, 7.5358f, -6.1872f}, {-29.8120f, 3.2543f, -26.3824f}},
+    BiteCameraKey{135, {12.2184f, 7.5358f, -6.1872f}, {-29.8120f, 3.2543f, -26.3824f}},
+    BiteCameraKey{138, {12.2910f, 7.5358f, -6.3587f}, {-27.3024f, 3.1895f, -26.4188f}},
+    BiteCameraKey{139, {12.2910f, 7.5358f, -6.3587f}, {-27.3024f, 3.1895f, -26.4188f}},
+    BiteCameraKey{140, {12.3270f, 7.5358f, -6.4445f}, {-25.9946f, 3.0391f, -26.3989f}},
+    BiteCameraKey{141, {12.3270f, 7.5358f, -6.4445f}, {-25.9946f, 3.0391f, -26.3989f}},
+    BiteCameraKey{142, {12.3628f, 7.5358f, -6.5305f}, {-24.7054f, 2.8352f, -26.3632f}},
+    BiteCameraKey{143, {12.3628f, 7.5358f, -6.5305f}, {-24.7054f, 2.8352f, -26.3632f}},
+    BiteCameraKey{144, {12.3986f, 7.5358f, -6.6165f}, {-23.4056f, 2.6388f, -26.3125f}},
+    BiteCameraKey{145, {12.3986f, 7.5358f, -6.6165f}, {-23.4056f, 2.6388f, -26.3125f}},
+    BiteCameraKey{146, {12.4341f, 7.5358f, -6.7025f}, {-22.1067f, 2.4780f, -26.2689f}},
+    BiteCameraKey{147, {12.4341f, 7.5358f, -6.7025f}, {-22.1067f, 2.4780f, -26.2689f}},
+    BiteCameraKey{148, {12.4695f, 7.5358f, -6.7886f}, {-20.7601f, 2.3689f, -26.2412f}},
+    BiteCameraKey{149, {12.4695f, 7.5358f, -6.7886f}, {-20.7601f, 2.3689f, -26.2412f}},
+    BiteCameraKey{150, {12.5047f, 7.5358f, -6.8748f}, {-19.3620f, 2.3222f, -26.2317f}},
+    BiteCameraKey{151, {12.5047f, 7.5358f, -6.8748f}, {-19.3620f, 2.3222f, -26.2317f}},
+    BiteCameraKey{154, {12.5573f, 7.5358f, -7.0042f}, {-16.5521f, 2.4051f, -26.2398f}},
+    BiteCameraKey{159, {12.5573f, 7.5358f, -7.0042f}, {-14.5141f, 2.6051f, -26.2337f}},
+};
+constexpr std::array biteDamageKeys{
+    BiteCameraKey{160, {6.9066f, 6.2225f, 46.5077f}, {31.7382f, 3.0589f, 26.8160f}},
+    BiteCameraKey{187, {6.9066f, 6.2225f, 46.5077f}, {31.8742f, 3.2597f, 26.4187f}},
+    BiteCameraKey{188, {6.9066f, 6.2225f, 46.5077f}, {33.6274f, 3.7935f, 26.2742f}},
+    BiteCameraKey{189, {6.9066f, 6.2225f, 46.5077f}, {33.6274f, 3.7935f, 26.2742f}},
+    BiteCameraKey{190, {6.9066f, 6.2225f, 46.5077f}, {35.3560f, 4.0370f, 26.1785f}},
+    BiteCameraKey{191, {6.9066f, 6.2225f, 46.5077f}, {35.3560f, 4.0370f, 26.1785f}},
+    BiteCameraKey{192, {6.9066f, 6.2225f, 46.5077f}, {36.9408f, 4.0789f, 26.1365f}},
+    BiteCameraKey{193, {6.9066f, 6.2225f, 46.5077f}, {36.9408f, 4.0789f, 26.1365f}},
+    BiteCameraKey{194, {6.9066f, 6.2225f, 46.5077f}, {38.3067f, 3.7892f, 26.1156f}},
+    BiteCameraKey{195, {6.9066f, 6.2225f, 46.5077f}, {38.3067f, 3.7892f, 26.1156f}},
+    BiteCameraKey{196, {6.9066f, 6.2225f, 46.5077f}, {39.5052f, 3.3338f, 26.1092f}},
+    BiteCameraKey{199, {6.9066f, 6.2225f, 46.5077f}, {40.7020f, 3.7153f, 26.1161f}},
+    BiteCameraKey{200, {6.9066f, 6.2225f, 46.5077f}, {42.2736f, 4.4690f, 26.1249f}},
+    BiteCameraKey{201, {6.9066f, 6.2225f, 46.5077f}, {42.2736f, 4.4690f, 26.1249f}},
+    BiteCameraKey{202, {6.9066f, 6.2225f, 46.5077f}, {44.0358f, 5.1745f, 26.1378f}},
+    BiteCameraKey{203, {6.9066f, 6.2225f, 46.5077f}, {44.0358f, 5.1745f, 26.1378f}},
+    BiteCameraKey{204, {6.9066f, 6.2225f, 46.5077f}, {45.8599f, 5.7274f, 26.1525f}},
+    BiteCameraKey{205, {6.9066f, 6.2225f, 46.5077f}, {45.8599f, 5.7274f, 26.1525f}},
+    BiteCameraKey{206, {6.9066f, 6.2225f, 46.5077f}, {47.7719f, 5.9720f, 26.1608f}},
+    BiteCameraKey{207, {6.9066f, 6.2225f, 46.5077f}, {47.7719f, 5.9720f, 26.1608f}},
+    BiteCameraKey{208, {6.9066f, 6.2225f, 46.5077f}, {49.6694f, 5.6156f, 26.1657f}},
+    BiteCameraKey{209, {6.9066f, 6.2225f, 46.5077f}, {49.6694f, 5.6156f, 26.1657f}},
+    BiteCameraKey{210, {6.9066f, 6.2225f, 46.5077f}, {51.1221f, 4.8205f, 26.1957f}},
+    BiteCameraKey{211, {6.9066f, 6.2225f, 46.5077f}, {51.1221f, 4.8205f, 26.1957f}},
+    BiteCameraKey{213, {6.9066f, 6.2225f, 46.5077f}, {53.0227f, 3.5945f, 26.2853f}},
+    BiteCameraKey{219, {6.9066f, 6.2225f, 46.5077f}, {55.1413f, 3.1423f, 26.3115f}},
+    BiteCameraKey{221, {6.9066f, 6.2225f, 46.5077f}, {55.1413f, 3.1423f, 26.3115f}},
+    BiteCameraKey{225, {6.9066f, 6.2225f, 46.5077f}, {57.2038f, 2.7520f, 26.1849f}},
+    BiteCameraKey{231, {6.9066f, 6.2225f, 46.5077f}, {58.6027f, 2.6546f, 26.0607f}},
+    BiteCameraKey{251, {6.9066f, 6.2225f, 46.5077f}, {60.2315f, 2.0366f, 25.9328f}},
+    BiteCameraKey{313, {6.9066f, 6.2225f, 46.5077f}, {60.9704f, 1.5452f, 26.1695f}},
+    BiteCameraKey{382, {6.9066f, 6.2225f, 46.5077f}, {60.7587f, 2.7800f, 26.2406f}},
+    BiteCameraKey{386, {6.9066f, 6.2225f, 46.5077f}, {60.8147f, 2.8838f, 25.6283f}},
+    BiteCameraKey{391, {6.9066f, 6.2225f, 46.5077f}, {60.6961f, 3.3262f, 23.7593f}},
+    BiteCameraKey{397, {6.9066f, 6.2225f, 46.5077f}, {59.9027f, 3.2920f, 22.6632f}},
+    BiteCameraKey{399, {6.9066f, 6.2225f, 46.5077f}, {58.7218f, 3.2791f, 22.0148f}},
+    BiteCameraKey{401, {6.9066f, 6.2225f, 46.5077f}, {58.7218f, 3.2791f, 22.0148f}},
+    BiteCameraKey{403, {6.9066f, 6.2225f, 46.5077f}, {57.5023f, 3.5176f, 21.7322f}},
+    BiteCameraKey{409, {6.9066f, 6.2225f, 46.5077f}, {55.4272f, 3.7757f, 21.9825f}},
+    BiteCameraKey{411, {6.9066f, 6.2225f, 46.5077f}, {55.4272f, 3.7757f, 21.9825f}},
+    BiteCameraKey{413, {6.9066f, 6.2225f, 46.5077f}, {54.0563f, 3.6549f, 22.6455f}},
+    BiteCameraKey{415, {6.9066f, 6.2225f, 46.5077f}, {54.0563f, 3.6549f, 22.6455f}},
+    BiteCameraKey{417, {6.9066f, 6.2225f, 46.5077f}, {52.7227f, 3.3707f, 23.5504f}},
+    BiteCameraKey{421, {6.9066f, 6.2225f, 46.5077f}, {51.5435f, 3.5677f, 24.5694f}},
+    BiteCameraKey{423, {6.9066f, 6.2225f, 46.5077f}, {51.5435f, 3.5677f, 24.5694f}},
+    BiteCameraKey{425, {6.9066f, 6.2225f, 46.5077f}, {50.4879f, 3.8874f, 25.7030f}},
+    BiteCameraKey{431, {6.9066f, 6.2225f, 46.5077f}, {48.6899f, 3.9818f, 27.7096f}},
+    BiteCameraKey{433, {6.9066f, 6.2225f, 46.5077f}, {48.6899f, 3.9818f, 27.7096f}},
+    BiteCameraKey{435, {6.9066f, 6.2225f, 46.5077f}, {47.3388f, 3.6094f, 28.9446f}},
+    BiteCameraKey{439, {6.9066f, 6.2225f, 46.5077f}, {46.5997f, 3.4686f, 29.4795f}},
+    BiteCameraKey{445, {6.9066f, 6.2225f, 46.5077f}, {43.7250f, 3.8031f, 30.6906f}},
+    BiteCameraKey{452, {6.9066f, 6.2225f, 46.5077f}, {41.5861f, 3.8840f, 30.5296f}},
+    BiteCameraKey{457, {6.9066f, 6.2225f, 46.5077f}, {39.6515f, 3.3819f, 29.5434f}},
+    BiteCameraKey{459, {6.9066f, 6.2225f, 46.5077f}, {39.6515f, 3.3819f, 29.5434f}},
+    BiteCameraKey{461, {6.9066f, 6.2225f, 46.5077f}, {38.2722f, 3.5466f, 28.8277f}},
+    BiteCameraKey{465, {6.9066f, 6.2225f, 46.5077f}, {36.9012f, 3.8575f, 28.2696f}},
+    BiteCameraKey{467, {6.9066f, 6.2225f, 46.5077f}, {36.9012f, 3.8575f, 28.2696f}},
+    BiteCameraKey{469, {6.9066f, 6.2225f, 46.5077f}, {35.7147f, 4.0753f, 27.6290f}},
+    BiteCameraKey{475, {6.9066f, 6.2225f, 46.5077f}, {34.2244f, 3.7635f, 26.7692f}},
+    BiteCameraKey{483, {6.9066f, 6.2225f, 46.5077f}, {33.0565f, 3.4077f, 26.2811f}},
+    BiteCameraKey{495, {6.9066f, 6.2225f, 46.5077f}, {32.3378f, 3.3065f, 26.1875f}},
+    BiteCameraKey{545, {6.9066f, 6.2225f, 46.5077f}, {31.9333f, 3.3224f, 26.2432f}},
+};
+
+BiteCameraKey sampleBiteKeys(std::span<const BiteCameraKey> keys, int frame) {
+    if (frame <= keys.front().frame) return keys.front();
+    for (std::size_t index = 1; index < keys.size(); ++index) {
+        if (frame > keys[index].frame) continue;
+        const float weight = static_cast<float>(frame - keys[index - 1].frame) /
+                             static_cast<float>(keys[index].frame - keys[index - 1].frame);
+        return {frame, glm::mix(keys[index - 1].eye, keys[index].eye, weight),
+                       glm::mix(keys[index - 1].interest, keys[index].interest, weight)};
+    }
+    return keys.back();
+}
+
+float biteSourceRootMotion(int delay) {
+    const auto key = sampleBiteKeys(biteAttackKeys,
+                                    std::clamp(delay - 1, 55, 159));
+    return .1f * (key.interest.x + 32.4802f);
+}
+
+void orientBitePose(camera::BattleCameraPose& pose) {
+    pose.forward = glm::normalize(pose.lookTarget - pose.position);
+    pose.right = glm::normalize(glm::cross(pose.forward, glm::vec3(0.0f, 1.0f, 0.0f)));
+    pose.up = glm::normalize(glm::cross(pose.right, pose.forward));
+    const auto outward = -pose.forward;
+    pose.yawRadians = std::atan2(outward.x, outward.z);
+    pose.pitchRadians = std::atan2(-pose.forward.y,
+                                  glm::length(glm::vec2(pose.forward.x, pose.forward.z)));
+    pose.distance = glm::length(pose.lookTarget - pose.position);
+}
+
+camera::BattleCameraPose biteCameraPose(int delay, float aspect) {
+    const int frame = delay - 1;
+    BiteCameraKey key{};
+    float fov = 38.0125f;
+    if (frame < 55) {
+        const float travel = std::clamp(frame, 0, 54) / 54.0f;
+        key.eye = glm::mix(glm::vec3{-8.9191f, 9.7311f, -4.9335f},
+                           glm::vec3{6.8746f, 9.7311f, -4.9335f}, travel);
+        key.interest = glm::mix(glm::vec3{-32.5939f, 3.8094f, -26.25f},
+                                glm::vec3{-32.4383f, 3.9039f, -26.25f}, travel);
+    } else if (frame < 160) {
+        key = sampleBiteKeys(biteAttackKeys, frame);
+        // The retail camera follows its actor's traveling root. Translate
+        // both eye and interest by that source motion for the in-place SV clip,
+        // preserving the shot's size and angle without sliding the Pokemon.
+        const float sourceMotion = biteSourceRootMotion(delay) * 10.0f;
+        key.eye.x -= sourceMotion;
+        key.interest.x -= sourceMotion;
+        fov = 45.2581f;
+    } else {
+        key = sampleBiteKeys(biteDamageKeys, frame);
+        fov = 24.4531f;
+    }
+    camera::BattleCameraPose pose;
+    pose.position = key.eye * .1f;
+    pose.lookTarget = key.interest * .1f;
+    orientBitePose(pose);
+    pose.aspectRatio = aspect;
+    pose.verticalFovDegrees = fov;
+    pose.nearPlane = .01f;
+    pose.farPlane = 3276.8f;
+    return pose;
 }
 
 float colosseumFloorFov(float frame) {
@@ -178,7 +345,8 @@ std::array<camera::BattleCameraTarget, 6> targets() {
 BattlePreview::BattlePreview(bool audioOutput)
     : hudAtlas_(env::get("PHLOSION_BATTLE_HUD_PNG").value_or("")),
       vfxPlugin_(env::get("PHLOSION_BATTLE_VFX_PLUGIN").value_or("")),
-      audioOutput_(mixer_) {
+      audioOutput_(mixer_),
+      audioOutputRequested_(audioOutput) {
     const auto fieldPath = env::get("PHLOSION_OUTSKIRT_BATTLE_GLB");
     const auto wesPath = env::get("PHLOSION_OUTSKIRT_WES_GLB");
     const auto castScene = env::get("PHLOSION_BATTLE_SCENE_JSON");
@@ -252,6 +420,13 @@ BattlePreview::BattlePreview(bool audioOutput)
             }
             actor.idleAnimation = authored.at("idle_animation").get<std::string>();
             actor.gestureAnimation = authored.value("gesture_animation", std::string{});
+            actor.biteAnimation = authored.value("bite_animation", std::string{});
+            actor.damageAnimation = authored.value("damage_animation", std::string{});
+            actor.faintAnimation = authored.value("faint_animation", std::string{});
+            require((index == 0u) == !actor.biteAnimation.empty() &&
+                    (index < 4u) == !actor.damageAnimation.empty() &&
+                    (index < 4u) == !actor.faintAnimation.empty(),
+                    "Battle Pokemon animation bindings are incomplete");
             require(std::isfinite(actor.position.x) && std::isfinite(actor.position.y) &&
                     std::isfinite(actor.position.z) && std::isfinite(actor.yawRadians) &&
                     std::isfinite(actor.modelOffset.x) && std::isfinite(actor.modelOffset.y) &&
@@ -282,6 +457,21 @@ BattlePreview::BattlePreview(bool audioOutput)
                     return static_cast<int>(found - animations.begin());
                 };
                 castIdleClips_[index] = findClip(actor.idleAnimation);
+                if (!actor.biteAnimation.empty()) {
+                    actor.biteClip = findClip(actor.biteAnimation);
+                    actor.biteDuration = castModels_[index]->animations[actor.biteClip].durationSec;
+                    require(actor.biteDuration > 0.0f, "Empty battle attack clip");
+                }
+                if (!actor.damageAnimation.empty()) {
+                    actor.damageClip = findClip(actor.damageAnimation);
+                    actor.damageDuration = castModels_[index]->animations[actor.damageClip].durationSec;
+                    require(actor.damageDuration > 0.0f, "Empty battle damage clip");
+                }
+                if (!actor.faintAnimation.empty()) {
+                    actor.faintClip = findClip(actor.faintAnimation);
+                    actor.faintDuration = castModels_[index]->animations[actor.faintClip].durationSec;
+                    require(actor.faintDuration > 0.0f, "Empty battle faint clip");
+                }
                 constexpr std::array<int, 6> idlePartIds{
                     0x2A, 0x3E, 0x35, 0x3B, 0x19, 0x06};
                 const int partId = idlePartIds[index];
@@ -299,6 +489,23 @@ BattlePreview::BattlePreview(bool audioOutput)
                     require(index == 4u, "Only the ally trainer can drive the preview gesture");
                     castGestureClip_ = findClip(actor.gestureAnimation);
                 }
+            } else if (!actor.damageAnimation.empty()) {
+                assets::phlosion::CookedModelPackage package;
+                require(assets::phlosion::loadCookedModelPackage(
+                            actor.nativeObject, package, &error), error);
+                auto duration = [&](const std::string& name) {
+                    const auto found = std::find_if(package.clips.begin(), package.clips.end(),
+                        [&](const auto& clip) {
+                            return clip.name == name && clip.durationSeconds > 0.0f;
+                        });
+                    require(found != package.clips.end(), "Missing native battle clip " + name);
+                    return found->durationSeconds;
+                };
+                duration(actor.idleAnimation);
+                if (!actor.biteAnimation.empty())
+                    actor.biteDuration = duration(actor.biteAnimation);
+                actor.damageDuration = duration(actor.damageAnimation);
+                actor.faintDuration = duration(actor.faintAnimation);
             }
         }
         require(castGestureClip_ >= 0, "Battle cast needs Wes's gesture animation");
@@ -439,6 +646,9 @@ BattlePreview::BattlePreview(bool audioOutput)
                 member.at("portrait").get<std::string>();
             require(fs::is_regular_file(path), "Missing Colosseum battle portrait: " + path.string());
         }
+        require(vfxPlugin_.prewarmBite(), "Could not prewarm Bite VFX");
+        loadBiteAudio(0);
+        loadBiteAudio(1);
     }
     if (env::get("PHLOSION_EXPLORATION_AUTOMATION").value_or("0") == "1") {
         cameraProbe_ = env::get("PHLOSION_BATTLE_CAMERA_PROBE").value_or("0") == "1";
@@ -515,7 +725,7 @@ void BattlePreview::dispatch(BattleCue cue) {
     }
 }
 
-void BattlePreview::startBiteAudio(int phase, const glm::vec3& position) {
+void BattlePreview::loadBiteAudio(int phase) {
     require(phase == 0 || phase == 1, "Invalid Bite audio phase");
     if (!biteAudioLoaded_[static_cast<std::size_t>(phase)]) {
         const auto root = env::get("PHLOSION_VFX_LIBRARY_ROOT");
@@ -525,6 +735,15 @@ void BattlePreview::startBiteAudio(int phase, const glm::vec3& position) {
             (phase == 0 ? "attack.vfx.json" : "damage.vfx.json"));
         biteAudioLoaded_[static_cast<std::size_t>(phase)] = true;
     }
+}
+
+void BattlePreview::startBiteAudio(int phase, const glm::vec3& position) {
+    if (audioOutputRequested_ && !audioOutput_.deviceReady()) {
+        std::string error;
+        if (!audioOutput_.start(&error))
+            std::cerr << "[BattlePreview] Bite audio device unavailable: " << error << '\n';
+    }
+    loadBiteAudio(phase);
     for (const auto& cue : biteAudio_[static_cast<std::size_t>(phase)])
         scheduledBiteAudio_.push_back({(cue.startMs * 60 + 999) / 1000 + 1,
             cue.clip, position});
@@ -549,6 +768,7 @@ void BattlePreview::tickBiteAudio() {
 
 void BattlePreview::reset() {
     if (usesRules()) { rulesApi_.reset(rulesApi_.context); rulesTick_ = 0; }
+    damageStartTicks_.fill(-1);
     menuStickController_ = -1;
     menuStickAxes_.fill(0.0f);
     menuStickDirection_ = 0;
@@ -780,21 +1000,69 @@ void BattlePreview::frameCamera(int tick, float aspect) {
                 const int delay = rules.at("action_delay").get<int>();
                 const bool move = action.value("kind", "") == "move";
                 const bool bite = action.value("vfx_cue", "") == "bite";
-                const bool targetEffect = move && delay >= (bite ? 24 : 12);
-                const bool impact = targetEffect && delay >=
-                    (bite ? 37 : 24);
-                const int subject = targetEffect ? target : actor;
+                if (bite && actor == 0 && target == 2 && castEnabled_ &&
+                    (delay < battle::bite::damageVfxTick ||
+                     rules.value("last_move_hit", false))) {
+                    // This lineup has a measured retail Bite camera. Preserve
+                    // the two source cuts and its moving/fixed-eye shots.
+                    cameraSubject_ = delay >= battle::bite::damageVfxTick ? target : actor;
+                    phase_ = delay >= battle::bite::damageVfxTick ? "impact" :
+                             delay >= battle::bite::attackVfxTick ? "effect" : "attack";
+                    cameraIdleTimer_.reset();
+                    cameraPose_ = biteCameraPose(delay, aspect);
+                    if (rules["party"][target]["hp"].get<int>() == 0 &&
+                        delay > battle::bite::damageVfxTick + 50) {
+                        const float progress = std::clamp(
+                            (delay - battle::bite::damageVfxTick - 50) / 60.0f,
+                            0.0f, 1.0f);
+                        const float blend = progress * progress * (3.0f - 2.0f * progress);
+                        const auto& fainted = castActors_[target];
+                        cameraPose_.lookTarget = glm::mix(cameraPose_.lookTarget,
+                            fainted.position + glm::vec3(0.0f, fainted.focusHeight, 0.0f),
+                            blend);
+                        cameraPose_.verticalFovDegrees = glm::mix(
+                            cameraPose_.verticalFovDegrees, 38.0f, blend);
+                        orientBitePose(cameraPose_);
+                        phase_ = "faint";
+                    }
+                    return;
+                }
+                const bool impact = move && delay >=
+                    (bite ? battle::bite::damageVfxTick : 24);
+                const bool targetEffect = move && delay >=
+                    (bite ? battle::bite::attackVfxTick : 12);
+                const int subject = bite ? (impact ? target : actor) :
+                    (targetEffect ? target : actor);
                 const std::string phase = impact ? "impact" :
                                           targetEffect ? "effect" : "attack";
-                if (cameraSubject_ != subject || (phase_ != "attack" &&
+                const auto activeTargets = subjectTargets(subject);
+                if (cameraSubject_ != subject || (bite && phase_ != phase) ||
+                    (phase_ != "attack" &&
                     phase_ != "effect" && phase_ != "impact")) {
                     cameraSubject_ = subject;
                     cameraMotion_ = 0;
                     cameraIdleTimer_.reset();
-                    require(camera_.cut(actorShot(subject, 0), subjectTargets(subject),
+                    auto actionShot = actorShot(subject, 0);
+                    if (bite && phase != "impact") {
+                        // Hold one Umbreon shot through attack01 and its effect.
+                        actionShot = shot(0.0f, .10f, 48.0f);
+                        actionShot.minDistance = 5.5f;
+                        actionShot.maxDistance = 10.0f;
+                        actionShot.marginFraction = .08f;
+                        actionShot.focusOffset = {0.45f, 0.0f, 0.0f};
+                    } else if (bite && phase == "impact") {
+                        // The Inspector views this unrotated effect from +X.
+                        // Keep that handedness while framing the recoil.
+                        actionShot = shot(.47f, .21f, 55.0f);
+                        actionShot.minDistance = 5.0f;
+                        actionShot.maxDistance = 14.0f;
+                        actionShot.marginFraction = .08f;
+                        actionShot.focusOffset = {0.5f, 0.0f, 0.0f};
+                    }
+                    require(camera_.cut(actionShot, activeTargets,
                                         aspect, cameraPose_, &error), error);
                 }
-                require(camera_.step(subjectTargets(subject), aspect,
+                require(camera_.step(activeTargets, aspect,
                                      std::min(elapsed, 15) * battleFixedDelta,
                                      false, cameraPose_, &error), error);
                 phase_ = phase;
@@ -927,6 +1195,35 @@ void BattlePreview::frameCamera(int tick, float aspect) {
     }
 }
 
+BattlePreview::CastMotion BattlePreview::castMotion(
+    std::size_t index, const nlohmann::json& rules, int tick) const {
+    const auto& actor = castActors_[index];
+    CastMotion motion{&actor.idleAnimation, castIdleClips_[index],
+                      tick * battleFixedDelta + static_cast<float>(index) * .17f};
+    if (!usesRules() || index >= damageStartTicks_.size()) return motion;
+
+    const auto& action = rules.at("current_action");
+    if (index == 0u && action.is_object() &&
+        action.value("actor", -1) == 0 && action.value("vfx_cue", "") == "bite") {
+        const int delay = rules.at("action_delay").get<int>();
+        // The attacker shot overlaps attack01 with the authored jaws.
+        const float age = (delay - battle::bite::attackAnimationTick) * battleFixedDelta;
+        if (delay >= battle::bite::attackAnimationTick && age < actor.biteDuration)
+            return {&actor.biteAnimation, actor.biteClip, age};
+    }
+    const int start = damageStartTicks_[index];
+    const float age = (rulesTick_ - start) * battleFixedDelta;
+    if (start >= 0 && age >= 0.0f &&
+        rules.at("party")[index].at("hp").get<int>() == 0) {
+        if (age < actor.faintDuration)
+            return {&actor.faintAnimation, actor.faintClip, age, true};
+        return motion;
+    }
+    if (start >= 0 && age >= 0.0f && age < actor.damageDuration)
+        return {&actor.damageAnimation, actor.damageClip, age, true};
+    return motion;
+}
+
 void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int height,
                          bool cameraProbeAllowed) {
     if (tick < 0 || width <= 0 || height <= 0) throw std::runtime_error("Invalid battle preview frame");
@@ -968,25 +1265,54 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         cameraPose_ = freeCamera_.pose(static_cast<float>(width) / height);
     std::string error;
     require(mixer_.setListener(cameraPose_.position, cameraPose_.right, &error), error);
+    bool biteEffectStarted = false;
     while (usesRules() && rulesTick_ < tick) {
+        const auto before = rulesState();
         rulesApi_.step(rulesApi_.context);
         ++rulesTick_;
         const char* issue = rulesApi_.lastError(rulesApi_.context);
         require(!issue || !*issue, std::string("Battle rules failed: ") + issue);
         const auto actionFrame = rulesState();
         const auto& action = actionFrame.at("current_action");
-        if (action.is_object() && action.value("vfx_cue", "") == "bite") {
-            const int targetIndex = action.at("target").get<int>();
-            require(targetIndex >= 0 && targetIndex < 4, "Invalid Bite target slot");
-            const auto position = castEnabled_ ? castActors_[targetIndex].position :
-                slots[targetIndex].position;
+        const bool biteAction = action.is_object() &&
+            action.value("vfx_cue", "") == "bite";
+        for (std::size_t index = 0; index < damageStartTicks_.size(); ++index)
+            if (actionFrame["party"][index]["hp"].get<int>() <
+                before["party"][index]["hp"].get<int>())
+                damageStartTicks_[index] = rulesTick_ +
+                    (biteAction && action.at("target").get<int>() == index ?
+                        battle::bite::recoilTick - battle::bite::damageVfxTick : 0);
+        if (biteAction) {
             const int delay = actionFrame.at("action_delay").get<int>();
-            if (delay == 1 || (delay == 37 &&
+            if (delay == battle::bite::damageVfxTick)
+                require(vfxPlugin_.stopBite(0), "Could not end Bite attack VFX");
+            if (delay == battle::bite::attackVfxTick ||
+                (delay == battle::bite::damageVfxTick &&
                 actionFrame.at("last_move_hit").get<bool>())) {
-                const int phase = delay == 1 ? 0 : 1;
+                const int phase = delay == battle::bite::attackVfxTick ? 0 : 1;
+                const int slot = action.at(phase == 0 ? "actor" : "target").get<int>();
+                require(slot >= 0 && slot < 4, "Invalid Bite effect slot");
+                auto position = castEnabled_ ? castActors_[slot].position :
+                    slots[slot].position;
+                float yaw = 0.0f;
+                float scale = 1.0f;
+                if (phase == 0 && castEnabled_) {
+                    // The portable jaws face +Z; bind them to the attacker.
+                    yaw = castActors_[slot].yawRadians;
+                    position += glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * .6f;
+                    scale = .4f;
+                } else if (phase == 1) {
+                    // Present the target flash from the measured damage shot.
+                    const auto damageCamera = biteCameraPose(
+                        battle::bite::damageVfxTick,
+                        static_cast<float>(width) / height);
+                    yaw = std::atan2(damageCamera.position.x - position.x,
+                                     damageCamera.position.z - position.z);
+                }
                 require(vfxPlugin_.spawnBite(phase,
-                    position.x, position.y + .8f, position.z),
+                    position.x, position.y + .45f, position.z, yaw, scale),
                     "Portable Bite VFX could not start");
+                biteEffectStarted = true;
                 startBiteAudio(phase, position);
             }
         }
@@ -1011,6 +1337,20 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         lastAudioPeak_ = audioOutput_.lastPeak();
         vfxPlugin_.step(battleFixedDelta);
     }
+    const auto currentRules = usesRules() ? rulesState() : nlohmann::json();
+    const auto& currentAction = usesRules() ? currentRules.at("current_action") : currentRules;
+    const bool nativeBiteCamera = currentAction.is_object() &&
+        currentAction.value("vfx_cue", "") == "bite" &&
+        currentAction.value("actor", -1) == 0 &&
+        currentAction.value("target", -1) == 2;
+    if (biteEffectStarted || nativeBiteCamera) {
+        // The cue can start during fixed-step catch-up after this frame's
+        // camera update. Cut before rendering its first visible frame.
+        frameCamera(tick, static_cast<float>(width) / height);
+        if (freeCamera_.active())
+            cameraPose_ = freeCamera_.pose(static_cast<float>(width) / height);
+        require(mixer_.setListener(cameraPose_.position, cameraPose_.right, &error), error);
+    }
     // Headless camera qualification advances every gameplay and camera tick,
     // then draws the final frames. This avoids rendering thousands of unused
     // intermediate battle frames without changing the captured frame.
@@ -1020,6 +1360,10 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
     }();
     if (tick < captureFastForwardUntil) return;
     const auto rulesFrame = usesRules() ? rulesState() : nlohmann::json();
+    std::array<CastMotion, 6> castMotions{};
+    if (castEnabled_)
+        for (std::size_t index = 0; index < castMotions.size(); ++index)
+            castMotions[index] = castMotion(index, rulesFrame, tick);
     Camera3D camera(cameraPose_.verticalFovDegrees,
                     static_cast<float>(width) / height,
                     cameraPose_.nearPlane, cameraPose_.farPlane);
@@ -1052,7 +1396,11 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             const float sampleTime = std::fmod(tick * battleFixedDelta + index * .17f,
                                                 model->animations[idleClip].durationSec);
             bool sampled = false;
-            if (!usesRules() && index == 4u && sequence_.state().active && tick >= 110 && tick < 119) {
+            if (usesRules() && castMotions[index].clip != idleClip) {
+                sampled = sampleGltfScenePose(model, castMotions[index].time,
+                                              castMotions[index].clip,
+                                              actorPoses[index], &error);
+            } else if (!usesRules() && index == 4u && sequence_.state().active && tick >= 110 && tick < 119) {
                 render::animation::PoseBlendRequest recovery;
                 recovery.baseClipIndex = castGestureClip_;
                 recovery.baseTimeSec = std::fmod((tick - 60) * battleFixedDelta,
@@ -1078,7 +1426,8 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         }
         for (std::size_t index = 0; index < castActors_.size(); ++index) {
             if (!castActors_[index].nativeObject.empty()) continue;
-            if (usesRules() && index < 4 && rulesFrame["party"][index]["hp"].get<int>() == 0) continue;
+            if (usesRules() && index < 4 && rulesFrame["party"][index]["hp"].get<int>() == 0 &&
+                !castMotions[index].reacting && damageStartTicks_[index] < rulesTick_) continue;
             const auto& actor = castActors_[index];
             const glm::mat4 placement = glm::translate(glm::mat4(1.0f), actor.position) *
                 glm::rotate(glm::mat4(1.0f), actor.yawRadians,
@@ -1092,13 +1441,14 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         for (std::size_t index = 0; index < castActors_.size(); ++index) {
             const auto& actor = castActors_[index];
             if (actor.nativeObject.empty()) continue;
-            if (usesRules() && index < 4 && rulesFrame["party"][index]["hp"].get<int>() == 0) continue;
+            if (usesRules() && index < 4 && rulesFrame["party"][index]["hp"].get<int>() == 0 &&
+                !castMotions[index].reacting && damageStartTicks_[index] < rulesTick_) continue;
             render::ModelRenderFrame frame;
             frame.renderer = &renderer;
             frame.assetId = actor.slot.c_str();
             frame.phloPath = actor.nativeObject.c_str();
-            frame.animation = actor.idleAnimation.c_str();
-            frame.animationTime = tick * battleFixedDelta + index * .17f;
+            frame.animation = castMotions[index].animation->c_str();
+            frame.animationTime = castMotions[index].time;
             std::copy_n(glm::value_ptr(actor.position), 3, frame.position);
             frame.yawRadians = actor.yawRadians;
             frame.scale = actor.scale;
@@ -1239,15 +1589,25 @@ nlohmann::json BattlePreview::imports() const {
 
 nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const {
     nlohmann::json actors = nlohmann::json::array();
+    const auto rules = usesRules() ? rulesState() : nlohmann::json();
     if (castEnabled_) {
-        for (const auto& actor : castActors_)
-            actors.push_back({{"slot", actor.slot}, {"display_name", actor.displayName},
+        for (std::size_t index = 0; index < castActors_.size(); ++index) {
+            const auto& actor = castActors_[index];
+            nlohmann::json entry = {{"slot", actor.slot}, {"display_name", actor.displayName},
                               {"model", actor.model}, {"position", vec(actor.position)},
                               {"presentation", actor.nativeObject.empty()
                                   ? "gltf" : "native-phlo"},
                               {"yaw_radians", actor.yawRadians},
                               {"scale", actor.scale}, {"model_offset", vec(actor.modelOffset)},
-                              {"focus_height", actor.focusHeight}});
+                              {"focus_height", actor.focusHeight}};
+            if (usesRules()) {
+                const auto motion = castMotion(index, rules, tick);
+                entry["animation"] = *motion.animation;
+                entry["animation_time"] = motion.time;
+                entry["damage_reaction"] = motion.reacting;
+            }
+            actors.push_back(std::move(entry));
+        }
     } else {
         for (const auto& actor : slots)
             actors.push_back({{"slot", actor.name}, {"position", vec(actor.position)},
@@ -1255,9 +1615,15 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
     }
     const auto& encounter = sequence_.state();
     camera::BattleCameraPose rigPose;
-    const bool cameraActive = camera_.pose(rigPose);
+    const auto& action = usesRules() ? rules.at("current_action") : rules;
+    const bool measuredBite = action.is_object() &&
+        action.value("vfx_cue", "") == "bite" &&
+        action.value("actor", -1) == 0 && action.value("target", -1) == 2 &&
+        (rules.at("action_delay").get<int>() < battle::bite::damageVfxTick ||
+         rules.value("last_move_hit", false));
+    const bool cameraActive = measuredBite || camera_.pose(rigPose);
     nlohmann::json result = {{"tick", tick}, {"phase", phase_}, {"viewport", viewport},
-            {"rules", rulesState()}, {"interactive", usesRules()},
+            {"rules", rules}, {"interactive", usesRules()},
             {"camera_mode", freeCamera_.active() ? "free" : "scripted"},
             {"encounter", {{"tick", encounter.tick}, {"active", encounter.active},
                            {"camera_active", cameraActive},
@@ -1266,11 +1632,15 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
                            {"effect_visible", encounter.effectVisible},
                            {"vfx_active", vfxPlugin_.available()
                                                ? vfxPlugin_.activeCount() > 0 : activeEffect_},
+                           {"bite_attack_vfx_active", vfxPlugin_.activeBiteCount(0) > 0},
+                           {"bite_damage_vfx_active", vfxPlugin_.activeBiteCount(1) > 0},
                            {"vfx_adapter", vfxPlugin_.available()},
                            {"gesture_clip", encounter.gestureClip},
                            {"health", encounter.health},
                            {"audio_voices", mixer_.activeVoices()},
+                           {"audio_output_requested", audioOutputRequested_},
                            {"audio_device_ready", audioOutput_.deviceReady()},
+                           {"audio_queued_frames", audioOutput_.queuedFrames()},
                            {"audio_peak", lastAudioPeak_}}},
             {"camera", {{"position", vec(cameraPose_.position)},
                          {"target", vec(cameraPose_.lookTarget)},
@@ -1285,7 +1655,7 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
                          {"shake", vec(cameraPose_.shakeOffset)}}},
             {"actors", actors}};
     if (usesRules()) {
-        const auto& rules = result["rules"];
+        const auto& activeRules = result["rules"];
         result["phase"] = "interactive";
         result["camera_mode"] = freeCamera_.active() ? "free" : phase_;
         result["camera_subject"] = cameraSubject_;
@@ -1297,15 +1667,15 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
             static_cast<int>(std::lround(cameraFloorSeconds_ / battleCameraSourceTickSeconds));
         auto& status = result["encounter"];
         status["tick"] = rulesTick_;
-        status["active"] = !rules["complete"].get<bool>();
-        status["cancelled"] = rules["outcome"] == "aborted";
+        status["active"] = !activeRules["complete"].get<bool>();
+        status["cancelled"] = activeRules["outcome"] == "aborted";
         status["skipped"] = false;
         status["hud_visible"] = true;
         status["effect_visible"] = vfxPlugin_.activeCount() > 0;
         status["vfx_active"] = vfxPlugin_.activeCount() > 0;
         status["gesture_clip"] = 0;
         status["health"] = nlohmann::json::array();
-        for (const auto& member : rules["party"])
+        for (const auto& member : activeRules["party"])
             status["health"].push_back(static_cast<float>(member["hp"].get<int>()) /
                                         member["max_hp"].get<int>());
     }

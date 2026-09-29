@@ -2,19 +2,25 @@
 param(
     [ValidateSet('opengl', 'vulkan', 'd3d12')][string]$OnlyRenderer = '',
     [ValidateSet('16x9', '21x9')][string]$OnlyAspect = '',
-    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-hold', 'move-idle-hold-zoom', 'move-idle-orbit', 'move-idle-willie', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage', 'opponent-bite', 'next-turn', 'result', 'battle-returned', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-step-before', 'm2-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
+    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-hold', 'move-idle-hold-zoom', 'move-idle-orbit', 'move-idle-willie', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'next-turn', 'result', 'battle-returned', 'bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
     [switch]$Controls,
     [switch]$BattleRules,
+    [switch]$PacedBattle,
     [switch]$Gamepad,
     [switch]$M2Scene,
     [ValidateSet('compact', 'expanded')][string]$StatusViewport = '',
     [switch]$RuntimeOnly,
     [switch]$EditorOnly,
     [switch]$SkipReport,
-    [switch]$NoFastForward
+    [switch]$NoFastForward,
+    [switch]$AudioOutput
 )
 $ErrorActionPreference = 'Stop'
 if ($Gamepad -and -not $BattleRules) { throw '-Gamepad requires -BattleRules' }
+if ($PacedBattle -and (-not $BattleRules -or ($OnlyPhase -and $OnlyPhase -notlike 'bite-pace-*') -or $Controls -or $Gamepad -or
+        $M2Scene -or $StatusViewport -or $RuntimeOnly -or $EditorOnly)) {
+    throw '-PacedBattle requires -BattleRules and a Bite pacing phase or no phase'
+}
 if ($M2Scene -and ($Controls -or $BattleRules -or $Gamepad)) {
     throw '-M2Scene cannot be combined with battle or controls replay modes'
 }
@@ -26,6 +32,8 @@ if ($StatusViewport -and (-not $BattleRules -or $OnlyPhase -ne 'command' -or $On
     throw '-StatusViewport requires -BattleRules -OnlyPhase command without -OnlyAspect'
 }
 if ($RuntimeOnly -and -not $BattleRules) { throw '-RuntimeOnly requires -BattleRules' }
+if ($AudioOutput -and -not $BattleRules) { throw '-AudioOutput requires -BattleRules' }
+if ($OnlyPhase -in @('bite-lethal', 'bite-faint') -and -not $BattleRules) { throw 'Lethal Bite phases require -BattleRules' }
 if ($EditorOnly -and -not $BattleRules) { throw '-EditorOnly requires -BattleRules' }
 if ($EditorOnly -and $RuntimeOnly) { throw 'Choose one capture host' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -33,7 +41,7 @@ $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion
 $engineBin = Join-Path $engineRoot 'build-presentation/Debug'
 $gameBin = Join-Path $projectRoot 'build/Debug'
 $depot = 'D:/ProjectData/Research/PokemonColosseum'
-$output = Join-Path $projectRoot $(if ($StatusViewport) { "artifacts/outskirt-battle-rules-$StatusViewport" } elseif ($M2Scene) { 'artifacts/outskirt-m2-scene' } elseif ($Gamepad) { 'artifacts/outskirt-battle-rules-gamepad' } elseif ($BattleRules) { 'artifacts/outskirt-battle-rules' } else { 'artifacts/outskirt-encounter' })
+$output = Join-Path $projectRoot $(if ($PacedBattle) { 'artifacts/outskirt-bite-pacing' } elseif ($OnlyPhase -in @('bite-lethal', 'bite-faint')) { 'artifacts/outskirt-bite-lethal' } elseif ($StatusViewport) { "artifacts/outskirt-battle-rules-$StatusViewport" } elseif ($M2Scene) { 'artifacts/outskirt-m2-scene' } elseif ($Gamepad) { 'artifacts/outskirt-battle-rules-gamepad' } elseif ($BattleRules) { 'artifacts/outskirt-battle-rules' } else { 'artifacts/outskirt-encounter' })
 $inputs = @{
     PHLOSION_OUTSKIRT_ENVIRONMENT_GLB = "$depot/OutskirtStand/output/outskirt_outdoor_engine.glb"
     PHLOSION_OUTSKIRT_BATTLE_GLB = "$depot/OutskirtStand/output/outskirt_battle_engine.glb"
@@ -61,10 +69,20 @@ $inputs = @{
     PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
     SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = '1'
 }
+if ($AudioOutput) { $inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '1' }
 if ($BattleRules) {
     $inputs.PHLOSION_BATTLE_RULES_PLUGIN = "$projectRoot/build/Debug/CyberpunkBattleRules.dll"
     $inputs.PHLOSION_BATTLE_RULES_JSON = "$projectRoot/config/scenes/outskirt_willie_battle_rules.json"
 }
+if ($OnlyPhase -in @('bite-lethal', 'bite-faint')) {
+    New-Item -ItemType Directory -Path $output -Force | Out-Null
+    $lethalRules = Get-Content -LiteralPath $inputs.PHLOSION_BATTLE_RULES_JSON -Raw | ConvertFrom-Json
+    $lethalRules.pokemon[2].max_hp = 1
+    $lethalPath = Join-Path $output 'willie_battle_lethal.json'
+    $lethalRules | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $lethalPath
+    $inputs.PHLOSION_BATTLE_RULES_JSON = $lethalPath.Replace('\', '/')
+}
+if ($PacedBattle) { $inputs.PHLOSION_EXPLORATION_CASE = 'outskirt-battle' }
 $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON = $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON.Replace('\', '/')
 $inputs.PHLOSION_BATTLE_SCENE_JSON = $inputs.PHLOSION_BATTLE_SCENE_JSON.Replace('\', '/')
 $inputs.PHLOSION_BATTLE_POKEMON_ROOT = $inputs.PHLOSION_BATTLE_POKEMON_ROOT.Replace('\', '/')
@@ -91,6 +109,7 @@ if ($BattleRules) {
 }
 if ($Controls) { $needed += "$projectRoot/tests/outskirt_encounter_controls_replay.json" }
 if ($BattleRules) { $needed += "$projectRoot/tests/outskirt_battle_rules_replay.json"; $needed += "$projectRoot/tests/outskirt_battle_rules_move_cursor_replay.json"; $needed += "$projectRoot/tests/outskirt_battle_command_camera_replay.json"; $needed += "$projectRoot/tests/outskirt_battle_move_camera_replay.json" }
+if ($PacedBattle) { $needed += "$projectRoot/tests/outskirt_battle_paced_replay.json" }
 if ($Gamepad) { $needed += "$projectRoot/tests/outskirt_battle_rules_gamepad_replay.json" }
 if ($M2Scene) { $needed += @('walk', 'ramp', 'wall', 'npc_block', 'device', 'mouse_camera', 'gamepad_camera', 'analog_slow', 'analog_walk', 'analog_blend', 'analog_run' | ForEach-Object {
     "$projectRoot/tests/outskirt_m2_${_}_replay.json"
@@ -114,8 +133,8 @@ try {
     New-Item -ItemType Directory -Path $output -Force | Out-Null
     $aspects = if ($StatusViewport) { @('16x9') } elseif ($OnlyAspect) { @($OnlyAspect) } else { @('16x9', '21x9') }
     $apis = if ($OnlyRenderer) { @($OnlyRenderer) } else { @('opengl', 'vulkan', 'd3d12') }
-    $hosts = if ($EditorOnly) { @('editor') } elseif ($StatusViewport -or $RuntimeOnly) { @('runtime') } else { @('runtime', 'editor') }
-    $phases = if ($OnlyPhase) { @($OnlyPhase) } elseif ($M2Scene) {
+    $hosts = if ($PacedBattle -or $EditorOnly) { @('editor') } elseif ($StatusViewport -or $RuntimeOnly) { @('runtime') } else { @('runtime', 'editor') }
+    $phases = if ($PacedBattle) { if ($OnlyPhase) { @($OnlyPhase) } else { @('bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery') } } elseif ($OnlyPhase) { @($OnlyPhase) } elseif ($M2Scene) {
         @('m2-idle', 'm2-walk', 'm2-walk-step-before', 'm2-walk-step-up',
             'm2-run', 'm2-step-before', 'm2-step-up',
             'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume',
@@ -136,9 +155,13 @@ try {
         'move-idle-dolly' = 1100; 'move-idle-hold' = 1460;
         'move-idle-hold-zoom' = 1510; 'move-idle-orbit' = 620;
         'move-idle-willie' = 1860;
-        target = 72; 'target-second' = 75; resolving = 100;
-        'bite-attack' = 125; 'bite-damage' = 165; 'opponent-bite' = 270; 'next-turn' = 405;
-        result = 598; 'battle-returned' = 605;
+        target = 72; 'target-second' = 75; resolving = 185;
+        'bite-attack' = 249; 'bite-damage-start' = 263; 'bite-damage' = 291; 'bite-lethal' = 291; 'bite-faint' = 550;
+        'opponent-bite' = 679; 'next-turn' = 717;
+        'bite-pace-windup' = 50; 'bite-pace-overlap' = 84; 'bite-pace-attack' = 86;
+        'bite-pace-damage-start' = 88; 'bite-pace-damage-onset' = 96;
+        'bite-pace-impact' = 102; 'bite-pace-damage-tail' = 114; 'bite-pace-recovery' = 140;
+        result = 1222; 'battle-returned' = 1229;
         'm2-idle' = 5; 'm2-walk' = 45; 'm2-run' = 25;
         'm2-walk-step-before' = 70; 'm2-walk-step-up' = 75;
         'm2-step-before' = 36; 'm2-step-up' = 38;
@@ -147,7 +170,7 @@ try {
         'm2-mouse-camera' = 20; 'm2-gamepad-camera' = 25;
         'm2-analog-slow' = 25; 'm2-analog-walk' = 25;
         'm2-analog-blend' = 25; 'm2-analog-run' = 25 }
-    $replay = if ($Gamepad) { 'outskirt_battle_rules_gamepad_replay.json' } elseif ($BattleRules) { 'outskirt_battle_rules_replay.json' } elseif ($Controls) { 'outskirt_encounter_controls_replay.json' } else { 'outskirt_encounter_replay.json' }
+    $replay = if ($PacedBattle) { 'outskirt_battle_paced_replay.json' } elseif ($Gamepad) { 'outskirt_battle_rules_gamepad_replay.json' } elseif ($BattleRules) { 'outskirt_battle_rules_replay.json' } elseif ($Controls) { 'outskirt_encounter_controls_replay.json' } else { 'outskirt_encounter_replay.json' }
     Push-Location $engineRoot
     try {
         foreach ($aspect in $aspects) {
@@ -172,7 +195,7 @@ try {
                 } else { $replay }
                 foreach ($api in $apis) {
                     foreach ($hostName in $hosts) {
-                        $frame = $frameByPhase[$phase] + [int]($hostName -eq 'editor')
+                        $frame = $frameByPhase[$phase] + [int]($hostName -eq 'editor' -and -not $PacedBattle)
                         $label = "$aspect-$phase-$api-$hostName"
                         $png = Join-Path $output "$label.png"
                         $handshake = Join-Path $output "$label.json"
@@ -181,7 +204,7 @@ try {
                         [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_HANDSHAKE', $handshake.Replace('\', '/'), 'Process')
                         [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_PATH', $png.Replace('\', '/'), 'Process')
                         [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_FRAME', "$frame", 'Process')
-                        $fastForward = if (-not $NoFastForward -and $BattleRules -and ($phase -eq 'command-idle' -or
+                        $fastForward = if (-not $NoFastForward -and $BattleRules -and ($PacedBattle -or $phase -in @('resolving', 'bite-attack', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'next-turn', 'result', 'battle-returned') -or $phase -eq 'command-idle' -or
                             $phase -like 'move-orbit-*' -or $phase -like 'move-idle-*')) {
                             [Math]::Max(0, $frame - 65)
                         } else { 0 }
@@ -196,8 +219,8 @@ try {
                                     "--input-replay=$projectRoot/tests/$phaseReplay" "--handshake=$handshake" *> $log
                             } else {
                                 & "$engineBin/PhlosionEditor.exe" "--project=$projectRoot/phlosion.project.json" "--renderer=$api" '--hidden' `
-                                    "--state-directory=$output/editor-state-$api-$aspect" '--fixed-delta=0.016666667' `
-                                    "--frames=$($frame+1)" '--game-preview=exploration' '--play-game-preview' `
+                                    "--state-directory=$output/editor-state-$api-$aspect" $(if ($PacedBattle) { '--fixed-delta=0.05' } else { '--fixed-delta=0.016666667' }) `
+                                    "--frames=$($frame+1)" $(if ($PacedBattle) { '--game-preview=battle' } else { '--game-preview=exploration' }) '--play-game-preview' `
                                     "--game-aspect=$($aspect.Replace('x', ':'))" `
                                     "--input-replay=$projectRoot/tests/$phaseReplay" *> $log
                             }
@@ -210,6 +233,13 @@ try {
                                 throw "Missing or stale $label output: $path"
                             }
                         }
+                        if ($AudioOutput) {
+                            $audioState = Get-Content -LiteralPath $handshake -Raw | ConvertFrom-Json
+                            if (-not $audioState.battle.encounter.audio_output_requested -or
+                                -not $audioState.battle.encounter.audio_device_ready) {
+                                throw "$label did not open an SDL audio output device"
+                            }
+                        }
                         Write-Host "PASS $label"
                     }
                 }
@@ -219,7 +249,22 @@ try {
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
 }
-if ($StatusViewport -and -not ($SkipReport -or $OnlyRenderer)) {
+if ($OnlyPhase -in @('bite-lethal', 'bite-faint') -and -not $SkipReport) {
+    $reportArgs = @($output, '--phase', $OnlyPhase)
+    if ($OnlyAspect) { $reportArgs += @('--aspects', $OnlyAspect) }
+    if ($OnlyRenderer) { $reportArgs += @('--apis', $OnlyRenderer) }
+    if ($RuntimeOnly) { $reportArgs += @('--hosts', 'runtime') }
+    if ($EditorOnly) { $reportArgs += @('--hosts', 'editor') }
+    & py -3.13 (Join-Path $PSScriptRoot 'verify_bite_lethal.py') @reportArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Lethal Bite verification failed' }
+} elseif ($PacedBattle -and -not $SkipReport) {
+    $reportArgs = @($output)
+    if ($OnlyPhase) { $reportArgs += @('--phases', $OnlyPhase) }
+    if ($OnlyAspect) { $reportArgs += @('--aspects', $OnlyAspect) }
+    if ($OnlyRenderer) { $reportArgs += @('--apis', $OnlyRenderer) }
+    & py -3.13 (Join-Path $PSScriptRoot 'verify_bite_pacing.py') @reportArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Bite pacing verification failed' }
+} elseif ($StatusViewport -and -not ($SkipReport -or $OnlyRenderer)) {
     & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_battle_rules.py') $output '--status-viewport' $StatusViewport
     if ($LASTEXITCODE -ne 0) { throw 'Resized battle status verification failed' }
 } elseif ($M2Scene -and -not ($SkipReport -or $OnlyRenderer -or $OnlyAspect)) {

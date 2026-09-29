@@ -8,7 +8,7 @@ import sys
 from verify_outskirt_encounter import APIS, ASPECTS, HOSTS, compare, content, pixels
 from verify_outskirt_battle_rules import content as battle_content, load_face_references, load_status_font
 
-PHASES = {"result": 260, "battle-returned": 273}
+PHASES = {"result": 1222, "battle-returned": 1229}
 
 
 def main(root: Path) -> None:
@@ -36,7 +36,9 @@ def main(root: Path) -> None:
         data = pixels(root / f"{label}.png", viewport)
         if phase == "result":
             battle_content(data, *ASPECTS[aspect], face_references,
-                           font_advances, screen="result")
+                           font_advances, screen="result",
+                           hp_values=[(member["hp"], member["max_hp"])
+                                      for member in state["battle"]["rules"]["party"]])
         else:
             content(data, *ASPECTS[aspect], "returned")
         images[(aspect, phase, api, host)] = data

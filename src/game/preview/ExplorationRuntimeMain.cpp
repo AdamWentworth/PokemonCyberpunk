@@ -135,8 +135,9 @@ int main(int argc,char** argv) {
             while(running && (a.frames==0||frame<a.frames)) {
                 ++frame; const auto now=std::chrono::steady_clock::now();
                 const float elapsed=std::chrono::duration<float>(now-previous).count();
+                // Keep a slow live frame from advancing a whole battle effect unseen.
                 const float delta=(replay || (battle && a.hidden))?cyberpunk::preview::fixedDelta:
-                    battle?elapsed:std::min(.05f,elapsed);
+                    std::min(.05f,elapsed);
                 previous=now;
                 context.viewport={0,0,width,height}; if(replay)replay->frame(context);if(session&&!battle)session->begin(context);
                 if(battle)battle->setNavigationEnabled(context.windowFocused&&

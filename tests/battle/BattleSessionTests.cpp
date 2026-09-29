@@ -1,10 +1,12 @@
 #include "BattleSession.h"
+#include "BiteTimeline.h"
 
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
 
 using cyberpunk::battle::BattleSession;
+namespace bite = cyberpunk::battle::bite;
 using nlohmann::json;
 
 namespace {
@@ -153,13 +155,18 @@ void biteCue() {
           current["current_action"]["move"] == "Bite" &&
           current["current_action"]["vfx_cue"] == "bite" &&
           current["action_delay"] == 1, "Bite attack cue must be structured");
-    for (int tick = 1; tick < 37; ++tick) battle.step();
+    for (int tick = 1; tick < bite::damageVfxTick - 1; ++tick) battle.step();
     current = state(battle);
-    check(current["action_delay"] == 37 &&
+    check(current["action_delay"] == bite::damageVfxTick - 1 &&
+          current["party"][2]["hp"] == 52,
+          "Bite must let the attack effect finish before damage");
+    battle.step();
+    current = state(battle);
+    check(current["action_delay"] == bite::damageVfxTick &&
           current["last_move_hit"] == true &&
           current["party"][2]["hp"] < 52,
           "Bite damage cue must follow a successful hit");
-    for (int tick = 37; tick < 138; ++tick) battle.step();
+    for (int tick = bite::damageVfxTick; tick < bite::completionTick; ++tick) battle.step();
     current = state(battle);
     check(current["action_index"] == 1 && current["action_delay"] == 0,
           "Bite must hold resolution through both effect phases");
@@ -188,7 +195,7 @@ void opponentBiteHasNoUmbreonCue() {
     BattleSession battle(config());
     chooseMove(battle, 0, 0); // Umbreon Bite.
     chooseMove(battle, 1, 1); // Espeon Swift.
-    for (int tick = 0; tick < 300; ++tick) {
+    for (int tick = 0; tick < 700; ++tick) {
         battle.step();
         const auto current = state(battle);
         if (current["current_action"].is_object() &&
@@ -222,6 +229,49 @@ void biteRetargetsLivingOpponent() {
           current["message"] == "Umbreon USED Bite ON Poochyena",
           "Bite's cue and narration must follow the live target");
 }
+void lethalBiteKeepsItsTargetAndCue() {
+    auto rules = config();
+    rules["pokemon"][0]["speed"] = 999;
+    rules["pokemon"][2]["max_hp"] = 1;
+    BattleSession battle(rules);
+    chooseMove(battle, 0, 0);
+    chooseMove(battle, 1, 1); // Espeon targets Poochyena after Bite.
+    for (int tick = 0; tick < bite::damageVfxTick; ++tick) battle.step();
+    auto current = state(battle);
+    check(current["party"][2]["hp"] == 0 &&
+          current["current_action"]["actor"] == 0 &&
+          current["current_action"]["target"] == 2 &&
+          current["current_action"]["vfx_cue"] == "bite" &&
+          current["last_move_hit"] == true,
+          "Lethal Bite must keep its defeated target for the damage VFX");
+    for (int tick = bite::damageVfxTick; tick < 240; ++tick) battle.step();
+    current = state(battle);
+    check(current["current_action"]["target"] == 2 &&
+          current["current_action"]["vfx_cue"] == "bite" &&
+          current["action_delay"] == 240,
+          "Lethal Bite must hold its target through the effect and faint");
+}
+void lethalBiteFinishesBeforeVictory() {
+    auto rules = config();
+    rules["pokemon"][1]["speed"] = 999;
+    rules["pokemon"][2]["max_hp"] = 1;
+    rules["pokemon"][3]["max_hp"] = 1;
+    BattleSession battle(rules);
+    chooseMove(battle, 0, 0); // Bite will hit the last surviving opponent.
+    chooseMove(battle, 1, 1); // Espeon removes Poochyena first.
+    for (int tick = 0; tick < 24 + bite::damageVfxTick; ++tick) battle.step();
+    const auto hit = state(battle);
+    check(hit["party"][2]["hp"] == 0 && hit["party"][3]["hp"] == 0 &&
+          hit["screen"] == "resolving" &&
+          hit["current_action"]["target"] == 2 &&
+          hit["current_action"]["vfx_cue"] == "bite" &&
+          hit["last_move_hit"] == true,
+          "A final knockout must preserve Bite's damage phase before victory");
+    resolve(battle);
+    check(state(battle)["screen"] == "result" &&
+          state(battle)["outcome"] == "victory",
+          "Victory must follow the completed lethal Bite sequence");
+}
 void defeat() {
     auto rules = config();
     for (int index = 0; index < 2; ++index) {
@@ -243,7 +293,8 @@ void defeat() {
 int main() {
     try { commandLayout(); firstTurn(); utilityCommands(); biteCue();
           biteNarrationTransition(); opponentBiteHasNoUmbreonCue();
-          biteRetargetsLivingOpponent();
+          biteRetargetsLivingOpponent(); lethalBiteKeepsItsTargetAndCue();
+          lethalBiteFinishesBeforeVictory();
           immunityAndOutcome(); defeat();
           std::cout << "Cyberpunk battle rules PASS\n"; return 0; }
     catch (const std::exception& e) {

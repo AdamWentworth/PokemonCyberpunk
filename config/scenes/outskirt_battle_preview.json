@@ -15,7 +15,10 @@
       "camera_source_height_max": 0.9948917,
       "camera_source_span": 1.0943809,
       "camera_target_offset": [0.249, 0.386, 0.0],
-      "idle_animation": "pm0197_00_00_00001_battlewait01_loop"
+      "idle_animation": "pm0197_00_00_00001_battlewait01_loop",
+      "bite_animation": "pm0197_00_00_00400_attack01",
+      "damage_animation": "pm0197_00_00_00500_damage01",
+      "faint_animation": "pm0197_00_00_00520_down01_start"
     },
     {
       "slot": "ally-right",
@@ -31,7 +34,9 @@
       "camera_source_height_max": 0.8707726,
       "camera_source_span": 0.9820458,
       "camera_target_offset": [0.130, 0.354, -0.083],
-      "idle_animation": "pm0196_00_00_00001_battlewait01_loop"
+      "idle_animation": "pm0196_00_00_00001_battlewait01_loop",
+      "damage_animation": "pm0196_00_00_00500_damage01",
+      "faint_animation": "pm0196_00_00_00520_down01_start"
     },
     {
       "slot": "opponent-left",
@@ -45,7 +50,9 @@
       "focus_height": 0.55,
       "camera_source_height_max": 0.9,
       "camera_source_span": 0.6139539,
-      "idle_animation": "ziguzaguma_0_Idle"
+      "idle_animation": "ziguzaguma_0_Idle",
+      "damage_animation": "ziguzaguma_2_Damage",
+      "faint_animation": "ziguzaguma_3_Faint"
     },
     {
       "slot": "opponent-right",
@@ -60,7 +67,9 @@
       "focus_height": 0.55,
       "camera_source_height_max": 0.9,
       "camera_source_span": 0.5751364,
-      "idle_animation": "pm0261_00_00_00001_battlewait01_loop"
+      "idle_animation": "pm0261_00_00_00001_battlewait01_loop",
+      "damage_animation": "pm0261_00_00_00500_damage01",
+      "faint_animation": "pm0261_00_00_00520_down01_start"
     },
     {
       "slot": "ally-trainer",
