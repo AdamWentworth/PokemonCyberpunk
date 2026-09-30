@@ -796,8 +796,8 @@ def main(root: Path, phases: dict[str, int] = PHASES,
                 # four integration frames; the eye/lens come independently
                 # from the qualified native generator above.
                 interest = {
-                    "resolving": (-3.4985539913, .3220917583, -2.6249678135),
-                    "bite-attack": (-3.4418239594, .2607464790, -2.6268937588),
+                    "resolving": (-3.5512797832, .4247772098, -2.6243405342),
+                    "bite-attack": (-2.3729052544, .3785501122, -2.6080322266),
                     "bite-damage-start": (3.0397007465, .4142377675, 2.6243221760),
                     "bite-damage": (3.9173569679, .6014750600, 2.6035540104),
                 }[phase]
@@ -932,11 +932,11 @@ def main(root: Path, phases: dict[str, int] = PHASES,
             assert rules["cursor"] == (1 if phase == "target-second" else 0), label
         if phase == "resolving":
             assert len(rules["history"]) >= 1 and rules["party"][3]["hp"] < 55, label
-            assert battle["actors"][0]["animation"].endswith("battlewait01_loop") and \
+            assert battle["actors"][0]["animation"] == "GC_Umbreon_Physical" and \
                 rules["party"][2]["hp"] == 52, label
         if phase == "bite-attack":
             assert rules["party"][2]["hp"] == 52, label
-            assert battle["actors"][0]["animation"].endswith("_attack01") and \
+            assert battle["actors"][0]["animation"] == "GC_Umbreon_Physical" and \
                 battle["actors"][2]["animation"] == "ziguzaguma_0_Idle", label
         if phase == "bite-damage":
             assert rules["party"][2]["hp"] < 52, label
@@ -955,7 +955,7 @@ def main(root: Path, phases: dict[str, int] = PHASES,
                 rules["current_action"]["vfx_cue"] == "bite" and \
                 rules["message"].startswith("Poochyena USED Bite"), label
             assert battle["encounter"]["audio_voices"] == 0, label
-            assert battle["actors"][0]["animation"].endswith("battlewait01_loop") and \
+            assert battle["actors"][0]["animation"] == "GC_Umbreon_Idle" and \
                 battle["actors"][1]["animation"].endswith("_damage01") and \
                 battle["actors"][1]["damage_reaction"], label
         if phase in ("opponent-bite-attack", "opponent-bite-damage"):
@@ -964,7 +964,7 @@ def main(root: Path, phases: dict[str, int] = PHASES,
             assert rules["last_move_effectiveness"] == (2 if phase.endswith("damage") else 1), label
             assert rules["current_action"]["actor"] == 3, label
             attacker, target = battle["actors"][3], battle["actors"][1]
-            assert battle["actors"][0]["animation"].endswith("battlewait01_loop"), label
+            assert battle["actors"][0]["animation"] == "GC_Umbreon_Idle", label
             if phase == "opponent-bite-attack":
                 assert attacker["animation"] == "pm0261_00_00_00400_attack01", label
                 assert 0.5 < attacker["animation_time"] < 0.8, label

@@ -16,9 +16,9 @@
       "slot": "ally-left",
       "display_name": "Umbreon",
       "source_game": "scarlet-violet",
-      "native_object": "content/phlosion/objects/0197_Umbreon_SV-8e269931cce33e2b/0197_Umbreon_SV.phlo",
-      "native_sha256": "342f28f9a21870ff028794210704488b1efec321e3f962dca391358d696247fb",
-      "native_stats": {"primitives": 5, "vertices": 5472, "indices": 13482, "materials": 4, "clips": 77},
+      "native_object": "content/phlosion/objects/0197_Umbreon_SV_Colosseum-bbb286753681702e/0197_Umbreon_SV_Colosseum.phlo",
+      "native_sha256": "e2e306d37974b08b9144e16268d70c86b809fa461242845a2f9fea63923dce90",
+      "native_stats": {"primitives": 5, "vertices": 5472, "indices": 13482, "materials": 4, "clips": 83},
       "position": [-3.5, 0.0, -2.625],
       "yaw_degrees": 90.0,
       "scale": 1.4,
@@ -32,10 +32,14 @@
       "camera_move_template": {"index": 2, "count": 4, "markers": [0, 72, 100], "movement_frames": 100},
       "camera_target_node_name": "spine_02",
       "camera_target_offset": [0.249, 0.386, 0.0],
-      "idle_animation": "pm0197_00_00_00001_battlewait01_loop",
+      "idle_animation": "GC_Umbreon_Idle",
       "physical_animation": "pm0197_00_00_00400_attack01",
       "special_animation": "pm0197_00_00_00450_rangeattack01",
-      "damage_animation": "pm0197_00_00_00500_damage01",
+      "damage_animation": "GC_Umbreon_Damage",
+      "move_animations": {
+        "bite": {"animation": "GC_Umbreon_Physical", "start_tick": 56, "end_tick": 161,
+                 "attack_vfx_forward": 2.3}
+      },
       "faint_animation": "pm0197_00_00_00520_down01_start"
     },
     {

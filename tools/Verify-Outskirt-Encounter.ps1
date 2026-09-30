@@ -8,6 +8,7 @@ param(
     [switch]$BattleRules,
     [switch]$Confusion,
     [switch]$PacedBattle,
+    [switch]$BattleStartup,
     [switch]$Gamepad,
     [switch]$M2Scene,
     [ValidateSet('compact', 'expanded')][string]$StatusViewport = '',
@@ -23,6 +24,11 @@ param(
     [string]$OutputOverride = ''
 )
 $ErrorActionPreference = 'Stop'
+if ($BattleStartup -and (-not $BattleRules -or $PacedBattle -or $Confusion -or $Controls -or
+    $Gamepad -or $M2Scene -or $StatusViewport -or $RuntimeOnly -or $OnlyPhase -or $AudioOutput -or
+    $RulesOverride -or $ReplayOverride -or $FrameOverride -or $OutputOverride)) {
+    throw '-BattleStartup requires -BattleRules and uses its own real-time editor phases'
+}
 if (($RulesOverride -or $ReplayOverride -or $FrameOverride -or $OutputOverride) -and
     (-not $BattleRules -or -not $SkipReport -or $OnlyPhase -ne 'resolving' -or
      -not $RulesOverride -or -not $ReplayOverride -or $FrameOverride -lt 80 -or -not $OutputOverride)) {
@@ -101,7 +107,8 @@ if ($OnlyPhase -in @('bite-lethal', 'bite-faint')) {
     $lethalRules | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $lethalPath
     $inputs.PHLOSION_BATTLE_RULES_JSON = $lethalPath.Replace('\', '/')
 }
-if ($PacedBattle) { $inputs.PHLOSION_EXPLORATION_CASE = 'outskirt-battle' }
+if ($PacedBattle -or $BattleStartup) { $inputs.PHLOSION_EXPLORATION_CASE = 'outskirt-battle' }
+if ($BattleStartup) { $output = Join-Path $projectRoot 'artifacts/battle-startup' }
 $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON = $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON.Replace('\', '/')
 $inputs.PHLOSION_BATTLE_SCENE_JSON = $inputs.PHLOSION_BATTLE_SCENE_JSON.Replace('\', '/')
 $inputs.PHLOSION_BATTLE_POKEMON_ROOT = $inputs.PHLOSION_BATTLE_POKEMON_ROOT.Replace('\', '/')
@@ -159,7 +166,7 @@ try {
     New-Item -ItemType Directory -Path $output -Force | Out-Null
     $aspects = if ($StatusViewport) { @('16x9') } elseif ($OnlyAspect) { @($OnlyAspect) } else { @('16x9', '21x9') }
     $apis = if ($OnlyRenderer) { @($OnlyRenderer) } else { @('opengl', 'vulkan', 'd3d12') }
-    $hosts = if ($PacedBattle -or $EditorOnly) { @('editor') } elseif ($StatusViewport -or $RuntimeOnly) { @('runtime') } else { @('runtime', 'editor') }
+    $hosts = if ($PacedBattle -or $BattleStartup -or $EditorOnly) { @('editor') } elseif ($StatusViewport -or $RuntimeOnly) { @('runtime') } else { @('runtime', 'editor') }
     $phases = if ($Confusion) { if ($OnlyPhase) { @($OnlyPhase) } else { @('confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery') } } elseif ($PacedBattle) { if ($OnlyPhase) { @($OnlyPhase) } else { @('bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery') } } elseif ($OnlyPhase) { @($OnlyPhase) } elseif ($M2Scene) {
         @('m2-idle', 'm2-walk', 'm2-walk-step-before', 'm2-walk-step-up',
             'm2-run', 'm2-step-before', 'm2-step-up',
@@ -202,6 +209,13 @@ try {
         'm2-analog-slow' = 25; 'm2-analog-walk' = 25;
         'm2-analog-blend' = 25; 'm2-analog-run' = 25 }
     $replay = if ($Confusion) { 'outskirt_confusion_replay.json' } elseif ($PacedBattle) { 'outskirt_battle_paced_replay.json' } elseif ($Gamepad) { 'outskirt_battle_rules_gamepad_replay.json' } elseif ($BattleRules) { 'outskirt_battle_rules_replay.json' } elseif ($Controls) { 'outskirt_encounter_controls_replay.json' } else { 'outskirt_encounter_replay.json' }
+    if ($BattleStartup) {
+        $phases = @('startup-loaded', 'startup-running')
+        $frameByPhase['startup-loaded'] = 2
+        $frameByPhase['startup-running'] = 12
+        $startupReplay = Join-Path $output 'empty-replay.json'
+        '{"schema":"phlosion-sdl-replay-v1","events":[]}' | Set-Content -LiteralPath $startupReplay
+    }
     Push-Location $engineRoot
     try {
         foreach ($aspect in $aspects) {
@@ -225,9 +239,10 @@ try {
                     else { 'outskirt_m2_wall_replay.json' }
                 } else { $replay }
                 $replayPath = if ($ReplayOverride) { [IO.Path]::GetFullPath($ReplayOverride) } else { "$projectRoot/tests/$phaseReplay" }
+                if ($BattleStartup) { $replayPath = $startupReplay }
                 foreach ($api in $apis) {
                     foreach ($hostName in $hosts) {
-                        $frame = $frameByPhase[$phase] + [int]($hostName -eq 'editor' -and -not $PacedBattle)
+                        $frame = $frameByPhase[$phase] + [int]($hostName -eq 'editor' -and -not ($PacedBattle -or $BattleStartup))
                         if ($FrameOverride) { $frame = $FrameOverride + [int]($hostName -eq 'editor') }
                         $label = "$aspect-$phase-$api-$hostName"
                         $png = Join-Path $output "$label.png"
@@ -256,8 +271,8 @@ try {
                                     "--input-replay=$replayPath" "--handshake=$handshake" *> $log
                             } else {
                                 & "$engineBin/PhlosionEditor.exe" "--project=$projectRoot/phlosion.project.json" "--renderer=$api" '--hidden' `
-                                    "--state-directory=$output/editor-state-$api-$aspect" $(if ($PacedBattle) { '--fixed-delta=0.05' } else { '--fixed-delta=0.016666667' }) `
-                                    "--frames=$($frame+1)" $(if ($PacedBattle) { '--game-preview=battle' } else { '--game-preview=exploration' }) '--play-game-preview' `
+                                    "--state-directory=$output/editor-state-$api-$aspect" $(if ($PacedBattle) { '--fixed-delta=0.05' } elseif (-not $BattleStartup) { '--fixed-delta=0.016666667' }) `
+                                    "--frames=$($frame+1)" $(if ($PacedBattle -or $BattleStartup) { '--game-preview=battle' } else { '--game-preview=exploration' }) '--play-game-preview' `
                                     "--game-aspect=$($aspect.Replace('x', ':'))" `
                                     "--input-replay=$replayPath" *> $log
                             }
@@ -286,7 +301,13 @@ try {
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
 }
-if ($Confusion -and -not $SkipReport -and $OnlyPhase -in @('confusion-return', 'confusion-reaction-last', 'confusion-reaction-end', 'confusion-handoff')) {
+if ($BattleStartup -and -not $SkipReport) {
+    $reportArgs = @($output)
+    if ($OnlyAspect) { $reportArgs += @('--aspects', $OnlyAspect) }
+    if ($OnlyRenderer) { $reportArgs += @('--apis', $OnlyRenderer) }
+    & py -3.13 (Join-Path $PSScriptRoot 'verify_battle_startup.py') @reportArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Battle startup clock verification failed' }
+} elseif ($Confusion -and -not $SkipReport -and $OnlyPhase -in @('confusion-return', 'confusion-reaction-last', 'confusion-reaction-end', 'confusion-handoff')) {
     $reportArgs = @($output, '--phases', $OnlyPhase)
     if ($OnlyAspect) { $reportArgs += @('--aspects', $OnlyAspect) }
     if ($OnlyRenderer) { $reportArgs += @('--apis', $OnlyRenderer) }

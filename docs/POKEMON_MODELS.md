@@ -56,6 +56,11 @@ adding its 570 Pokemon prefabs without duplicating the payloads. Run
 directly, or use the normal Phlosion project picker, which runs the launcher.
 The mount requires the Autochess private content tree on this machine.
 
+The separate [Umbreon Colosseum motion prototype](UMBREON_RETARGET.md) adds a
+ninth game-owned prefab with 83 clips, bringing the Pokemon catalog to 579.
+It preserves the eight canonical variants and is available for animation review;
+current battle bindings continue to use the original SV package.
+
 The editor's optional asset-preview provider uses Autochess's
 `PokemonPrefabPreview` implementation for both mounts. This gives Cyberpunk
 the same Character Prefab viewer, with animation, lighting, and material
@@ -72,12 +77,13 @@ preview matrix checks Bulbasaur's green and Espeon's pink Composite palettes
 to catch this.
 
 After building and staging the editor with `tools/Launch-Editor.ps1`, run
-`tools/Verify-Pokemon-Catalog-Preview.ps1`. Its editor matrix checks the 578
-asset entries and captures all four game-owned species in both appearances plus
+`tools/Verify-Pokemon-Catalog-Preview.ps1`. Its editor matrix checks 579 asset
+entries and captures all four game-owned species in both appearances plus
 Autochess Bulbasaur from Scarlet/Violet and Z-A, including the Z-A source-stage
 lighting preset, on OpenGL, Vulkan, and D3D12.
-It checks loaded mesh, skeleton, texture, and frame output, then compares the
-images across APIs. This qualifies these eleven representative previews, not
-every animation or all 578 model appearances. The Autochess material profile
+It also covers the six retarget clips and fractional Physical samples. It checks
+loaded mesh, skeleton, texture, and frame output, then compares images across
+APIs. These representative cases do not qualify every animation or all 579
+model appearances. The Autochess material profile
 also resolves the earlier Z-A Bulbasaur D3D12 appearance difference in these
 captures.

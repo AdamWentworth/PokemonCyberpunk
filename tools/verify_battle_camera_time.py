@@ -94,7 +94,7 @@ def verify_subframes(samples):
 def verify(manifest):
     assert manifest["schema"] == "cyberpunk-camera-time-v1"
     case = manifest.get("case", "first-turn")
-    assert case in ("first-turn", "second-turn", "opponent", "reset", "subframe", "starter"), case
+    assert case in ("first-turn", "second-turn", "opponent", "reset", "subframe", "starter", "umbreon-damage"), case
     assert manifest["records"], "empty capture manifest"
     groups = defaultdict(list)
     samples = []
@@ -116,6 +116,24 @@ def verify(manifest):
             assert state["tick"] == 0 and state["rules"]["action_delay"] == 0, label
             assert state["rules"]["screen"] == "resolving", label
             assert state["move_camera_random"] == {"state": 64, "draw_count": 0, "previous_motion": -1}, label
+        if case == 'umbreon-damage':
+            actor = state['actors'][0]
+            delay = state['rules']['action_delay']
+            reacting = 181 <= delay < 479
+            assert actor['animation'] == ('GC_Umbreon_Damage' if reacting else 'GC_Umbreon_Idle'), label
+            assert actor['damage_reaction'] == reacting, label
+            if reacting:
+                assert abs(actor['animation_time']-(delay-181)/60) < .0001, label
+            if 161 <= delay < 547:
+                assert state['camera_subject'] == 0 and state['rules']['current_action']['target'] == 0, label
+                assert state['rules']['minimum_action_completion_tick'] == 480, label
+        if case == 'first-turn' and record['move'] == 'bite':
+            actor = state['actors'][0]
+            delay = state['rules']['action_delay']
+            attacking = 56 <= delay < 161
+            assert actor['animation'] == ('GC_Umbreon_Physical' if attacking else 'GC_Umbreon_Idle'), label
+            if attacking:
+                assert abs(actor['animation_time']-(delay-56)/60) < .0001, label
         if case == "opponent":
             action = state["rules"]["current_action"]
             assert action["actor"] == 3 and action["target"] == 1 and action["vfx_cue"] == record["move"], label
@@ -142,6 +160,12 @@ def verify(manifest):
             label = f'{key}/{record["hz"]}'
             for field in ("camera_mode", "camera_subject", "camera_motion", "move_camera_random"):
                 assert state[field] == reference[field], (label, field)
+            if case == 'umbreon-damage' or (case == 'first-turn' and record['move'] == 'bite'):
+                actor, expected = state['actors'][0], reference['actors'][0]
+                assert actor['animation'] == expected['animation'], label
+                actual_time = actor['animation_time'] + state['camera_presentation_remainder_seconds']
+                expected_time = expected['animation_time'] + reference['camera_presentation_remainder_seconds']
+                assert abs(actual_time-expected_time) < .0001, (label, 'animation time')
             if case == "starter":
                 for field in ("move_effects", "actor_afterimages"):
                     assert state[field] == reference[field], (label, field)

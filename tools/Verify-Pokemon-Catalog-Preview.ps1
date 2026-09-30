@@ -36,6 +36,16 @@ $matrix = @(
     @{ Name='espeon-shiny'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Shiny'; Vertices=9002; Bones=70 },
     @{ Name='umbreon'; Mount='content/phlosion'; Stem='0197_Umbreon_SV'; Vertices=5472; Bones=55 },
     @{ Name='umbreon-shiny'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Shiny'; Vertices=5472; Bones=55 },
+    @{ Name='umbreon-gc-idle'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55; Animation=77; Time=.7 },
+    @{ Name='umbreon-gc-idle-subframe'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55; Animation=77; Time=.704166667 },
+    @{ Name='umbreon-gc-idle-bent'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55; Animation=77; Time=.4 },
+    @{ Name='umbreon-gc-idle-extended'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55; Animation=77; Time=1.4 },
+    @{ Name='umbreon-gc-physical'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55; Animation=78; Time=.7 },
+    @{ Name='umbreon-gc-physical-subframe'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55; Animation=78; Time=.704166667 },
+    @{ Name='umbreon-gc-damage'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55; Animation=79; Time=.166666667 },
+    @{ Name='umbreon-gc-faint'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55; Animation=80; Time=4.5 },
+    @{ Name='umbreon-gc-special-a'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55; Animation=81; Time=1.666666667 },
+    @{ Name='umbreon-gc-special-b'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55; Animation=82; Time=.5 },
     @{ Name='poochyena'; Mount='content/phlosion'; Stem='0261_Poochyena_SV'; Vertices=5258; Bones=72 },
     @{ Name='poochyena-shiny'; Mount='content/phlosion'; Stem='0261_Poochyena_SV_Shiny'; Vertices=5258; Bones=72 },
     @{ Name='mightyena'; Mount='content/phlosion'; Stem='0262_Mightyena_SV'; Vertices=8548; Bones=101 },
@@ -61,6 +71,8 @@ $results = @()
 $caseImages = @{}
 try {
     foreach ($case in $matrix) {
+        $animation = if ($case.ContainsKey('Animation')) { $case.Animation } else { 0 }
+        $time = if ($case.ContainsKey('Time')) { $case.Time } else { .7 }
         $objectRoot = Join-Path $projectRoot "$($case.Mount)/objects"
         $matches = @(Get-ChildItem -LiteralPath $objectRoot -Directory -Filter "$($case.Stem)-*" |
             Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName "$($case.Stem).phlo") -PathType Leaf })
@@ -84,8 +96,8 @@ try {
             $arguments = @("--project=$project", "--renderer=$backend", '--hidden',
                 '--no-auto-reload', '--frames=7', '--fixed-delta=0.016666667',
                 "--state-directory=$state", "--metrics-output=$metricsPath",
-                "--asset-preview=$relativeObject", '--asset-preview-animation=0',
-                '--asset-preview-time=0.7', '--asset-preview-quality=ultra',
+                "--asset-preview=$relativeObject", "--asset-preview-animation=$animation",
+                "--asset-preview-time=$time", '--asset-preview-quality=ultra',
                 '--asset-preview-material-view=composite')
             if ($case.Lighting) { $arguments += "--asset-preview-lighting=$($case.Lighting)" }
             Push-Location $engineRoot
@@ -102,18 +114,23 @@ try {
             }
             $metrics = Get-Content $metricsPath -Raw | ConvertFrom-Json
             $preview = $metrics.asset_preview
+            if ($case.Name -eq 'umbreon-gc-faint' -and
+                ($preview.animation_time_seconds -lt 4.5 -or
+                 $preview.animation_time_seconds -ge $preview.animation_duration_seconds)) {
+                throw 'Faint capture wrapped past its terminal pose'
+            }
             $assets = @($metrics.project.editor_contents.assets)
             if ($metrics.renderer.backend -ne $backend -or -not $preview.ready -or
                 $preview.path -ne $relativeObject -or $preview.vertex_count -le 0 -or
                 $preview.triangle_count -le 0 -or $preview.bone_count -le 0 -or
-                $preview.texture_count -le 0 -or $preview.animation_index -ne 0 -or
+                $preview.texture_count -le 0 -or $preview.animation_index -ne $animation -or
                 ($case.Lighting -eq 'za' -and $preview.lighting_profile -ne 4) -or
                 $metrics.renderer.last_frame_stats.triangles -le 0 -or
-                $assets.Count -ne 578 -or
+                $assets.Count -ne 579 -or
                 @($assets | Where-Object { $_.type -ne 'Character Prefab' }).Count -ne 0 -or
                 @($assets | Where-Object { -not $_.previewable }).Count -ne 0 -or
                 @($assets | Where-Object { $_.id -like 'content/autochess/*' }).Count -ne 570 -or
-                @($assets | Where-Object { $_.id -like 'content/phlosion/*' }).Count -ne 8 -or
+                @($assets | Where-Object { $_.id -like 'content/phlosion/*' }).Count -ne 9 -or
                 ($case.Vertices -and $preview.vertex_count -ne $case.Vertices) -or
                 ($case.Bones -and $preview.bone_count -ne $case.Bones)) {
                 throw "Preview or catalog contract mismatch: $($case.Name)/$backend"
@@ -135,6 +152,11 @@ try {
                 name='visible-model-surface'; x=.42; y=.3; width=.16; height=.4
                 maximumNearBlackPixelRatio=1; minimumMidtonePixelRatio=0
                 minimumLuminanceStandardDeviation=15
+            }
+            if ($case.Name -eq 'umbreon-gc-faint') {
+                # The collapsed face is below/right of the standing-body region.
+                $guard.x = .58; $guard.y = .71
+                $guard.width = .18; $guard.height = .21
             }
             $content = Test-RenderParityImageContent -ImagePath $modelImage -Guard $guard
             if (-not $content.Passed) {
@@ -256,6 +278,22 @@ try {
             }
         }
         $caseImages[$case.Name] = $images
+    }
+    foreach ($motion in @('physical', 'idle')) {
+        $baseCase = "umbreon-gc-$motion"
+        $subframeCase = "$baseCase-subframe"
+        if (-not $caseImages.ContainsKey($baseCase) -or
+            -not $caseImages.ContainsKey($subframeCase)) { continue }
+        foreach ($backend in $Backends) {
+            $difference = Compare-RenderParityImages `
+                -ReferencePath $caseImages[$baseCase][$backend] `
+                -CandidatePath $caseImages[$subframeCase][$backend] `
+                -PixelChannelTolerance $limits.pixelChannelTolerance
+            if ($difference.MeanAbsoluteError -le 0.000001) {
+                throw "Retarget animation did not interpolate a 1/240-second step: $backend"
+            }
+            Write-Host "PASS retarget $motion subframe interpolation: $backend"
+        }
     }
     foreach ($species in @('espeon', 'umbreon', 'poochyena', 'mightyena')) {
         if (-not $caseImages.ContainsKey($species) -or

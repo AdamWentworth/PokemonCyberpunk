@@ -35,6 +35,8 @@ for case in cases:
         assert rules['action_delay'] == case['delay'] + 1, (path, rules['action_delay'])
         if case['phase'] < 0:
             assert battle['actor_afterimages'] == case['count'], path
+            if case['actor'] == 0:
+                assert battle['actors'][0]['animation'] == 'pm0197_00_00_00400_attack01', path
         else:
             assert battle['move_effects'][case['move']][case['phase']] == case['count'], path
             if case['phase'] == 1:

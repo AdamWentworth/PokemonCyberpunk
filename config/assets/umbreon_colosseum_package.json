@@ -1,0 +1,53 @@
+{
+  "schema": "pokemon-cyberpunk-retarget-package-v1",
+  "status": "motion-review-library",
+  "object": "content/phlosion/objects/0197_Umbreon_SV_Colosseum-bbb286753681702e/0197_Umbreon_SV_Colosseum.phlo",
+  "base_model": "0197_Umbreon_SV",
+  "input_hashes": {
+    "source": "54a0e52dda4ddce5334a4bc5351b43e6838d91d100710487f5dbc50abc5a19ae",
+    "target": "0c3b0be9e09697e079bdaec455f624e23276c02573bf746dffe77ecdceb61cec"
+  },
+  "profile_sha256": "25bf8ed5719577f3573d6490089239ca290bd87378b85b450f882c0b57a8b4a1",
+  "new_clips": [
+    "GC_Umbreon_Idle",
+    "GC_Umbreon_Physical",
+    "GC_Umbreon_Damage",
+    "GC_Umbreon_Faint",
+    "GC_Umbreon_Special_A",
+    "GC_Umbreon_Special_B"
+  ],
+  "files": [
+    {
+      "path": "assets/models/0197_Umbreon_SV_Colosseum.phmodel",
+      "sha256": "56bcc435356885171ae04440a3c21320a08ab67ffb8ef7f4dc18698825ece3fe"
+    },
+    {
+      "path": "assets/models/0197_Umbreon_SV_Colosseum.animset.json",
+      "sha256": "062a1876365b8f9938f130c3a9d892ead171487362bf060e108eda5797d6e039"
+    },
+    {
+      "path": "assets/models/_payloads/sha256/98925fee7f761344bae889de7cafa20720c8fefd12b23e0e810741be0d713e32.bin",
+      "sha256": "98925fee7f761344bae889de7cafa20720c8fefd12b23e0e810741be0d713e32"
+    },
+    {
+      "path": "content/phlosion/objects/0197_Umbreon_SV_Colosseum-bbb286753681702e/0197_Umbreon_SV_Colosseum.phlo",
+      "sha256": "e2e306d37974b08b9144e16268d70c86b809fa461242845a2f9fea63923dce90"
+    },
+    {
+      "path": "content/phlosion/objects/0197_Umbreon_SV_Colosseum-bbb286753681702e/model.phanim",
+      "sha256": "7e2b1fedec58779851da115f078cd0cd366a744a3a52ea87a5d2fd3d9b2cb831"
+    },
+    {
+      "path": "content/phlosion/objects/0197_Umbreon_SV_Colosseum-bbb286753681702e/model.phmat",
+      "sha256": "5b934b3965cefb2a17fd16258ab4949268200ab9c7d7f32a3d16a739c7a12be4"
+    },
+    {
+      "path": "content/phlosion/objects/0197_Umbreon_SV_Colosseum-bbb286753681702e/model.phmesh",
+      "sha256": "aaf7ccc0464f30138b1c88d1e76cbb05eabc10f585a2869c0946113feb611646"
+    },
+    {
+      "path": "content/phlosion/objects/0197_Umbreon_SV_Colosseum-bbb286753681702e/model.phskel",
+      "sha256": "145202efae6deaed97083bf2e45ce4b93fc53d3708bd0bc7a6d81e36853b678c"
+    }
+  ]
+}

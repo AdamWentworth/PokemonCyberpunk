@@ -22,6 +22,7 @@ int main(int argc, char** argv) {
         Expected{"0196_Espeon_SV_Shiny", 9002u, 77u},
         Expected{"0197_Umbreon_SV", 5472u, 77u},
         Expected{"0197_Umbreon_SV_Shiny", 5472u, 77u},
+        Expected{"0197_Umbreon_SV_Colosseum", 5472u, 83u},
         Expected{"0261_Poochyena_SV", 5258u, 49u},
         Expected{"0261_Poochyena_SV_Shiny", 5258u, 49u},
         Expected{"0262_Mightyena_SV", 8548u, 53u},
@@ -45,6 +46,15 @@ int main(int argc, char** argv) {
             std::cerr << "Unexpected cooked model metadata: " << model.objectId << '\n';
             return 1;
         }
+        if (model.objectId == "0197_Umbreon_SV_Colosseum") {
+            for (const char* name : {"GC_Umbreon_Idle", "GC_Umbreon_Physical", "GC_Umbreon_Damage"})
+                if (std::none_of(model.clips.begin(), model.clips.end(), [&](const auto& clip) {
+                    return clip.name == name && clip.durationSeconds > 1.9f;
+                })) {
+                    std::cerr << "Umbreon is missing battle retarget clip " << name << '\n';
+                    return 1;
+                }
+        }
         if (model.objectId == "0196_Espeon_SV" &&
             std::none_of(model.clips.begin(), model.clips.end(), [](const auto& clip) {
                 return clip.name == "pm0196_00_00_00450_rangeattack01" &&
@@ -55,7 +65,7 @@ int main(int argc, char** argv) {
         }
     }
     if (std::any_of(seen.begin(), seen.end(), [](unsigned count) { return count != 1u; })) {
-        std::cerr << "Expected eight distinct cooked Scarlet/Violet models\n";
+        std::cerr << "Expected eight original models and the Umbreon retarget\n";
         return 1;
     }
     return 0;

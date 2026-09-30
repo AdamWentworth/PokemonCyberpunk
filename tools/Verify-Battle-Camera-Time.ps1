@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'RelWithDebInfo', 'Release')][string]$Configuration = 'Debug',
     [ValidateSet('opengl','vulkan','d3d12')][string]$Renderer = 'opengl',
-    [ValidateSet('first-turn','second-turn','opponent','reset','subframe','starter')][string]$Case = 'first-turn',
+    [ValidateSet('first-turn','second-turn','opponent','reset','subframe','starter','umbreon-damage')][string]$Case = 'first-turn',
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string]$OutputSubdir,
     [ValidateSet('bite','confusion','moonlight','morning-sun','reflect','helping-hand','swift','quick-attack')][string[]]$Moves = @('bite','confusion'),
     [int[]]$Rates = @(15,30,60,120,144,240),
@@ -14,6 +14,9 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 if ($DrawCapture -and $Case -ne 'subframe') { throw '-DrawCapture is supported only for -Case subframe' }
+if ($Case -eq 'umbreon-damage' -and ($Moves.Count -ne 1 -or $Moves[0] -ne 'bite')) {
+    throw 'Umbreon damage probe requires -Moves bite'
+}
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
 $depot = 'D:/ProjectData/Research/PokemonColosseum'
@@ -102,18 +105,20 @@ foreach ($move in $Moves) {
         $rulesPath = Join-Path $output "$move-starter-rules.json"
         $rules | ConvertTo-Json -Depth 20 | Set-Content -Encoding UTF8 -LiteralPath $rulesPath
     }
-    if ($Case -eq 'opponent') {
+    if ($Case -in @('opponent','umbreon-damage')) {
         $rules = Get-Content -LiteralPath $rulesPath -Raw | ConvertFrom-Json
         foreach ($pokemon in $rules.pokemon) { $pokemon.max_hp = 999 }
         $sourceActor = if ($move -eq 'bite') { 0 } else { 1 }
         $rules.pokemon[3].moves[0] = $rules.pokemon[$sourceActor].moves[0]
         $rules.pokemon[3].speed = 999
+        if ($Case -eq 'umbreon-damage') { $rules.pokemon[1] | Add-Member -NotePropertyName hp -NotePropertyValue 0 -Force }
         $rulesPath = Join-Path $output "$move-opponent-rules.json"
         $rules | ConvertTo-Json -Depth 20 | Set-Content -Encoding UTF8 -LiteralPath $rulesPath
     }
     $keys = if ($move -eq 'bite') {
         @('Return','Return','Return','Return','Down','Return','Down','Return')
     } else { @('Return','Return','Return','Return','Return','Return') }
+    if ($Case -eq 'umbreon-damage') { $keys = @('Return','Return','Return') }
     if ($Case -eq 'starter') {
         $keys = @('Return','Return')
         if ($definition.category -ne 'status' -and $move -ne 'swift') { $keys += 'Return' }

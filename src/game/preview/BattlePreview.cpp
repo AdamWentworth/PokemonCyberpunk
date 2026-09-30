@@ -374,6 +374,23 @@ BattlePreview::BattlePreview(bool audioOutput)
             actor.physicalAnimation = authored.value("physical_animation", std::string{});
             actor.specialAnimation = authored.value("special_animation", std::string{});
             actor.damageAnimation = authored.value("damage_animation", std::string{});
+            if (const auto overrides = authored.find("move_animations"); overrides != authored.end()) {
+                require(index < 4u && overrides->is_object(), "Invalid actor move animations");
+                for (const auto& [id, binding] : overrides->items()) {
+                    const auto* move = battle::findMovePresentation(id);
+                    require(move && move->id == id, "Unknown move animation: " + id);
+                    MoveAnimation animation;
+                    animation.animation = binding.at("animation").get<std::string>();
+                    animation.startTick = binding.at("start_tick").get<int>();
+                    animation.endTick = binding.at("end_tick").get<int>();
+                    animation.attackVfxForward = binding.value("attack_vfx_forward", .6f);
+                    require(!animation.animation.empty() && std::isfinite(animation.attackVfxForward) &&
+                        animation.startTick >= 1 &&
+                        animation.endTick > animation.startTick && animation.endTick <= 36000,
+                        "Invalid move animation window: " + id);
+                    actor.moveAnimations.emplace(id, std::move(animation));
+                }
+            }
             actor.faintAnimation = authored.value("faint_animation", std::string{});
             require((index < 4u) == !actor.physicalAnimation.empty() &&
                     (index < 4u) == !actor.specialAnimation.empty() &&
@@ -410,6 +427,10 @@ BattlePreview::BattlePreview(bool audioOutput)
                     return static_cast<int>(found - animations.begin());
                 };
                 castIdleClips_[index] = findClip(actor.idleAnimation);
+                for (auto& [id, binding] : actor.moveAnimations) {
+                    binding.clip = findClip(binding.animation);
+                    binding.duration = castModels_[index]->animations[binding.clip].durationSec;
+                }
                 if (!actor.physicalAnimation.empty()) {
                     actor.physicalClip = findClip(actor.physicalAnimation);
                     actor.physicalDuration = castModels_[index]->animations[actor.physicalClip].durationSec;
@@ -479,7 +500,13 @@ BattlePreview::BattlePreview(bool audioOutput)
                     actor.specialDuration = duration(actor.specialAnimation);
                 actor.damageDuration = duration(actor.damageAnimation);
                 actor.faintDuration = duration(actor.faintAnimation);
+                for (auto& [id, binding] : actor.moveAnimations)
+                    binding.duration = duration(binding.animation);
             }
+            for (const auto& [id, binding] : actor.moveAnimations)
+                require(std::isfinite(binding.duration) && binding.duration > 0.0f &&
+                    (binding.endTick-binding.startTick) * battleFixedDelta <= binding.duration + 1e-5f,
+                    "Move animation window exceeds clip: " + id);
         }
         require(castGestureClip_ >= 0, "Battle cast needs Wes's gesture animation");
         if (std::any_of(castActors_.begin(), castActors_.end(),
@@ -961,6 +988,7 @@ std::optional<glm::vec3> BattlePreview::sampleAnimatedPart(
         request.animation = motion.animation->c_str();
         request.nodeName = actor.cameraTargetNodeName.c_str();
         request.animationTime = motion.time;
+        request.looping = motion.animation == &actor.idleAnimation;
         std::copy_n(glm::value_ptr(actor.position), 3, request.position);
         request.yawRadians = actor.yawRadians;
         request.scale = actor.scale;
@@ -1408,6 +1436,22 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
     }
 }
 
+BattlePreview::CastAttack BattlePreview::castAttack(
+    std::size_t index, const battle::MovePresentation& cue) const {
+    const auto& actor = castActors_[index];
+    if (const auto found = actor.moveAnimations.find(std::string(cue.id));
+        found != actor.moveAnimations.end()) {
+        const auto& binding = found->second;
+        return {&binding.animation, binding.clip, binding.duration,
+                binding.startTick, binding.endTick};
+    }
+    const bool physical = cue.motion == battle::AttackMotion::Physical;
+    const float duration = physical ? actor.physicalDuration : actor.specialDuration;
+    return {physical ? &actor.physicalAnimation : &actor.specialAnimation,
+            physical ? actor.physicalClip : actor.specialClip, duration,
+            cue.animationTick, cue.animationTick + static_cast<int>(std::ceil(duration / battleFixedDelta))};
+}
+
 BattlePreview::CastMotion BattlePreview::castMotion(
     std::size_t index, const nlohmann::json& rules, int tick,
     double extraSeconds) const {
@@ -1421,13 +1465,11 @@ BattlePreview::CastMotion BattlePreview::castMotion(
     if (action.is_object() && action.value("actor", -1) == static_cast<int>(index)) {
         if (const auto* cue = battle::findMovePresentation(action.value("vfx_cue", ""))) {
             const int delay = rules.at("action_delay").get<int>();
+            const auto attack = castAttack(index, *cue);
             const float age = static_cast<float>(
-                (delay - cue->animationTick) * battleFixedDelta + extraSeconds);
-            const bool physical = cue->motion == battle::AttackMotion::Physical;
-            const float duration = physical ? actor.physicalDuration : actor.specialDuration;
-            if (delay >= cue->animationTick && age < duration)
-                return {physical ? &actor.physicalAnimation : &actor.specialAnimation,
-                        physical ? actor.physicalClip : actor.specialClip, age};
+                (delay - attack.startTick) * battleFixedDelta + extraSeconds);
+            if (delay >= attack.startTick && delay < attack.endTick && age < attack.duration)
+                return {attack.animation, attack.clip, age};
         }
     }
     const auto& reaction = damageReactions_[index];
@@ -1557,12 +1599,10 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                 require(vfxPlugin_.stopMove(presentation->id.data(), 0),
                         "Could not end move attack VFX");
             }
-            if (delay == presentation->animationTick && castEnabled_) {
-                const auto& actor = castActors_[action.at("actor").get<int>()];
-                const float duration = presentation->motion == battle::AttackMotion::Physical
-                    ? actor.physicalDuration : actor.specialDuration;
-                rulesApi_.deferActionCompletion(rulesApi_.context,
-                    delay + static_cast<int>(std::ceil(duration / battleFixedDelta)) + 1);
+            if (castEnabled_) {
+                const auto attack = castAttack(action.at("actor").get<int>(), *presentation);
+                if (delay == attack.startTick)
+                    rulesApi_.deferActionCompletion(rulesApi_.context, attack.endTick + 1);
             }
             for (int phase = 0; phase < 2; ++phase) {
                 if (!presentation->packages[phase] ||
@@ -1599,8 +1639,12 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                 }
                 if (biteAction && phase == 0 && castEnabled_) {
                     // The portable jaws face +Z; bind them to the attacker.
-                    yaw = castActors_[slot].yawRadians;
-                    position += glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * .6f;
+                    const auto& actor = castActors_[slot];
+                    yaw = actor.yawRadians;
+                    const auto binding = actor.moveAnimations.find("bite");
+                    const float forward = binding == actor.moveAnimations.end() ? .6f
+                        : binding->second.attackVfxForward;
+                    position += glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * forward;
                     scale = .4f;
                 } else if (biteAction && phase == 1 && castEnabled_) {
                     const auto* active = moveCameraPhase(actionFrame, 1);
@@ -1818,6 +1862,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             frame.phloPath = actor.nativeObject.c_str();
             frame.animation = castMotions[index].animation->c_str();
             frame.animationTime = castMotions[index].time;
+            frame.looping = castMotions[index].animation == &actor.idleAnimation;
             const auto placedPosition = actorPosition(index);
             std::copy_n(glm::value_ptr(placedPosition), 3, frame.position);
             frame.yawRadians = actor.yawRadians;
@@ -1840,6 +1885,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                 frame.translucent = true;
                 frame.unlit = true;
                 frame.animation = actor.physicalAnimation.c_str();
+                frame.looping = false;
                 for (const auto& ghost : trail) {
                     ++frame.poseSlot;
                     if (ghost.alpha <= 0) continue;

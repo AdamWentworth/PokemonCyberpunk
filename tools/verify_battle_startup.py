@@ -1,0 +1,63 @@
+"""Qualify cold editor Play with the real clock, without replay fast-forward."""
+
+import argparse
+import json
+from itertools import product
+from pathlib import Path
+
+from verify_outskirt_encounter import (
+    APIS, ASPECTS, BATTLE_IMPORTS, DISPLAY, cast_pixels, pixels,
+)
+
+
+def verify(root: Path, aspects: list[str], apis: list[str]) -> None:
+    report = []
+    for aspect, api in product(aspects, apis):
+        ticks = []
+        for phase, frame, limit in (("startup-loaded", 2, 6), ("startup-running", 12, 90)):
+            label = f"{aspect}-{phase}-{api}-editor"
+            result = json.loads((root / f"{label}.json").read_text(encoding="utf-8"))
+            raw_log = (root / f"{label}.log").read_bytes()
+            log = raw_log.decode("utf-16" if raw_log.startswith(b"\xff\xfe") else "utf-8",
+                                 errors="replace")
+            assert f"[ParityContract][{DISPLAY[api]}] PASS" in log, label
+            assert result["schema"] == "phlosion-battle-preview-v1", label
+            assert result["api"] == api and result["host"] == "editor", label
+            assert result["render_frame"] == frame, label
+            assert tuple(item["identity"] for item in result["imports"]) == BATTLE_IMPORTS, label
+            state = result["state"]
+            # Cold upload must not consume the initial shot. These deliberately
+            # loose real-time limits distinguish startup debt from normal work
+            # on this machine; exact clock semantics are covered by CPU tests.
+            assert 0 <= state["tick"] <= limit, (label, "startup debt", state["tick"])
+            assert state["camera_mode"] == "floor" and state["camera_subject"] == -1, label
+            assert state["camera_floor_frames"] == state["tick"], label
+            assert state["rules"]["screen"] == "command" and state["rules"]["turn"] == 1, label
+            assert state["rules"]["history"] == [] and state["rules"]["current_action"] is None, label
+            assert state["actors"][0]["animation"] == "GC_Umbreon_Idle", label
+            assert not state["encounter"]["vfx_active"], label
+            assert 0 <= state["camera_presentation_remainder_seconds"] < 1 / 60, label
+            width, height = result["width"], result["height"]
+            assert abs(width / height - state["camera"]["aspect"]) < .001, label
+            # The first editor image precedes its saved viewport layout; the
+            # later image must have settled to the requested aspect and size.
+            visible = {}
+            if phase == "startup-running":
+                assert (width, height) == ASPECTS[aspect], label
+                data = pixels(root / f"{label}.png", state["viewport"])
+                visible = {actor["display_name"]: cast_pixels(
+                    data, width, height, state["camera"], actor) for actor in state["actors"]}
+            ticks.append(state["tick"])
+            report.append({"capture": label, "tick": state["tick"], "actor_pixels": visible})
+        assert ticks[1] > ticks[0], (aspect, api, "clock did not resume", ticks)
+    (root / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(f"PASS {len(report)} real-time startup captures: no loading debt, initial shot retained, clock advancing")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--aspects", nargs="+", choices=ASPECTS, default=list(ASPECTS))
+    parser.add_argument("--apis", nargs="+", choices=APIS, default=list(APIS))
+    args = parser.parse_args()
+    verify(args.root, args.aspects, args.apis)

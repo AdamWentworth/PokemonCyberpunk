@@ -7,6 +7,7 @@
 #include "BattleWazaCamera.h"
 #include "BattleVfxPlugin.h"
 #include "BattleRulesPlugin.h"
+#include "../battle/MovePresentation.h"
 #include "engine/render/ModelRenderPlugin.h"
 #include "engine/audio/AudioMixer.h"
 #include "engine/audio/SdlAudioOutput.h"
@@ -59,6 +60,14 @@ public:
     nlohmann::json state(int tick, std::array<int, 4> viewport) const;
 
 private:
+    struct MoveAnimation {
+        std::string animation;
+        int startTick = 0;
+        int endTick = 0;
+        int clip = -1;
+        float duration = 0.0f;
+        float attackVfxForward = .6f;
+    };
     struct CastActor {
         std::string slot;
         std::string model;
@@ -93,6 +102,7 @@ private:
         std::string specialAnimation;
         std::string damageAnimation;
         std::string faintAnimation;
+        std::unordered_map<std::string, MoveAnimation> moveAnimations;
         float physicalDuration = 0.0f;
         float specialDuration = 0.0f;
         float damageDuration = 0.0f;
@@ -108,6 +118,14 @@ private:
         float time = 0.0f;
         bool reacting = false;
     };
+    struct CastAttack {
+        const std::string* animation;
+        int clip;
+        float duration;
+        int startTick;
+        int endTick;
+    };
+    CastAttack castAttack(std::size_t index, const battle::MovePresentation& cue) const;
     CastMotion castMotion(std::size_t index, const nlohmann::json& rules,
                           int tick, double extraSeconds = 0.0) const;
     std::optional<glm::vec3> sampleAnimatedPart(int index,

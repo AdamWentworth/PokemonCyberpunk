@@ -17,7 +17,7 @@ HOSTS = ("runtime", "editor")
 OVERWORLD_IMPORTS = ("7b9777ac4dd0e70a", "2f6285bc5f71ef64", "6b7b126bb7dcb9cc")
 BATTLE_IMPORTS = (
     "c7f44d800edc4776",
-    "phlo:342f28f9a21870ff028794210704488b1efec321e3f962dca391358d696247fb",
+    "phlo:e2e306d37974b08b9144e16268d70c86b809fa461242845a2f9fea63923dce90",
     "phlo:51565f64acd6db41d0b848290449607686b4d4aeee0f2ef3d8dfcb609f03430c",
     "6d0b674800e10d02",
     "phlo:15ce6f25bda29dbaa13b5e15ebd3f7a8a1976771a4f1a5e372c01976da80fcd6",

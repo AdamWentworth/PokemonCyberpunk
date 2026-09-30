@@ -51,7 +51,7 @@ def verify(root: Path, aspects: list[str], apis: list[str], phases: list[str]) -
         if phase == "bite-pace-windup":
             assert not state["encounter"]["vfx_active"], label
             assert state["camera_mode"] == "attack" and state["camera_subject"] == 0, label
-            assert state["actors"][0]["animation"].endswith("battlewait01_loop"), label
+            assert state["actors"][0]["animation"] == "GC_Umbreon_Idle", label
             assert rules["party"][2]["hp"] == 52, label
             assert state["actors"][2]["animation"] == "ziguzaguma_0_Idle", label
         elif phase in ("bite-pace-overlap", "bite-pace-attack"):
@@ -59,7 +59,7 @@ def verify(root: Path, aspects: list[str], apis: list[str], phases: list[str]) -
             assert state["camera_mode"] == "effect" and state["camera_subject"] == 0, label
             assert rules["party"][2]["hp"] == 52, label
             assert state["actors"][2]["animation"] == "ziguzaguma_0_Idle", label
-            assert state["actors"][0]["animation"].endswith("_attack01"), label
+            assert state["actors"][0]["animation"] == "GC_Umbreon_Physical", label
         elif phase == "bite-pace-damage-start":
             assert state["encounter"]["vfx_active"], label
             assert state["camera_mode"] == "impact" and state["camera_subject"] == 2, label
@@ -114,8 +114,8 @@ def verify(root: Path, aspects: list[str], apis: list[str], phases: list[str]) -
             assert math.dist(camera["target"], target_from_follow) < .00002, label
         reviewed_interest = {
             "bite-pace-windup": (-3.24584746, .389165014, -2.625),
-            "bite-pace-overlap": (-3.44186759, .260715425, -2.62689376),
-            "bite-pace-attack": (-3.42569351, .247789621, -2.62602329),
+            "bite-pace-overlap": (-2.37290525, .378550082, -2.60803223),
+            "bite-pace-attack": (-2.02674723, .340461195, -2.60585022),
             "bite-pace-damage-start": (3.06155443, .459050089, 2.65125418),
             "bite-pace-damage-onset": (3.30158329, .621989727, 2.60280108),
             "bite-pace-impact": (5.15840006, .842535734, 2.60408092),
