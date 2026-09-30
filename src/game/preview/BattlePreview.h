@@ -89,16 +89,16 @@ private:
         glm::vec3 confusionDamageRootRest{0.0f};
         std::string idleAnimation;
         std::string gestureAnimation;
-        std::string biteAnimation;
-        std::string confusionAnimation;
+        std::string physicalAnimation;
+        std::string specialAnimation;
         std::string damageAnimation;
         std::string faintAnimation;
-        float biteDuration = 0.0f;
-        float confusionDuration = 0.0f;
+        float physicalDuration = 0.0f;
+        float specialDuration = 0.0f;
         float damageDuration = 0.0f;
         float faintDuration = 0.0f;
-        int biteClip = -1;
-        int confusionClip = -1;
+        int physicalClip = -1;
+        int specialClip = -1;
         int damageClip = -1;
         int faintClip = -1;
     };
@@ -136,8 +136,8 @@ private:
     camera::BattleCameraPose confusionCameraPose(double delay, float aspect,
                                                  bool targetFainted = false) const;
     void dispatch(BattleCue cue);
-    void loadMoveAudio(bool confusion, int phase);
-    void startMoveAudio(bool confusion, int phase, const glm::vec3& position);
+    void loadMoveAudio(const char* id, int phase);
+    void startMoveAudio(const char* id, int phase, const glm::vec3& position);
     void tickMoveAudio();
     nlohmann::json rulesState() const;
 
@@ -215,10 +215,8 @@ private:
         std::shared_ptr<const audio::AudioClip> clip;
         glm::vec3 position{0.0f};
     };
-    std::array<std::vector<vfx::portable::AudioCue>, 2> biteAudio_{};
-    std::array<bool, 2> biteAudioLoaded_{};
-    std::array<std::vector<vfx::portable::AudioCue>, 2> confusionAudio_{};
-    std::array<bool, 2> confusionAudioLoaded_{};
+    std::unordered_map<std::string, std::array<std::vector<vfx::portable::AudioCue>, 2>> moveAudio_;
+    std::unordered_map<std::string, std::array<bool, 2>> moveAudioLoaded_;
     std::vector<ScheduledMoveAudio> scheduledMoveAudio_;
     bool activeEffect_ = false;
     float lastAudioPeak_ = 0.0f;

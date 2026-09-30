@@ -1,4 +1,5 @@
 #include "BattlePreview.h"
+#include "../battle/MovePresentation.h"
 
 #include "engine/core/Environment.h"
 #include "engine/assets/phlosion/PhlosionCookedModelPackage.h"
@@ -369,12 +370,12 @@ BattlePreview::BattlePreview(bool audioOutput)
             }
             actor.idleAnimation = authored.at("idle_animation").get<std::string>();
             actor.gestureAnimation = authored.value("gesture_animation", std::string{});
-            actor.biteAnimation = authored.value("bite_animation", std::string{});
-            actor.confusionAnimation = authored.value("confusion_animation", std::string{});
+            actor.physicalAnimation = authored.value("physical_animation", std::string{});
+            actor.specialAnimation = authored.value("special_animation", std::string{});
             actor.damageAnimation = authored.value("damage_animation", std::string{});
             actor.faintAnimation = authored.value("faint_animation", std::string{});
-            require((index == 0u) == !actor.biteAnimation.empty() &&
-                    (index == 1u) == !actor.confusionAnimation.empty() &&
+            require((index < 4u) == !actor.physicalAnimation.empty() &&
+                    (index < 4u) == !actor.specialAnimation.empty() &&
                     (index < 4u) == !actor.damageAnimation.empty() &&
                     (index < 4u) == !actor.faintAnimation.empty(),
                     "Battle Pokemon animation bindings are incomplete");
@@ -408,20 +409,20 @@ BattlePreview::BattlePreview(bool audioOutput)
                     return static_cast<int>(found - animations.begin());
                 };
                 castIdleClips_[index] = findClip(actor.idleAnimation);
-                if (!actor.biteAnimation.empty()) {
-                    actor.biteClip = findClip(actor.biteAnimation);
-                    actor.biteDuration = castModels_[index]->animations[actor.biteClip].durationSec;
-                    require(actor.biteDuration > 0.0f, "Empty battle attack clip");
+                if (!actor.physicalAnimation.empty()) {
+                    actor.physicalClip = findClip(actor.physicalAnimation);
+                    actor.physicalDuration = castModels_[index]->animations[actor.physicalClip].durationSec;
+                    require(actor.physicalDuration > 0.0f, "Empty battle attack clip");
                 }
                 if (!actor.damageAnimation.empty()) {
                     actor.damageClip = findClip(actor.damageAnimation);
                     actor.damageDuration = castModels_[index]->animations[actor.damageClip].durationSec;
                     require(actor.damageDuration > 0.0f, "Empty battle damage clip");
                 }
-                if (!actor.confusionAnimation.empty()) {
-                    actor.confusionClip = findClip(actor.confusionAnimation);
-                    actor.confusionDuration = castModels_[index]->animations[actor.confusionClip].durationSec;
-                    require(actor.confusionDuration > 0.0f, "Empty Confusion attack clip");
+                if (!actor.specialAnimation.empty()) {
+                    actor.specialClip = findClip(actor.specialAnimation);
+                    actor.specialDuration = castModels_[index]->animations[actor.specialClip].durationSec;
+                    require(actor.specialDuration > 0.0f, "Empty battle special attack clip");
                 }
                 if (!actor.faintAnimation.empty()) {
                     actor.faintClip = findClip(actor.faintAnimation);
@@ -471,10 +472,10 @@ BattlePreview::BattlePreview(bool audioOutput)
                     return found->durationSeconds;
                 };
                 duration(actor.idleAnimation);
-                if (!actor.biteAnimation.empty())
-                    actor.biteDuration = duration(actor.biteAnimation);
-                if (!actor.confusionAnimation.empty())
-                    actor.confusionDuration = duration(actor.confusionAnimation);
+                if (!actor.physicalAnimation.empty())
+                    actor.physicalDuration = duration(actor.physicalAnimation);
+                if (!actor.specialAnimation.empty())
+                    actor.specialDuration = duration(actor.specialAnimation);
                 actor.damageDuration = duration(actor.damageAnimation);
                 actor.faintDuration = duration(actor.faintAnimation);
             }
@@ -618,12 +619,12 @@ BattlePreview::BattlePreview(bool audioOutput)
                 member.at("portrait").get<std::string>();
             require(fs::is_regular_file(path), "Missing Colosseum battle portrait: " + path.string());
         }
-        require(vfxPlugin_.prewarmBite(), "Could not prewarm Bite VFX");
-        require(vfxPlugin_.prewarmConfusion(), "Could not prewarm Confusion VFX");
-        for (int phase = 0; phase < 2; ++phase) {
-            loadMoveAudio(false, phase);
-            loadMoveAudio(true, phase);
-        }
+        for (const auto& move : battle::movePresentations)
+            require(vfxPlugin_.prewarmMove(move.id.data()),
+                    "Could not prewarm move VFX: " + std::string(move.id));
+        for (const auto& move : battle::movePresentations)
+            for (int phase = 0; phase < 2; ++phase)
+                if (move.packages[phase]) loadMoveAudio(move.id.data(), phase);
     }
     if (env::get("PHLOSION_EXPLORATION_AUTOMATION").value_or("0") == "1") {
         cameraProbe_ = env::get("PHLOSION_BATTLE_CAMERA_PROBE").value_or("0") == "1";
@@ -701,30 +702,30 @@ void BattlePreview::dispatch(BattleCue cue) {
     }
 }
 
-void BattlePreview::loadMoveAudio(bool confusion, int phase) {
+void BattlePreview::loadMoveAudio(const char* id, int phase) {
     require(phase == 0 || phase == 1, "Invalid move audio phase");
-    auto& loaded = confusion ? confusionAudioLoaded_ : biteAudioLoaded_;
-    auto& audio = confusion ? confusionAudio_ : biteAudio_;
+    const auto* move = battle::findMovePresentation(id);
+    require(move && move->packages[phase], "Missing move audio package");
+    auto& loaded = moveAudioLoaded_[id];
+    auto& audio = moveAudio_[id];
     if (!loaded[static_cast<std::size_t>(phase)]) {
         const auto root = env::get("PHLOSION_VFX_LIBRARY_ROOT");
         require(root && !root->empty(), "Move audio needs PHLOSION_VFX_LIBRARY_ROOT");
         audio[static_cast<std::size_t>(phase)] = vfx::portable::loadAudio(
             fs::path(*root) / "effects/colosseum" /
-            (confusion ? "confusion" : "bite") /
-            (confusion && phase == 0 ? "attack-3d.vfx.json" :
-                phase == 0 ? "attack.vfx.json" : "damage.vfx.json"));
+            id / move->packages[phase]);
         loaded[static_cast<std::size_t>(phase)] = true;
     }
 }
 
-void BattlePreview::startMoveAudio(bool confusion, int phase, const glm::vec3& position) {
+void BattlePreview::startMoveAudio(const char* id, int phase, const glm::vec3& position) {
     if (audioOutputRequested_ && !audioOutput_.deviceReady()) {
         std::string error;
         if (!audioOutput_.start(&error))
             std::cerr << "[BattlePreview] Move audio device unavailable: " << error << '\n';
     }
-    loadMoveAudio(confusion, phase);
-    const auto& audio = confusion ? confusionAudio_ : biteAudio_;
+    loadMoveAudio(id, phase);
+    const auto& audio = moveAudio_.at(id);
     for (const auto& cue : audio[static_cast<std::size_t>(phase)])
         scheduledMoveAudio_.push_back({(cue.startMs * 60 + 999) / 1000 + 1,
             cue.clip, position});
@@ -1139,11 +1140,12 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
                 const int target = std::clamp(action.at("target").get<int>(), 0, 3);
                 const int delay = rules.at("action_delay").get<int>();
                 const bool move = action.value("kind", "") == "move";
+                const auto* presentation = battle::findMovePresentation(action.value("vfx_cue", ""));
                 const bool bite = action.value("vfx_cue", "") == "bite";
                 const bool confusion = action.value("vfx_cue", "") == "confusion";
                 const auto foundCamera = moveCameraSequences_.find(
                     action.value("vfx_cue", std::string{}));
-                if (move && castEnabled_ && foundCamera != moveCameraSequences_.end()) {
+                if (move && presentation && castEnabled_ && foundCamera != moveCameraSequences_.end()) {
                     const auto& cues = foundCamera->second;
                     const bool impact = delay >= cues[1].startTick;
                     const auto& cue = cues[impact ? 1 : 0];
@@ -1158,8 +1160,7 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
                             cameraSubject_ = subject;
                             cameraMotion_ = active->shot.motion;
                             phase_ = impact ? "impact" :
-                                delay >= (bite ? battle::bite::attackVfxTick :
-                                         battle::confusion::attackVfxTick) ? "effect" : "attack";
+                                delay >= presentation->attackTick ? "effect" : "attack";
                             cameraRigActive_ = false;
                             cameraIdleTimer_.reset();
                             const double age =
@@ -1210,18 +1211,16 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
                     return;
                 }
                 const bool impact = move && delay >=
-                    (bite ? battle::bite::damageVfxTick :
-                     confusion ? battle::confusion::damageVfxTick : 24);
+                    (presentation ? presentation->damageTick : 24);
                 const bool targetEffect = move && delay >=
-                    (bite ? battle::bite::attackVfxTick :
-                     confusion ? battle::confusion::attackVfxTick : 12);
-                const int subject = (bite || confusion) ? (impact ? target : actor) :
+                    (presentation ? presentation->attackTick : 12);
+                const int subject = presentation ? (impact ? target : actor) :
                     (targetEffect ? target : actor);
                 const std::string phase = impact ? "impact" :
                                           targetEffect ? "effect" : "attack";
                 const auto activeTargets = subjectTargets(subject);
                 if (!cameraRigActive_ || cameraSubject_ != subject ||
-                    ((bite || confusion) && phase_ != phase) ||
+                    (presentation && phase_ != phase) ||
                     (phase_ != "attack" &&
                     phase_ != "effect" && phase_ != "impact")) {
                     cameraSubject_ = subject;
@@ -1229,7 +1228,7 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
                     cameraIdleTimer_.reset();
                     auto actionShot = actorShot(subject, 0);
                     if (bite && phase != "impact") {
-                        // Hold one Umbreon shot through attack01 and its effect.
+                        // Hold the caster shot through the physical attack and its effect.
                         actionShot = shot(0.0f, .10f, 48.0f);
                         actionShot.minDistance = 5.5f;
                         actionShot.maxDistance = 10.0f;
@@ -1402,24 +1401,17 @@ BattlePreview::CastMotion BattlePreview::castMotion(
     if (!usesRules() || index >= damageReactions_.size()) return motion;
 
     const auto& action = rules.at("current_action");
-    if (index == 0u && action.is_object() &&
-        action.value("actor", -1) == 0 && action.value("vfx_cue", "") == "bite") {
-        const int delay = rules.at("action_delay").get<int>();
-        // The attacker shot overlaps attack01 with the authored jaws.
-        const float age = static_cast<float>(
-            (delay - battle::bite::attackAnimationTick) * battleFixedDelta +
-            extraSeconds);
-        if (delay >= battle::bite::attackAnimationTick && age < actor.biteDuration)
-            return {&actor.biteAnimation, actor.biteClip, age};
-    }
-    if (index == 1u && action.is_object() &&
-        action.value("actor", -1) == 1 && action.value("vfx_cue", "") == "confusion") {
-        const int delay = rules.at("action_delay").get<int>();
-        const float age = static_cast<float>(
-            (delay - battle::confusion::attackAnimationTick) * battleFixedDelta +
-            extraSeconds);
-        if (delay >= battle::confusion::attackAnimationTick && age < actor.confusionDuration)
-            return {&actor.confusionAnimation, actor.confusionClip, age};
+    if (action.is_object() && action.value("actor", -1) == static_cast<int>(index)) {
+        if (const auto* cue = battle::findMovePresentation(action.value("vfx_cue", ""))) {
+            const int delay = rules.at("action_delay").get<int>();
+            const float age = static_cast<float>(
+                (delay - cue->animationTick) * battleFixedDelta + extraSeconds);
+            const bool physical = cue->motion == battle::AttackMotion::Physical;
+            const float duration = physical ? actor.physicalDuration : actor.specialDuration;
+            if (delay >= cue->animationTick && age < duration)
+                return {physical ? &actor.physicalAnimation : &actor.specialAnimation,
+                        physical ? actor.physicalClip : actor.specialClip, age};
+        }
     }
     const auto& reaction = damageReactions_[index];
     const int start = reaction.startTick;
@@ -1492,6 +1484,13 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         require(!issue || !*issue, std::string("Battle rules failed: ") + issue);
         const auto actionFrame = rulesState();
         const auto& action = actionFrame.at("current_action");
+        // A short move can execute and hand off in the same rules step.
+        // Attribute HP changes to the action that ran, not its successor.
+        const auto& executedAction = before.at("current_action");
+        const auto* reactionPresentation = executedAction.is_object() ?
+            battle::findMovePresentation(executedAction.value("vfx_cue", "")) : nullptr;
+        const auto* presentation = action.is_object() ?
+            battle::findMovePresentation(action.value("vfx_cue", "")) : nullptr;
         const bool biteAction = action.is_object() &&
             action.value("vfx_cue", "") == "bite";
         const bool confusionAction = action.is_object() &&
@@ -1499,18 +1498,18 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         for (std::size_t index = 0; index < damageReactions_.size(); ++index)
             if (actionFrame["party"][index]["hp"].get<int>() <
                 before["party"][index]["hp"].get<int>()) {
-                const bool biteTarget = biteAction && action.at("target").get<int>() == index;
-                const bool confusionTarget = confusionAction && action.at("target").get<int>() == index;
-                const int recoilDelay = biteTarget ?
-                        battle::bite::recoilTick - battle::bite::damageVfxTick :
-                    confusionTarget ?
-                        battle::confusion::recoilTick - battle::confusion::damageVfxTick : 0;
+                const bool moveTarget = reactionPresentation &&
+                    executedAction.at("target").get<int>() == index;
+                const int recoilDelay = moveTarget ?
+                    reactionPresentation->recoilTick - reactionPresentation->damageTick : 0;
                 const bool fainted = actionFrame["party"][index]["hp"].get<int>() == 0;
                 auto& reaction = damageReactions_[index];
                 reaction = {rulesTick_ + recoilDelay,
-                    confusionTarget && !fainted ? battle::confusion::recoilPlaybackRate : 1.0f,
-                    confusionTarget};
-                if (castEnabled_ && (biteTarget || confusionTarget)) {
+                    moveTarget && !fainted ? reactionPresentation->recoilRate : 1.0f,
+                    moveTarget && reactionPresentation->unscaledRecoilRoot};
+                if (castEnabled_ && moveTarget &&
+                    before.at("turn") == actionFrame.at("turn") &&
+                    before.at("action_index") == actionFrame.at("action_index")) {
                     const auto& actor = castActors_[index];
                     const double duration = fainted ? actor.faintDuration : actor.damageDuration;
                     const double endTick = actionFrame.at("action_delay").get<int>() + recoilDelay +
@@ -1525,12 +1524,10 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             }
         advanceMoveCamera(actionFrame, rulesTick_);
         frameCamera(rulesTick_, static_cast<float>(width) / height);
-        if (biteAction || confusionAction) {
+        if (presentation) {
             const int delay = actionFrame.at("action_delay").get<int>();
-            const int attackTick = biteAction ? battle::bite::attackVfxTick :
-                battle::confusion::attackVfxTick;
-            const int damageTick = biteAction ? battle::bite::damageVfxTick :
-                battle::confusion::damageVfxTick;
+            const int attackTick = presentation->attackTick;
+            const int damageTick = presentation->damageTick;
             if (delay == damageTick) {
                 if (confusionAction) {
                     // The attack package ends at this cut. Clear its queued
@@ -1538,7 +1535,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                     audioOutput_.stopAll();
                     scheduledMoveAudio_.clear();
                 }
-                require(biteAction ? vfxPlugin_.stopBite(0) : vfxPlugin_.stopConfusion(0),
+                require(vfxPlugin_.stopMove(presentation->id.data(), 0),
                         "Could not end move attack VFX");
             }
             if (delay == attackTick ||
@@ -1584,12 +1581,10 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                                      effectCamera.position.z - position.z);
                     scale = phase == 0 ? 1.05f : .8f;
                 }
-                require(biteAction ? vfxPlugin_.spawnBite(phase,
-                    position.x, position.y + .45f, position.z, yaw, scale) :
-                    vfxPlugin_.spawnConfusion(phase,
+                require(vfxPlugin_.spawnMove(presentation->id.data(), phase,
                     position.x, position.y + .45f, position.z, yaw, scale),
                     "Portable move VFX could not start");
-                startMoveAudio(confusionAction, phase, position);
+                startMoveAudio(presentation->id.data(), phase, position);
             }
         }
         tickMoveAudio();

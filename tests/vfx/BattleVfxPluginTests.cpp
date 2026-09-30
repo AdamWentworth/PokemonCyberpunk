@@ -45,6 +45,25 @@ int main() try {
     require(phlosionBattleVfxPluginCreate(battleVfxPluginAbi, &api));
     require(api.abi == battleVfxPluginAbi && api.size == sizeof(api));
     require(api.activeCount(api.context) == 0);
+    require(api.spawnMove && api.prewarmMove && api.stopMove && api.activeMoveCount);
+    require(!api.prewarmMove(api.context, nullptr));
+    require(!api.prewarmMove(api.context, "missing-move"));
+    require(!api.stopMove(api.context, "Bite", 0));
+    require(!api.stopMove(api.context, "missing-move", 0));
+    require(!api.spawnMove(api.context, "../bite", 0, 0, 0, 0, 0, 1));
+    require(!api.spawnMove(api.context, "bite", 2, 0, 0, 0, 0, 1));
+    require(api.prewarmMove(api.context, "bite"));
+    require(api.prewarmMove(api.context, "confusion"));
+    require(api.spawnMove(api.context, "bite", 0, -3.5f, .45f, -2.625f, 1.57f, .4f));
+    require(api.spawnMove(api.context, "bite", 0, 3.5f, .45f, -2.625f, -1.57f, .4f));
+    require(api.spawnMove(api.context, "confusion", 0, 3.5f, .45f, 2.625f, -1.57f, 1.05f));
+    require(api.activeMoveCount(api.context, "bite", 0) == 2);
+    require(api.stopMove(api.context, "bite", 0));
+    require(api.activeMoveCount(api.context, "bite", 0) == 0);
+    require(api.activeMoveCount(api.context, "confusion", 0) == 1);
+    api.stopAll(api.context);
+    require(api.activeCount(api.context) == 0);
+
     require(api.spawnBite != nullptr && api.prewarmBite != nullptr && api.stopBite != nullptr &&
             api.activeBiteCount != nullptr);
     require(api.spawnConfusion && api.prewarmConfusion && api.stopConfusion &&

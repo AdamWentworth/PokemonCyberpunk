@@ -29,7 +29,7 @@ def verify_second_turn(samples):
     for record, state in samples:
         groups[record["move"], record["hz"]].append((record, state))
     for key, records in groups.items():
-        anchor_tick = 640 if key[0] == "bite" else 1160
+        anchor_tick = 1164 if key[0] == "bite" else 1684
         anchors = [state for record, state in records if record["stage"] == "anchor"]
         assert len(anchors) == 1, (key, "missing command anchor")
         anchor = anchors[0]
@@ -94,7 +94,7 @@ def verify_subframes(samples):
 def verify(manifest):
     assert manifest["schema"] == "cyberpunk-camera-time-v1"
     case = manifest.get("case", "first-turn")
-    assert case in ("first-turn", "second-turn", "reset", "subframe"), case
+    assert case in ("first-turn", "second-turn", "opponent", "reset", "subframe"), case
     assert manifest["records"], "empty capture manifest"
     groups = defaultdict(list)
     samples = []
@@ -116,6 +116,15 @@ def verify(manifest):
             assert state["tick"] == 0 and state["rules"]["action_delay"] == 0, label
             assert state["rules"]["screen"] == "resolving", label
             assert state["move_camera_random"] == {"state": 64, "draw_count": 0, "previous_motion": -1}, label
+        if case == "opponent":
+            action = state["rules"]["current_action"]
+            assert action["actor"] == 3 and action["target"] == 1 and action["vfx_cue"] == record["move"], label
+            expected_subject = 1 if record["source_ticks"] >= (161 if record["move"] == "bite" else 198) else 3
+            if record["source_ticks"] >= (56 if record["move"] == "bite" else 54):
+                assert state["camera_subject"] == expected_subject, label
+                assert state["move_camera_phases"][-1]["subject"] == expected_subject, label
+            else:
+                assert not state["move_camera_phases"], label
         for field in ("position", "target", "fov"):
             values = [state["camera"][field]] if field == "fov" else state["camera"][field]
             assert len(values) == (1 if field == "fov" else 3) and all(math.isfinite(value) for value in values), label

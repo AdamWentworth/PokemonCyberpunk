@@ -8,7 +8,7 @@ import sys
 from verify_outskirt_encounter import APIS, ASPECTS, HOSTS, compare, content, pixels
 from verify_outskirt_battle_rules import content as battle_content, load_face_references, load_status_font
 
-PHASES = {"result": 1222, "battle-returned": 1229}
+PHASES = {"result": 1850, "battle-returned": 1857}
 
 
 def main(root: Path) -> None:

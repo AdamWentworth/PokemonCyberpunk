@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug', 'RelWithDebInfo', 'Release')][string]$Configuration = 'Debug',
     [ValidateSet('opengl','vulkan','d3d12')][string]$Renderer = 'opengl',
-    [ValidateSet('first-turn','second-turn','reset','subframe')][string]$Case = 'first-turn',
+    [ValidateSet('first-turn','second-turn','opponent','reset','subframe')][string]$Case = 'first-turn',
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string]$OutputSubdir,
     [ValidateSet('bite','confusion')][string[]]$Moves = @('bite','confusion'),
     [int[]]$Rates = @(15,30,60,120,144,240),
@@ -84,13 +84,23 @@ function New-KeyBurst([string[]]$Keys, [int]$Frame) {
 }
 $records = @()
 foreach ($move in $Moves) {
+    $rulesPath = $inputs.PHLOSION_BATTLE_RULES_JSON
+    if ($Case -eq 'opponent') {
+        $rules = Get-Content -LiteralPath $rulesPath -Raw | ConvertFrom-Json
+        foreach ($pokemon in $rules.pokemon) { $pokemon.max_hp = 999 }
+        $sourceActor = if ($move -eq 'bite') { 0 } else { 1 }
+        $rules.pokemon[3].moves[0] = $rules.pokemon[$sourceActor].moves[0]
+        $rules.pokemon[3].speed = 999
+        $rulesPath = Join-Path $output "$move-opponent-rules.json"
+        $rules | ConvertTo-Json -Depth 20 | Set-Content -Encoding UTF8 -LiteralPath $rulesPath
+    }
     $keys = if ($move -eq 'bite') {
         @('Return','Return','Return','Return','Down','Return','Down','Return')
     } else { @('Return','Return','Return','Return','Return','Return') }
-    $anchor = if ($move -eq 'bite') { 640 } else { 1160 }
+    $anchor = if ($move -eq 'bite') { 1164 } else { 1684 }
     $ticks = $SourceTicks
     if ($Case -eq 'second-turn' -and -not $PSBoundParameters.ContainsKey('SourceTicks')) {
-        $ticks = if ($move -eq 'bite') { @(800,880) } else { @(1300,1440) }
+        $ticks = if ($move -eq 'bite') { @(1324,1404) } else { @(1824,1964) }
     }
     if ($Case -eq 'reset') {
         if ($ResetAtSourceTick -lt 280) { throw 'Reset after tick 280 or later to exercise an existing move-camera stream' }
@@ -122,7 +132,7 @@ foreach ($move in $Moves) {
                 $frame = 6 + $frameOffset + (Get-PresentationSteps $tick $rate)
                 $label = "$move-$rate-$trial-$($tick.ToString('0.##',[Globalization.CultureInfo]::InvariantCulture))"
                 $records += @{move=$move;hz=$rate;source_ticks=$tick;trial=$trial;stage=$point.stage;
-                    render_frame=$frame;path=(Join-Path $output "$label.json");replay=$replay;label=$label}
+                    rules_path=$rulesPath;render_frame=$frame;path=(Join-Path $output "$label.json");replay=$replay;label=$label}
                 if ($DrawCapture) { $records[-1].screenshot = Join-Path $output "$label.png" }
             }
         }
@@ -155,6 +165,7 @@ try {
         foreach ($record in $records) {
             $label = $record.label
             $handshake = $record.path
+            [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_RULES_JSON',$record.rules_path,'Process')
             [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_HANDSHAKE',$handshake,'Process')
             [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_FRAME',"$($record.render_frame)",'Process')
             if ($DrawCapture) {

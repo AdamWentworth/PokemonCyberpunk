@@ -33,7 +33,8 @@
       "camera_target_node_name": "spine_02",
       "camera_target_offset": [0.249, 0.386, 0.0],
       "idle_animation": "pm0197_00_00_00001_battlewait01_loop",
-      "bite_animation": "pm0197_00_00_00400_attack01",
+      "physical_animation": "pm0197_00_00_00400_attack01",
+      "special_animation": "pm0197_00_00_00450_rangeattack01",
       "damage_animation": "pm0197_00_00_00500_damage01",
       "faint_animation": "pm0197_00_00_00520_down01_start"
     },
@@ -58,7 +59,8 @@
       "camera_target_node_name": "spine_03",
       "camera_target_offset": [0.130, 0.354, -0.083],
       "idle_animation": "pm0196_00_00_00001_battlewait01_loop",
-      "confusion_animation": "pm0196_00_00_00450_rangeattack01",
+      "physical_animation": "pm0196_00_00_00400_attack01",
+      "special_animation": "pm0196_00_00_00450_rangeattack01",
       "damage_animation": "pm0196_00_00_00500_damage01",
       "faint_animation": "pm0196_00_00_00520_down01_start"
     },
@@ -80,6 +82,8 @@
                                "extent": [4.799437999725342, 5.581114768981934, 9.638012886047363]},
       "camera_move_template": {"index": 8, "count": 3, "markers": [0, 190, 358], "movement_frames": 190},
       "idle_animation": "ziguzaguma_0_Idle",
+      "physical_animation": "ziguzaguma_4_Physical",
+      "special_animation": "ziguzaguma_1_Special",
       "damage_animation": "ziguzaguma_2_Damage",
       "confusion_damage_camera_root": "Bone_01",
       "faint_animation": "ziguzaguma_3_Faint"
@@ -104,6 +108,8 @@
       "camera_move_template": {"index": 8, "count": 3, "markers": [0, 130, 166], "movement_frames": 130},
       "camera_target_node_name": "spine_02",
       "idle_animation": "pm0261_00_00_00001_battlewait01_loop",
+      "physical_animation": "pm0261_00_00_00400_attack01",
+      "special_animation": "pm0261_00_00_00450_rangeattack01",
       "damage_animation": "pm0261_00_00_00500_damage01",
       "faint_animation": "pm0261_00_00_00520_down01_start"
     },

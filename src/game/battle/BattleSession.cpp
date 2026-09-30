@@ -1,6 +1,4 @@
 #include "BattleSession.h"
-#include "BiteTimeline.h"
-#include "ConfusionTimeline.h"
 
 #include <algorithm>
 #include <cmath>
@@ -86,6 +84,7 @@ void BattleSession::reset() {
     actionDelay_ = 0;
     minimumActionCompletionTick_ = 0;
     lastMoveHit_ = false;
+    lastMoveEffectiveness_ = 1.0f;
     complete_ = false;
     randomState_ = 0x4d595df4u;
 }
@@ -223,6 +222,7 @@ void BattleSession::startResolution() {
 }
 
 void BattleSession::announce(const Action& action) {
+    lastMoveEffectiveness_ = 1.0f;
     if (action.kind == ActionKind::Move) {
         const auto& moveName = action.move == -2 ? "Struggle" :
                                party_[action.actor].moves[action.move].name;
@@ -256,6 +256,7 @@ int BattleSession::damage(const Pokemon& attacker, const Pokemon& target, const 
 
 void BattleSession::execute(const Action& action) {
     lastMoveHit_ = false;
+    lastMoveEffectiveness_ = 1.0f;
     auto& user = party_[action.actor];
     if (user.hp <= 0) { log(user.name + " COULD NOT ACT"); return; }
     const int targetIndex = action.target;
@@ -287,6 +288,7 @@ void BattleSession::execute(const Action& action) {
         log(user.name + " USED " + move.name + " - MISSED");
         return;
     }
+    lastMoveEffectiveness_ = effectiveness(move, target);
     const int dealt = std::min(target.hp, damage(user, target, move));
     lastMoveHit_ = dealt > 0;
     target.hp -= dealt;
@@ -298,18 +300,10 @@ void BattleSession::execute(const Action& action) {
     if (action.move == -2) user.hp = std::max(0, user.hp - std::max(1, dealt / 4));
 }
 
-bool BattleSession::usesBiteCue(const Action& action) const {
-    return action.kind == ActionKind::Move && action.actor == 0 && action.move >= 0 &&
-        party_[action.actor].hp > 0 && action.target >= 0 &&
-        party_[action.actor].name == "Umbreon" &&
-        party_[action.actor].moves[action.move].name == "Bite";
-}
-
-bool BattleSession::usesConfusionCue(const Action& action) const {
-    return action.kind == ActionKind::Move && action.actor == 1 && action.move >= 0 &&
-        party_[action.actor].hp > 0 && action.target >= 0 &&
-        party_[action.actor].name == "Espeon" &&
-        party_[action.actor].moves[action.move].name == "Confusion";
+const MovePresentation* BattleSession::presentation(const Action& action) const {
+    if (action.kind != ActionKind::Move || action.move < 0 ||
+        party_[action.actor].hp <= 0 || action.target < 0) return nullptr;
+    return findMovePresentation(party_[action.actor].moves[action.move].name);
 }
 
 int BattleSession::effectiveTarget(const Action& action) const {
@@ -328,22 +322,23 @@ void BattleSession::deferActionCompletion(int minimumActionTick) {
 void BattleSession::step() {
     if (screen_ != "resolving") return;
     const auto& action = order_[actionIndex_];
-    const bool bite = usesBiteCue(action);
-    const bool confusion = usesConfusionCue(action);
-    const int executionTick = bite ? bite::damageVfxTick :
-                              confusion ? confusion::damageVfxTick : 24;
-    const int completionTick = bite ? bite::completionTick :
-                               confusion ? confusion::completionTick : 24;
+    const auto* cue = presentation(action);
+    const int executionTick = cue ? cue->damageTick : 24;
+    int completionTick = cue ? cue->completionTick : 24;
     ++actionDelay_;
     if (actionDelay_ == 1) {
         lastMoveHit_ = false;
         announce(action);
     }
-    if ((bite || confusion) && actionDelay_ == executionTick) execute(action);
+    if (actionDelay_ == executionTick) execute(action);
+    if (lastMoveHit_ && lastMoveEffectiveness_ != 1.0f) {
+        const int messages = party_[action.target].hp == 0 ? 2 : 1;
+        completionTick = std::max(completionTick,
+            executionTick + messages * effectivenessMessageTicks);
+    }
     if (actionDelay_ < std::max(completionTick, minimumActionCompletionTick_)) return;
     actionDelay_ = 0;
     minimumActionCompletionTick_ = 0;
-    if (!bite && !confusion) execute(action);
     ++actionIndex_;
     if (sideDefeated(1) || sideDefeated(0)) {
         outcome_ = sideDefeated(1) ? "victory" : "defeat";
@@ -462,15 +457,26 @@ nlohmann::json BattleSession::state() const {
         screen_ == "result" ? (outcome_ == "victory" ? "VICTORY" : "BATTLE OVER") :
         "TURN RESOLVING";
     nlohmann::json currentAction;
+    std::string effectivenessMessage;
     if (screen_ == "resolving" && actionIndex_ < static_cast<int>(order_.size())) {
         const auto& action = order_[actionIndex_];
+        const auto* cue = presentation(action);
+        const int executionTick = cue ? cue->damageTick : 24;
+        if (lastMoveHit_ && actionDelay_ >= executionTick &&
+            (party_[action.target].hp > 0 ||
+             actionDelay_ < executionTick + effectivenessMessageTicks)) {
+            // Retail fight bank 0x7637 / 0x7636. A knockout follows this result.
+            if (lastMoveEffectiveness_ > 1.0f)
+                effectivenessMessage = "It's super effective!";
+            else if (lastMoveEffectiveness_ > 0.0f && lastMoveEffectiveness_ < 1.0f)
+                effectivenessMessage = "It's not very effective...";
+        }
         currentAction = {{"actor", action.actor}, {"target", action.target},
             {"kind", action.kind == ActionKind::Move ? "move" :
                 action.kind == ActionKind::Potion ? "potion" : "call"},
             {"move", action.kind == ActionKind::Move
                 ? (action.move == -2 ? "Struggle" : party_[action.actor].moves[action.move].name)
-                : ""}, {"vfx_cue", usesBiteCue(action) ? "bite" :
-                                     usesConfusionCue(action) ? "confusion" : ""}};
+                : ""}, {"vfx_cue", cue ? std::string(cue->id) : ""}};
     }
     return {{"schema", "pokemon-cyberpunk-battle-state-v1"}, {"screen", screen_},
         {"outcome", outcome_}, {"complete", complete_}, {"turn", turn_},
@@ -479,7 +485,9 @@ nlohmann::json BattleSession::state() const {
         {"history", history_}, {"potion_count", potionCount_},
         {"action_index", actionIndex_}, {"action_delay", actionDelay_},
         {"minimum_action_completion_tick", minimumActionCompletionTick_},
-        {"current_action", std::move(currentAction)}, {"last_move_hit", lastMoveHit_}};
+        {"current_action", std::move(currentAction)}, {"last_move_hit", lastMoveHit_},
+        {"last_move_effectiveness", lastMoveEffectiveness_},
+        {"effectiveness_message", effectivenessMessage}};
 }
 
 } // namespace cyberpunk::battle

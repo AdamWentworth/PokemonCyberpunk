@@ -3,7 +3,7 @@ param(
     [ValidateSet('Debug', 'RelWithDebInfo', 'Release')][string]$Configuration = 'Debug',
     [ValidateSet('opengl', 'vulkan', 'd3d12')][string]$OnlyRenderer = '',
     [ValidateSet('16x9', '21x9')][string]$OnlyAspect = '',
-    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-hold', 'move-idle-hold-zoom', 'move-idle-orbit', 'move-idle-willie', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'next-turn', 'result', 'battle-returned', 'bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery', 'confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery', 'confusion-return', 'confusion-reaction-last', 'confusion-reaction-end', 'confusion-handoff', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
+    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-hold', 'move-idle-hold-zoom', 'move-idle-orbit', 'move-idle-willie', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage', 'next-turn', 'result', 'battle-returned', 'bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery', 'confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery', 'confusion-return', 'confusion-reaction-last', 'confusion-reaction-end', 'confusion-handoff', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
     [switch]$Controls,
     [switch]$BattleRules,
     [switch]$Confusion,
@@ -172,7 +172,7 @@ try {
         'move-idle-willie' = 1860;
         target = 72; 'target-second' = 75; resolving = 185;
         'bite-attack' = 249; 'bite-damage-start' = 263; 'bite-damage' = 291; 'bite-lethal' = 291; 'bite-faint' = 550;
-        'opponent-bite' = 679; 'next-turn' = 717;
+        'opponent-bite' = 679; 'opponent-bite-attack' = 820; 'opponent-bite-damage' = 862; 'next-turn' = 1240;
         'bite-pace-windup' = 50; 'bite-pace-overlap' = 84; 'bite-pace-attack' = 86;
         'bite-pace-damage-start' = 88; 'bite-pace-damage-onset' = 96;
         'bite-pace-impact' = 102; 'bite-pace-damage-tail' = 114; 'bite-pace-recovery' = 140;
@@ -181,7 +181,7 @@ try {
         'confusion-recoil' = 350; 'confusion-recovery' = 380;
         'confusion-return' = 575; 'confusion-reaction-last' = 613;
         'confusion-reaction-end' = 614; 'confusion-handoff' = 616;
-        result = 1222; 'battle-returned' = 1229;
+        result = 1850; 'battle-returned' = 1857;
         'm2-idle' = 5; 'm2-walk' = 45; 'm2-run' = 25;
         'm2-walk-step-before' = 70; 'm2-walk-step-up' = 75;
         'm2-step-before' = 36; 'm2-step-up' = 38;
@@ -224,7 +224,7 @@ try {
                         [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_HANDSHAKE', $handshake.Replace('\', '/'), 'Process')
                         [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_PATH', $png.Replace('\', '/'), 'Process')
                         [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_FRAME', "$frame", 'Process')
-                        $fastForward = if (-not $NoFastForward -and $BattleRules -and ($Confusion -or $PacedBattle -or $phase -in @('resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'next-turn', 'result', 'battle-returned') -or $phase -eq 'command-idle' -or
+                        $fastForward = if (-not $NoFastForward -and $BattleRules -and ($Confusion -or $PacedBattle -or $phase -in @('resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage', 'next-turn', 'result', 'battle-returned') -or $phase -eq 'command-idle' -or
                             $phase -like 'move-orbit-*' -or $phase -like 'move-idle-*')) {
                             # Encounter replays enter battle at runtime frame 45;
                             # the editor has one startup render before replay.

@@ -1,4 +1,6 @@
 #include "BattleVfxPlugin.h"
+#include "../battle/MovePresentation.h"
+
 
 #include "engine/core/Environment.h"
 #include "vfx/runtime/EffectHost.h"
@@ -17,6 +19,7 @@
 #include <new>
 #include <iostream>
 #include <vector>
+#include <unordered_map>
 
 namespace {
 
@@ -70,7 +73,7 @@ struct PortableState {
     std::shared_ptr<const vfx::portable::PortableEffect> effect;
     vfx::runtime::EffectId id = 0;
     int phase = -1;
-    bool confusion = false;
+    std::string moveId;
     glm::mat4 world{1.0f};
     float age = 0.0f;
     bool active = true;
@@ -123,67 +126,70 @@ void appendQuad(WorldIndexedBatch& batch, const glm::vec3& center,
 class BattleVfxAdapter {
 public:
     bool prewarmBite() {
-        return loadBiteEffect(0) && loadBiteEffect(1);
+        return prewarmMove("bite");
     }
 
     bool prewarmConfusion() {
-        return loadConfusionEffect(0) && loadConfusionEffect(1);
+        return prewarmMove("confusion");
     }
 
     bool spawnBite(int phase, float x, float y, float z,
                    float yawRadians, float scale) {
-        return spawnPortable(false, phase, x, y, z, yawRadians, scale);
+        return spawnPortable("bite", phase, x, y, z, yawRadians, scale);
     }
 
     bool spawnConfusion(int phase, float x, float y, float z,
                         float yawRadians, float scale) {
-        return spawnPortable(true, phase, x, y, z, yawRadians, scale);
+        return spawnPortable("confusion", phase, x, y, z, yawRadians, scale);
     }
 
-    bool spawnPortable(bool confusion, int phase, float x, float y, float z,
+    bool spawnPortable(const char* id, int phase, float x, float y, float z,
                        float yawRadians, float scale) {
-        if (phase < 0 || phase >= 2) return false;
+        if (!id || phase < 0 || phase >= 2) return false;
+        const auto* move = cyberpunk::battle::findMovePresentation(id);
+        if (!move || move->id != id) return false;
         if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
             !std::isfinite(yawRadians) || !std::isfinite(scale) || scale <= 0.0f)
             return false;
-        if (!(confusion ? loadConfusionEffect(phase) : loadBiteEffect(phase))) return false;
-        const auto& effect = confusion ? confusionEffects_[static_cast<std::size_t>(phase)]
-                                       : biteEffects_[static_cast<std::size_t>(phase)];
+        if (!loadMoveEffect(id, phase)) return false;
+        const auto& effect = effects_.at(id)[static_cast<std::size_t>(phase)];
         auto state = std::make_shared<PortableState>();
         state->effect = effect;
         state->phase = phase;
-        state->confusion = confusion;
+        state->moveId = id;
         const glm::mat4 world =
             glm::translate(glm::mat4(1.0f), glm::vec3(x, y, z)) *
             glm::rotate(glm::mat4(1.0f), yawRadians, glm::vec3(0.0f, 1.0f, 0.0f)) *
             glm::scale(glm::mat4(1.0f), glm::vec3(scale));
         state->world = world;
         portableStates_.push_back(state);
-        vfx::runtime::EffectId id = 0;
+        vfx::runtime::EffectId instance = 0;
         if (!host_.spawn(std::make_unique<HostedPortable>(state), world,
-                effect->effect().durationMs / 1000.0f, id)) {
+                effect->effect().durationMs / 1000.0f, instance)) {
             portableStates_.pop_back();
             return false;
         }
-        state->id = id;
+        state->id = instance;
         return true;
     }
 
     bool stopBite(int phase) {
-        return stopPortable(false, phase);
+        return stopPortable("bite", phase);
     }
 
     bool stopConfusion(int phase) {
-        return stopPortable(true, phase);
+        return stopPortable("confusion", phase);
     }
 
-    bool stopPortable(bool confusion, int phase) {
-        if (phase < 0 || phase >= 2) return false;
+    bool stopPortable(const char* id, int phase) {
+        if (!id || phase < 0 || phase >= 2) return false;
+        const auto* move = cyberpunk::battle::findMovePresentation(id);
+        if (!move || move->id != id) return false;
         for (const auto& state : portableStates_)
-            if (state->confusion == confusion && state->phase == phase && state->active && !host_.stop(state->id))
+            if (state->moveId == id && state->phase == phase && state->active && !host_.stop(state->id))
                 return false;
         std::erase_if(portableStates_,
-            [confusion, phase](const auto& state) { return state->confusion == confusion && state->phase == phase; });
+            [id, phase](const auto& state) { return state->moveId == id && state->phase == phase; });
         return true;
     }
 
@@ -256,45 +262,45 @@ public:
     std::size_t activeCount() const { return host_.activeCount(); }
 
     std::size_t activeBiteCount(int phase) const {
-        return activePortableCount(false, phase);
+        return activePortableCount("bite", phase);
     }
 
     std::size_t activeConfusionCount(int phase) const {
-        return activePortableCount(true, phase);
+        return activePortableCount("confusion", phase);
     }
 
-    std::size_t activePortableCount(bool confusion, int phase) const {
+    std::size_t activePortableCount(const char* id, int phase) const {
+        if (!id) return 0;
         return std::count_if(portableStates_.begin(), portableStates_.end(),
-            [confusion, phase](const auto& state) { return state->confusion == confusion && state->phase == phase && state->active; });
+            [id, phase](const auto& state) { return state->moveId == id && state->phase == phase && state->active; });
     }
 
-private:
-    bool loadBiteEffect(int phase) {
-        auto& effect = biteEffects_[static_cast<std::size_t>(phase)];
-        if (effect) return true;
-        const auto root = engine::env::get("PHLOSION_VFX_LIBRARY_ROOT");
-        if (!root || root->empty()) return false;
-        const char* name = phase == 0 ? "attack.vfx.json" : "damage.vfx.json";
-        effect = std::make_shared<vfx::portable::PortableEffect>(
-            std::filesystem::path(*root) / "effects/colosseum/bite" / name);
+    bool prewarmMove(const char* id) {
+        if (!id) return false;
+        const auto* move = cyberpunk::battle::findMovePresentation(id);
+        if (!move || move->id != id) return false;
+        for (int phase = 0; phase < 2; ++phase)
+            if (move->packages[phase] && !loadMoveEffect(id, phase)) return false;
         return true;
     }
 
-    bool loadConfusionEffect(int phase) {
-        auto& effect = confusionEffects_[static_cast<std::size_t>(phase)];
+private:
+    bool loadMoveEffect(const char* id, int phase) {
+        const auto* move = cyberpunk::battle::findMovePresentation(id);
+        if (!move || move->id != id || !move->packages[phase]) return false;
+        auto& effect = effects_[id][static_cast<std::size_t>(phase)];
         if (effect) return true;
         const auto root = engine::env::get("PHLOSION_VFX_LIBRARY_ROOT");
         if (!root || root->empty()) return false;
-        const char* name = phase == 0 ? "attack-3d.vfx.json" : "damage.vfx.json";
         effect = std::make_shared<vfx::portable::PortableEffect>(
-            std::filesystem::path(*root) / "effects/colosseum/confusion" / name);
+            std::filesystem::path(*root) / "effects/colosseum" / id / move->packages[phase]);
         return true;
     }
 
     EffectHost host_;
     std::vector<std::shared_ptr<PulseState>> states_;
-    std::array<std::shared_ptr<vfx::portable::PortableEffect>, 2> biteEffects_{};
-    std::array<std::shared_ptr<vfx::portable::PortableEffect>, 2> confusionEffects_{};
+    std::unordered_map<std::string,
+        std::array<std::shared_ptr<vfx::portable::PortableEffect>, 2>> effects_;
     std::vector<std::shared_ptr<PortableState>> portableStates_;
 };
 
@@ -366,6 +372,26 @@ std::size_t activeConfusionCount(void* context, int phase) noexcept {
     return static_cast<BattleVfxAdapter*>(context)->activeConfusionCount(phase);
 }
 
+bool spawnMove(void* context, const char* id, int phase, float x, float y, float z,
+               float yaw, float scale) noexcept {
+    if (!context) return false;
+    try { return static_cast<BattleVfxAdapter*>(context)->spawnPortable(id, phase, x, y, z, yaw, scale); }
+    catch (...) { return false; }
+}
+bool prewarmMove(void* context, const char* id) noexcept {
+    if (!context) return false;
+    try { return static_cast<BattleVfxAdapter*>(context)->prewarmMove(id); }
+    catch (...) { return false; }
+}
+bool stopMove(void* context, const char* id, int phase) noexcept {
+    if (!context) return false;
+    try { return static_cast<BattleVfxAdapter*>(context)->stopPortable(id, phase); }
+    catch (...) { return false; }
+}
+std::size_t activeMoveCount(void* context, const char* id, int phase) noexcept {
+    return context ? static_cast<BattleVfxAdapter*>(context)->activePortableCount(id, phase) : 0u;
+}
+
 void destroy(void* context) noexcept { delete static_cast<BattleVfxAdapter*>(context); }
 
 } // namespace
@@ -400,6 +426,10 @@ BATTLE_VFX_EXPORT bool phlosionBattleVfxPluginCreate(
         &prewarmConfusion,
         &stopConfusion,
         &activeConfusionCount,
+        &spawnMove,
+        &prewarmMove,
+        &stopMove,
+        &activeMoveCount,
     };
     return true;
 }

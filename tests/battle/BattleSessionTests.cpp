@@ -29,7 +29,7 @@ void chooseMove(BattleSession& battle, int move, int target) {
     battle.select(target);
 }
 void resolve(BattleSession& battle) {
-    for (int tick = 0; tick < 1200 && state(battle)["screen"] == "resolving"; ++tick)
+    for (int tick = 0; tick < 10000 && state(battle)["screen"] == "resolving"; ++tick)
         battle.step();
     check(state(battle)["screen"] != "resolving", "Turn did not resolve");
 }
@@ -276,28 +276,159 @@ void biteNarrationTransition() {
     }
     check(false, "Umbreon Bite did not follow Espeon's action");
 }
-void opponentBiteHasNoUmbreonCue() {
-    BattleSession battle(config());
-    chooseMove(battle, 0, 0); // Umbreon Bite.
-    chooseMove(battle, 1, 1); // Espeon Swift.
-    for (int tick = 0; tick < 700; ++tick) {
-        battle.step();
-        const auto current = state(battle);
-        if (current["current_action"].is_object() &&
-            current["current_action"]["actor"] == 3 &&
-            current["action_delay"] == 1) {
-            check(current["current_action"]["move"] == "Bite" &&
-                  current["current_action"]["vfx_cue"] == "" &&
-                  current["message"] == "Poochyena USED Bite ON Espeon",
-                  "Opponent Bite must not trigger Umbreon's effect");
-            for (int remaining = 1; remaining < 24; ++remaining) battle.step();
-            check(state(battle)["screen"] == "command" &&
-                  state(battle)["turn"] == 2,
-                  "Opponent Bite must use the regular move timeline");
-            return;
+void sharedMoveCues() {
+    // The same move owns timing and PP consumption on every slot and name.
+    for (const auto& cue : cyberpunk::battle::movePresentations) {
+        for (int actor = 0; actor < 4; ++actor) {
+            auto rules = config();
+            const auto move = rules["pokemon"][cue.id == "bite" ? 0 : 1]["moves"][0];
+            rules["pokemon"][actor]["moves"][0] = move;
+            rules["pokemon"][actor]["name"] = "Shared move user";
+            rules["pokemon"][actor]["speed"] = 999;
+            // Confusion needs a non-Dark target to exercise successful damage.
+            for (auto& pokemon : rules["pokemon"]) pokemon["type"] = "normal";
+            BattleSession battle(rules);
+            chooseMove(battle, 0, 0);
+            chooseMove(battle, 0, 0);
+            const auto opening = state(battle);
+            const int target = actor < 2 ? 2 : 1;
+            const int hp = opening["party"][target]["hp"];
+            const int pp = opening["party"][actor]["moves"][0]["pp"];
+            for (int tick = 0; tick < cue.damageTick - 1; ++tick) battle.step();
+            auto current = state(battle);
+            check(current["current_action"]["actor"] == actor &&
+                  current["current_action"]["target"] == target &&
+                  current["current_action"]["vfx_cue"] == std::string(cue.id) &&
+                  current["party"][target]["hp"] == hp,
+                  "A move must select the same cue for every caster and side");
+            battle.step();
+            current = state(battle);
+            check(current["last_move_hit"] && current["party"][target]["hp"] < hp &&
+                  current["party"][actor]["moves"][0]["pp"] == pp - 1,
+                  "Shared move damage and PP must execute once at the impact cue");
+            const auto hit = current;
+            for (int tick = cue.damageTick; tick < cue.completionTick - 1; ++tick)
+                battle.step();
+            current = state(battle);
+            check(current["action_index"] == 0 && current["party"] == hit["party"] &&
+                  current["history"] == hit["history"],
+                  "Every caster must finish the shared effect without repeating damage");
+            battle.step();
+            check(state(battle)["action_index"] == 1,
+                  "Every caster must hand off after the shared completion time");
         }
     }
-    check(false, "Poochyena Bite did not follow the player moves");
+}
+void sharedMoveMissAndImmunity() {
+    for (bool immune : {false, true}) {
+        auto rules = config();
+        rules["pokemon"][3]["speed"] = 999;
+        rules["pokemon"][3]["moves"][0] = rules["pokemon"][immune ? 1 : 0]["moves"][0];
+        if (immune) rules["pokemon"][1]["type"] = "dark";
+        else rules["pokemon"][3]["moves"][0]["accuracy"] = 1;
+        BattleSession battle(rules);
+        chooseMove(battle, 0, 0);
+        chooseMove(battle, 1, 0);
+        const auto* cue = cyberpunk::battle::findMovePresentation(immune ? "confusion" : "bite");
+        for (int tick = 0; tick < cue->damageTick; ++tick) battle.step();
+        const auto current = state(battle);
+        check(!current["last_move_hit"].get<bool>() && current["party"][1]["hp"] == 78 &&
+              current["current_action"]["vfx_cue"] == std::string(cue->id) &&
+              current["party"][3]["moves"][0]["pp"] == 24,
+              "A shared move miss/immunity must consume PP without a damage effect");
+        check(current["message"].get<std::string>().find(immune ? "NO EFFECT" : "MISSED") != std::string::npos,
+              "Shared move failure must preserve its outcome narration");
+        check(current["effectiveness_message"] == "",
+              "Misses and immunities must not announce a damaging type matchup");
+        battle.reset();
+        check(state(battle)["turn"] == 1 && state(battle)["party"][3]["moves"][0]["pp"] == 25 &&
+              !state(battle)["last_move_hit"].get<bool>(),
+              "Reset must clear shared move state and restore PP");
+    }
+}
+void opponentBiteUsesSharedCue() {
+    auto rules = config();
+    rules["pokemon"][3]["speed"] = 999;
+    BattleSession battle(rules);
+    chooseMove(battle, 0, 0);
+    chooseMove(battle, 1, 1);
+    battle.step();
+    const auto current = state(battle);
+    check(current["current_action"]["actor"] == 3 &&
+          current["current_action"]["vfx_cue"] == "bite" &&
+          current["message"] == "Poochyena USED Bite ON Espeon",
+          "Poochyena must use the global Bite sequence against the actual target");
+}
+void effectivenessNarration() {
+    for (bool sharedCue : {true, false}) {
+        for (int actor : {0, 3}) {
+            for (const std::string targetType : {"psychic", "dark", "normal"}) {
+                auto rules = config();
+                const int target = actor == 0 ? 2 : 1;
+                rules["pokemon"][actor]["speed"] = 999;
+                rules["pokemon"][target]["type"] = targetType;
+                if (!sharedCue) rules["pokemon"][actor]["moves"][0]["name"] = "Other Dark move";
+                BattleSession battle(rules);
+                chooseMove(battle, 0, 0);
+                chooseMove(battle, 1, 1);
+                const int impact = sharedCue ? bite::damageVfxTick : 24;
+                for (int tick = 0; tick < impact - 1; ++tick) battle.step();
+                check(state(battle)["effectiveness_message"] == "",
+                      "Effectiveness must not appear before the move hits");
+                battle.step();
+                const auto hit = state(battle);
+                const float multiplier = targetType == "psychic" ? 2.0f :
+                                         targetType == "dark" ? .5f : 1.0f;
+                const std::string expected = multiplier > 1 ? "It's super effective!" :
+                    multiplier < 1 ? "It's not very effective..." : "";
+                check(hit["last_move_effectiveness"] == multiplier &&
+                      hit["effectiveness_message"] == expected,
+                      "Either side's move must announce its resolved type matchup");
+                if (multiplier != 1) {
+                    for (int tick = 0; tick < 89; ++tick) battle.step();
+                    const auto held = state(battle);
+                    check(held["action_index"] == 0 && held["effectiveness_message"] == expected &&
+                          held["party"] == hit["party"] && held["history"] == hit["history"],
+                          "Result text must remain readable without repeating damage or PP use");
+                    for (int tick = 0; tick < 1000 && state(battle)["action_index"] == 0; ++tick)
+                        battle.step();
+                    check(state(battle)["action_index"] == 1 &&
+                          state(battle)["effectiveness_message"] == "",
+                          "Effectiveness must not leak into the next action");
+                    battle.step();
+                    check(state(battle)["effectiveness_message"] == "" &&
+                          state(battle)["last_move_effectiveness"] == 1.0f,
+                          "A new announcement must clear the previous matchup");
+                }
+                battle.reset();
+                check(state(battle)["effectiveness_message"] == "" &&
+                      state(battle)["last_move_effectiveness"] == 1.0f,
+                      "Reset must clear effectiveness narration");
+            }
+        }
+    }
+    for (bool sharedCue : {true, false}) {
+        auto rules = config();
+        rules["pokemon"][3]["speed"] = 999;
+        rules["pokemon"][1]["max_hp"] = 1;
+        if (!sharedCue) rules["pokemon"][3]["moves"][0]["name"] = "Other Dark move";
+        BattleSession battle(rules);
+        chooseMove(battle, 0, 0);
+        chooseMove(battle, 1, 1);
+        const int impact = sharedCue ? bite::damageVfxTick : 24;
+        for (int tick = 0; tick < impact + 89; ++tick) battle.step();
+        check(state(battle)["party"][1]["hp"] == 0 &&
+              state(battle)["effectiveness_message"] == "It's super effective!",
+              "A knockout must announce effectiveness before fainting");
+        battle.step();
+        check(state(battle)["action_index"] == 0 &&
+              state(battle)["effectiveness_message"] == "" &&
+              state(battle)["message"].get<std::string>().find("Espeon FAINTED") != std::string::npos,
+              "Faint narration must follow the effectiveness hold");
+        for (int tick = 0; tick < 89; ++tick) battle.step();
+        check(state(battle)["action_index"] == 0,
+              "A short move must also leave time to read the faint announcement");
+    }
 }
 void biteRetargetsLivingOpponent() {
     auto rules = config();
@@ -378,7 +509,8 @@ void defeat() {
 int main() {
     try { commandLayout(); firstTurn(); utilityCommands(); biteCue(); confusionCue();
           lethalConfusionKeepsItsTarget(); reactionCompletionHold();
-          biteNarrationTransition(); opponentBiteHasNoUmbreonCue();
+          biteNarrationTransition(); opponentBiteUsesSharedCue(); sharedMoveCues(); sharedMoveMissAndImmunity();
+          effectivenessNarration();
           biteRetargetsLivingOpponent(); lethalBiteKeepsItsTargetAndCue();
           lethalBiteFinishesBeforeVictory();
           immunityAndOutcome(); defeat();

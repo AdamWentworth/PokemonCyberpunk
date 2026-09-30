@@ -15,8 +15,9 @@ from verify_outskirt_encounter import APIS, ASPECTS, BATTLE_IMPORTS, DISPLAY, HO
 PHASES = {"command": 52, "move": 57, "move-second": 60, "target": 72,
           "target-second": 75,
           "resolving": 185, "bite-attack": 249, "bite-damage": 291,
-          "next-turn": 717}
+          "next-turn": 1240}
 EXTRA_PHASES = {"command-idle": 280, "second-command": 63, "opponent-bite": 679,
+                "opponent-bite-attack": 820, "opponent-bite-damage": 862,
                 "bite-damage-start": 263,
                 "move-orbit-start": 58, "move-orbit-middle": 150,
                 "move-orbit-far": 300, "move-orbit-return": 440,
@@ -34,6 +35,7 @@ SCREENS = {"command": "command", "command-idle": "command", "second-command": "c
            "resolving": "resolving", "bite-attack": "resolving",
            "bite-damage": "resolving", "bite-damage-start": "resolving",
            "opponent-bite": "resolving",
+           "opponent-bite-attack": "resolving", "opponent-bite-damage": "resolving",
            "next-turn": "command"}
 FACE_ROOT = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/colosseum_faces")
 FACES = ("umbreon", "espeon", "zigzagoon", "poochyena")
@@ -297,7 +299,7 @@ def check_move_font_sources() -> set[str]:
 def check_message_font_sources() -> None:
     glyphs = check_retail_font(MESSAGE_FONT_ROOT, 0,
                                "6a6a9003060d4023fc0b550087a6b5d5eb5b1594acf61326d41bbfbada008a8d")
-    assert set("ESPEON used SWIFT!" ) - {" "} <= glyphs
+    assert set("ESPEON used SWIFT! It's super effective! It's not very effective...") - {" "} <= glyphs
 
 
 @lru_cache(maxsize=2)
@@ -370,7 +372,7 @@ def content(data: bytes, width: int, height: int,
             selected_move_type: str = "",
             selected_move_pp: tuple[int, int] | None = None,
             cursor_index: int = 0,
-            message_words: tuple[str, str] = ("ESPEON used", "SWIFT!")) -> dict:
+            message_words: tuple[str, ...] = ("ESPEON used", "SWIFT!")) -> dict:
     scale = min(1, height / 400, width / 640)
     status_scale = min(1, height / 480, width / 640)
 
@@ -615,9 +617,14 @@ def content(data: bytes, width: int, height: int,
                                         sum(text_y) / len(text_y)) <= 2.5, (
             width, height, "menu pointer vertically misaligned", cursor_index)
     if screen == "resolving":
-        check_retail_text(data, width, height, message_words[0], 0, 53, 378)
-        check_retail_text(data, width, height, message_words[1], 0, 53, 411)
-        panel_mid = height - (42 + (24 + 33) / 2) * status_scale
+        for index, line in enumerate(message_words):
+            # This lowercase result's retail ink spans rows [7,25), including
+            # the descender in "super"; center it on the one-line panel at 426.
+            origin_y = 410 if len(message_words) == 1 else \
+                411 - 33 * (len(message_words) - 1 - index)
+            check_retail_text(data, width, height, line, 0, 53,
+                              origin_y)
+        panel_mid = height - (42 + (24 + 33 * (len(message_words) - 1)) / 2) * status_scale
         glyph_rows = []
         for y in range(round(panel_mid - 27 * status_scale),
                        round(panel_mid + 27 * status_scale)):
@@ -754,17 +761,17 @@ def main(root: Path, phases: dict[str, int] = PHASES,
         rules = battle["rules"]
         assert battle["interactive"] and battle["phase"] == "interactive", label
         assert battle["encounter"]["hud_visible"], label
-        if phase.startswith("bite-"):
+        if phase.startswith("bite-") or phase in ("opponent-bite-attack", "opponent-bite-damage"):
             assert battle["encounter"]["effect_visible"] and \
                 battle["encounter"]["vfx_active"], label
             assert (battle["encounter"]["bite_attack_vfx_active"],
                     battle["encounter"]["bite_damage_vfx_active"]) == \
-                (phase == "bite-attack",
-                 phase in ("bite-damage-start", "bite-damage")), label
+                (phase.endswith("bite-attack"),
+                 phase in ("bite-damage-start", "bite-damage", "opponent-bite-damage")), label
             assert battle["encounter"]["audio_voices"] > 0 and \
                 battle["encounter"]["audio_peak"] > .01, label
             assert rules["current_action"]["move"] == "Bite" and \
-                rules["current_action"]["target"] == 2 and \
+                rules["current_action"]["target"] == (1 if phase.startswith("opponent-") else 2) and \
                 rules["current_action"]["vfx_cue"] == "bite", label
         else:
             assert not battle["encounter"]["effect_visible"], label
@@ -775,6 +782,8 @@ def main(root: Path, phases: dict[str, int] = PHASES,
             "bite-damage-start": ("impact", 2),
             "bite-damage": ("impact", 2),
             "opponent-bite": ("attack", 3),
+            "opponent-bite-attack": ("effect", 3),
+            "opponent-bite-damage": ("impact", 1),
         }.get(phase)
         if expected_camera:
             assert (battle["camera_mode"], battle["camera_subject"]) == expected_camera, label
@@ -870,6 +879,7 @@ def main(root: Path, phases: dict[str, int] = PHASES,
                 30: (-1.07177, 6.99858, 15.64092),
                 # Polar interpolation between native Willie frames 30/105.
                 53: (-2.01961, 6.99861, 15.53793),
+                54: (-2.06065, 6.99862, 15.53214),
                 105: (-4.12566, 6.99869, 15.09470),
                 150: (-5.87091, 6.99857, 14.49732),
                 395: (-13.39278, 6.99875, 8.11270),
@@ -882,7 +892,7 @@ def main(root: Path, phases: dict[str, int] = PHASES,
             # replay phases (the clip advances one frame per two battle ticks).
             native_fov = {7: 39.0902, 12: 39.0900, 13: 39.0899,
                           15: 39.0898, 27: 39.0889, 30: 39.0885,
-                          53: 39.08482,
+                          53: 39.08482, 54: 39.08466,
                           105: 39.0765, 150: 36.7385, 395: 30.3044}
             expected_fov = native_fov.get(battle["camera_floor_frames"])
             assert expected_fov is not None, (label, "unqualified floor lens phase")
@@ -939,14 +949,29 @@ def main(root: Path, phases: dict[str, int] = PHASES,
                 battle["actors"][2]["animation"] == "ziguzaguma_0_Idle" and \
                 not battle["actors"][2]["damage_reaction"], label
         if phase == "opponent-bite":
+            assert rules["minimum_action_completion_tick"] == 0, (label, "Previous hit attributed to new Bite")
             assert rules["current_action"]["actor"] == 3 and \
                 rules["current_action"]["move"] == "Bite" and \
-                rules["current_action"]["vfx_cue"] == "" and \
+                rules["current_action"]["vfx_cue"] == "bite" and \
                 rules["message"].startswith("Poochyena USED Bite"), label
             assert battle["encounter"]["audio_voices"] == 0, label
             assert battle["actors"][0]["animation"].endswith("battlewait01_loop") and \
                 battle["actors"][1]["animation"].endswith("_damage01") and \
                 battle["actors"][1]["damage_reaction"], label
+        if phase in ("opponent-bite-attack", "opponent-bite-damage"):
+            assert rules["effectiveness_message"] == (
+                "It's super effective!" if phase.endswith("damage") else ""), label
+            assert rules["last_move_effectiveness"] == (2 if phase.endswith("damage") else 1), label
+            assert rules["current_action"]["actor"] == 3, label
+            attacker, target = battle["actors"][3], battle["actors"][1]
+            assert battle["actors"][0]["animation"].endswith("battlewait01_loop"), label
+            if phase == "opponent-bite-attack":
+                assert attacker["animation"] == "pm0261_00_00_00400_attack01", label
+                assert 0.5 < attacker["animation_time"] < 0.8, label
+            else:
+                assert target["animation"].endswith("_damage01") and target["damage_reaction"], label
+                assert rules["party"][3]["moves"][0]["pp"] == 24, label
+            assert battle["move_camera_phases"][-1]["subject"] == (3 if phase.endswith("attack") else 1), label
         if phase == "next-turn":
             assert rules["turn"] == 2 and len(rules["history"]) == 4, label
             assert rules["party"][2]["hp"] < 52 and rules["party"][3]["hp"] < 55, label
@@ -955,13 +980,13 @@ def main(root: Path, phases: dict[str, int] = PHASES,
         assert viewport[2:] == list(ASPECTS[aspect]), label
         data = pixels(root / f"{label}.png", viewport)
         check_visual_baseline(data, *ASPECTS[aspect], aspect, phase, label, baseline)
-        if phase in ("bite-attack", "bite-damage"):
+        if phase in ("bite-attack", "bite-damage", "opponent-bite-attack", "opponent-bite-damage"):
             width, height = ASPECTS[aspect]
             purple = (bite_attack_visible_pixels(data, width, height)
-                      if phase == "bite-attack" else
+                      if phase.endswith("bite-attack") else
                       bite_visible_pixels(data, width, height))
             assert purple > 250, (label, "Bite jaws or impact missing", purple)
-            if phase == "bite-attack":
+            if phase.endswith("bite-attack"):
                 lower = bite_attack_visible_pixels(data, width, height, lower=True)
                 assert lower > 250, (label, "Bite lower jaw missing", lower)
         target_index = -1
@@ -980,7 +1005,8 @@ def main(root: Path, phases: dict[str, int] = PHASES,
                           rules["cursor"],
                           ("UMBREON used", "BITE!") if phase in
                           ("resolving", "bite-attack", "bite-damage-start", "bite-damage")
-                          else ("POOCHYENA used", "BITE!") if phase == "opponent-bite"
+                          else ("It's super effective!",) if phase == "opponent-bite-damage"
+                          else ("POOCHYENA used", "BITE!") if phase.startswith("opponent-bite")
                           else ("ESPEON used", "SWIFT!"))
         captured[(aspect, phase, api, host)] = data
         states[(aspect, phase, api, host)] = state

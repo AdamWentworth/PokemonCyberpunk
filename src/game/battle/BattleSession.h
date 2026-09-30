@@ -1,5 +1,7 @@
 #pragma once
 
+#include "MovePresentation.h"
+
 #include <nlohmann/json.hpp>
 
 #include <array>
@@ -48,8 +50,7 @@ private:
     void execute(const Action& action);
     void finishResolution();
     void log(std::string message);
-    bool usesBiteCue(const Action& action) const;
-    bool usesConfusionCue(const Action& action) const;
+    const MovePresentation* presentation(const Action& action) const;
     int effectiveTarget(const Action& action) const;
     int firstLiving(int side) const;
     int nextPlayer(int after) const;
@@ -69,6 +70,9 @@ private:
     int potionCount_ = 0, actionIndex_ = 0, actionDelay_ = 0;
     int minimumActionCompletionTick_ = 0;
     bool lastMoveHit_ = false;
+    float lastMoveEffectiveness_ = 1.0f;
+    // Readable result hold on the 60 Hz battle clock, independent of rendering.
+    static constexpr int effectivenessMessageTicks = 90;
     bool complete_ = false;
     std::uint32_t randomState_ = 0x4d595df4u;
 };

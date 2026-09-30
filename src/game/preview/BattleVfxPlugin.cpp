@@ -22,7 +22,8 @@ BattleVfxPlugin::BattleVfxPlugin(const std::string& path) {
         !api_.spawnImpact || !api_.spawnBite || !api_.prewarmBite || !api_.stopBite || !api_.step || !api_.render || !api_.stopAll ||
         !api_.activeCount || !api_.activeBiteCount || !api_.destroy ||
         !api_.spawnConfusion || !api_.prewarmConfusion || !api_.stopConfusion ||
-        !api_.activeConfusionCount) {
+        !api_.activeConfusionCount || !api_.spawnMove || !api_.prewarmMove ||
+        !api_.stopMove || !api_.activeMoveCount) {
         if (api_.context && api_.destroy) api_.destroy(api_.context);
         SDL_UnloadObject(library_);
         library_ = nullptr;
@@ -94,6 +95,20 @@ bool BattleVfxPlugin::stopConfusion(int phase) {
 
 std::size_t BattleVfxPlugin::activeConfusionCount(int phase) const noexcept {
     return library_ ? api_.activeConfusionCount(api_.context, phase) : 0u;
+}
+
+bool BattleVfxPlugin::spawnMove(const char* id, int phase, float x, float y, float z,
+                                float yaw, float scale) {
+    return library_ && api_.spawnMove(api_.context, id, phase, x, y, z, yaw, scale);
+}
+bool BattleVfxPlugin::prewarmMove(const char* id) {
+    return library_ && api_.prewarmMove(api_.context, id);
+}
+bool BattleVfxPlugin::stopMove(const char* id, int phase) {
+    return library_ && api_.stopMove(api_.context, id, phase);
+}
+std::size_t BattleVfxPlugin::activeMoveCount(const char* id, int phase) const noexcept {
+    return library_ ? api_.activeMoveCount(api_.context, id, phase) : 0u;
 }
 
 } // namespace cyberpunk::preview
