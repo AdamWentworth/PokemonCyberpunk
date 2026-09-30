@@ -16,9 +16,18 @@ param(
     [switch]$SkipReport,
     [ValidateRange(2,65)][int]$CaptureWarmupTicks = 8,
     [switch]$NoFastForward,
-    [switch]$AudioOutput
+    [switch]$AudioOutput,
+    [string]$RulesOverride = '',
+    [string]$ReplayOverride = '',
+    [int]$FrameOverride = 0,
+    [string]$OutputOverride = ''
 )
 $ErrorActionPreference = 'Stop'
+if (($RulesOverride -or $ReplayOverride -or $FrameOverride -or $OutputOverride) -and
+    (-not $BattleRules -or -not $SkipReport -or $OnlyPhase -ne 'resolving' -or
+     -not $RulesOverride -or -not $ReplayOverride -or $FrameOverride -lt 80 -or -not $OutputOverride)) {
+    throw 'Custom captures require BattleRules, SkipReport, phase resolving and all four overrides; the caller owns their content oracle.'
+}
 if ($Gamepad -and -not $BattleRules) { throw '-Gamepad requires -BattleRules' }
 if ($Confusion -and (-not $BattleRules -or $PacedBattle -or $M2Scene -or $Gamepad -or
     ($OnlyPhase -and $OnlyPhase -notlike 'confusion-*'))) {
@@ -78,9 +87,11 @@ $inputs = @{
     SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = '1'
 }
 if ($AudioOutput) { $inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '1' }
+if ($OutputOverride) { $output = [IO.Path]::GetFullPath($OutputOverride) }
 if ($BattleRules) {
     $inputs.PHLOSION_BATTLE_RULES_PLUGIN = "$projectRoot/build/$Configuration/CyberpunkBattleRules.dll"
-    $inputs.PHLOSION_BATTLE_RULES_JSON = "$projectRoot/config/scenes/outskirt_willie_battle_rules.json"
+    $inputs.PHLOSION_BATTLE_RULES_JSON = "$projectRoot/tests/fixtures/legacy_battle_rules.json"
+    if ($RulesOverride) { $inputs.PHLOSION_BATTLE_RULES_JSON = [IO.Path]::GetFullPath($RulesOverride).Replace('\','/') }
 }
 if ($OnlyPhase -in @('bite-lethal', 'bite-faint')) {
     New-Item -ItemType Directory -Path $output -Force | Out-Null
@@ -213,9 +224,11 @@ try {
                     elseif ($phase -like 'm2-analog-*') { "outskirt_$($phase.Replace('-', '_'))_replay.json" }
                     else { 'outskirt_m2_wall_replay.json' }
                 } else { $replay }
+                $replayPath = if ($ReplayOverride) { [IO.Path]::GetFullPath($ReplayOverride) } else { "$projectRoot/tests/$phaseReplay" }
                 foreach ($api in $apis) {
                     foreach ($hostName in $hosts) {
                         $frame = $frameByPhase[$phase] + [int]($hostName -eq 'editor' -and -not $PacedBattle)
+                        if ($FrameOverride) { $frame = $FrameOverride + [int]($hostName -eq 'editor') }
                         $label = "$aspect-$phase-$api-$hostName"
                         $png = Join-Path $output "$label.png"
                         $handshake = Join-Path $output "$label.json"
@@ -240,13 +253,13 @@ try {
                             if ($hostName -eq 'runtime') {
                                 & "$gameBin/CyberpunkPreviewRuntime.exe" "--api=$api" '--case=outskirt-encounter' '--hidden' `
                                     "--frames=$($frame+1)" "--width=$width" "--height=$height" `
-                                    "--input-replay=$projectRoot/tests/$phaseReplay" "--handshake=$handshake" *> $log
+                                    "--input-replay=$replayPath" "--handshake=$handshake" *> $log
                             } else {
                                 & "$engineBin/PhlosionEditor.exe" "--project=$projectRoot/phlosion.project.json" "--renderer=$api" '--hidden' `
                                     "--state-directory=$output/editor-state-$api-$aspect" $(if ($PacedBattle) { '--fixed-delta=0.05' } else { '--fixed-delta=0.016666667' }) `
                                     "--frames=$($frame+1)" $(if ($PacedBattle) { '--game-preview=battle' } else { '--game-preview=exploration' }) '--play-game-preview' `
                                     "--game-aspect=$($aspect.Replace('x', ':'))" `
-                                    "--input-replay=$projectRoot/tests/$phaseReplay" *> $log
+                                    "--input-replay=$replayPath" *> $log
                             }
                             $nativeExitCode = $LASTEXITCODE
                         } finally { $ErrorActionPreference = 'Stop' }

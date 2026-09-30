@@ -45,7 +45,8 @@ def verify(root: Path, aspects: list[str], apis: list[str], phases: list[str]) -
         assert state["tick"] == 3 * frame and rules["action_delay"] == delay, label
         assert abs(state["camera_presentation_remainder_seconds"]) < 1e-6, label
         assert rules["screen"] == "resolving" and rules["current_action"] == {
-            "actor": 0, "kind": "move", "move": "Bite", "target": 2, "vfx_cue": "bite"
+            "actor": 0, "kind": "move", "move": "Bite", "target": 2,
+            "targets": [2], "vfx_cue": "bite"
         }, label
         if phase == "bite-pace-windup":
             assert not state["encounter"]["vfx_active"], label

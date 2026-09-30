@@ -88,8 +88,15 @@ if(BUILD_TESTING)
     target_link_libraries(CyberpunkBattleRulesTests PRIVATE nlohmann_json::nlohmann_json)
     target_include_directories(CyberpunkBattleRulesTests PRIVATE src/game/battle)
     target_compile_definitions(CyberpunkBattleRulesTests PRIVATE
-        CYBERPUNK_RULES_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_willie_battle_rules.json")
+        CYBERPUNK_RULES_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/legacy_battle_rules.json")
     add_test(NAME CyberpunkBattleRules COMMAND CyberpunkBattleRulesTests)
+    add_executable(CyberpunkStarterMoveTests
+        src/game/battle/BattleSession.cpp tests/battle/StarterMoveTests.cpp)
+    target_link_libraries(CyberpunkStarterMoveTests PRIVATE nlohmann_json::nlohmann_json)
+    target_include_directories(CyberpunkStarterMoveTests PRIVATE src/game/battle)
+    target_compile_definitions(CyberpunkStarterMoveTests PRIVATE
+        CYBERPUNK_STARTER_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_willie_battle_rules.json")
+    add_test(NAME CyberpunkStarterMoves COMMAND CyberpunkStarterMoveTests)
     add_executable(CyberpunkBattleVfxTests
         src/game/vfx/BattleVfxPlugin.cpp tests/vfx/BattleVfxPluginTests.cpp)
     target_include_directories(CyberpunkBattleVfxTests PRIVATE

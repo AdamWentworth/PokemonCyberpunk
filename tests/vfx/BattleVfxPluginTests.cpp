@@ -1,4 +1,5 @@
 #include "BattleVfxPlugin.h"
+#include "../../src/game/battle/MovePresentation.h"
 
 #include <cstdint>
 #include <chrono>
@@ -149,6 +150,24 @@ int main() try {
     for (int i = 0; i < 21; ++i)
         require(api.step(api.context, 1.0f / 60.0f));
     require(api.activeCount(api.context) == 0);
+    for (const auto& move : cyberpunk::battle::movePresentations) {
+        require(api.prewarmMove(api.context, move.id.data()));
+        for (int phase = 0; phase < 2; ++phase) {
+            const bool spawned = api.spawnMove(api.context, move.id.data(), phase, 1,0,2,0,1);
+            require(spawned == (move.packages[phase] != nullptr));
+            if (!spawned) continue;
+            require(api.activeMoveCount(api.context, move.id.data(), phase) == 1);
+            const int steps = move.id == "quick-attack" ? 18 : 60;
+            for (int i = 0; i < steps; ++i) require(api.step(api.context, 1.0f/60));
+            renderer.vertices.clear();
+            frame.presentationRemainderSeconds = 0;
+            require(api.render(api.context, &frame));
+            require(!renderer.vertices.empty());
+            for (int i = steps; i < 600; ++i) require(api.step(api.context, 1.0f/60));
+            require(api.activeMoveCount(api.context, move.id.data(), phase) == 0);
+            api.stopAll(api.context);
+        }
+    }
     api.destroy(api.context);
     return 0;
 } catch (const std::exception& error) {

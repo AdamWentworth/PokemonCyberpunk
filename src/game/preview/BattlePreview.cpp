@@ -1,3 +1,4 @@
+#include "../battle/QuickAttackTrail.h"
 #include "BattlePreview.h"
 #include "../battle/MovePresentation.h"
 
@@ -619,12 +620,16 @@ BattlePreview::BattlePreview(bool audioOutput)
                 member.at("portrait").get<std::string>();
             require(fs::is_regular_file(path), "Missing Colosseum battle portrait: " + path.string());
         }
-        for (const auto& move : battle::movePresentations)
-            require(vfxPlugin_.prewarmMove(move.id.data()),
-                    "Could not prewarm move VFX: " + std::string(move.id));
-        for (const auto& move : battle::movePresentations)
-            for (int phase = 0; phase < 2; ++phase)
-                if (move.packages[phase]) loadMoveAudio(move.id.data(), phase);
+        // Prewarm only moves participating in this encounter. Shared IDs cache
+        // repeated users, including the opponent, without render-time loading.
+        for (const auto& member : initialRules.at("party"))
+            for (const auto& entry : member.at("moves"))
+                if (const auto* move = battle::findMovePresentation(entry.at("id").get<std::string>())) {
+                    require(vfxPlugin_.prewarmMove(move->id.data()),
+                            "Could not prewarm move VFX: " + std::string(move->id));
+                    for (int phase = 0; phase < 2; ++phase)
+                        if (move->packages[phase]) loadMoveAudio(move->id.data(), phase);
+                }
     }
     if (env::get("PHLOSION_EXPLORATION_AUTOMATION").value_or("0") == "1") {
         cameraProbe_ = env::get("PHLOSION_BATTLE_CAMERA_PROBE").value_or("0") == "1";
@@ -1137,7 +1142,8 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
             if (screen == "resolving" && rules["current_action"].is_object()) {
                 const auto& action = rules["current_action"];
                 const int actor = std::clamp(action.at("actor").get<int>(), 0, 3);
-                const int target = std::clamp(action.at("target").get<int>(), 0, 3);
+                const int requestedTarget = action.at("target").get<int>();
+                const int target = requestedTarget >= 0 && requestedTarget < 4 ? requestedTarget : actor;
                 const int delay = rules.at("action_delay").get<int>();
                 const bool move = action.value("kind", "") == "move";
                 const auto* presentation = battle::findMovePresentation(action.value("vfx_cue", ""));
@@ -1218,7 +1224,12 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
                     (targetEffect ? target : actor);
                 const std::string phase = impact ? "impact" :
                                           targetEffect ? "effect" : "attack";
-                const auto activeTargets = subjectTargets(subject);
+                auto activeTargets = subjectTargets(subject);
+                if (presentation && presentation->behavior == battle::MoveBehavior::Spread && impact &&
+                    action.at("targets").size() > 1) {
+                    const int opposingSide = actor < 2 ? 2 : 0;
+                    activeTargets = std::span<const camera::BattleCameraTarget>(&commandTargets[opposingSide], 2);
+                }
                 if (!cameraRigActive_ || cameraSubject_ != subject ||
                     (presentation && phase_ != phase) ||
                     (phase_ != "attack" &&
@@ -1249,6 +1260,12 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
                         actionShot.maxDistance = 12.0f;
                         actionShot.marginFraction = .08f;
                         actionShot.focusOffset = {0.0f, 0.0f, 0.0f};
+                    }
+                    if (presentation && !bite && !confusion) {
+                        actionShot.minDistance = 5.0f;
+                        actionShot.maxDistance = 16.0f;
+                        actionShot.focusOffset = {0.0f, .4f, 0.0f};
+                        actionShot.marginFraction = .15f;
                     }
                     require(camera_.cut(actionShot, activeTargets,
                                         aspect, cameraPose_, &error), error);
@@ -1499,7 +1516,9 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             if (actionFrame["party"][index]["hp"].get<int>() <
                 before["party"][index]["hp"].get<int>()) {
                 const bool moveTarget = reactionPresentation &&
-                    executedAction.at("target").get<int>() == index;
+                    std::find(executedAction.at("targets").begin(),
+                              executedAction.at("targets").end(), index) !=
+                              executedAction.at("targets").end();
                 const int recoilDelay = moveTarget ?
                     reactionPresentation->recoilTick - reactionPresentation->damageTick : 0;
                 const bool fainted = actionFrame["party"][index]["hp"].get<int>() == 0;
@@ -1538,16 +1557,46 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                 require(vfxPlugin_.stopMove(presentation->id.data(), 0),
                         "Could not end move attack VFX");
             }
-            if (delay == attackTick ||
-                (delay == damageTick &&
-                actionFrame.at("last_move_hit").get<bool>())) {
-                const int phase = delay == attackTick ? 0 : 1;
-                const int slot = action.at(phase == 0 ? "actor" : "target").get<int>();
+            if (delay == presentation->animationTick && castEnabled_) {
+                const auto& actor = castActors_[action.at("actor").get<int>()];
+                const float duration = presentation->motion == battle::AttackMotion::Physical
+                    ? actor.physicalDuration : actor.specialDuration;
+                rulesApi_.deferActionCompletion(rulesApi_.context,
+                    delay + static_cast<int>(std::ceil(duration / battleFixedDelta)) + 1);
+            }
+            for (int phase = 0; phase < 2; ++phase) {
+                if (!presentation->packages[phase] ||
+                    delay != (phase == 0 ? attackTick : damageTick) ||
+                    (phase == 1 && !actionFrame.value("last_move_succeeded", false))) continue;
+                const auto recipients = phase == 0 ?
+                    nlohmann::json::array({action.at("actor")}) : action.at("targets");
+                for (const auto& recipient : recipients) {
+                const int slot = recipient.get<int>();
                 require(slot >= 0 && slot < 4, "Invalid move effect slot");
                 auto position = castEnabled_ ? castActors_[slot].position :
                     slots[slot].position;
                 float yaw = 0.0f;
                 float scale = 1.0f;
+                if (!biteAction && !confusionAction)
+                    yaw = std::atan2(cameraPose_.position.x - position.x,
+                                     cameraPose_.position.z - position.z);
+                if (presentation->id == "swift" && castEnabled_) {
+                    const auto casterPosition = castActors_[action.at("actor").get<int>()].position;
+                    glm::vec3 destination(0);
+                    if (phase == 0) {
+                        for (const auto& targetSlot : action.at("targets"))
+                            destination += castActors_[targetSlot.get<int>()].position;
+                        destination /= static_cast<float>(action.at("targets").size());
+                    } else destination = position;
+                    const auto direction = destination - casterPosition;
+                    // Standalone Swift recipes travel along +X and retain their
+                    // source/impact anchors. Bind those anchors to real actors.
+                    yaw = std::atan2(-direction.z, direction.x);
+                    const glm::vec3 anchor = phase == 0 ?
+                        glm::vec3(-2.70f, .60f, 0) : glm::vec3(0, .55f, 0);
+                    position -= glm::mat3(glm::rotate(glm::mat4(1), yaw,
+                        glm::vec3(0,1,0))) * anchor;
+                }
                 if (biteAction && phase == 0 && castEnabled_) {
                     // The portable jaws face +Z; bind them to the attacker.
                     yaw = castActors_[slot].yawRadians;
@@ -1584,7 +1633,11 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                 require(vfxPlugin_.spawnMove(presentation->id.data(), phase,
                     position.x, position.y + .45f, position.z, yaw, scale),
                     "Portable move VFX could not start");
-                startMoveAudio(presentation->id.data(), phase, position);
+                // A spread effect has one shared audio cue, not doubled volume.
+                if (recipient == recipients.front())
+                    startMoveAudio(presentation->id.data(), phase,
+                        presentation->id == "swift" && castEnabled_ ? castActors_[slot].position : position);
+                }
             }
         }
         tickMoveAudio();
@@ -1649,6 +1702,23 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                              cameraPose_.forward.z};
     options.resourceScope = scope_;
     options.materialMode = 2;
+    int trailActor = -1;
+    double trailSeconds = 0.0;
+    if (usesRules() && rulesFrame.at("current_action").is_object() &&
+        rulesFrame["current_action"].value("vfx_cue", "") == "quick-attack") {
+        trailActor = rulesFrame["current_action"].at("actor").get<int>();
+        trailSeconds = rulesFrame.at("action_delay").get<int>() * battleFixedDelta +
+                       presentationRemainderSeconds;
+    }
+    const auto trail = battle::quickAttackTrail(trailSeconds);
+    auto forward = [&](const CastActor& actor) {
+        return glm::vec3(std::sin(actor.yawRadians), 0.0f, std::cos(actor.yawRadians));
+    };
+    auto actorPosition = [&](std::size_t index) {
+        const auto& actor = castActors_[index];
+        return actor.position + (static_cast<int>(index) == trailActor ?
+            forward(actor) * battle::quickAttackTravel(trailSeconds) : glm::vec3(0));
+    };
     GltfSceneDrawStats stats;
     const bool drewField = drawGltfSceneAsset(renderer, *field_, fieldPose_,
                                                options, stats, &error);
@@ -1708,7 +1778,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                     actor.confusionDamageRootRest : glm::vec3(0.0f);
             const auto modelOffset = actor.modelOffset -
                 rootTravel * (1.0f - 1.0f / actor.scale);
-            const glm::mat4 placement = glm::translate(glm::mat4(1.0f), actor.position) *
+            const glm::mat4 placement = glm::translate(glm::mat4(1.0f), actorPosition(index)) *
                 glm::rotate(glm::mat4(1.0f), actor.yawRadians,
                             glm::vec3(0.0f, 1.0f, 0.0f)) *
                 glm::scale(glm::mat4(1.0f), glm::vec3(actor.scale)) *
@@ -1716,6 +1786,26 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             std::copy_n(glm::value_ptr(placement), 16, options.instanceTransform.begin());
             require(drawGltfSceneAsset(renderer, *castModels_[index], actorPoses[index],
                                        options, stats, &error), error);
+            if (static_cast<int>(index) == trailActor) {
+                for (std::size_t i = 0; i < trail.size(); ++i) {
+                    if (trail[i].alpha <= 0) continue;
+                    require(sampleGltfScenePose(castModels_[index],
+                        trail[i].seconds - 32.0f / 60.0f, actor.physicalClip,
+                        trailPoses_[i], &error), error);
+                    const auto ghostPlacement = glm::translate(glm::mat4(1),
+                        actor.position + forward(actor) * trail[i].forward) *
+                        glm::rotate(glm::mat4(1), actor.yawRadians, glm::vec3(0,1,0)) *
+                        glm::scale(glm::mat4(1), glm::vec3(actor.scale)) *
+                        glm::translate(glm::mat4(1), actor.modelOffset);
+                    auto ghostOptions = options;
+                    std::copy_n(glm::value_ptr(ghostPlacement), 16, ghostOptions.instanceTransform.begin());
+                    ghostOptions.materialMode = 255;
+                    ghostOptions.translucent = true;
+                    ghostOptions.tint = {1,1,1,trail[i].alpha};
+                    require(drawGltfSceneAsset(renderer, *castModels_[index], trailPoses_[i],
+                        ghostOptions, stats, &error), error);
+                }
+            }
         }
         for (std::size_t index = 0; index < castActors_.size(); ++index) {
             const auto& actor = castActors_[index];
@@ -1728,7 +1818,8 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             frame.phloPath = actor.nativeObject.c_str();
             frame.animation = castMotions[index].animation->c_str();
             frame.animationTime = castMotions[index].time;
-            std::copy_n(glm::value_ptr(actor.position), 3, frame.position);
+            const auto placedPosition = actorPosition(index);
+            std::copy_n(glm::value_ptr(placedPosition), 3, frame.position);
             frame.yawRadians = actor.yawRadians;
             frame.scale = actor.scale;
             std::copy_n(glm::value_ptr(cameraPose_.position), 3, frame.cameraPosition);
@@ -1739,9 +1830,26 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             frame.farPlane = cameraPose_.farPlane;
             frame.width = width;
             frame.height = height;
-            if (!battlePokemonApi_.render(battlePokemonApi_.context, &frame))
-                throw std::runtime_error(std::string("Native battle Pokemon render failed: ") +
-                    battlePokemonApi_.lastError(battlePokemonApi_.context));
+            auto drawModel = [&] {
+                if (!battlePokemonApi_.render(battlePokemonApi_.context, &frame))
+                    throw std::runtime_error(std::string("Native battle Pokemon render failed: ") +
+                        battlePokemonApi_.lastError(battlePokemonApi_.context));
+            };
+            drawModel();
+            if (static_cast<int>(index) == trailActor) {
+                frame.translucent = true;
+                frame.unlit = true;
+                frame.animation = actor.physicalAnimation.c_str();
+                for (const auto& ghost : trail) {
+                    ++frame.poseSlot;
+                    if (ghost.alpha <= 0) continue;
+                    frame.animationTime = ghost.seconds - 32.0f / 60.0f;
+                    const auto ghostPosition = actor.position + forward(actor) * ghost.forward;
+                    std::copy_n(glm::value_ptr(ghostPosition), 3, frame.position);
+                    frame.tint[3] = ghost.alpha;
+                    drawModel();
+                }
+            }
         }
     } else {
         const float duration = wes_->animations[1].durationSec;
@@ -1948,6 +2056,17 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
         result["phase"] = "interactive";
         result["camera_mode"] = freeCamera_.active() ? "free" : phase_;
         result["camera_subject"] = cameraSubject_;
+        result["move_effects"] = nlohmann::json::object();
+        for (const auto& move : battle::movePresentations)
+            result["move_effects"][std::string(move.id)] = {
+                vfxPlugin_.activeMoveCount(move.id.data(), 0),
+                vfxPlugin_.activeMoveCount(move.id.data(), 1)};
+        int afterimages = 0;
+        if (action.is_object() && action.value("vfx_cue", "") == "quick-attack")
+            for (const auto& ghost : battle::quickAttackTrail(
+                rules.at("action_delay").get<int>() * battleFixedDelta + cameraPresentationRemainderSeconds_))
+                if (ghost.alpha > 0) ++afterimages;
+        result["actor_afterimages"] = afterimages;
         result["camera_motion"] = cameraMotion_;
         result["camera_idle_frames"] =
             static_cast<int>(std::lround(cameraIdleTimer_.elapsedSeconds /

@@ -443,6 +443,8 @@ IRenderBackend::DebugSprite targetCursorSprite(const std::string& atlas,
 std::vector<std::string> battleMessageLines(const nlohmann::json& state) {
     const auto effectiveness = state.value("effectiveness_message", std::string{});
     if (!effectiveness.empty()) return {effectiveness};
+    const auto resultMessage = state.value("result_message", std::string{});
+    if (!resultMessage.empty()) return {resultMessage};
     const std::string message = state.at("message").get<std::string>();
     const auto used = message.find(" USED ");
     if (used != std::string::npos) {

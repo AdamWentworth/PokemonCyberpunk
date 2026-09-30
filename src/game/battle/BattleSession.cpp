@@ -42,7 +42,8 @@ void BattleSession::reset() {
         p.expPercent = source.value("exp_percent", 0);
         require(p.expPercent >= 0 && p.expPercent <= 100, "Invalid EXP progress");
         p.maxHp = stat(source, "max_hp");
-        p.hp = p.maxHp;
+        p.hp = source.value("hp", p.maxHp);
+        require(p.hp >= 0 && p.hp <= p.maxHp, "Invalid initial HP");
         p.attack = stat(source, "attack");
         p.defense = stat(source, "defense");
         p.specialAttack = stat(source, "special_attack");
@@ -55,13 +56,21 @@ void BattleSession::reset() {
             move.name = entry.at("name").get<std::string>();
             move.type = entry.at("type").get<std::string>();
             move.category = entry.at("category").get<std::string>();
-            move.power = stat(entry, "power");
+            move.id = entry.value("id", move.name);
+            if (const auto* cue = findMovePresentation(move.id)) move.id = cue->id;
+            move.power = entry.at("power").get<int>();
             move.accuracy = stat(entry, "accuracy");
             move.pp = move.maxPp = stat(entry, "pp");
             move.priority = entry.at("priority").get<int>();
-            require((move.category == "physical" || move.category == "special") &&
+            require((move.category == "physical" || move.category == "special" ||
+                     move.category == "status") && move.power >= 0 && move.power <= 999 &&
+                    (move.category == "status" ? move.power == 0 : move.power > 0) &&
                     move.accuracy <= 100 && move.priority >= -6 && move.priority <= 6,
                     "Invalid battle move");
+            const auto* cue = findMovePresentation(move.id);
+            require(move.category != "status" || (cue &&
+                (cue->behavior == MoveBehavior::Heal || cue->behavior == MoveBehavior::AllyBoost ||
+                 cue->behavior == MoveBehavior::SideBarrier)), "Unsupported status move");
             p.moves.push_back(std::move(move));
         }
         party_[index] = std::move(p);
@@ -86,7 +95,19 @@ void BattleSession::reset() {
     lastMoveHit_ = false;
     lastMoveEffectiveness_ = 1.0f;
     complete_ = false;
+    helpingHand_ = {};
+    acted_ = {};
+    reflectTurns_ = {};
+    lastMoveSucceeded_ = false;
+    resultMessage_.clear();
     randomState_ = 0x4d595df4u;
+    actor_ = std::max(0, nextPlayer(-1));
+    message_ = "CHOOSE " + party_[actor_].name + "'S ACTION";
+    if (sideDefeated(0) || sideDefeated(1)) {
+        outcome_ = sideDefeated(0) ? "defeat" : "victory";
+        screen_ = "result";
+        message_ = outcome_ == "victory" ? "WES WON THE BATTLE" : "WES LOST THE BATTLE";
+    }
 }
 
 void BattleSession::navigate(int delta) {
@@ -145,6 +166,15 @@ void BattleSession::select(int index) {
             chosenMove_ = index;
         else { back(); return; }
         targetKind_ = ActionKind::Move;
+        const auto* cue = chosenMove_ >= 0 ?
+            findMovePresentation(party_[actor_].moves[chosenMove_].id) : nullptr;
+        if (cue && cue->behavior != MoveBehavior::Damage) {
+            Action action{ActionKind::Move, actor_, actor_, chosenMove_,
+                          party_[actor_].moves[chosenMove_].priority};
+            resolveTargets(action);
+            queue(action);
+            return;
+        }
         screen_ = "target";
         cursor_ = 0;
     } else if (screen_ == "item") {
@@ -211,7 +241,7 @@ void BattleSession::startResolution() {
     });
     screen_ = "resolving";
     if (!order_.empty()) {
-        order_.front().target = effectiveTarget(order_.front());
+        resolveTargets(order_.front());
         announce(order_.front());
     }
     cursor_ = 0;
@@ -223,11 +253,13 @@ void BattleSession::startResolution() {
 
 void BattleSession::announce(const Action& action) {
     lastMoveEffectiveness_ = 1.0f;
+    lastMoveSucceeded_ = false;
+    resultMessage_.clear();
     if (action.kind == ActionKind::Move) {
         const auto& moveName = action.move == -2 ? "Struggle" :
                                party_[action.actor].moves[action.move].name;
         message_ = party_[action.actor].name + " USED " + moveName +
-                   " ON " + party_[action.target].name;
+                   " ON " + party_[action.target >= 0 ? action.target : action.actor].name;
     } else if (action.kind == ActionKind::Potion) {
         message_ = "Wes used a POTION!";
     } else {
@@ -258,10 +290,10 @@ void BattleSession::execute(const Action& action) {
     lastMoveHit_ = false;
     lastMoveEffectiveness_ = 1.0f;
     auto& user = party_[action.actor];
+    acted_[action.actor] = true;
     if (user.hp <= 0) { log(user.name + " COULD NOT ACT"); return; }
     const int targetIndex = action.target;
-    if (targetIndex < 0) return;
-    auto& target = party_[targetIndex];
+    auto& target = party_[targetIndex >= 0 ? targetIndex : action.actor];
     if (action.kind == ActionKind::Call) {
         user.accuracyStage = std::min(3, user.accuracyStage + 1);
         log("WES CALLED " + user.name + " - ACCURACY ROSE");
@@ -281,35 +313,105 @@ void BattleSession::execute(const Action& action) {
         if (move.pp <= 0) { log(move.name + " HAS NO PP"); return; }
         --move.pp;
     }
+    const auto* cue = findMovePresentation(move.id);
+    const auto behavior = cue ? cue->behavior : MoveBehavior::Damage;
+    auto fail = [&] {
+        resultMessage_ = "But it failed!";
+        log(user.name + " USED " + move.name + " - FAILED");
+    };
+    if (behavior == MoveBehavior::Heal) {
+        const int restored = std::min(user.maxHp - user.hp, std::max(1, user.maxHp / 2));
+        if (restored == 0) { fail(); return; }
+        user.hp += restored;
+        lastMoveSucceeded_ = true;
+        resultMessage_ = user.name + " regained health!";
+        log(user.name + " USED " + move.name + " - HEALED " + std::to_string(restored));
+        return;
+    }
+    if (behavior == MoveBehavior::AllyBoost) {
+        if (targetIndex < 0 || target.hp <= 0 || acted_[targetIndex] || helpingHand_[targetIndex]) {
+            fail(); return;
+        }
+        helpingHand_[targetIndex] = true;
+        lastMoveSucceeded_ = true;
+        resultMessage_ = user.name + " is ready to help " + target.name + "!";
+        log(user.name + " USED " + move.name + " ON " + target.name);
+        return;
+    }
+    if (behavior == MoveBehavior::SideBarrier) {
+        if (reflectTurns_[action.actor / 2] != 0) { fail(); return; }
+        reflectTurns_[action.actor / 2] = 5;
+        lastMoveSucceeded_ = true;
+        resultMessage_ = "Reflect raised the team's Defense!";
+        log(user.name + " USED " + move.name);
+        return;
+    }
+    const float boost = helpingHand_[action.actor] ? 1.5f : 1.0f;
+    helpingHand_[action.actor] = false;
+    if (targetIndex < 0) { fail(); return; }
     randomState_ = randomState_ * 1664525u + 1013904223u;
     const int roll = static_cast<int>((randomState_ >> 16) % 100u);
     const int chance = std::min(100, move.accuracy + user.accuracyStage * 10);
-    if (roll >= chance) {
+    if (behavior != MoveBehavior::Spread && roll >= chance) {
         log(user.name + " USED " + move.name + " - MISSED");
         return;
     }
     lastMoveEffectiveness_ = effectiveness(move, target);
-    const int dealt = std::min(target.hp, damage(user, target, move));
-    lastMoveHit_ = dealt > 0;
-    target.hp -= dealt;
-    std::string result = user.name + " USED " + move.name + " ON " + target.name;
-    if (dealt == 0) result += " - NO EFFECT";
-    else result += " - " + std::to_string(dealt) + " DAMAGE";
-    if (target.hp == 0) result += " - " + target.name + " FAINTED";
-    log(std::move(result));
-    if (action.move == -2) user.hp = std::max(0, user.hp - std::max(1, dealt / 4));
+    const float spread = behavior == MoveBehavior::Spread && action.targets.size() > 1 ? .5f : 1.0f;
+    int totalDealt = 0;
+    for (const int slot : action.targets) {
+        auto& recipient = party_[slot];
+        float shield = 1.0f;
+        if (move.category == "physical" && reflectTurns_[slot / 2] > 0) {
+            const int first = slot / 2 * 2;
+            shield = party_[first].hp > 0 && party_[first + 1].hp > 0 ? 2.0f / 3.0f : .5f;
+        }
+        const int baseDamage = damage(user, recipient, move);
+        const int modified = baseDamage == 0 ? 0 :
+            std::max(1, static_cast<int>(std::floor(baseDamage * boost * spread * shield)));
+        const int dealt = std::min(recipient.hp, modified);
+        totalDealt += dealt;
+        lastMoveHit_ |= dealt > 0;
+        recipient.hp -= dealt;
+        std::string result = user.name + " USED " + move.name + " ON " + recipient.name;
+        if (dealt == 0) result += " - NO EFFECT";
+        else result += " - " + std::to_string(dealt) + " DAMAGE";
+        if (recipient.hp == 0) result += " - " + recipient.name + " FAINTED";
+        log(std::move(result));
+    }
+    lastMoveSucceeded_ = lastMoveHit_;
+    if (action.move == -2) user.hp = std::max(0, user.hp - std::max(1, totalDealt / 4));
 }
 
 const MovePresentation* BattleSession::presentation(const Action& action) const {
     if (action.kind != ActionKind::Move || action.move < 0 ||
-        party_[action.actor].hp <= 0 || action.target < 0) return nullptr;
-    return findMovePresentation(party_[action.actor].moves[action.move].name);
+        party_[action.actor].hp <= 0) return nullptr;
+    return findMovePresentation(party_[action.actor].moves[action.move].id);
 }
 
 int BattleSession::effectiveTarget(const Action& action) const {
-    if (party_[action.target].hp > 0) return action.target;
+    if (action.target >= 0 && party_[action.target].hp > 0) return action.target;
     return firstLiving(action.kind == ActionKind::Move ?
         (action.actor < 2 ? 1 : 0) : 0);
+}
+
+void BattleSession::resolveTargets(Action& action) {
+    action.targets.clear();
+    const auto* cue = presentation(action);
+    const auto behavior = cue ? cue->behavior : MoveBehavior::Damage;
+    if (behavior == MoveBehavior::Heal || behavior == MoveBehavior::SideBarrier) {
+        action.target = action.actor;
+    } else if (behavior == MoveBehavior::AllyBoost) {
+        const int ally = action.actor ^ 1;
+        action.target = party_[ally].hp > 0 ? ally : -1;
+    } else if (behavior == MoveBehavior::Spread) {
+        const int first = action.actor < 2 ? 2 : 0;
+        for (int slot = first; slot < first + 2; ++slot)
+            if (party_[slot].hp > 0) action.targets.push_back(slot);
+        action.target = action.targets.empty() ? -1 : action.targets.front();
+        return;
+    } else action.target = effectiveTarget(action);
+    if (action.target >= 0) action.targets.push_back(action.target);
 }
 
 void BattleSession::deferActionCompletion(int minimumActionTick) {
@@ -346,10 +448,13 @@ void BattleSession::step() {
         message_ = outcome_ == "victory" ? "WES WON THE BATTLE" : "WES LOST THE BATTLE";
         cursor_ = 0;
     } else if (actionIndex_ >= static_cast<int>(order_.size())) finishResolution();
-    else order_[actionIndex_].target = effectiveTarget(order_[actionIndex_]);
+    else resolveTargets(order_[actionIndex_]);
 }
 
 void BattleSession::finishResolution() {
+    helpingHand_ = {};
+    acted_ = {};
+    for (int& turns : reflectTurns_) if (turns > 0) --turns;
     ++turn_;
     actor_ = nextPlayer(-1);
     if (actor_ < 0) {
@@ -438,7 +543,7 @@ nlohmann::json BattleSession::state() const {
     for (const auto& p : party_) {
         nlohmann::json moves = nlohmann::json::array();
         for (const auto& move : p.moves)
-            moves.push_back({{"name", move.name}, {"pp", move.pp}, {"max_pp", move.maxPp},
+            moves.push_back({{"id", move.id}, {"name", move.name}, {"pp", move.pp}, {"max_pp", move.maxPp},
                 {"type", move.type}, {"power", move.power}, {"priority", move.priority}});
         members.push_back({{"name", p.name}, {"portrait", p.portrait},
             {"side", p.side}, {"type", p.type}, {"gender", p.gender}, {"level", p.level},
@@ -471,7 +576,7 @@ nlohmann::json BattleSession::state() const {
             else if (lastMoveEffectiveness_ > 0.0f && lastMoveEffectiveness_ < 1.0f)
                 effectivenessMessage = "It's not very effective...";
         }
-        currentAction = {{"actor", action.actor}, {"target", action.target},
+        currentAction = {{"actor", action.actor}, {"target", action.target}, {"targets", action.targets},
             {"kind", action.kind == ActionKind::Move ? "move" :
                 action.kind == ActionKind::Potion ? "potion" : "call"},
             {"move", action.kind == ActionKind::Move
@@ -486,6 +591,9 @@ nlohmann::json BattleSession::state() const {
         {"action_index", actionIndex_}, {"action_delay", actionDelay_},
         {"minimum_action_completion_tick", minimumActionCompletionTick_},
         {"current_action", std::move(currentAction)}, {"last_move_hit", lastMoveHit_},
+        {"last_move_succeeded", lastMoveSucceeded_},
+        {"result_message", screen_ == "resolving" && actionDelay_ > 0 ? resultMessage_ : ""},
+        {"helping_hand", helpingHand_}, {"reflect_turns", reflectTurns_},
         {"last_move_effectiveness", lastMoveEffectiveness_},
         {"effectiveness_message", effectivenessMessage}};
 }

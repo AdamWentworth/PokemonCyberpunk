@@ -7,18 +7,18 @@
       "special_defense": 67, "speed": 50,
       "moves": [
         {"name": "Bite", "type": "dark", "category": "physical", "power": 60, "accuracy": 100, "pp": 25, "priority": 0},
-        {"name": "Quick Attack", "type": "normal", "category": "physical", "power": 40, "accuracy": 100, "pp": 30, "priority": 1},
-        {"name": "Snarl", "type": "dark", "category": "special", "power": 55, "accuracy": 95, "pp": 15, "priority": 0},
-        {"name": "Tackle", "type": "normal", "category": "physical", "power": 40, "accuracy": 100, "pp": 35, "priority": 0}
+        {"name": "Moonlight", "type": "normal", "category": "status", "power": 0, "accuracy": 100, "pp": 5, "priority": 0},
+        {"name": "Helping Hand", "type": "normal", "category": "status", "power": 0, "accuracy": 100, "pp": 20, "priority": 5},
+        {"name": "Quick Attack", "type": "normal", "category": "physical", "power": 40, "accuracy": 100, "pp": 30, "priority": 1}
       ]},
     {"name": "Espeon", "portrait": "espeon.png", "side": "player", "type": "psychic", "gender": "male", "level": 26,
       "max_hp": 78, "exp_percent": 40, "attack": 43, "defense": 45, "special_attack": 70,
       "special_defense": 62, "speed": 67,
       "moves": [
         {"name": "Confusion", "type": "psychic", "category": "special", "power": 50, "accuracy": 100, "pp": 25, "priority": 0},
-        {"name": "Swift", "type": "normal", "category": "special", "power": 60, "accuracy": 100, "pp": 20, "priority": 0},
-        {"name": "Psybeam", "type": "psychic", "category": "special", "power": 65, "accuracy": 100, "pp": 20, "priority": 0},
-        {"name": "Quick Attack", "type": "normal", "category": "physical", "power": 40, "accuracy": 100, "pp": 30, "priority": 1}
+        {"name": "Reflect", "type": "psychic", "category": "status", "power": 0, "accuracy": 100, "pp": 20, "priority": 0},
+        {"name": "Morning Sun", "type": "normal", "category": "status", "power": 0, "accuracy": 100, "pp": 5, "priority": 0},
+        {"name": "Swift", "type": "normal", "category": "special", "power": 60, "accuracy": 100, "pp": 20, "priority": 0}
       ]},
     {"name": "Zigzagoon", "portrait": "zigzagoon.png", "side": "opponent", "type": "normal", "gender": "male", "level": 17,
       "max_hp": 52, "attack": 37, "defense": 33, "special_attack": 25,

@@ -279,6 +279,9 @@ void biteNarrationTransition() {
 void sharedMoveCues() {
     // The same move owns timing and PP consumption on every slot and name.
     for (const auto& cue : cyberpunk::battle::movePresentations) {
+        // Historical Bite/Confusion fixture. StarterMoveTests covers all six
+        // additional definitions with their actual support/spread semantics.
+        if (cue.id != "bite" && cue.id != "confusion") continue;
         for (int actor = 0; actor < 4; ++actor) {
             auto rules = config();
             const auto move = rules["pokemon"][cue.id == "bite" ? 0 : 1]["moves"][0];

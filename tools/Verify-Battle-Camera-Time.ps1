@@ -2,9 +2,9 @@
 param(
     [ValidateSet('Debug', 'RelWithDebInfo', 'Release')][string]$Configuration = 'Debug',
     [ValidateSet('opengl','vulkan','d3d12')][string]$Renderer = 'opengl',
-    [ValidateSet('first-turn','second-turn','opponent','reset','subframe')][string]$Case = 'first-turn',
+    [ValidateSet('first-turn','second-turn','opponent','reset','subframe','starter')][string]$Case = 'first-turn',
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string]$OutputSubdir,
-    [ValidateSet('bite','confusion')][string[]]$Moves = @('bite','confusion'),
+    [ValidateSet('bite','confusion','moonlight','morning-sun','reflect','helping-hand','swift','quick-attack')][string[]]$Moves = @('bite','confusion'),
     [int[]]$Rates = @(15,30,60,120,144,240),
     [double[]]$SourceTicks = @(0,140,200,260,280),
     [double]$ResetAtSourceTick = 340,
@@ -51,7 +51,7 @@ $inputs = @{
     PHLOSION_BATTLE_VFX_PLUGIN = "$projectRoot/build/$Configuration/CyberpunkBattleVfx.dll"
     PHLOSION_VFX_LIBRARY_ROOT = "$projectRoot/../../Phlosion/VFXLibrary"
     PHLOSION_BATTLE_RULES_PLUGIN = "$projectRoot/build/$Configuration/CyberpunkBattleRules.dll"
-    PHLOSION_BATTLE_RULES_JSON = "$projectRoot/config/scenes/outskirt_willie_battle_rules.json"
+    PHLOSION_BATTLE_RULES_JSON = "$projectRoot/tests/fixtures/legacy_battle_rules.json"
     PHLOSION_EXPLORATION_CASE = 'outskirt-battle'
     PHLOSION_EXPLORATION_AUTOMATION = '1'
     PHLOSION_EXPLORATION_API = $Renderer
@@ -85,6 +85,23 @@ function New-KeyBurst([string[]]$Keys, [int]$Frame) {
 $records = @()
 foreach ($move in $Moves) {
     $rulesPath = $inputs.PHLOSION_BATTLE_RULES_JSON
+    if ($Case -eq 'starter') {
+        $rules = Get-Content "$projectRoot/config/scenes/outskirt_willie_battle_rules.json" -Raw | ConvertFrom-Json
+        $definition = @($rules.pokemon[0].moves + $rules.pokemon[1].moves | Where-Object {
+            $_.name.ToLowerInvariant().Replace(' ','-') -eq $move
+        })[0]
+        if (-not $definition) { throw "Missing shipped definition $move" }
+        foreach ($pokemon in $rules.pokemon) {
+            $pokemon.max_hp = 999
+            $pokemon | Add-Member -NotePropertyName hp -NotePropertyValue 400
+            $pokemon.speed = 1
+            $pokemon.moves = @(@{name='Wait';type='normal';category='physical';power=1;accuracy=100;pp=99;priority=-6})
+        }
+        $rules.pokemon[0].moves = @($definition)
+        $rules.pokemon[0].speed = 999
+        $rulesPath = Join-Path $output "$move-starter-rules.json"
+        $rules | ConvertTo-Json -Depth 20 | Set-Content -Encoding UTF8 -LiteralPath $rulesPath
+    }
     if ($Case -eq 'opponent') {
         $rules = Get-Content -LiteralPath $rulesPath -Raw | ConvertFrom-Json
         foreach ($pokemon in $rules.pokemon) { $pokemon.max_hp = 999 }
@@ -97,6 +114,11 @@ foreach ($move in $Moves) {
     $keys = if ($move -eq 'bite') {
         @('Return','Return','Return','Return','Down','Return','Down','Return')
     } else { @('Return','Return','Return','Return','Return','Return') }
+    if ($Case -eq 'starter') {
+        $keys = @('Return','Return')
+        if ($definition.category -ne 'status' -and $move -ne 'swift') { $keys += 'Return' }
+        $keys += @('Return','Return','Return')
+    }
     $anchor = if ($move -eq 'bite') { 1164 } else { 1684 }
     $ticks = $SourceTicks
     if ($Case -eq 'second-turn' -and -not $PSBoundParameters.ContainsKey('SourceTicks')) {

@@ -92,7 +92,7 @@ def main() -> None:
             FRAMES[phase] + (host == "editor"), label
         assert rules["screen"] == "resolving" and \
             rules["current_action"] == {"actor": 1, "kind": "move",
-                                        "move": "Confusion", "target": 2,
+                                        "move": "Confusion", "target": 2, "targets": [2],
                                         "vfx_cue": "confusion"}, label
         lead = phase == "confusion-lead"
         attack = phase == "confusion-attack"

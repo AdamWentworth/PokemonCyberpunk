@@ -94,7 +94,7 @@ def verify_subframes(samples):
 def verify(manifest):
     assert manifest["schema"] == "cyberpunk-camera-time-v1"
     case = manifest.get("case", "first-turn")
-    assert case in ("first-turn", "second-turn", "opponent", "reset", "subframe"), case
+    assert case in ("first-turn", "second-turn", "opponent", "reset", "subframe", "starter"), case
     assert manifest["records"], "empty capture manifest"
     groups = defaultdict(list)
     samples = []
@@ -125,6 +125,9 @@ def verify(manifest):
                 assert state["move_camera_phases"][-1]["subject"] == expected_subject, label
             else:
                 assert not state["move_camera_phases"], label
+        if case == "starter" and 0 < record["source_ticks"] <= 120:
+            action = state["rules"]["current_action"]
+            assert action["actor"] == 0 and action["vfx_cue"] == record["move"], (label, action)
         for field in ("position", "target", "fov"):
             values = [state["camera"][field]] if field == "fov" else state["camera"][field]
             assert len(values) == (1 if field == "fov" else 3) and all(math.isfinite(value) for value in values), label
@@ -139,6 +142,11 @@ def verify(manifest):
             label = f'{key}/{record["hz"]}'
             for field in ("camera_mode", "camera_subject", "camera_motion", "move_camera_random"):
                 assert state[field] == reference[field], (label, field)
+            if case == "starter":
+                for field in ("move_effects", "actor_afterimages"):
+                    assert state[field] == reference[field], (label, field)
+                for field in ("helping_hand", "reflect_turns", "last_move_succeeded", "result_message"):
+                    assert state["rules"][field] == reference["rules"][field], (label, field)
             for field in ("turn", "screen", "action_index", "current_action", "party", "history"):
                 assert state["rules"][field] == reference["rules"][field], (label, field)
             # Float CLI deltas may land just below an exact fixed-tick boundary.

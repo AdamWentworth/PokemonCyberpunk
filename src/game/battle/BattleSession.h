@@ -14,6 +14,7 @@ namespace cyberpunk::battle {
 struct Move {
     std::string name, type, category;
     int power = 0, accuracy = 100, pp = 0, maxPp = 0, priority = 0;
+    std::string id;
 };
 
 struct Pokemon {
@@ -27,6 +28,7 @@ enum class ActionKind { Move, Potion, Call };
 struct Action {
     ActionKind kind = ActionKind::Move;
     int actor = -1, target = -1, move = -1, priority = 0;
+    std::vector<int> targets;
 };
 
 class BattleSession {
@@ -52,6 +54,7 @@ private:
     void log(std::string message);
     const MovePresentation* presentation(const Action& action) const;
     int effectiveTarget(const Action& action) const;
+    void resolveTargets(Action& action);
     int firstLiving(int side) const;
     int nextPlayer(int after) const;
     bool sideDefeated(int side) const;
@@ -70,6 +73,11 @@ private:
     int potionCount_ = 0, actionIndex_ = 0, actionDelay_ = 0;
     int minimumActionCompletionTick_ = 0;
     bool lastMoveHit_ = false;
+    bool lastMoveSucceeded_ = false;
+    std::string resultMessage_;
+    std::array<bool, 4> helpingHand_{};
+    std::array<bool, 4> acted_{};
+    std::array<int, 2> reflectTurns_{};
     float lastMoveEffectiveness_ = 1.0f;
     // Readable result hold on the 60 Hz battle clock, independent of rendering.
     static constexpr int effectivenessMessageTicks = 90;

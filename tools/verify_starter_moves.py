@@ -1,0 +1,85 @@
+"""Native expected-content and API/host parity for shipped starter definitions."""
+import argparse
+import json
+from itertools import product
+from pathlib import Path
+from PIL import Image
+from verify_outskirt_encounter import APIS, ASPECTS, HOSTS, pixels, compare, projected_point
+
+parser = argparse.ArgumentParser()
+parser.add_argument('root', type=Path)
+parser.add_argument('--case')
+parser.add_argument('--api')
+parser.add_argument('--aspect')
+parser.add_argument('--runtime-only', action='store_true')
+args = parser.parse_args()
+cases = json.loads((args.root / 'cases.json').read_text())
+apis = (args.api,) if args.api else APIS
+aspects = (args.aspect,) if args.aspect else ASPECTS
+hosts = ('runtime',) if args.runtime_only else HOSTS
+report = []
+for case in cases:
+    if args.case and args.case != case['name']:
+        continue
+    captured = {}
+    states = {}
+    for aspect, api, host in product(aspects, apis, hosts):
+        label = f'{aspect}-resolving-{api}-{host}'
+        path = args.root / case['name'] / (label + '.json')
+        state = json.loads(path.read_text())
+        battle = state['battle']
+        rules = battle['rules']
+        action = rules['current_action']
+        assert state['api'].lower() == api and state['mode'] == 'battle', (path, state['api'])
+        assert action['vfx_cue'] == case['move'] and action['actor'] == case['actor'], (path, action)
+        assert rules['action_delay'] == case['delay'] + 1, (path, rules['action_delay'])
+        if case['phase'] < 0:
+            assert battle['actor_afterimages'] == case['count'], path
+        else:
+            assert battle['move_effects'][case['move']][case['phase']] == case['count'], path
+            if case['phase'] == 1:
+                assert rules['last_move_succeeded'], path
+        width, height = ASPECTS[aspect]
+        viewport = state['exploration']['viewport'] if host == 'editor' else [0,0,width,height]
+        data = pixels(path.with_suffix('.png'), viewport)
+        image = Image.frombytes('RGB', (width,height), data)
+        subjects = [case['actor']] if case['phase'] != 1 else action['targets']
+        counts = []
+        for subject in subjects:
+            actor = battle['actors'][subject]
+            center = actor['position'][:]
+            center[1] += .8
+            x,y = projected_point(width,height,battle['camera'],center)
+            assert 20 < x < width-20 and 20 < y < height-70, (path,subject,x,y)
+            radius = round(height * .30)
+            region = image.crop((max(0,x-radius),max(155*height/468,y-radius),
+                                 min(width,x+radius),min(height*.80,y+radius)))
+            if case['phase'] < 0:
+                # Actor and translucent copies must occupy a visible world region.
+                visible = sum(max(rgb)-min(rgb) < 70 and max(rgb) < 130 for rgb in region.get_flattened_data())
+                assert visible > 80, (path, 'missing actor/trail', visible)
+            elif case['move'] == 'reflect':
+                visible = sum(g > 180 and b > 180 and g > r+25 for r,g,b in region.get_flattened_data())
+                assert visible > 80, (path,'missing cyan barrier',visible)
+            elif case['move'] in ('swift','quick-attack','helping-hand'):
+                visible = sum(r > 225 and g > 180 and b < g-25 for r,g,b in region.get_flattened_data())
+                assert visible > 40, (path,'missing golden effect',visible)
+            else:
+                visible = sum(min(rgb) > 225 for rgb in region.get_flattened_data())
+                assert visible > 40, (path,'missing bright effect',visible)
+            counts.append(visible)
+        captured[aspect,api,host] = data
+        states[aspect,api,host] = (rules, battle['camera'], battle['move_effects'], battle['actor_afterimages'])
+        report.append(dict(case=case['name'],capture=label,visible_pixels=counts))
+    # Existing image limits: never relax them for the new shaders/effects.
+    for aspect in aspects:
+        base = (aspect,apis[0],hosts[0])
+        for api,host in product(apis,hosts):
+            key = (aspect,api,host)
+            assert states[key] == states[base], (case['name'],key,'state/camera mismatch')
+            difference = compare(captured[base],captured[key])
+            assert difference['mae_8bit'] <= 1.0 and difference['changed_over_8_ratio'] <= .05, (case['name'],key,difference)
+    print('PASS',case['name'],len(captured),'native captures',flush=True)
+suffix = '-'.join(filter(None,[args.case,args.api,args.aspect,'runtime' if args.runtime_only else None])) or 'complete'
+(args.root / f'report-{suffix}.json').write_text(json.dumps(report,indent=2))
+print('PASS',len(report),'starter captures: content, targeting, clocks, camera, APIs and hosts')

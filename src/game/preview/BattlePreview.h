@@ -147,6 +147,7 @@ private:
     std::unordered_map<std::string, std::array<MoveCameraCue, 2>> moveCameraSequences_;
     std::array<std::shared_ptr<const render::gltf::scene::GltfSceneAsset>, 6> castModels_{};
     std::array<render::gltf::scene::GltfScenePose, 6> castPoses_{};
+    std::array<render::gltf::scene::GltfScenePose, 4> trailPoses_{};
     std::array<render::gltf::scene::GltfScenePose, 4> standInPoses_{};
     std::array<int, 6> castIdleClips_{};
     struct DamageReaction {
