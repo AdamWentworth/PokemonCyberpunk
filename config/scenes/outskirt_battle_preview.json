@@ -3,20 +3,12 @@
   "confusion_camera": "outskirt_confusion_camera.json",
   "move_camera_sequences": {
     "bite": {
-      "attack": {"start_tick": 56, "flags": 2101320, "motion": 2,
-                 "random_state": 3750540264, "duration_ticks": 100,
-                 "fov_pattern": 6},
-      "damage": {"start_tick": 161, "flags": 2099272, "motion": 3,
-                 "random_state": 38738753, "duration_ticks": 377,
-                 "fov_pattern": 5}
+      "attack": {"start_tick": 56, "flags": 2101320},
+      "damage": {"start_tick": 161, "flags": 2099272}
     },
     "confusion": {
-      "attack": {"start_tick": 54, "flags": 2099272, "motion": 3,
-                 "random_state": 194472205, "duration_ticks": 144,
-                 "fov_pattern": 5},
-      "damage": {"start_tick": 198, "flags": 72, "motion": 2,
-                 "random_state": 877216435, "duration_ticks": 190,
-                 "fov_pattern": 1, "fov_transition_ticks": 45}
+      "attack": {"start_tick": 54, "flags": 2099272},
+      "damage": {"start_tick": 198, "flags": 72}
     }
   },
   "actors": [
@@ -33,6 +25,12 @@
       "focus_height": 0.55,
       "camera_source_height_max": 0.9948917,
       "camera_source_span": 1.0943809,
+      "camera_model_id": 197,
+      "camera_classifier": -1,
+      "camera_source_bounds": {"min_y": 0.00000017775892047211528, "max_y": 9.948917388916016,
+                               "extent": [4.795790672302246, 9.948917388916016, 9.231264114379883]},
+      "camera_move_template": {"index": 2, "count": 4, "markers": [0, 72, 100], "movement_frames": 100},
+      "camera_target_node_name": "spine_02",
       "camera_target_offset": [0.249, 0.386, 0.0],
       "idle_animation": "pm0197_00_00_00001_battlewait01_loop",
       "bite_animation": "pm0197_00_00_00400_attack01",
@@ -52,6 +50,12 @@
       "focus_height": 0.55,
       "camera_source_height_max": 0.8707726,
       "camera_source_span": 0.9820458,
+      "camera_model_id": 196,
+      "camera_classifier": -1,
+      "camera_source_bounds": {"min_y": -0.21996361017227173, "max_y": 8.707725524902344,
+                               "extent": [9.245992660522461, 8.927689552307129, 5.3269853591918945]},
+      "camera_move_template": {"index": 1, "count": 4, "markers": [0, 130, 210], "movement_frames": 210},
+      "camera_target_node_name": "spine_03",
       "camera_target_offset": [0.130, 0.354, -0.083],
       "idle_animation": "pm0196_00_00_00001_battlewait01_loop",
       "confusion_animation": "pm0196_00_00_00450_rangeattack01",
@@ -70,6 +74,11 @@
       "focus_height": 0.55,
       "camera_source_height_max": 0.9,
       "camera_source_span": 0.6139539,
+      "camera_model_id": 288,
+      "camera_classifier": -1,
+      "camera_source_bounds": {"min_y": 0.0044467393308877945, "max_y": 5.585561275482178,
+                               "extent": [4.799437999725342, 5.581114768981934, 9.638012886047363]},
+      "camera_move_template": {"index": 8, "count": 3, "markers": [0, 190, 358], "movement_frames": 190},
       "idle_animation": "ziguzaguma_0_Idle",
       "damage_animation": "ziguzaguma_2_Damage",
       "confusion_damage_camera_root": "Bone_01",
@@ -88,6 +97,12 @@
       "focus_height": 0.55,
       "camera_source_height_max": 0.9,
       "camera_source_span": 0.5751364,
+      "camera_classifier": -1,
+      "camera_source_bounds": {"min_y": -0.29487695544958115, "max_y": 4.933635592460632,
+                               "extent": [4.001713246107101, 5.2285125479102135, 7.061703205108643]},
+      "camera_bounds_provenance": "imported_geometry_fallback",
+      "camera_move_template": {"index": 8, "count": 3, "markers": [0, 130, 166], "movement_frames": 130},
+      "camera_target_node_name": "spine_02",
       "idle_animation": "pm0261_00_00_00001_battlewait01_loop",
       "damage_animation": "pm0261_00_00_00500_damage01",
       "faint_animation": "pm0261_00_00_00520_down01_start"

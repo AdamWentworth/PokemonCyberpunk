@@ -1,0 +1,196 @@
+"""Verify native camera cadence, persistent turn RNG, reset and subframe sampling."""
+
+import argparse
+import hashlib
+import json
+import math
+from collections import defaultdict
+from pathlib import Path
+
+
+def read(path):
+    return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+
+
+def advance_random(state, draws):
+    assert 0 <= draws < 1000, ("invalid move-camera draw count", draws)
+    for _ in range(draws):
+        state = (state * 0x343FD + 0x269EC3) & 0xFFFFFFFF
+    return state
+
+
+def distance(a, b):
+    assert len(a) == len(b) == 3
+    return math.dist(a, b)
+
+
+def verify_second_turn(samples):
+    groups = defaultdict(list)
+    for record, state in samples:
+        groups[record["move"], record["hz"]].append((record, state))
+    for key, records in groups.items():
+        anchor_tick = 640 if key[0] == "bite" else 1160
+        anchors = [state for record, state in records if record["stage"] == "anchor"]
+        assert len(anchors) == 1, (key, "missing command anchor")
+        anchor = anchors[0]
+        assert abs(anchor["tick"] + 60 * anchor["camera_presentation_remainder_seconds"] - anchor_tick) < .001
+        assert anchor["rules"]["turn"] == 2 and anchor["rules"]["screen"] == "command", key
+        assert all(member["hp"] > 0 and member["max_hp"] == 999 for member in anchor["rules"]["party"]), key
+        initial = anchor["move_camera_random"]
+        assert initial["draw_count"] > 0, (key, "first turn did not consume shot RNG")
+        assert initial["state"] == advance_random(64, initial["draw_count"]), (key, "unexpected anchor RNG")
+        phase_counts = {}
+        for record, state in records:
+            if record["stage"] == "anchor":
+                continue
+            rules = state["rules"]
+            assert rules["turn"] == 2 and rules["screen"] == "resolving", key
+            assert rules["current_action"]["vfx_cue"] == key[0], key
+            action_offset = 24 if key[0] == "bite" else 0
+            assert rules["action_delay"] == state["tick"] - anchor_tick - action_offset, (key, rules["action_delay"])
+            random = state["move_camera_random"]
+            draws = random["draw_count"] - initial["draw_count"]
+            assert draws > 0 and random["state"] == advance_random(initial["state"], draws), (key, "RNG did not continue")
+            phases = state["move_camera_phases"]
+            assert phases and all(phase["turn"] == 2 and phase["cue"] == key[0] for phase in phases), key
+            active = max(phases, key=lambda phase: phase["phase"])
+            assert active["subject"] == state["camera_subject"] and active["motion"] == state["camera_motion"], key
+            assert state["camera_mode"] in (("impact",) if active["phase"] == 1 else ("attack", "effect")), key
+            phase_counts[active["phase"]] = random["draw_count"]
+        assert set(phase_counts) == {0, 1} and phase_counts[1] > phase_counts[0], (key, "need attack and damage shots")
+    return len(groups)
+
+
+def verify_subframes(samples):
+    groups = defaultdict(list)
+    for record, state in samples:
+        assert record["hz"] == 240, "subframe probe requires 240 Hz"
+        groups[record["move"]].append((record, state))
+    movement = {}
+    for move, records in groups.items():
+        records.sort(key=lambda item: item[0]["source_ticks"])
+        assert [record["source_ticks"] for record, _ in records] == [260, 260.25, 260.5, 260.75], move
+        reference = records[0][1]
+        for _, state in records:
+            assert state["tick"] == 260 and state["rules"] == reference["rules"], (move, "fixed state advanced")
+            assert state["move_camera_random"] == reference["move_camera_random"], (move, "render consumed RNG")
+            assert state["move_camera_phases"] == reference["move_camera_phases"], (move, "render mutated cached shot")
+            assert state["camera_mode"] == "impact" and state["camera_subject"] == 2, move
+            phase = next(phase for phase in state["move_camera_phases"] if phase["phase"] == 1)
+            follow = phase["follow"]
+            fraction = min(1.0, (follow["elapsed_seconds"] + state["camera_presentation_remainder_seconds"]) /
+                           follow["duration_seconds"])
+            root = state["actors"][phase["subject"]]["position"]
+            expected = [origin + start + (end - start) * fraction
+                        for origin, start, end in zip(root, follow["start"], follow["end"])]
+            assert distance(state["camera"]["target"], expected) < .0002, (move, "target omitted fractional follow")
+        steps = {field: [distance(left[1]["camera"][field], right[1]["camera"][field])
+                         for left, right in zip(records, records[1:])] for field in ("position", "target")}
+        assert all(step > 1e-7 for values in steps.values() for step in values), (move, "frozen subframe camera", steps)
+        movement[move] = steps
+    return movement
+
+
+def verify(manifest):
+    assert manifest["schema"] == "cyberpunk-camera-time-v1"
+    case = manifest.get("case", "first-turn")
+    assert case in ("first-turn", "second-turn", "reset", "subframe"), case
+    assert manifest["records"], "empty capture manifest"
+    groups = defaultdict(list)
+    samples = []
+    identities = set()
+    for record in manifest["records"]:
+        capture = read(record["path"])
+        state = capture["state"]
+        label = f'{record["move"]}/{record["hz"]}/{record.get("trial", case)}/{record["source_ticks"]}'
+        assert label not in identities, (label, "duplicate capture")
+        identities.add(label)
+        assert capture["api"] == manifest["renderer"], label
+        if "render_frame" in record:
+            assert capture["render_frame"] == record["render_frame"], (label, "capture frame")
+        remainder = state["camera_presentation_remainder_seconds"]
+        assert 0 <= remainder <= 1 / 60, label
+        presented_tick = state["tick"] + 60 * remainder
+        assert abs(presented_tick - record["source_ticks"]) < 0.001, (label, presented_tick)
+        if record["source_ticks"] == 0:
+            assert state["tick"] == 0 and state["rules"]["action_delay"] == 0, label
+            assert state["rules"]["screen"] == "resolving", label
+            assert state["move_camera_random"] == {"state": 64, "draw_count": 0, "previous_motion": -1}, label
+        for field in ("position", "target", "fov"):
+            values = [state["camera"][field]] if field == "fov" else state["camera"][field]
+            assert len(values) == (1 if field == "fov" else 3) and all(math.isfinite(value) for value in values), label
+        groups[record["move"], record["source_ticks"]].append((record, state))
+        samples.append((record, state))
+
+    maxima = {"position": 0.0, "target": 0.0, "fov": 0.0}
+    comparisons = 0
+    for key, records in groups.items():
+        reference = next((state for record, state in records if record["hz"] == 60), records[0][1])
+        for record, state in records:
+            label = f'{key}/{record["hz"]}'
+            for field in ("camera_mode", "camera_subject", "camera_motion", "move_camera_random"):
+                assert state[field] == reference[field], (label, field)
+            for field in ("turn", "screen", "action_index", "current_action", "party", "history"):
+                assert state["rules"][field] == reference["rules"][field], (label, field)
+            # Float CLI deltas may land just below an exact fixed-tick boundary.
+            # Fractional presentation must still match; lifecycle remains fixed.
+            delay_difference = state["rules"]["action_delay"] - reference["rules"]["action_delay"]
+            assert delay_difference == (state["tick"] - reference["tick"] if state["rules"]["screen"] == "resolving" else 0), label
+            for field in maxima:
+                values, expected = state["camera"][field], reference["camera"][field]
+                if field == "fov":
+                    values, expected = [values], [expected]
+                assert all(math.isfinite(value) for value in values), label
+                difference = max(abs(a - b) for a, b in zip(values, expected))
+                maxima[field] = max(maxima[field], difference)
+                assert difference < 0.0002, (label, field, difference)
+            comparisons += 1
+    checks = {}
+    if case == "second-turn":
+        checks["persistent_rng_groups"] = verify_second_turn(samples)
+    elif case == "subframe":
+        checks["subframe_step_distances"] = verify_subframes(samples)
+    elif case == "reset":
+        assert manifest["reset_at_source_tick"] >= 280
+        for key, records in groups.items():
+            for hz in {record["hz"] for record, _ in records}:
+                assert {record["trial"] for record, _ in records if record["hz"] == hz} == {"fresh", "reset"}, key
+        assert all((move, 0) in groups for move, _ in groups), "reset needs tick-zero samples"
+        checks["reset_matches_fresh_groups"] = len(groups)
+    if manifest.get("draw_capture", False):
+        from PIL import Image
+
+        assert case == "subframe", "draw capture is restricted to the subframe probe"
+        hashes = defaultdict(dict)
+        pixel_hashes = defaultdict(dict)
+        for record, state in samples:
+            png = Path(record["screenshot"]).read_bytes()
+            assert png.startswith(b"\x89PNG\r\n\x1a\n"), record["screenshot"]
+            hashes[record["move"]][str(record["source_ticks"])] = hashlib.sha256(png).hexdigest()
+            with Image.open(record["screenshot"]) as image:
+                x, y, width, height = state["viewport"]
+                assert x >= 0 and y >= 0 and width > 0 and height > 0 and \
+                    x + width <= image.width and y + height <= image.height, (record["screenshot"], "invalid game viewport")
+                pixels = image.crop((x, y, x + width, y + height)).convert("RGB").tobytes()
+            pixel_hashes[record["move"]][str(record["source_ticks"])] = hashlib.sha256(pixels).hexdigest()
+        assert all(len(set(values.values())) > 1 for values in pixel_hashes.values()), "subframe game pixels are unchanged"
+        checks["draw_capture_sha256"] = dict(hashes)
+        checks["draw_capture_game_pixel_sha256"] = dict(pixel_hashes)
+    return {"passed": True, "case": case, "captures": comparisons, "time_points": len(groups),
+              "rates": sorted({record["hz"] for record in manifest["records"]}),
+              "maximum_difference": maxima,
+              "checks": checks,
+              "scope": "native clock/sequence/RNG/pose sampling; visual rendering checked separately"}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("manifest", type=Path)
+    args = parser.parse_args()
+    report = verify(read(args.manifest))
+    (args.manifest.parent / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    main()

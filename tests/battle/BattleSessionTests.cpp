@@ -205,6 +205,37 @@ void confusionCue() {
     check(current["action_index"] == 1 && current["action_delay"] == 0,
           "Confusion must hold resolution through its damage effect");
 }
+void reactionCompletionHold() {
+    auto rules = config();
+    rules["pokemon"][1]["speed"] = 999;
+    BattleSession battle(rules);
+    chooseMove(battle, 0, 0);
+    chooseMove(battle, 0, 0);
+    for (int tick = 0; tick < confusion::damageVfxTick; ++tick) battle.step();
+    const auto impact = state(battle);
+    battle.deferActionCompletion(540);
+    battle.deferActionCompletion(500);
+    for (int tick = confusion::damageVfxTick; tick < 539; ++tick) battle.step();
+    const auto held = state(battle);
+    check(held["action_index"] == 0 && held["action_delay"] == 539 &&
+          held["minimum_action_completion_tick"] == 540,
+          "Target reaction must finish before camera/action handoff");
+    check(held["party"] == impact["party"] && held["history"] == impact["history"],
+          "Holding presentation must not repeat damage or consume PP");
+    battle.step();
+    check(state(battle)["action_index"] == 1 &&
+          state(battle)["minimum_action_completion_tick"] == 0,
+          "Completion hold must belong to one action");
+    battle.deferActionCompletion(700);
+    battle.reset();
+    check(state(battle)["minimum_action_completion_tick"] == 0,
+          "Battle reset must clear the reaction hold");
+    bool rejected = false;
+    try { battle.deferActionCompletion(100); }
+    catch (const std::runtime_error&) { rejected = true; }
+    check(rejected, "Command selection cannot hold an inactive action");
+}
+
 void lethalConfusionKeepsItsTarget() {
     auto rules = config();
     rules["pokemon"][1]["speed"] = 999;
@@ -346,7 +377,7 @@ void defeat() {
 
 int main() {
     try { commandLayout(); firstTurn(); utilityCommands(); biteCue(); confusionCue();
-          lethalConfusionKeepsItsTarget();
+          lethalConfusionKeepsItsTarget(); reactionCompletionHold();
           biteNarrationTransition(); opponentBiteHasNoUmbreonCue();
           biteRetargetsLivingOpponent(); lethalBiteKeepsItsTargetAndCue();
           lethalBiteFinishesBeforeVictory();

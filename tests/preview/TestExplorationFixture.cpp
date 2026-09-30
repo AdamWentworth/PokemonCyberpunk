@@ -22,7 +22,7 @@ void extension() {
     e.structureSize=8;CHECK(!editor::validateEditorSdlGameInput(&e,error));e.structureSize=sizeof(e);
     e.layoutFingerprint^=1;CHECK(!editor::validateEditorSdlGameInput(&e,error));e.layoutFingerprint^=1;
     e.event=nullptr;CHECK(!editor::validateEditorSdlGameInput(&e,error));
-    CHECK(editor::kEditorProjectPluginAbiVersion==34);
+    CHECK(editor::kEditorProjectPluginAbiVersion==35);
 }
 editor::EditorSdlGameInputContext context() {return {42,true,true,true,false,true,true,false,true,{20,30,640,360}};}
 void battleHudHitboxes() {

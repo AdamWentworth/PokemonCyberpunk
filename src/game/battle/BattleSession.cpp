@@ -84,6 +84,7 @@ void BattleSession::reset() {
     inspected_ = 0;
     actionIndex_ = 0;
     actionDelay_ = 0;
+    minimumActionCompletionTick_ = 0;
     lastMoveHit_ = false;
     complete_ = false;
     randomState_ = 0x4d595df4u;
@@ -217,6 +218,7 @@ void BattleSession::startResolution() {
     cursor_ = 0;
     actionIndex_ = 0;
     actionDelay_ = 0;
+    minimumActionCompletionTick_ = 0;
     lastMoveHit_ = false;
 }
 
@@ -316,6 +318,13 @@ int BattleSession::effectiveTarget(const Action& action) const {
         (action.actor < 2 ? 1 : 0) : 0);
 }
 
+void BattleSession::deferActionCompletion(int minimumActionTick) {
+    if (screen_ != "resolving" || minimumActionTick < actionDelay_ ||
+        minimumActionTick > 36000)
+        throw std::runtime_error("Invalid battle presentation completion tick");
+    minimumActionCompletionTick_ = std::max(minimumActionCompletionTick_, minimumActionTick);
+}
+
 void BattleSession::step() {
     if (screen_ != "resolving") return;
     const auto& action = order_[actionIndex_];
@@ -331,8 +340,9 @@ void BattleSession::step() {
         announce(action);
     }
     if ((bite || confusion) && actionDelay_ == executionTick) execute(action);
-    if (actionDelay_ < completionTick) return;
+    if (actionDelay_ < std::max(completionTick, minimumActionCompletionTick_)) return;
     actionDelay_ = 0;
+    minimumActionCompletionTick_ = 0;
     if (!bite && !confusion) execute(action);
     ++actionIndex_;
     if (sideDefeated(1) || sideDefeated(0)) {
@@ -468,6 +478,7 @@ nlohmann::json BattleSession::state() const {
         {"message", message_}, {"options", options()}, {"party", std::move(members)},
         {"history", history_}, {"potion_count", potionCount_},
         {"action_index", actionIndex_}, {"action_delay", actionDelay_},
+        {"minimum_action_completion_tick", minimumActionCompletionTick_},
         {"current_action", std::move(currentAction)}, {"last_move_hit", lastMoveHit_}};
 }
 

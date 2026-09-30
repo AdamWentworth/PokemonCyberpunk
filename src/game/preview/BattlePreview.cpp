@@ -40,6 +40,10 @@ constexpr std::array<ActorSlot, 4> slots{{
     {"opponent-right", {-0.8f, 0.0f, 2.0f}},
 }};
 
+// Retail move-camera publishes an eye step at setup, then publishes the
+// previously computed FOV before each 30 Hz camera callback updates it.
+constexpr double moveCameraCallbackSeconds = 2.0 / 60.0;
+
 enum NavigationKey : std::size_t {
     Forward, Backward, Left, Right, Down, Up, Fast
 };
@@ -75,8 +79,9 @@ void orientBitePose(camera::BattleCameraPose& pose) {
     pose.distance = glm::length(pose.lookTarget - pose.position);
 }
 
-camera::BattleCameraPose biteAnnouncementPose(int delay, float aspect) {
-    const float travel = std::clamp(delay - 1, 0, 54) / 54.0f;
+camera::BattleCameraPose biteAnnouncementPose(double delay, float aspect) {
+    const float travel = static_cast<float>(
+        std::clamp(delay - 1.0, 0.0, 54.0) / 54.0);
     camera::BattleCameraPose pose;
     pose.position = glm::mix(glm::vec3{-8.9191f, 9.7311f, -4.9335f},
                              glm::vec3{6.8746f, 9.7311f, -4.9335f}, travel) * .1f;
@@ -266,16 +271,8 @@ BattlePreview::BattlePreview(bool audioOutput)
                 const auto& source = it.value().at(phase == 0 ? "attack" : "damage");
                 auto& cue = cues[phase];
                 cue.startTick = source.at("start_tick").get<int>();
-                cue.sequence.flags = source.at("flags").get<std::uint32_t>();
-                cue.sequence.motion = source.at("motion").get<int>();
-                cue.sequence.randomState = source.at("random_state").get<std::uint32_t>();
-                cue.sequence.durationTicks = source.at("duration_ticks").get<int>();
-                cue.sequence.fovPattern = source.at("fov_pattern").get<int>();
-                cue.sequence.fovTransitionTicks = source.value("fov_transition_ticks", 0);
-                require(cue.startTick > 0 && cue.sequence.durationTicks > 0 &&
-                        (cue.sequence.motion == 2 || cue.sequence.motion == 3) &&
-                        cue.sequence.fovPattern >= 0 && cue.sequence.fovPattern < 8 &&
-                        cue.sequence.fovTransitionTicks >= 0,
+                cue.flags = source.at("flags").get<std::uint32_t>();
+                require(cue.startTick > 0,
                         "Invalid move-camera sequence for " + it.key());
             }
             require(cues[0].startTick < cues[1].startTick,
@@ -323,6 +320,43 @@ BattlePreview::BattlePreview(bool audioOutput)
             actor.focusHeight = authored.at("focus_height").get<float>();
             actor.cameraSourceHeightMax = authored.at("camera_source_height_max").get<float>();
             actor.cameraSourceSpan = authored.at("camera_source_span").get<float>();
+            if (index < 4) {
+                actor.cameraClassifier = authored.at("camera_classifier").get<int>();
+                const int cameraModelId = authored.value("camera_model_id", 0);
+                require(cameraModelId >= 0 && cameraModelId <= 65535,
+                        "Invalid camera model ID");
+                actor.cameraModelId = static_cast<std::uint16_t>(cameraModelId);
+                const auto& bounds = authored.at("camera_source_bounds");
+                actor.cameraBoundMinY = bounds.at("min_y").get<float>();
+                actor.cameraBoundMaxY = bounds.at("max_y").get<float>();
+                const auto extent = bounds.at("extent").get<std::array<float, 3>>();
+                actor.cameraBoundExtent = {extent[0], extent[1], extent[2]};
+                actor.cameraBoundsProvenance = authored.value(
+                    "camera_bounds_provenance", "native");
+                const auto& descriptor = authored.at("camera_move_template");
+                actor.cameraMoveTemplate.index = descriptor.at("index").get<int>();
+                actor.cameraMoveTemplate.count = descriptor.at("count").get<int>();
+                actor.cameraMoveTemplate.markers = descriptor.at("markers")
+                    .get<std::array<int, 3>>();
+                actor.cameraMoveTemplate.movementFrames =
+                    descriptor.at("movement_frames").get<int>();
+                actor.cameraTargetNodeName = authored.value(
+                    "camera_target_node_name", std::string{});
+                require(std::isfinite(actor.cameraBoundMinY) &&
+                        std::isfinite(actor.cameraBoundMaxY) &&
+                        actor.cameraBoundMaxY >= actor.cameraBoundMinY &&
+                        std::isfinite(actor.cameraBoundExtent.x) &&
+                        std::isfinite(actor.cameraBoundExtent.y) &&
+                        std::isfinite(actor.cameraBoundExtent.z) &&
+                        glm::all(glm::greaterThan(actor.cameraBoundExtent,
+                                                  glm::vec3(0.0f))) &&
+                        actor.cameraMoveTemplate.index >= 0 &&
+                        actor.cameraMoveTemplate.count >= 2 &&
+                        actor.cameraMoveTemplate.movementFrames > 0 &&
+                        (actor.nativeObject.empty() ||
+                         !actor.cameraTargetNodeName.empty()),
+                        "Invalid source camera model inputs for " + actor.slot);
+            }
             actor.cameraSourceFovKeys = authored.value("camera_source_fov_keys", false);
             if (const auto target = authored.find("camera_target_offset");
                 target != authored.end()) {
@@ -414,17 +448,11 @@ BattlePreview::BattlePreview(bool audioOutput)
                         [&](const auto& node) { return node.name == rootName; });
                     require(root != nodes.end(), "Missing Confusion camera root " + rootName);
                     actor.confusionDamageCameraRootNode = static_cast<int>(root - nodes.begin());
-                    GltfScenePose restPose;
-                    require(sampleGltfScenePose(castModels_[index], 0.0f,
-                        castIdleClips_[index], restPose, &error), error);
                     GltfScenePose damageStartPose;
                     require(sampleGltfScenePose(castModels_[index], 0.0f,
                         actor.damageClip, damageStartPose, &error), error);
                     actor.confusionDamageRootRest = glm::vec3(
                         damageStartPose.global[actor.confusionDamageCameraRootNode][3]);
-                    actor.confusionDamageCameraFocusFromRoot =
-                        glm::vec3(restPose.global[actor.cameraTargetNode][3]) -
-                        glm::vec3(restPose.global[actor.confusionDamageCameraRootNode][3]);
                 }
                 if (!actor.gestureAnimation.empty()) {
                     require(index == 4u, "Only the ally trainer can drive the preview gesture");
@@ -498,7 +526,8 @@ BattlePreview::BattlePreview(bool audioOutput)
             if (!created || battlePokemonApi_.abi != render::modelRenderPluginAbi ||
                 battlePokemonApi_.size != sizeof(render::ModelRenderPluginApi) ||
                 !battlePokemonApi_.context || !battlePokemonApi_.render ||
-                !battlePokemonApi_.lastError || !battlePokemonApi_.destroy) {
+                !battlePokemonApi_.lastError || !battlePokemonApi_.destroy ||
+                !battlePokemonApi_.sampleNodePose) {
                 if (battlePokemonApi_.context && battlePokemonApi_.destroy)
                     battlePokemonApi_.destroy(battlePokemonApi_.context);
 #ifdef _WIN32
@@ -555,7 +584,7 @@ BattlePreview::BattlePreview(bool audioOutput)
                 rulesApi_.destroy && rulesApi_.reset && rulesApi_.navigate &&
                 rulesApi_.confirm && rulesApi_.back && rulesApi_.select &&
                 rulesApi_.step && rulesApi_.abort && rulesApi_.complete &&
-                rulesApi_.stateJson && rulesApi_.lastError,
+                rulesApi_.stateJson && rulesApi_.lastError && rulesApi_.deferActionCompletion,
                 "Battle rules plugin could not initialize");
         portraitRoot_ = env::get("PHLOSION_BATTLE_PORTRAIT_DIR").value_or("");
         require(!portraitRoot_.empty(), "Battle rules need PHLOSION_BATTLE_PORTRAIT_DIR");
@@ -666,6 +695,7 @@ void BattlePreview::dispatch(BattleCue cue) {
         vfxPlugin_.stopAll();
         lastAudioPeak_ = 0.0f;
         camera_.reset();
+        cameraRigActive_ = false;
         activeEffect_ = false;
         phase_ = "complete";
     }
@@ -719,7 +749,7 @@ void BattlePreview::tickMoveAudio() {
 
 void BattlePreview::reset() {
     if (usesRules()) { rulesApi_.reset(rulesApi_.context); rulesTick_ = 0; }
-    damageStartTicks_.fill(-1);
+    damageReactions_ = {};
     menuStickController_ = -1;
     menuStickAxes_.fill(0.0f);
     menuStickDirection_ = 0;
@@ -729,6 +759,7 @@ void BattlePreview::reset() {
     vfxPlugin_.stopAll();
     mixer_.reset();
     camera_.reset();
+    cameraRigActive_ = false;
     freeCamera_.reset();
     navigationKeys_.fill(false);
     pendingLook_ = {};
@@ -745,9 +776,12 @@ void BattlePreview::reset() {
     cameraIdleTimer_.reset();
     cameraFloorSeconds_ = 0.0;
     cameraLastTick_ = -1;
+    cameraPresentationRemainderSeconds_ = 0.0;
     // Fixed local stream exercises all four source idle modes during the
     // long selection replay; the retail stream depends on earlier gameplay.
     cameraRandom_ = 64u;
+    moveCameraRandom_.reset(cameraRandom_);
+    moveCameraCache_ = {};
     activeEffect_ = false;
     lastAudioPeak_ = 0.0f;
     phase_ = "wide";
@@ -880,35 +914,174 @@ nlohmann::json BattlePreview::rulesState() const {
     return nlohmann::json::parse(value);
 }
 
-camera::BattleCameraPose BattlePreview::confusionCameraPose(int delay, float aspect,
+camera::BattleCameraPose BattlePreview::confusionCameraPose(double delay, float aspect,
                                                             bool targetFainted) const {
     require(!confusionCameraSamples_.empty(), "Measured Confusion camera is unavailable");
-    const auto frame = static_cast<std::size_t>(std::clamp(
-        delay - 1, 0, targetFainted ? static_cast<int>(confusionCameraSamples_.size()) - 1 :
-                                      battle::confusion::lastNonlethalCameraFrame));
-    const auto& source = confusionCameraSamples_[frame];
+    const double frame = std::clamp(delay - 1.0, 0.0,
+        static_cast<double>(targetFainted ?
+            confusionCameraSamples_.size() - 1 :
+            battle::confusion::lastNonlethalCameraFrame));
+    const auto lower = static_cast<std::size_t>(frame);
+    const auto upper = std::min(lower + 1, confusionCameraSamples_.size() - 1);
+    const float fraction = static_cast<float>(frame - lower);
+    const auto& first = confusionCameraSamples_[lower];
+    const auto& second = confusionCameraSamples_[upper];
     camera::BattleCameraPose pose;
-    pose.position = glm::vec3(source[0], source[1], source[2]) * .1f;
-    pose.lookTarget = glm::vec3(source[3], source[4], source[5]) * .1f;
+    pose.position = glm::mix(glm::vec3(first[0], first[1], first[2]),
+                             glm::vec3(second[0], second[1], second[2]),
+                             fraction) * .1f;
+    pose.lookTarget = glm::mix(glm::vec3(first[3], first[4], first[5]),
+                               glm::vec3(second[3], second[4], second[5]),
+                               fraction) * .1f;
     orientBitePose(pose);
     pose.aspectRatio = aspect;
-    pose.verticalFovDegrees = source[6];
+    pose.verticalFovDegrees = std::lerp(first[6], second[6], fraction);
     pose.nearPlane = .01f;
     pose.farPlane = 3276.8f;
     return pose;
 }
 
-BattleWazaCameraShot BattlePreview::makeMoveCameraShot(
-    const MoveCameraCue& cue, int subject, int turn) const {
-    const auto& actor = castActors_[subject];
-    return makeBattleWazaCameraShot(battleWazaCameraVariant(cue.sequence, turn),
-                                    actor.position,
-                                    actor.yawRadians, actor.cameraSourceHeightMax,
-                                    actor.cameraSourceSpan,
-                                    subject == 0 || subject == 1 || subject == 4);
+std::optional<glm::vec3> BattlePreview::sampleAnimatedPart(
+    int index, const nlohmann::json& rules, int tick,
+    double extraSeconds) const {
+    if (!castEnabled_ || index < 0 || index >= static_cast<int>(castActors_.size()))
+        return std::nullopt;
+    const auto& actor = castActors_[index];
+    if (!actor.nativeObject.empty()) {
+        render::ModelNodePoseRequest request;
+        request.assetId = actor.slot.c_str();
+        request.phloPath = actor.nativeObject.c_str();
+        const auto motion = castMotion(index, rules, tick, extraSeconds);
+        request.animation = motion.animation->c_str();
+        request.nodeName = actor.cameraTargetNodeName.c_str();
+        request.animationTime = motion.time;
+        std::copy_n(glm::value_ptr(actor.position), 3, request.position);
+        request.yawRadians = actor.yawRadians;
+        request.scale = actor.scale;
+        render::ModelNodePoseResult result;
+        require(battlePokemonApi_.sampleNodePose(
+            battlePokemonApi_.context, &request, &result),
+            std::string("Native camera target pose failed: ") +
+                battlePokemonApi_.lastError(battlePokemonApi_.context));
+        return glm::vec3{result.worldPosition[0], result.worldPosition[1],
+                         result.worldPosition[2]};
+    }
+    if (actor.cameraTargetNode < 0) {
+        if (actor.cameraTargetOffsetAuthored)
+            return actor.position + actor.cameraTargetOffset;
+        return std::nullopt;
+    }
+    const auto& model = castModels_[index];
+    const auto motion = castMotion(index, rules, tick, extraSeconds);
+    const int clip = motion.clip >= 0 ? motion.clip : castIdleClips_[index];
+    const float sampleTime = motion.clip >= 0 ? motion.time :
+        std::fmod(static_cast<float>(tick * battleFixedDelta + extraSeconds) +
+                  index * .17f, model->animations[clip].durationSec);
+    std::string error;
+    GltfScenePose pose;
+    require(sampleGltfScenePose(model, sampleTime, clip, pose, &error), error);
+    const bool confusionDamagePose = actor.confusionDamageCameraRootNode >= 0 &&
+        motion.animation == &actor.damageAnimation &&
+        index < static_cast<int>(damageReactions_.size()) &&
+        damageReactions_[index].unscaledRootTravel;
+    const auto rootTravel = confusionDamagePose ?
+        glm::vec3(pose.global[actor.confusionDamageCameraRootNode][3]) -
+            actor.confusionDamageRootRest : glm::vec3(0.0f);
+    const auto modelOffset = actor.modelOffset -
+        rootTravel * (1.0f - 1.0f / actor.scale);
+    const glm::mat4 placement = glm::translate(glm::mat4(1.0f), actor.position) *
+        glm::rotate(glm::mat4(1.0f), actor.yawRadians,
+                    glm::vec3(0.0f, 1.0f, 0.0f)) *
+        glm::scale(glm::mat4(1.0f), glm::vec3(actor.scale)) *
+        glm::translate(glm::mat4(1.0f), modelOffset);
+    return glm::vec3(placement *
+        glm::vec4(glm::vec3(pose.global[actor.cameraTargetNode][3]), 1.0f));
 }
 
-void BattlePreview::frameCamera(int tick, float aspect) {
+const BattlePreview::MoveCameraPhase* BattlePreview::moveCameraPhase(
+    const nlohmann::json& rules, int phase) const {
+    if (phase < 0 || phase > 1 || rules.at("screen") != "resolving" ||
+        !rules.at("current_action").is_object()) return nullptr;
+    const auto& action = rules.at("current_action");
+    const std::string cue = action.value("vfx_cue", std::string{});
+    if (moveCameraCache_.turn != rules.at("turn").get<int>() ||
+        moveCameraCache_.actionIndex != rules.at("action_index").get<int>() ||
+        moveCameraCache_.cue != cue ||
+        (phase == 1 && !rules.value("last_move_hit", false))) return nullptr;
+    const auto& cached = moveCameraCache_.phases[phase];
+    return cached ? &*cached : nullptr;
+}
+
+void BattlePreview::advanceMoveCamera(const nlohmann::json& rules, int tick) {
+    if (!castEnabled_ || rules.at("screen") != "resolving" ||
+        !rules.at("current_action").is_object()) return;
+    const auto& action = rules.at("current_action");
+    if (action.value("kind", "") != "move") return;
+    const std::string cueName = action.value("vfx_cue", std::string{});
+    const auto found = moveCameraSequences_.find(cueName);
+    if (found == moveCameraSequences_.end()) return;
+    const int turn = rules.at("turn").get<int>();
+    const int actionIndex = rules.at("action_index").get<int>();
+    if (moveCameraCache_.turn != turn ||
+        moveCameraCache_.actionIndex != actionIndex ||
+        moveCameraCache_.cue != cueName) {
+        moveCameraCache_ = {};
+        moveCameraCache_.turn = turn;
+        moveCameraCache_.actionIndex = actionIndex;
+        moveCameraCache_.cue = cueName;
+    }
+    const int delay = rules.at("action_delay").get<int>();
+    const auto& cues = found->second;
+    const int phase = delay >= cues[1].startTick ? 1 : 0;
+    const auto& cue = cues[phase];
+    if (delay < cue.startTick ||
+        (phase == 1 && !rules.value("last_move_hit", false))) return;
+    auto& cached = moveCameraCache_.phases[phase];
+    if (!cached) {
+        const int subject = action.at(phase == 0 ? "actor" : "target").get<int>();
+        require(subject >= 0 && subject < 4,
+                "Invalid procedural move-camera subject");
+        const auto& actor = castActors_[subject];
+        BattleWazaNativeCameraInput input;
+        input.sequenceFlags = cue.flags;
+        input.modelId = actor.cameraModelId;
+        input.ownerSignedByte76 = subject < 2 ? -1 : 1;
+        input.modelPositionZ = actor.position.z * 10.0f;
+        input.trainerPokemonCount = 2;
+        input.classifier = actor.cameraClassifier;
+        input.modelYaw = actor.yawRadians;
+        input.boundMinY = actor.cameraBoundMinY;
+        input.boundMaxY = actor.cameraBoundMaxY;
+        input.boundExtent = actor.cameraBoundExtent;
+        input.cameraTemplate = actor.cameraMoveTemplate;
+        input.origin = actor.position;
+        moveCameraRandom_.state = cameraRandom_;
+        moveCameraRandom_.previousMotion = cameraPreviousMotion_;
+        MoveCameraPhase phaseState;
+        phaseState.startRulesTick = tick;
+        phaseState.startDelay = delay;
+        phaseState.subject = subject;
+        phaseState.shot = makeBattleWazaNativeCameraShot(
+            input, moveCameraRandom_);
+        cameraRandom_ = moveCameraRandom_.state;
+        cameraPreviousMotion_ = moveCameraRandom_.previousMotion;
+        const auto focus = sampleAnimatedPart(subject, rules, tick).value_or(
+            actor.position + glm::vec3(0.0f, actor.focusHeight, 0.0f));
+        phaseState.follow.reset(focus - actor.position);
+        cached = std::move(phaseState);
+    } else if (tick > cached->startRulesTick) {
+        cached->follow.advance(1.0 / 60.0);
+        if ((tick - cached->startRulesTick) % 2 == 0) {
+            const auto& actor = castActors_[cached->subject];
+            const auto focus = sampleAnimatedPart(
+                cached->subject, rules, tick).value_or(
+                    actor.position + glm::vec3(0.0f, actor.focusHeight, 0.0f));
+            cached->follow.retarget(focus - actor.position);
+        }
+    }
+}
+
+void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
     std::string error;
     auto all = targets();
     if (castEnabled_) {
@@ -932,46 +1105,15 @@ void BattlePreview::frameCamera(int tick, float aspect) {
             auto subjectTargets = [&](int index) {
                 return std::span<const camera::BattleCameraTarget>(&commandTargets[index], 1);
             };
-            auto animatedPart = [&](int index) -> std::optional<glm::vec3> {
-                if (!castEnabled_) return std::nullopt;
+            auto animatedPart = [&](int index) {
                 const auto& actor = castActors_[index];
-                if (actor.cameraTargetNode < 0) {
+                if (!actor.nativeObject.empty()) {
                     if (actor.cameraTargetOffsetAuthored)
-                        return actor.position + actor.cameraTargetOffset;
-                    return std::nullopt;
+                        return std::optional<glm::vec3>{
+                            actor.position + actor.cameraTargetOffset};
+                    return std::optional<glm::vec3>{};
                 }
-                const auto& model = castModels_[index];
-                const auto motion = screen == "resolving" ? castMotion(index, rules, tick)
-                                                             : CastMotion{};
-                const int clip = motion.clip >= 0 ? motion.clip : castIdleClips_[index];
-                const float sampleTime = motion.clip >= 0 ? motion.time :
-                    std::fmod(tick * battleFixedDelta + index * .17f,
-                              model->animations[clip].durationSec);
-                GltfScenePose pose;
-                require(sampleGltfScenePose(model, sampleTime, clip, pose, &error), error);
-                const bool confusionDamagePose = actor.confusionDamageCameraRootNode >= 0 &&
-                    motion.animation == &actor.damageAnimation &&
-                    rules["current_action"].is_object() &&
-                    rules["current_action"].value("vfx_cue", "") == "confusion";
-                const auto rootTravel = confusionDamagePose ?
-                    glm::vec3(pose.global[actor.confusionDamageCameraRootNode][3]) -
-                        actor.confusionDamageRootRest : glm::vec3(0.0f);
-                const auto modelOffset = actor.modelOffset -
-                    rootTravel * (1.0f - 1.0f / actor.scale);
-                const glm::mat4 placement = glm::translate(glm::mat4(1.0f), actor.position) *
-                    glm::rotate(glm::mat4(1.0f), actor.yawRadians,
-                                glm::vec3(0.0f, 1.0f, 0.0f)) *
-                    glm::scale(glm::mat4(1.0f), glm::vec3(actor.scale)) *
-                    glm::translate(glm::mat4(1.0f), modelOffset);
-                auto localFocus = glm::vec3(pose.global[actor.cameraTargetNode][3]);
-                if (confusionDamagePose) {
-                    // Follow the authored backward launch, without inheriting
-                    // the head bone's rotation during the backflip.
-                    localFocus = glm::vec3(pose.global[
-                        actor.confusionDamageCameraRootNode][3]) +
-                        actor.confusionDamageCameraFocusFromRoot;
-                }
-                return glm::vec3(placement * glm::vec4(localFocus, 1.0f));
+                return sampleAnimatedPart(index, rules, tick, extraSeconds);
             };
             auto actorShot = [&](int index, int motion) {
                 const bool ally = index == 0 || index == 1 || index == 4;
@@ -1009,41 +1151,51 @@ void BattlePreview::frameCamera(int tick, float aspect) {
                         (!impact || rules.value("last_move_hit", false))) {
                         const int subject = impact ? target : actor;
                         const auto& subjectActor = castActors_[subject];
-                        const auto focus = animatedPart(subject).value_or(
-                            subjectActor.position + glm::vec3(0.0f,
-                                subjectActor.focusHeight, 0.0f));
-                        const auto shot = makeMoveCameraShot(
-                            cue, subject, rules.at("turn").get<int>());
-                        cameraSubject_ = subject;
-                        cameraMotion_ = shot.motion;
-                        phase_ = impact ? "impact" :
-                            delay >= (bite ? battle::bite::attackVfxTick :
-                                     battle::confusion::attackVfxTick) ? "effect" : "attack";
-                        cameraIdleTimer_.reset();
-                        cameraPose_ = sampleBattleWazaCameraShot(
-                            shot, delay - cue.startTick, focus, aspect);
-                        if (impact && rules["party"][target]["hp"].get<int>() == 0 &&
-                            bite && delay > cue.startTick + 50) {
-                            const float progress = std::clamp(
-                                (delay - cue.startTick - 50) / 60.0f, 0.0f, 1.0f);
-                            const float blend = progress * progress * (3.0f - 2.0f * progress);
-                            cameraPose_.lookTarget = glm::mix(cameraPose_.lookTarget,
-                                subjectActor.position + glm::vec3(0.0f,
-                                    subjectActor.focusHeight, 0.0f), blend);
-                            cameraPose_.verticalFovDegrees = glm::mix(
-                                cameraPose_.verticalFovDegrees, 38.0f, blend);
-                            orientBitePose(cameraPose_);
-                            phase_ = "faint";
+                        if (const auto* active = moveCameraPhase(
+                                rules, impact ? 1 : 0)) {
+                            const auto focus = subjectActor.position +
+                                active->follow.sample(extraSeconds);
+                            cameraSubject_ = subject;
+                            cameraMotion_ = active->shot.motion;
+                            phase_ = impact ? "impact" :
+                                delay >= (bite ? battle::bite::attackVfxTick :
+                                         battle::confusion::attackVfxTick) ? "effect" : "attack";
+                            cameraRigActive_ = false;
+                            cameraIdleTimer_.reset();
+                            const double age =
+                                (delay - active->startDelay) * battleFixedDelta +
+                                extraSeconds;
+                            cameraPose_ = sampleBattleWazaNativeCameraShot(
+                                active->shot, age + moveCameraCallbackSeconds,
+                                std::max(0.0, age - moveCameraCallbackSeconds),
+                                focus, aspect);
+                            if (impact && rules["party"][target]["hp"].get<int>() == 0 &&
+                                bite && delay > cue.startTick + 50) {
+                                const float progress = std::clamp(
+                                    static_cast<float>((delay - cue.startTick - 50) /
+                                                       60.0 + extraSeconds),
+                                    0.0f, 1.0f);
+                                const float blend = progress * progress * (3.0f - 2.0f * progress);
+                                cameraPose_.lookTarget = glm::mix(cameraPose_.lookTarget,
+                                    subjectActor.position + glm::vec3(0.0f,
+                                        subjectActor.focusHeight, 0.0f), blend);
+                                cameraPose_.verticalFovDegrees = glm::mix(
+                                    cameraPose_.verticalFovDegrees, 38.0f, blend);
+                                orientBitePose(cameraPose_);
+                                phase_ = "faint";
+                            }
+                            return;
                         }
-                        return;
                     }
                 }
                 if (bite && actor == 0 && target == 2 && castEnabled_ &&
                     delay < battle::bite::attackerCameraTick) {
                     cameraSubject_ = actor;
                     phase_ = "attack";
+                    cameraRigActive_ = false;
                     cameraIdleTimer_.reset();
-                    cameraPose_ = biteAnnouncementPose(delay, aspect);
+                    cameraPose_ = biteAnnouncementPose(
+                        delay + extraSeconds * 60.0, aspect);
                     return;
                 }
                 if (confusion && actor == 1 && target == 2 && castEnabled_ &&
@@ -1051,8 +1203,10 @@ void BattlePreview::frameCamera(int tick, float aspect) {
                     delay < moveCameraSequences_.at("confusion")[0].startTick) {
                     cameraSubject_ = actor;
                     phase_ = "attack";
+                    cameraRigActive_ = false;
                     cameraIdleTimer_.reset();
-                    cameraPose_ = confusionCameraPose(delay, aspect);
+                    cameraPose_ = confusionCameraPose(
+                        delay + extraSeconds * 60.0, aspect);
                     return;
                 }
                 const bool impact = move && delay >=
@@ -1066,7 +1220,8 @@ void BattlePreview::frameCamera(int tick, float aspect) {
                 const std::string phase = impact ? "impact" :
                                           targetEffect ? "effect" : "attack";
                 const auto activeTargets = subjectTargets(subject);
-                if (cameraSubject_ != subject || ((bite || confusion) && phase_ != phase) ||
+                if (!cameraRigActive_ || cameraSubject_ != subject ||
+                    ((bite || confusion) && phase_ != phase) ||
                     (phase_ != "attack" &&
                     phase_ != "effect" && phase_ != "impact")) {
                     cameraSubject_ = subject;
@@ -1098,6 +1253,7 @@ void BattlePreview::frameCamera(int tick, float aspect) {
                     }
                     require(camera_.cut(actionShot, activeTargets,
                                         aspect, cameraPose_, &error), error);
+                    cameraRigActive_ = true;
                 }
                 require(camera_.step(activeTargets, aspect,
                                      std::min(elapsed, 15) * battleFixedDelta,
@@ -1107,6 +1263,7 @@ void BattlePreview::frameCamera(int tick, float aspect) {
             }
             // The floor clip continues behind idle actor shots; move/action
             // sequences replace it until selection resumes.
+            cameraRigActive_ = false;
             cameraFloorSeconds_ = std::fmod(cameraFloorSeconds_ + elapsedSeconds,
                                             battleCameraSeconds(2400));
             if (phase_ == "idle") {
@@ -1129,8 +1286,9 @@ void BattlePreview::frameCamera(int tick, float aspect) {
                 }
                 const glm::vec3 center = (all[0].position + all[1].position +
                                           all[2].position + all[3].position) * .25f;
-                cameraPose_ = colosseumFloorPose(cameraFloorSeconds_, aspect,
-                                                 glm::vec3(center.x, 0.0f, center.z));
+                cameraPose_ = colosseumFloorPose(
+                    cameraFloorSeconds_ + extraSeconds, aspect,
+                    glm::vec3(center.x, 0.0f, center.z));
                 phase_ = "floor";
             }
             if (screen == "command" || screen == "move" || screen == "target" ||
@@ -1180,7 +1338,8 @@ void BattlePreview::frameCamera(int tick, float aspect) {
                 }
             }
             if (phase_ == "idle") {
-                const auto raw = sampleBattleIdleShot(cameraIdleShot_, cameraMotionSeconds_,
+                const auto raw = sampleBattleIdleShot(cameraIdleShot_,
+                    cameraMotionSeconds_ + extraSeconds,
                     cameraSubject_, aspect, animatedPart(cameraSubject_));
                 if (!cameraIdleAimValid_) {
                     cameraIdleAim_ = raw.lookTarget;
@@ -1202,6 +1361,7 @@ void BattlePreview::frameCamera(int tick, float aspect) {
         cameraLastTick_ = tick;
     }
     camera_.reset();
+    cameraRigActive_ = false;
     require(camera_.cut(wideShot, wide, aspect, cameraPose_, &error), error);
     phase_ = "wide";
     for (int current = 1; current <= (usesRules() ? 0 : tick); ++current) {
@@ -1233,48 +1393,59 @@ void BattlePreview::frameCamera(int tick, float aspect) {
 }
 
 BattlePreview::CastMotion BattlePreview::castMotion(
-    std::size_t index, const nlohmann::json& rules, int tick) const {
+    std::size_t index, const nlohmann::json& rules, int tick,
+    double extraSeconds) const {
     const auto& actor = castActors_[index];
     CastMotion motion{&actor.idleAnimation, castIdleClips_[index],
-                      tick * battleFixedDelta + static_cast<float>(index) * .17f};
-    if (!usesRules() || index >= damageStartTicks_.size()) return motion;
+                      static_cast<float>(tick * battleFixedDelta + extraSeconds) +
+                          static_cast<float>(index) * .17f};
+    if (!usesRules() || index >= damageReactions_.size()) return motion;
 
     const auto& action = rules.at("current_action");
     if (index == 0u && action.is_object() &&
         action.value("actor", -1) == 0 && action.value("vfx_cue", "") == "bite") {
         const int delay = rules.at("action_delay").get<int>();
         // The attacker shot overlaps attack01 with the authored jaws.
-        const float age = (delay - battle::bite::attackAnimationTick) * battleFixedDelta;
+        const float age = static_cast<float>(
+            (delay - battle::bite::attackAnimationTick) * battleFixedDelta +
+            extraSeconds);
         if (delay >= battle::bite::attackAnimationTick && age < actor.biteDuration)
             return {&actor.biteAnimation, actor.biteClip, age};
     }
     if (index == 1u && action.is_object() &&
         action.value("actor", -1) == 1 && action.value("vfx_cue", "") == "confusion") {
         const int delay = rules.at("action_delay").get<int>();
-        const float age = (delay - battle::confusion::attackAnimationTick) * battleFixedDelta;
+        const float age = static_cast<float>(
+            (delay - battle::confusion::attackAnimationTick) * battleFixedDelta +
+            extraSeconds);
         if (delay >= battle::confusion::attackAnimationTick && age < actor.confusionDuration)
             return {&actor.confusionAnimation, actor.confusionClip, age};
     }
-    const int start = damageStartTicks_[index];
-    const float age = (rulesTick_ - start) * battleFixedDelta;
+    const auto& reaction = damageReactions_[index];
+    const int start = reaction.startTick;
+    const float age = static_cast<float>(
+        (rulesTick_ - start) * battleFixedDelta + extraSeconds);
     if (start >= 0 && age >= 0.0f &&
         rules.at("party")[index].at("hp").get<int>() == 0) {
         if (age < actor.faintDuration)
             return {&actor.faintAnimation, actor.faintClip, age, true};
         return motion;
     }
-    const float damageAge = action.is_object() &&
-        action.value("vfx_cue", "") == "confusion" &&
-        action.value("target", -1) == static_cast<int>(index) ?
-        age * battle::confusion::recoilPlaybackRate : age;
+    const float damageAge = age * reaction.playbackRate;
     if (start >= 0 && damageAge >= 0.0f && damageAge < actor.damageDuration)
         return {&actor.damageAnimation, actor.damageClip, damageAge, true};
     return motion;
 }
 
 void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int height,
-                         bool cameraProbeAllowed) {
-    if (tick < 0 || width <= 0 || height <= 0) throw std::runtime_error("Invalid battle preview frame");
+                         bool cameraProbeAllowed,
+                         double presentationRemainderSeconds) {
+    if (tick < 0 || width <= 0 || height <= 0 ||
+        !std::isfinite(presentationRemainderSeconds) ||
+        presentationRemainderSeconds < 0.0 ||
+        presentationRemainderSeconds > battleFixedDelta)
+        throw std::runtime_error("Invalid battle preview frame");
+    cameraPresentationRemainderSeconds_ = presentationRemainderSeconds;
     if (!scope_) {
         scopes_ = dynamic_cast<IWorldResourceScope*>(&renderer);
         require(scopes_ != nullptr, "Managed battle resources required");
@@ -1283,7 +1454,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
     }
     require(dynamic_cast<IWorldResourceScope*>(&renderer) == scopes_,
             "Battle renderer changed without release");
-    if (usesRules() || sequence_.state().active)
+    if (!usesRules() && sequence_.state().active)
         frameCamera(tick, static_cast<float>(width) / height);
     if (cameraProbe_ && cameraProbeAllowed && !cameraProbeApplied_ &&
         tick >= 5 && width * 9 == height * cameraProbeAspectNumerator_) {
@@ -1313,7 +1484,6 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         cameraPose_ = freeCamera_.pose(static_cast<float>(width) / height);
     std::string error;
     require(mixer_.setListener(cameraPose_.position, cameraPose_.right, &error), error);
-    bool moveEffectStarted = false;
     while (usesRules() && rulesTick_ < tick) {
         const auto before = rulesState();
         rulesApi_.step(rulesApi_.context);
@@ -1326,14 +1496,35 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             action.value("vfx_cue", "") == "bite";
         const bool confusionAction = action.is_object() &&
             action.value("vfx_cue", "") == "confusion";
-        for (std::size_t index = 0; index < damageStartTicks_.size(); ++index)
+        for (std::size_t index = 0; index < damageReactions_.size(); ++index)
             if (actionFrame["party"][index]["hp"].get<int>() <
-                before["party"][index]["hp"].get<int>())
-                damageStartTicks_[index] = rulesTick_ +
-                    (biteAction && action.at("target").get<int>() == index ?
+                before["party"][index]["hp"].get<int>()) {
+                const bool biteTarget = biteAction && action.at("target").get<int>() == index;
+                const bool confusionTarget = confusionAction && action.at("target").get<int>() == index;
+                const int recoilDelay = biteTarget ?
                         battle::bite::recoilTick - battle::bite::damageVfxTick :
-                     confusionAction && action.at("target").get<int>() == index ?
-                        battle::confusion::recoilTick - battle::confusion::damageVfxTick : 0);
+                    confusionTarget ?
+                        battle::confusion::recoilTick - battle::confusion::damageVfxTick : 0;
+                const bool fainted = actionFrame["party"][index]["hp"].get<int>() == 0;
+                auto& reaction = damageReactions_[index];
+                reaction = {rulesTick_ + recoilDelay,
+                    confusionTarget && !fainted ? battle::confusion::recoilPlaybackRate : 1.0f,
+                    confusionTarget};
+                if (castEnabled_ && (biteTarget || confusionTarget)) {
+                    const auto& actor = castActors_[index];
+                    const double duration = fainted ? actor.faintDuration : actor.damageDuration;
+                    const double endTick = actionFrame.at("action_delay").get<int>() + recoilDelay +
+                        std::ceil(duration / reaction.playbackRate / battleFixedDelta) + 1;
+                    require(std::isfinite(endTick) && endTick <= 36000,
+                            "Invalid battle reaction duration");
+                    rulesApi_.deferActionCompletion(rulesApi_.context, static_cast<int>(endTick));
+                    const char* holdError = rulesApi_.lastError(rulesApi_.context);
+                    require(!holdError || !*holdError, std::string("Battle reaction timing failed: ") +
+                            (holdError ? holdError : ""));
+                }
+            }
+        advanceMoveCamera(actionFrame, rulesTick_);
+        frameCamera(rulesTick_, static_cast<float>(width) / height);
         if (biteAction || confusionAction) {
             const int delay = actionFrame.at("action_delay").get<int>();
             const int attackTick = biteAction ? battle::bite::attackVfxTick :
@@ -1366,18 +1557,28 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                     position += glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * .6f;
                     scale = .4f;
                 } else if (biteAction && phase == 1 && castEnabled_) {
-                    const auto shot = makeMoveCameraShot(
-                        moveCameraSequences_.at("bite")[1], slot,
-                        actionFrame.at("turn").get<int>());
-                    yaw = std::atan2(shot.eyeStart.x - position.x,
-                                     shot.eyeStart.z - position.z);
+                    const auto* active = moveCameraPhase(actionFrame, 1);
+                    require(active != nullptr, "Missing cached Bite damage camera");
+                    const auto effectCamera = sampleBattleWazaNativeCameraShot(
+                        active->shot,
+                        (delay - active->startDelay) * battleFixedDelta +
+                            moveCameraCallbackSeconds,
+                        std::max(0.0, (delay - active->startDelay) *
+                            battleFixedDelta - moveCameraCallbackSeconds),
+                        position + active->follow.current,
+                        static_cast<float>(width) / height);
+                    yaw = std::atan2(effectCamera.position.x - position.x,
+                                     effectCamera.position.z - position.z);
                 } else if (confusionAction && castEnabled_) {
-                    const auto shot = makeMoveCameraShot(
-                        moveCameraSequences_.at("confusion")[phase], slot,
-                        actionFrame.at("turn").get<int>());
-                    const auto effectCamera = sampleBattleWazaCameraShot(
-                        shot, delay - moveCameraSequences_.at("confusion")[phase].startTick,
-                        position + glm::vec3(0.0f, castActors_[slot].focusHeight, 0.0f),
+                    const auto* active = moveCameraPhase(actionFrame, phase);
+                    require(active != nullptr, "Missing cached Confusion camera");
+                    const auto effectCamera = sampleBattleWazaNativeCameraShot(
+                        active->shot,
+                        (delay - active->startDelay) * battleFixedDelta +
+                            moveCameraCallbackSeconds,
+                        std::max(0.0, (delay - active->startDelay) *
+                            battleFixedDelta - moveCameraCallbackSeconds),
+                        position + active->follow.current,
                         static_cast<float>(width) / height);
                     yaw = std::atan2(effectCamera.position.x - position.x,
                                      effectCamera.position.z - position.z);
@@ -1388,7 +1589,6 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                     vfxPlugin_.spawnConfusion(phase,
                     position.x, position.y + .45f, position.z, yaw, scale),
                     "Portable move VFX could not start");
-                moveEffectStarted = true;
                 startMoveAudio(confusionAction, phase, position);
             }
         }
@@ -1413,14 +1613,11 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         lastAudioPeak_ = audioOutput_.lastPeak();
         vfxPlugin_.step(battleFixedDelta);
     }
-    const auto currentRules = usesRules() ? rulesState() : nlohmann::json();
-    const auto& currentAction = usesRules() ? currentRules.at("current_action") : currentRules;
-    const bool sourceMoveCamera = currentAction.is_object() && castEnabled_ &&
-        moveCameraSequences_.contains(currentAction.value("vfx_cue", std::string{}));
-    if (moveEffectStarted || sourceMoveCamera) {
-        // The cue can start during fixed-step catch-up after this frame's
-        // camera update. Cut before rendering its first visible frame.
-        frameCamera(tick, static_cast<float>(width) / height);
+    if (usesRules()) {
+        // Fixed-tick updates above own all shot/RNG/follow changes. The final
+        // sample can be repeated at any render cadence without advancing them.
+        frameCamera(tick, static_cast<float>(width) / height,
+                    presentationRemainderSeconds);
         if (freeCamera_.active())
             cameraPose_ = freeCamera_.pose(static_cast<float>(width) / height);
         require(mixer_.setListener(cameraPose_.position, cameraPose_.right, &error), error);
@@ -1437,7 +1634,8 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
     std::array<CastMotion, 6> castMotions{};
     if (castEnabled_)
         for (std::size_t index = 0; index < castMotions.size(); ++index)
-            castMotions[index] = castMotion(index, rulesFrame, tick);
+            castMotions[index] = castMotion(
+                index, rulesFrame, tick, presentationRemainderSeconds);
     Camera3D camera(cameraPose_.verticalFovDegrees,
                     static_cast<float>(width) / height,
                     cameraPose_.nearPlane, cameraPose_.farPlane);
@@ -1467,7 +1665,9 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             if (!castActors_[index].nativeObject.empty()) continue;
             const auto& model = castModels_[index];
             const int idleClip = castIdleClips_[index];
-            const float sampleTime = std::fmod(tick * battleFixedDelta + index * .17f,
+            const float sampleTime = std::fmod(
+                static_cast<float>(tick * battleFixedDelta +
+                                   presentationRemainderSeconds) + index * .17f,
                                                 model->animations[idleClip].durationSec);
             bool sampled = false;
             if (usesRules() && castMotions[index].clip != idleClip) {
@@ -1477,7 +1677,8 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             } else if (!usesRules() && index == 4u && sequence_.state().active && tick >= 110 && tick < 119) {
                 render::animation::PoseBlendRequest recovery;
                 recovery.baseClipIndex = castGestureClip_;
-                recovery.baseTimeSec = std::fmod((tick - 60) * battleFixedDelta,
+                recovery.baseTimeSec = std::fmod(static_cast<float>(
+                    (tick - 60) * battleFixedDelta + presentationRemainderSeconds),
                     model->animations[castGestureClip_].durationSec);
                 recovery.targetClipIndex = idleClip;
                 recovery.targetTimeSec = sampleTime;
@@ -1488,7 +1689,8 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                 gesture.baseClipIndex = idleClip;
                 gesture.baseTimeSec = sampleTime;
                 gesture.targetClipIndex = castGestureClip_;
-                gesture.targetTimeSec = std::fmod((tick - 60) * battleFixedDelta,
+                gesture.targetTimeSec = std::fmod(static_cast<float>(
+                    (tick - 60) * battleFixedDelta + presentationRemainderSeconds),
                     model->animations[castGestureClip_].durationSec);
                 gesture.crossfadeWeight = std::min(1.0f, (tick - 59) / 9.0f);
                 sampled = sampleGltfSceneBlendedPose(model, gesture, actorPoses[index], &error);
@@ -1501,12 +1703,11 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         for (std::size_t index = 0; index < castActors_.size(); ++index) {
             if (!castActors_[index].nativeObject.empty()) continue;
             if (usesRules() && index < 4 && rulesFrame["party"][index]["hp"].get<int>() == 0 &&
-                !castMotions[index].reacting && damageStartTicks_[index] < rulesTick_) continue;
+                !castMotions[index].reacting && damageReactions_[index].startTick < rulesTick_) continue;
             const auto& actor = castActors_[index];
             const bool confusionDamagePose = actor.confusionDamageCameraRootNode >= 0 &&
                 castMotions[index].animation == &actor.damageAnimation &&
-                rulesFrame["current_action"].is_object() &&
-                rulesFrame["current_action"].value("vfx_cue", "") == "confusion";
+                index < damageReactions_.size() && damageReactions_[index].unscaledRootTravel;
             const auto rootTravel = confusionDamagePose ?
                 glm::vec3(actorPoses[index].global[actor.confusionDamageCameraRootNode][3]) -
                     actor.confusionDamageRootRest : glm::vec3(0.0f);
@@ -1525,7 +1726,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             const auto& actor = castActors_[index];
             if (actor.nativeObject.empty()) continue;
             if (usesRules() && index < 4 && rulesFrame["party"][index]["hp"].get<int>() == 0 &&
-                !castMotions[index].reacting && damageStartTicks_[index] < rulesTick_) continue;
+                !castMotions[index].reacting && damageReactions_[index].startTick < rulesTick_) continue;
             render::ModelRenderFrame frame;
             frame.renderer = &renderer;
             frame.assetId = actor.slot.c_str();
@@ -1551,13 +1752,16 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         const float duration = wes_->animations[1].durationSec;
         auto& actorPoses = standInPoses_;
         for (std::size_t index = 0; index < slots.size(); ++index) {
-            const float sampleTime = std::fmod(tick * battleFixedDelta + index * .17f,
+            const float sampleTime = std::fmod(
+                static_cast<float>(tick * battleFixedDelta +
+                                   presentationRemainderSeconds) + index * .17f,
                                                duration);
             bool sampled = false;
             if (index == 1 && sequence_.state().active && tick >= 110 && tick < 119) {
                 render::animation::PoseBlendRequest recovery;
                 recovery.baseClipIndex = 8;
-                recovery.baseTimeSec = std::fmod((tick - 60) * battleFixedDelta,
+                recovery.baseTimeSec = std::fmod(static_cast<float>(
+                    (tick - 60) * battleFixedDelta + presentationRemainderSeconds),
                                                  wes_->animations[8].durationSec);
                 recovery.targetClipIndex = 1;
                 recovery.targetTimeSec = sampleTime;
@@ -1568,8 +1772,9 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                 gesture.baseClipIndex = 1;
                 gesture.baseTimeSec = sampleTime;
                 gesture.targetClipIndex = 8;
-                gesture.targetTimeSec = std::fmod((tick - 60) * battleFixedDelta,
-                                                   wes_->animations[8].durationSec);
+                gesture.targetTimeSec = std::fmod(static_cast<float>(
+                    (tick - 60) * battleFixedDelta + presentationRemainderSeconds),
+                                                  wes_->animations[8].durationSec);
                 gesture.crossfadeWeight = std::min(1.0f, (tick - 59) / 9.0f);
                 sampled = sampleGltfSceneBlendedPose(wes_, gesture, actorPoses[index], &error);
             } else {
@@ -1604,6 +1809,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
     effectFrame.cameraForward[2] = cameraPose_.forward.z;
     effectFrame.width = width;
     effectFrame.height = height;
+    effectFrame.presentationRemainderSeconds = presentationRemainderSeconds;
     vfxPlugin_.render(effectFrame);
 }
 
@@ -1688,6 +1894,12 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
                 entry["animation"] = *motion.animation;
                 entry["animation_time"] = motion.time;
                 entry["damage_reaction"] = motion.reacting;
+                if (index < damageReactions_.size()) {
+                    entry["reaction_start_tick"] = damageReactions_[index].startTick;
+                    entry["reaction_playback_rate"] = damageReactions_[index].playbackRate;
+                    entry["damage_duration_seconds"] = actor.damageDuration;
+                    entry["faint_duration_seconds"] = actor.faintDuration;
+                }
             }
             actors.push_back(std::move(entry));
         }
@@ -1747,6 +1959,46 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
                                          battleCameraSourceTickSeconds));
         result["camera_floor_frames"] =
             static_cast<int>(std::lround(cameraFloorSeconds_ / battleCameraSourceTickSeconds));
+        result["camera_presentation_remainder_seconds"] =
+            cameraPresentationRemainderSeconds_;
+        result["move_camera_random"] = {
+            {"state", cameraRandom_},
+            {"draw_count", moveCameraRandom_.drawCount},
+            {"previous_motion", cameraPreviousMotion_}};
+        nlohmann::json phases = nlohmann::json::array();
+        for (std::size_t index = 0; index < moveCameraCache_.phases.size(); ++index) {
+            const auto& phase = moveCameraCache_.phases[index];
+            if (!phase) continue;
+            phases.push_back({
+                {"phase", index}, {"turn", moveCameraCache_.turn},
+                {"action_index", moveCameraCache_.actionIndex},
+                {"cue", moveCameraCache_.cue},
+                {"start_rules_tick", phase->startRulesTick},
+                {"start_delay", phase->startDelay},
+                {"subject", phase->subject},
+                {"motion", phase->shot.motion},
+                {"fov_pattern", phase->shot.fovPattern},
+                {"duration_frames", phase->shot.durationFrames},
+                {"eye_start_source", vec(phase->shot.eyeStartSource)},
+                {"eye_end_source", vec(phase->shot.eyeEndSource)},
+                {"fov_initial", phase->shot.initialFov},
+                {"fov_keys", nlohmann::json::array({
+                    {{"start", phase->shot.fovKeys[0].start},
+                     {"end", phase->shot.fovKeys[0].end},
+                     {"start_frame", phase->shot.fovKeys[0].startFrame},
+                     {"end_frame", phase->shot.fovKeys[0].endFrame}},
+                    {{"start", phase->shot.fovKeys[1].start},
+                     {"end", phase->shot.fovKeys[1].end},
+                     {"start_frame", phase->shot.fovKeys[1].startFrame},
+                     {"end_frame", phase->shot.fovKeys[1].endFrame}}})},
+                {"follow", {
+                    {"current", vec(phase->follow.current)},
+                    {"start", vec(phase->follow.start)},
+                    {"end", vec(phase->follow.end)},
+                    {"elapsed_seconds", phase->follow.elapsedSeconds},
+                    {"duration_seconds", phase->follow.durationSeconds}}}});
+        }
+        result["move_camera_phases"] = std::move(phases);
         auto& status = result["encounter"];
         status["tick"] = rulesTick_;
         status["active"] = !activeRules["complete"].get<bool>();

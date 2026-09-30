@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <SDL.h>
 #include <nlohmann/json.hpp>
 #include <vector>
@@ -34,7 +35,8 @@ public:
     BattlePreview& operator=(const BattlePreview&) = delete;
 
     void draw(IRenderBackend& renderer, int tick, int width, int height,
-              bool cameraProbeAllowed = true);
+              bool cameraProbeAllowed = true,
+              double presentationRemainderSeconds = 0.0);
     void drawOverlay(IRenderBackend& renderer, int width, int height) const;
     void reset();
     void cancel();
@@ -71,12 +73,19 @@ private:
         float focusHeight = 0.9f;
         float cameraSourceHeightMax = 0.9f;
         float cameraSourceSpan = 0.77f;
+        int cameraClassifier = -1;
+        std::uint16_t cameraModelId = 0;
+        float cameraBoundMinY = 0.0f;
+        float cameraBoundMaxY = 0.0f;
+        glm::vec3 cameraBoundExtent{0.0f};
+        BattleWazaNativeTemplate cameraMoveTemplate;
+        std::string cameraTargetNodeName;
+        std::string cameraBoundsProvenance = "native";
         bool cameraSourceFovKeys = false;
         glm::vec3 cameraTargetOffset{0.0f};
         bool cameraTargetOffsetAuthored = false;
         int cameraTargetNode = -1;
         int confusionDamageCameraRootNode = -1;
-        glm::vec3 confusionDamageCameraFocusFromRoot{0.0f};
         glm::vec3 confusionDamageRootRest{0.0f};
         std::string idleAnimation;
         std::string gestureAnimation;
@@ -100,15 +109,31 @@ private:
         bool reacting = false;
     };
     CastMotion castMotion(std::size_t index, const nlohmann::json& rules,
-                          int tick) const;
-    void frameCamera(int tick, float aspect);
+                          int tick, double extraSeconds = 0.0) const;
+    std::optional<glm::vec3> sampleAnimatedPart(int index,
+        const nlohmann::json& rules, int tick, double extraSeconds = 0.0) const;
+    void frameCamera(int tick, float aspect, double extraSeconds = 0.0);
     struct MoveCameraCue {
         int startTick = 0;
-        BattleWazaCameraSequence sequence;
+        std::uint32_t flags = 0;
     };
-    BattleWazaCameraShot makeMoveCameraShot(const MoveCameraCue& cue,
-                                            int subject, int turn) const;
-    camera::BattleCameraPose confusionCameraPose(int delay, float aspect,
+    struct MoveCameraPhase {
+        int startRulesTick = 0;
+        int startDelay = 0;
+        int subject = -1;
+        BattleWazaNativeCameraShot shot;
+        BattleWazaTargetFollow follow;
+    };
+    struct MoveCameraCache {
+        int turn = -1;
+        int actionIndex = -1;
+        std::string cue;
+        std::array<std::optional<MoveCameraPhase>, 2> phases;
+    };
+    void advanceMoveCamera(const nlohmann::json& rules, int tick);
+    const MoveCameraPhase* moveCameraPhase(const nlohmann::json& rules,
+        int phase) const;
+    camera::BattleCameraPose confusionCameraPose(double delay, float aspect,
                                                  bool targetFainted = false) const;
     void dispatch(BattleCue cue);
     void loadMoveAudio(bool confusion, int phase);
@@ -124,13 +149,19 @@ private:
     std::array<render::gltf::scene::GltfScenePose, 6> castPoses_{};
     std::array<render::gltf::scene::GltfScenePose, 4> standInPoses_{};
     std::array<int, 6> castIdleClips_{};
-    std::array<int, 4> damageStartTicks_{{-1, -1, -1, -1}};
+    struct DamageReaction {
+        int startTick = -1;
+        float playbackRate = 1.0f;
+        bool unscaledRootTravel = false;
+    };
+    std::array<DamageReaction, 4> damageReactions_{};
     void* battlePokemonLibrary_ = nullptr;
     render::ModelRenderPluginApi battlePokemonApi_{};
     int castGestureClip_ = -1;
     bool castEnabled_ = false;
     render::gltf::scene::GltfScenePose fieldPose_;
     camera::BattleCameraRig camera_;
+    bool cameraRigActive_ = false;
     camera::BattleCameraPose cameraPose_;
     BattlePreviewFreeCamera freeCamera_;
     std::array<bool, 7> navigationKeys_{};
@@ -156,7 +187,10 @@ private:
     BattleIdleCountdown cameraIdleTimer_{};
     double cameraFloorSeconds_ = 0.0;
     int cameraLastTick_ = -1;
+    double cameraPresentationRemainderSeconds_ = 0.0;
     std::uint32_t cameraRandom_ = 64u;
+    BattleWazaCameraRandom moveCameraRandom_{};
+    MoveCameraCache moveCameraCache_{};
     BattleSequence sequence_;
     BattleHudAtlas hudAtlas_;
     std::string portraitRoot_;

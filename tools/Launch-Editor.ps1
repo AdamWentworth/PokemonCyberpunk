@@ -2,6 +2,8 @@
 param(
     [ValidateSet('opengl', 'vulkan', 'd3d12')]
     [string]$Renderer = 'opengl',
+    [ValidateSet('Debug', 'RelWithDebInfo', 'Release')]
+    [string]$Configuration = 'RelWithDebInfo',
     [ValidateSet('16:9', '21:9')]
     [string]$GameAspect = '16:9',
     [string]$DepotRoot = 'D:/ProjectData/Research/PokemonColosseum',
@@ -27,18 +29,18 @@ $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion
 $vfxLibraryRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/VFXLibrary')).Path
 $depotRoot = (Resolve-Path -LiteralPath $DepotRoot).Path
 $engineBuild = Join-Path $engineRoot 'build-presentation'
-$engineBin = Join-Path $engineBuild 'Debug'
+$engineBin = Join-Path $engineBuild $Configuration
 $gameBuild = Join-Path $projectRoot 'build'
 $autochessRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../PokemonAutochess')).Path
 $autochessBuild = Join-Path $autochessRoot 'build'
 $project = Join-Path $projectRoot 'phlosion.project.json'
 $editor = Join-Path $engineBin 'PhlosionEditor.exe'
-$editorPlugin = Join-Path $gameBuild 'Debug/CyberpunkEditorPlugin.dll'
-$modelPreviewPlugin = Join-Path $autochessRoot '.phlosion/editor/Debug/PokemonModelPreviewPlugin.dll'
+$editorPlugin = Join-Path $gameBuild "$Configuration/CyberpunkEditorPlugin.dll"
+$modelPreviewPlugin = Join-Path $autochessRoot ".phlosion/editor/$Configuration/PokemonModelPreviewPlugin.dll"
 $worldMaterialProfile = Join-Path $autochessRoot 'config/render/world_materials.json'
 $worldMaterialShaders = Join-Path $autochessRoot '.phlosion/materials/world'
-$gamePlugin = Join-Path $gameBuild 'Debug/CyberpunkBattleVfx.dll'
-$rulesPlugin = Join-Path $gameBuild 'Debug/CyberpunkBattleRules.dll'
+$gamePlugin = Join-Path $gameBuild "$Configuration/CyberpunkBattleVfx.dll"
+$rulesPlugin = Join-Path $gameBuild "$Configuration/CyberpunkBattleRules.dll"
 $rulesConfig = Join-Path $projectRoot 'config/scenes/outskirt_willie_battle_rules.json'
 $field = Join-Path $depotRoot 'OutskirtStand/output/outskirt_battle_engine.glb'
 $outdoor = Join-Path $depotRoot 'OutskirtStand/output/outskirt_outdoor_engine.glb'
@@ -201,7 +203,7 @@ if (-not $SkipBuild) {
     if (-not (Test-Path -LiteralPath (Join-Path $engineBuild 'CMakeCache.txt') -PathType Leaf)) {
         throw "Configure the engine's build-presentation directory first: $engineBuild"
     }
-    & cmake --build $engineBuild --config Debug --target PhlosionEditor
+    & cmake --build $engineBuild --config $Configuration --target PhlosionEditor
     if ($LASTEXITCODE -ne 0) { throw 'Engine editor build failed' }
     if (-not (Test-Path -LiteralPath (Join-Path $gameBuild 'CMakeCache.txt') -PathType Leaf)) {
         if (-not $env:VCPKG_ROOT) { throw 'Set VCPKG_ROOT to configure the game adapter' }
@@ -211,9 +213,9 @@ if (-not $SkipBuild) {
             "-DVCPKG_INSTALLED_DIR=$(Join-Path $engineRoot 'build/vcpkg_installed')"
         if ($LASTEXITCODE -ne 0) { throw 'Game adapter configure failed' }
     }
-    & cmake --build $gameBuild --config Debug --target CyberpunkPreviewRuntime CyberpunkEditorPlugin CyberpunkBattleVfx CyberpunkBattleRules
+    & cmake --build $gameBuild --config $Configuration --target CyberpunkPreviewRuntime CyberpunkEditorPlugin CyberpunkBattleVfx CyberpunkBattleRules
     if ($LASTEXITCODE -ne 0) { throw 'Game adapter build failed' }
-    & cmake --build $autochessBuild --config Debug --target PokemonModelPreviewPlugin
+    & cmake --build $autochessBuild --config $Configuration --target PokemonModelPreviewPlugin
     if ($LASTEXITCODE -ne 0) { throw 'Autochess model preview adapter build failed' }
 }
 foreach ($path in @($editor, $editorPlugin, $gamePlugin, $rulesPlugin, $modelPreviewPlugin)) {
@@ -250,23 +252,28 @@ foreach ($variant in @(
     & $glslang @flags | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "Could not compile project Vulkan shader: $source" }
 }
-$pluginDirectory = Join-Path $projectRoot '.phlosion/editor/Debug'
+$pluginDirectory = Join-Path $projectRoot ".phlosion/editor/$Configuration"
 New-Item -ItemType Directory -Path $pluginDirectory -Force | Out-Null
 Copy-StagedFile $editorPlugin (Join-Path $pluginDirectory 'CyberpunkEditorPlugin.dll')
 Copy-StagedFile $modelPreviewPlugin (Join-Path $pluginDirectory 'PokemonModelPreviewPlugin.dll')
-$previewRuntimeLibraries = @(
+$previewRuntimeLibraries = if ($Configuration -eq 'Debug') { @(
     'SDL2d.dll', 'SDL2_ttfd.dll', 'fastgltf.dll', 'ktx.dll',
     'freetyped.dll', 'libpng16d.dll', 'zlibd1.dll',
     'brotlicommon.dll', 'brotlidec.dll', 'bz2d.dll',
     'simdjson.dll', 'zstd.dll'
-)
+) } else { @(
+    'SDL2.dll', 'SDL2_ttf.dll', 'fastgltf.dll', 'ktx.dll',
+    'freetype.dll', 'libpng16.dll', 'zlib1.dll',
+    'brotlicommon.dll', 'brotlidec.dll', 'bz2.dll',
+    'simdjson.dll', 'zstd.dll'
+) }
 foreach ($name in $previewRuntimeLibraries) {
-    $source = Join-Path $autochessRoot ".phlosion/editor/Debug/$name"
+    $source = Join-Path $autochessRoot ".phlosion/editor/$Configuration/$name"
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
         throw "Missing Autochess preview runtime library: $source"
     }
     Copy-StagedFile $source (Join-Path $pluginDirectory $name)
-    Copy-StagedFile $source (Join-Path $gameBuild "Debug/$name")
+    Copy-StagedFile $source (Join-Path $gameBuild "$Configuration/$name")
     $engineDependency = Join-Path $engineBin $name
     if (-not (Test-Path -LiteralPath $engineDependency -PathType Leaf)) {
         Copy-StagedFile $source $engineDependency

@@ -128,16 +128,14 @@ int main(int argc,char** argv) {
             context.windowFocused=(SDL_GetWindowFlags(graphics.window->getSDLWindow())&SDL_WINDOW_INPUT_FOCUS)!=0;
             context.activeGameViewport=true;context.viewportFocused=true;context.viewportHovered=true;context.playing=true;
             bool running=true;int frame=0,battleTicks=0,encounterCount=0;std::string lastOutcome="none";
-            float accumulator=0;auto previous=std::chrono::steady_clock::now();
+            double accumulator=0;auto previous=std::chrono::steady_clock::now();
             if (battle && !a.hidden)
                 graphics.window->setTitle("Outskirt Battle | WASD move | Q/E down/up | RMB look | Shift fast | wheel dolly | R reset | P pause");
             const int capture=std::stoi(engine::env::get("PHLOSION_BACKEND_SCREENSHOT_FRAME").value_or("160"));
             while(running && (a.frames==0||frame<a.frames)) {
                 ++frame; const auto now=std::chrono::steady_clock::now();
-                const float elapsed=std::chrono::duration<float>(now-previous).count();
-                // Keep a slow live frame from advancing a whole battle effect unseen.
-                const float delta=(replay || (battle && a.hidden))?cyberpunk::preview::fixedDelta:
-                    std::min(.05f,elapsed);
+                const double elapsed=std::chrono::duration<double>(now-previous).count();
+                double delta=(replay || (battle && a.hidden)) ? 1.0 / 60.0 : elapsed;
                 previous=now;
                 context.viewport={0,0,width,height}; if(replay)replay->frame(context);if(session&&!battle)session->begin(context);
                 if(battle)battle->setNavigationEnabled(context.windowFocused&&
@@ -163,7 +161,9 @@ int main(int argc,char** argv) {
                             if(e.key.keysym.sym==SDLK_RIGHT)battle->menuNavigate(2);
                         }
                         if(battle&&context.windowFocused&&(!battle->usesRules()||!context.paused)&&
-                           e.key.repeat==0&&e.key.keysym.sym==SDLK_r){battle->reset();battleTicks=0;}
+                           e.key.repeat==0&&e.key.keysym.sym==SDLK_r){
+                            battle->reset();battleTicks=0;accumulator=0;delta=0;
+                        }
                         if(!replay&&e.key.keysym.sym==SDLK_p)context.paused=!context.paused;
                     }
                     if(battle&&context.windowFocused&&!context.paused&&e.type==SDL_CONTROLLERBUTTONDOWN) {
@@ -191,11 +191,11 @@ int main(int argc,char** argv) {
                     if(session&&!battle)session->event(context,e);
                 }
                 if(session&&!battle)session->end(context);
-                if(battle)battle->navigationFrame(delta);
+                if(battle)battle->navigationFrame(static_cast<float>(std::min(.05, delta)));
                 if(context.playing&&!context.paused) {
                     accumulator+=delta;int ticks=0;
                     const int catchupLimit=battle?120:4;
-                    while(accumulator>=cyberpunk::preview::fixedDelta&&ticks<catchupLimit) {
+                    while(accumulator+1e-12>=1.0/60.0&&ticks<catchupLimit) {
                         if (encounterMode) {
                             if (battle) {
                                 if (battle->complete()) {
@@ -215,12 +215,13 @@ int main(int argc,char** argv) {
                                 }
                             }
                         } else if(battle)++battleTicks;else session->tick();
-                        accumulator-=cyberpunk::preview::fixedDelta;++ticks;
+                        accumulator=std::max(0.0,accumulator-1.0/60.0);++ticks;
                     }
                     if(ticks==4&&!battle)accumulator=0;
                 }
                 renderer.beginFrame(.035f,.05f,.085f,1);renderer.beginWorldSceneColorPass(width,height);
-                if(battle)battle->draw(renderer,battleTicks,width,height);
+                if(battle)battle->draw(renderer,battleTicks,width,height,true,
+                    (replay || a.hidden) ? 0.0 : std::clamp(accumulator,0.0,1.0/60.0));
                 else presentation->draw(renderer,*session,width,height);
                 renderer.endWorldSceneColorPass();
                 if(battle)battle->drawOverlay(renderer,width,height);

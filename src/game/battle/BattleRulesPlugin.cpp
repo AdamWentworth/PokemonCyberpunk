@@ -50,7 +50,10 @@ extern "C" __declspec(dllexport) bool phlosionBattleRulesPluginCreate(
                 try { c.state = c.session->state().dump(); c.error.clear(); return c.state.c_str(); }
                 catch (const std::exception& e) { c.error = e.what(); return nullptr; }
             },
-            [](void* p) noexcept { return static_cast<Context*>(p)->error.c_str(); }};
+            [](void* p) noexcept { return static_cast<Context*>(p)->error.c_str(); },
+            [](void* p, int tick) noexcept {
+                invoke(p, [tick](auto& s) { s.deferActionCompletion(tick); });
+            }};
         context.release();
         return true;
     } catch (...) { return false; }

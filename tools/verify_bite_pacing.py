@@ -2,10 +2,12 @@
 
 import argparse
 import json
+import math
 from itertools import product
 from pathlib import Path
 
-from verify_outskirt_battle_rules import bite_attack_visible_pixels, bite_visible_pixels
+from verify_outskirt_battle_rules import (BITE_CAMERA_PROGRAMS,
+    bite_attack_visible_pixels, bite_visible_pixels, native_move_eye)
 from verify_outskirt_encounter import APIS, ASPECTS, DISPLAY, compare, pixels
 
 
@@ -40,7 +42,8 @@ def verify(root: Path, aspects: list[str], apis: list[str], phases: list[str]) -
             phase in ("bite-pace-damage-start", "bite-pace-damage-onset",
                       "bite-pace-impact", "bite-pace-damage-tail")), label
         assert state["encounter"]["camera_active"], label
-        assert state["tick"] == 3 * frame - 1 and rules["action_delay"] == delay, label
+        assert state["tick"] == 3 * frame and rules["action_delay"] == delay, label
+        assert abs(state["camera_presentation_remainder_seconds"]) < 1e-6, label
         assert rules["screen"] == "resolving" and rules["current_action"] == {
             "actor": 0, "kind": "move", "move": "Bite", "target": 2, "vfx_cue": "bite"
         }, label
@@ -59,14 +62,12 @@ def verify(root: Path, aspects: list[str], apis: list[str], phases: list[str]) -
         elif phase == "bite-pace-damage-start":
             assert state["encounter"]["vfx_active"], label
             assert state["camera_mode"] == "impact" and state["camera_subject"] == 2, label
-            assert abs(state["camera"]["fov"] - 24.4531) < .01, label
             assert rules["party"][2]["hp"] < 52, label
             assert state["actors"][2]["animation"] == "ziguzaguma_0_Idle", label
             assert not state["actors"][2]["damage_reaction"], label
         elif phase in ("bite-pace-damage-onset", "bite-pace-impact"):
             assert state["encounter"]["vfx_active"], label
             assert state["camera_mode"] == "impact" and state["camera_subject"] == 2, label
-            assert abs(state["camera"]["fov"] - 24.4531) < .01, label
             assert rules["party"][2]["hp"] < 52, label
             assert state["actors"][2]["animation"] == "ziguzaguma_2_Damage", label
             assert state["actors"][2]["damage_reaction"], label
@@ -75,32 +76,53 @@ def verify(root: Path, aspects: list[str], apis: list[str], phases: list[str]) -
             assert state["camera_mode"] == "impact" and state["camera_subject"] == 2, label
             assert rules["party"][2]["hp"] < 52, label
         camera = state["camera"]
-        native_eye = {
-            "bite-pace-windup": (.4865, .9731, -.4933),
-            "bite-pace-overlap": (.0749, .7536, -.6789),
-            "bite-pace-attack": (-.3778, .7536, -.7004),
-        }.get(phase, (.6907, .6223, 4.6508))
-        assert max(abs(a - b) for a, b in zip(camera["position"], native_eye)) < .015, label
-        native_interest = {
-            "bite-pace-windup": (-3.2438, .3904, -2.625),
-            "bite-pace-overlap": (-3.2480, .2369, -2.6241),
-            "bite-pace-attack": (-3.2480, .2405, -2.6240),
-            "bite-pace-damage-start": (3.1738, .3059, 2.6816),
-            "bite-pace-damage-onset": (3.1863, .3247, 2.6452),
-            "bite-pace-impact": (4.4036, .5174, 2.6138),
-            "bite-pace-damage-tail": (5.9613, .2393, 2.5939),
-            "bite-pace-recovery": (6.0962, .1562, 2.6188),
+        if phase == "bite-pace-windup":
+            assert max(abs(a - b) for a, b in zip(camera["position"],
+                       (.4865, .9731, -.4933))) < .015, label
+            assert abs(camera["fov"] - 38.0125) < .01, label
+        else:
+            damage = phase not in ("bite-pace-overlap", "bite-pace-attack")
+            program = BITE_CAMERA_PROGRAMS["damage" if damage else "attack"]
+            phase_index = int(damage)
+            expected_eye = native_move_eye(program, delay)
+            assert max(abs(a - b) for a, b in
+                       zip(camera["position"], expected_eye)) < .0002, label
+            assert abs(camera["fov"] - program["fov"]) < .002, label
+            rng = state["move_camera_random"]
+            assert (rng["state"], rng["draw_count"], rng["previous_motion"]) == \
+                (*program["rng"], program["motion"]), label
+            phases_cached = state["move_camera_phases"]
+            assert len(phases_cached) == phase_index + 1, label
+            shot = phases_cached[phase_index]
+            assert (shot["phase"], shot["cue"], shot["turn"],
+                    shot["action_index"], shot["subject"],
+                    shot["start_delay"], shot["motion"],
+                    shot["fov_pattern"], shot["duration_frames"]) == \
+                (phase_index, "bite", 1, 1, 2 if damage else 0,
+                 program["start_delay"], program["motion"],
+                 program["pattern"], program["duration"]), label
+            assert abs(shot["fov_initial"] - program["fov"]) < .002 and \
+                len(shot["fov_keys"]) == 2, label
+            for key, (start, end) in zip(shot["fov_keys"], program["key_frames"]):
+                assert (key["start_frame"], key["end_frame"]) == (start, end) and \
+                    abs(key["start"] - program["fov"]) < .002 and \
+                    abs(key["end"] - program["fov"]) < .002, label
+            subject_origin = state["actors"][shot["subject"]]["position"]
+            target_from_follow = [a + b for a, b in zip(
+                subject_origin, shot["follow"]["current"])]
+            assert math.dist(camera["target"], target_from_follow) < .00002, label
+        reviewed_interest = {
+            "bite-pace-windup": (-3.24584746, .389165014, -2.625),
+            "bite-pace-overlap": (-3.44186759, .260715425, -2.62689376),
+            "bite-pace-attack": (-3.42569351, .247789621, -2.62602329),
+            "bite-pace-damage-start": (3.06155443, .459050089, 2.65125418),
+            "bite-pace-damage-onset": (3.30158329, .621989727, 2.60280108),
+            "bite-pace-impact": (5.15840006, .842535734, 2.60408092),
+            "bite-pace-damage-tail": (6.95005989, .321886420, 2.58035588),
+            "bite-pace-recovery": (7.13404417, .224327445, 2.63613915),
         }[phase]
         assert sum((a - b) ** 2 for a, b in
-                   zip(camera["target"], native_interest)) ** .5 < .055, label
-        if phase == "bite-pace-windup":
-            assert abs(camera["fov"] - 38.0125) < .01, label
-        elif phase in ("bite-pace-overlap", "bite-pace-attack"):
-            assert abs(camera["fov"] - 45.2581) < .01, label
-            assert -.4 < camera["position"][0] < .1, label
-        else:
-            assert max(abs(a - b) for a, b in zip(camera["position"],
-                       (.69066, .62225, 4.65077))) < .002, label
+                   zip(camera["target"], reviewed_interest)) ** .5 < .005, label
         viewport = state["viewport"]
         assert viewport[2:] == list(ASPECTS[aspect]), label
         image = pixels(root / f"{label}.png", viewport)
@@ -117,13 +139,15 @@ def verify(root: Path, aspects: list[str], apis: list[str], phases: list[str]) -
         opening = cameras[(aspect, "bite-pace-windup", api)]
         attack = cameras[(aspect, "bite-pace-overlap", api)]
         later_attack = cameras[(aspect, "bite-pace-attack", api)]
-        assert opening["position"][0] > attack["position"][0] > later_attack["position"][0], (aspect, api)
+        assert opening["position"][1] > attack["position"][1] and \
+            math.dist(attack["position"], later_attack["position"]) < .0002, (aspect, api)
         start = cameras[(aspect, "bite-pace-damage-start", api)]
-        for phase in ("bite-pace-damage-onset", "bite-pace-impact",
-                      "bite-pace-damage-tail", "bite-pace-recovery"):
-            current = cameras[(aspect, phase, api)]
-            assert all(abs(a - b) < 1e-4 for a, b in
-                       zip(start["position"], current["position"])), (aspect, phase, api)
+        damage_eyes = [start["position"]] + [
+            cameras[(aspect, phase, api)]["position"]
+            for phase in ("bite-pace-damage-onset", "bite-pace-impact",
+                          "bite-pace-damage-tail", "bite-pace-recovery")]
+        assert all(a[0] < b[0] and a[2] < b[2]
+                   for a, b in zip(damage_eyes, damage_eyes[1:])), (aspect, api)
     if set(apis) == set(APIS):
         for aspect, phase in product(aspects, phases):
             reference = captures[(aspect, phase, "opengl")]

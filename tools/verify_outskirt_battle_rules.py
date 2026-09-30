@@ -17,6 +17,7 @@ PHASES = {"command": 52, "move": 57, "move-second": 60, "target": 72,
           "resolving": 185, "bite-attack": 249, "bite-damage": 291,
           "next-turn": 717}
 EXTRA_PHASES = {"command-idle": 280, "second-command": 63, "opponent-bite": 679,
+                "bite-damage-start": 263,
                 "move-orbit-start": 58, "move-orbit-middle": 150,
                 "move-orbit-far": 300, "move-orbit-return": 440,
                 "move-idle-dolly": 1100, "move-idle-hold": 1460,
@@ -31,7 +32,8 @@ SCREENS = {"command": "command", "command-idle": "command", "second-command": "c
            "move-idle-orbit": "move", "move-idle-willie": "move",
            "target-second": "target",
            "resolving": "resolving", "bite-attack": "resolving",
-           "bite-damage": "resolving", "opponent-bite": "resolving",
+           "bite-damage": "resolving", "bite-damage-start": "resolving",
+           "opponent-bite": "resolving",
            "next-turn": "command"}
 FACE_ROOT = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/colosseum_faces")
 FACES = ("umbreon", "espeon", "zigzagoon", "poochyena")
@@ -43,6 +45,36 @@ COMMAND_FRAME = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/vanilla
 TARGET_ATLAS = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/vanilla/menu003_upright.png")
 MOVE_TYPE_ATLAS = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/vanilla/menu005_upright.png")
 STATUS_NAMES = ("UMBREON", "ESPEON", "ZIGZAGOON", "POOCHYENA")
+
+# Frozen from the binary-derived camera_program_spec oracle with seed 64,
+# native model bounds, scene flags and templates. The six native RAM replay
+# fixtures separately verify that oracle's position/FOV/RNG equations.
+BITE_CAMERA_PROGRAMS = {
+    "attack": {"origin": (-3.5, 0.0, -2.625), "start_delay": 56,
+               "radius": 49.1248893737793, "height": 7.064416885375977,
+               "yaw": (1.0880861282348633, 1.0880861282348633),
+               "duration": 100, "fov": 39.567081451416016,
+               "key_frames": ((0, 72), (72, 100)),
+               "motion": 3, "pattern": 6, "rng": (63179678, 6)},
+    "damage": {"origin": (3.5, 0.0, 2.625), "start_delay": 161,
+               "radius": 38.945884704589844, "height": 8.3521728515625,
+               "yaw": (-1.1168770790100098, -1.1111390590667725),
+               "duration": 190, "fov": 22.404579162597656,
+               "key_frames": ((0, 190), (190, 358)),
+               "motion": 2, "pattern": 10, "rng": (590274527, 13)},
+}
+
+
+def native_move_eye(program: dict, action_delay: int) -> tuple[float, float, float]:
+    # Native StartWaza publishes the first eye after a two-frame update;
+    # the following callbacks advance at 30 Hz independently of render FPS.
+    frames = max(0, action_delay - program["start_delay"] + 2)
+    progress = min(1.0, frames / program["duration"])
+    yaw = program["yaw"][0] + (program["yaw"][1] - program["yaw"][0]) * progress
+    x, y, z = program["origin"]
+    return (x + math.sin(yaw) * program["radius"] / 10,
+            y + program["height"] / 10,
+            z + math.cos(yaw) * program["radius"] / 10)
 
 
 def load_status_font() -> list[int]:
@@ -727,7 +759,8 @@ def main(root: Path, phases: dict[str, int] = PHASES,
                 battle["encounter"]["vfx_active"], label
             assert (battle["encounter"]["bite_attack_vfx_active"],
                     battle["encounter"]["bite_damage_vfx_active"]) == \
-                (phase == "bite-attack", phase == "bite-damage"), label
+                (phase == "bite-attack",
+                 phase in ("bite-damage-start", "bite-damage")), label
             assert battle["encounter"]["audio_voices"] > 0 and \
                 battle["encounter"]["audio_peak"] > .01, label
             assert rules["current_action"]["move"] == "Bite" and \
@@ -739,22 +772,54 @@ def main(root: Path, phases: dict[str, int] = PHASES,
         expected_camera = {
             "resolving": ("attack", 0),
             "bite-attack": ("effect", 0),
+            "bite-damage-start": ("impact", 2),
             "bite-damage": ("impact", 2),
             "opponent-bite": ("attack", 3),
         }.get(phase)
         if expected_camera:
             assert (battle["camera_mode"], battle["camera_subject"]) == expected_camera, label
-            measured_bite = {
-                "resolving": ((1.1240, .7536, -.4024), (-3.2510, .3860, -2.6250), 45.2581),
-                "bite-attack": ((1.2452, .7536, -.6746), (-3.2510, .3860, -2.6250), 45.2581),
-                "bite-damage": ((.6907, .6223, 4.6508), (4.8368, .1755, 2.5893), 24.4531),
-            }.get(phase)
-            if measured_bite:
-                eye, interest, fov = measured_bite
+            if phase in ("resolving", "bite-attack", "bite-damage-start", "bite-damage"):
+                damage = phase in ("bite-damage-start", "bite-damage")
+                program = BITE_CAMERA_PROGRAMS["damage" if damage else "attack"]
+                phase_index = int(damage)
+                eye = native_move_eye(program, rules["action_delay"])
+                # The target is the visually reviewed animated spine at these
+                # four integration frames; the eye/lens come independently
+                # from the qualified native generator above.
+                interest = {
+                    "resolving": (-3.4985539913, .3220917583, -2.6249678135),
+                    "bite-attack": (-3.4418239594, .2607464790, -2.6268937588),
+                    "bite-damage-start": (3.0397007465, .4142377675, 2.6243221760),
+                    "bite-damage": (3.9173569679, .6014750600, 2.6035540104),
+                }[phase]
                 assert max(abs(a - b) for a, b in
-                           zip(battle["camera"]["position"], eye)) < .015, label
-                assert math.dist(battle["camera"]["target"], interest) < .055, label
-                assert abs(battle["camera"]["fov"] - fov) < .01, label
+                           zip(battle["camera"]["position"], eye)) < .0002, label
+                assert math.dist(battle["camera"]["target"], interest) < .005, label
+                assert abs(battle["camera"]["fov"] - program["fov"]) < .002, label
+                rng = battle["move_camera_random"]
+                assert (rng["state"], rng["draw_count"], rng["previous_motion"]) == \
+                    (*program["rng"], program["motion"]), label
+                cached_phases = battle["move_camera_phases"]
+                assert len(cached_phases) == phase_index + 1, label
+                shot = cached_phases[phase_index]
+                assert (shot["phase"], shot["cue"], shot["turn"],
+                        shot["action_index"], shot["subject"],
+                        shot["start_delay"], shot["motion"],
+                        shot["fov_pattern"], shot["duration_frames"]) == \
+                    (phase_index, "bite", 1, 1, 2 if damage else 0,
+                     program["start_delay"], program["motion"],
+                     program["pattern"], program["duration"]), label
+                assert abs(shot["fov_initial"] - program["fov"]) < .002, label
+                assert len(shot["fov_keys"]) == 2, label
+                for key, (start, end) in zip(shot["fov_keys"], program["key_frames"]):
+                    assert (key["start_frame"], key["end_frame"]) == (start, end) and \
+                        abs(key["start"] - program["fov"]) < .002 and \
+                        abs(key["end"] - program["fov"]) < .002, label
+                target_from_follow = [a + b for a, b in zip(
+                    battle["actors"][shot["subject"]]["position"],
+                    shot["follow"]["current"])]
+                assert math.dist(battle["camera"]["target"],
+                                 target_from_follow) < .00002, label
         elif phase in ("command-idle", "move-orbit-far",
                        "move-idle-dolly", "move-idle-hold",
                        "move-idle-hold-zoom", "move-idle-orbit",
@@ -868,6 +933,11 @@ def main(root: Path, phases: dict[str, int] = PHASES,
             assert battle["actors"][2]["animation"] == "ziguzaguma_2_Damage" and \
                 battle["actors"][2]["damage_reaction"] and \
                 .15 < battle["actors"][2]["animation_time"] < .45, label
+        if phase == "bite-damage-start":
+            assert rules["action_delay"] == 164 and rules["last_move_hit"] and \
+                rules["party"][2]["hp"] < 52 and \
+                battle["actors"][2]["animation"] == "ziguzaguma_0_Idle" and \
+                not battle["actors"][2]["damage_reaction"], label
         if phase == "opponent-bite":
             assert rules["current_action"]["actor"] == 3 and \
                 rules["current_action"]["move"] == "Bite" and \
@@ -885,7 +955,7 @@ def main(root: Path, phases: dict[str, int] = PHASES,
         assert viewport[2:] == list(ASPECTS[aspect]), label
         data = pixels(root / f"{label}.png", viewport)
         check_visual_baseline(data, *ASPECTS[aspect], aspect, phase, label, baseline)
-        if phase.startswith("bite-"):
+        if phase in ("bite-attack", "bite-damage"):
             width, height = ASPECTS[aspect]
             purple = (bite_attack_visible_pixels(data, width, height)
                       if phase == "bite-attack" else
@@ -908,7 +978,8 @@ def main(root: Path, phases: dict[str, int] = PHASES,
                           (selected["pp"], selected["max_pp"])
                           if rules["screen"] == "move" else None,
                           rules["cursor"],
-                          ("UMBREON used", "BITE!") if phase in ("resolving", "bite-attack", "bite-damage")
+                          ("UMBREON used", "BITE!") if phase in
+                          ("resolving", "bite-attack", "bite-damage-start", "bite-damage")
                           else ("POOCHYENA used", "BITE!") if phase == "opponent-bite"
                           else ("ESPEON used", "SWIFT!"))
         captured[(aspect, phase, api, host)] = data

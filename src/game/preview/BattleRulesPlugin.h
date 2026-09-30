@@ -4,7 +4,7 @@
 
 namespace cyberpunk::preview {
 
-inline constexpr std::uint32_t battleRulesPluginAbi = 1;
+inline constexpr std::uint32_t battleRulesPluginAbi = 2;
 
 struct BattleRulesPluginApi {
     std::uint32_t abi = 0;
@@ -21,6 +21,7 @@ struct BattleRulesPluginApi {
     bool (*complete)(void*) noexcept = nullptr;
     const char* (*stateJson)(void*) noexcept = nullptr;
     const char* (*lastError)(void*) noexcept = nullptr;
+    void (*deferActionCompletion)(void*, int) noexcept = nullptr;
 };
 
 using CreateBattleRulesPlugin = bool (*)(std::uint32_t, const char*,

@@ -1,8 +1,9 @@
 [CmdletBinding()]
 param(
+    [ValidateSet('Debug', 'RelWithDebInfo', 'Release')][string]$Configuration = 'Debug',
     [ValidateSet('opengl', 'vulkan', 'd3d12')][string]$OnlyRenderer = '',
     [ValidateSet('16x9', '21x9')][string]$OnlyAspect = '',
-    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-hold', 'move-idle-hold-zoom', 'move-idle-orbit', 'move-idle-willie', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'next-turn', 'result', 'battle-returned', 'bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery', 'confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
+    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-hold', 'move-idle-hold-zoom', 'move-idle-orbit', 'move-idle-willie', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'next-turn', 'result', 'battle-returned', 'bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery', 'confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery', 'confusion-return', 'confusion-reaction-last', 'confusion-reaction-end', 'confusion-handoff', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
     [switch]$Controls,
     [switch]$BattleRules,
     [switch]$Confusion,
@@ -13,6 +14,7 @@ param(
     [switch]$RuntimeOnly,
     [switch]$EditorOnly,
     [switch]$SkipReport,
+    [ValidateRange(2,65)][int]$CaptureWarmupTicks = 8,
     [switch]$NoFastForward,
     [switch]$AudioOutput
 )
@@ -44,8 +46,8 @@ if ($EditorOnly -and -not $BattleRules) { throw '-EditorOnly requires -BattleRul
 if ($EditorOnly -and $RuntimeOnly) { throw 'Choose one capture host' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
-$engineBin = Join-Path $engineRoot 'build-presentation/Debug'
-$gameBin = Join-Path $projectRoot 'build/Debug'
+$engineBin = Join-Path $engineRoot "build-presentation/$Configuration"
+$gameBin = Join-Path $projectRoot "build/$Configuration"
 $depot = 'D:/ProjectData/Research/PokemonColosseum'
 $output = Join-Path $projectRoot $(if ($Confusion) { 'artifacts/outskirt-confusion' } elseif ($PacedBattle) { 'artifacts/outskirt-bite-pacing' } elseif ($OnlyPhase -in @('bite-lethal', 'bite-faint')) { 'artifacts/outskirt-bite-lethal' } elseif ($StatusViewport) { "artifacts/outskirt-battle-rules-$StatusViewport" } elseif ($M2Scene) { 'artifacts/outskirt-m2-scene' } elseif ($Gamepad) { 'artifacts/outskirt-battle-rules-gamepad' } elseif ($BattleRules) { 'artifacts/outskirt-battle-rules' } else { 'artifacts/outskirt-encounter' })
 $inputs = @{
@@ -56,7 +58,7 @@ $inputs = @{
     PHLOSION_BATTLE_SCENE_JSON = "$projectRoot/config/scenes/outskirt_battle_preview.json"
     PHLOSION_BATTLE_CAST_ROOT = 'D:/ProjectData/Games/PokemonCyberpunk/BattlePreview'
     PHLOSION_BATTLE_POKEMON_ROOT = $projectRoot
-    PHLOSION_BATTLE_POKEMON_PLUGIN = "$projectRoot/.phlosion/editor/Debug/PokemonModelPreviewPlugin.dll"
+    PHLOSION_BATTLE_POKEMON_PLUGIN = "$projectRoot/.phlosion/editor/$Configuration/PokemonModelPreviewPlugin.dll"
     PHLOSION_BATTLE_WORLD_MATERIAL_PROFILE = 'config/render/world_materials.json'
     PHLOSION_BATTLE_HUD_PNG = "$depot/BattleHud/previews/fight_common-menu_048.png"
     PHLOSION_BATTLE_PORTRAIT_FRAME_PNG = "$depot/BattleHud/vanilla/menu001_upright.png"
@@ -68,7 +70,7 @@ $inputs = @{
     PHLOSION_BATTLE_MOVE_FONT_PNG = "$depot/BattleHud/retail_fonts/font3/font3_ascii.png"
     PHLOSION_BATTLE_MESSAGE_FONT_PNG = "$depot/BattleHud/retail_fonts/font0/font0_ascii.png"
     PHLOSION_BATTLE_MOVE_TYPE_PNG = "$depot/BattleHud/vanilla/menu005_upright.png"
-    PHLOSION_BATTLE_VFX_PLUGIN = "$projectRoot/build/Debug/CyberpunkBattleVfx.dll"
+    PHLOSION_BATTLE_VFX_PLUGIN = "$projectRoot/build/$Configuration/CyberpunkBattleVfx.dll"
     PHLOSION_VFX_LIBRARY_ROOT = "$projectRoot/../../Phlosion/VFXLibrary"
     PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
     PHLOSION_EXPLORATION_AUTOMATION = '1'
@@ -77,7 +79,7 @@ $inputs = @{
 }
 if ($AudioOutput) { $inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '1' }
 if ($BattleRules) {
-    $inputs.PHLOSION_BATTLE_RULES_PLUGIN = "$projectRoot/build/Debug/CyberpunkBattleRules.dll"
+    $inputs.PHLOSION_BATTLE_RULES_PLUGIN = "$projectRoot/build/$Configuration/CyberpunkBattleRules.dll"
     $inputs.PHLOSION_BATTLE_RULES_JSON = "$projectRoot/config/scenes/outskirt_willie_battle_rules.json"
 }
 if ($OnlyPhase -in @('bite-lethal', 'bite-faint')) {
@@ -98,7 +100,7 @@ $inputs.PHLOSION_VFX_LIBRARY_ROOT = ([IO.Path]::GetFullPath($inputs.PHLOSION_VFX
 $needed = @(
     "$gameBin/CyberpunkPreviewRuntime.exe", "$engineBin/PhlosionEditor.exe",
     "$gameBin/CyberpunkEditorPlugin.dll",
-    "$projectRoot/.phlosion/editor/Debug/CyberpunkEditorPlugin.dll",
+    "$projectRoot/.phlosion/editor/$Configuration/CyberpunkEditorPlugin.dll",
     "$projectRoot/phlosion.project.json", "$projectRoot/tests/outskirt_encounter_replay.json",
     "$projectRoot/config/render/world_materials.json"
 )
@@ -131,7 +133,7 @@ foreach ($path in $needed) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing encounter input: $path" }
 }
 $builtEditorPlugin = "$gameBin/CyberpunkEditorPlugin.dll"
-$stagedEditorPlugin = "$projectRoot/.phlosion/editor/Debug/CyberpunkEditorPlugin.dll"
+$stagedEditorPlugin = "$projectRoot/.phlosion/editor/$Configuration/CyberpunkEditorPlugin.dll"
 if ((Get-FileHash -LiteralPath $builtEditorPlugin).Hash -ne
     (Get-FileHash -LiteralPath $stagedEditorPlugin).Hash) {
     throw 'Staged exploration editor plugin is stale; run tools/Launch-Editor.ps1 before verifying'
@@ -177,6 +179,8 @@ try {
         'confusion-lead' = 105; 'confusion-attack' = 190; 'confusion-preimpact' = 308;
         'confusion-hit-onset' = 323; 'confusion-damage' = 330; 'confusion-launch' = 334;
         'confusion-recoil' = 350; 'confusion-recovery' = 380;
+        'confusion-return' = 575; 'confusion-reaction-last' = 613;
+        'confusion-reaction-end' = 614; 'confusion-handoff' = 616;
         result = 1222; 'battle-returned' = 1229;
         'm2-idle' = 5; 'm2-walk' = 45; 'm2-run' = 25;
         'm2-walk-step-before' = 70; 'm2-walk-step-up' = 75;
@@ -220,9 +224,13 @@ try {
                         [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_HANDSHAKE', $handshake.Replace('\', '/'), 'Process')
                         [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_PATH', $png.Replace('\', '/'), 'Process')
                         [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_FRAME', "$frame", 'Process')
-                        $fastForward = if (-not $NoFastForward -and $BattleRules -and ($Confusion -or $PacedBattle -or $phase -in @('resolving', 'bite-attack', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'next-turn', 'result', 'battle-returned') -or $phase -eq 'command-idle' -or
+                        $fastForward = if (-not $NoFastForward -and $BattleRules -and ($Confusion -or $PacedBattle -or $phase -in @('resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'next-turn', 'result', 'battle-returned') -or $phase -eq 'command-idle' -or
                             $phase -like 'move-orbit-*' -or $phase -like 'move-idle-*')) {
-                            [Math]::Max(0, $frame - 65)
+                            # Encounter replays enter battle at runtime frame 45;
+                            # the editor has one startup render before replay.
+                            $battleTick = $frame - 45 - [int]($hostName -eq 'editor')
+                            if ($PacedBattle) { [Math]::Max(0, $frame - 65) }
+                            else { [Math]::Max(0, $battleTick - $CaptureWarmupTicks) }
                         } else { 0 }
                         [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_CAPTURE_FAST_FORWARD_UNTIL',
                             "$fastForward", 'Process')
@@ -265,7 +273,15 @@ try {
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name, $previous[$name], 'Process') }
 }
-if ($Confusion -and -not $SkipReport) {
+if ($Confusion -and -not $SkipReport -and $OnlyPhase -in @('confusion-return', 'confusion-reaction-last', 'confusion-reaction-end', 'confusion-handoff')) {
+    $reportArgs = @($output, '--phases', $OnlyPhase)
+    if ($OnlyAspect) { $reportArgs += @('--aspects', $OnlyAspect) }
+    if ($OnlyRenderer) { $reportArgs += @('--apis', $OnlyRenderer) }
+    if ($RuntimeOnly) { $reportArgs += @('--hosts', 'runtime') }
+    if ($EditorOnly) { $reportArgs += @('--hosts', 'editor') }
+    & py -3.13 (Join-Path $PSScriptRoot 'verify_battle_reaction_completion.py') @reportArgs
+    if ($LASTEXITCODE -ne 0) { throw 'Battle reaction completion verification failed' }
+} elseif ($Confusion -and -not $SkipReport) {
     $reportArgs = @($output)
     if ($OnlyPhase) { $reportArgs += @('--phases', $OnlyPhase) }
     if ($OnlyAspect) { $reportArgs += @('--aspects', $OnlyAspect) }

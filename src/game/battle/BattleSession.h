@@ -36,6 +36,7 @@ public:
     bool back();
     void select(int index);
     void step();
+    void deferActionCompletion(int minimumActionTick);
     void abort();
     bool complete() const noexcept { return complete_; }
     nlohmann::json state() const;
@@ -66,6 +67,7 @@ private:
     ActionKind targetKind_ = ActionKind::Move;
     int turn_ = 1, actor_ = 0, cursor_ = 0, chosenMove_ = -1, inspected_ = 0;
     int potionCount_ = 0, actionIndex_ = 0, actionDelay_ = 0;
+    int minimumActionCompletionTick_ = 0;
     bool lastMoveHit_ = false;
     bool complete_ = false;
     std::uint32_t randomState_ = 0x4d595df4u;

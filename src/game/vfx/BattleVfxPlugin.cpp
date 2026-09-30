@@ -157,6 +157,7 @@ public:
             glm::translate(glm::mat4(1.0f), glm::vec3(x, y, z)) *
             glm::rotate(glm::mat4(1.0f), yawRadians, glm::vec3(0.0f, 1.0f, 0.0f)) *
             glm::scale(glm::mat4(1.0f), glm::vec3(scale));
+        state->world = world;
         portableStates_.push_back(state);
         vfx::runtime::EffectId id = 0;
         if (!host_.spawn(std::make_unique<HostedPortable>(state), world,
@@ -189,6 +190,7 @@ public:
     bool spawnImpact(float x, float y, float z) {
         auto state = std::make_shared<PulseState>();
         const glm::mat4 world = glm::translate(glm::mat4(1.0f), glm::vec3(x, y, z));
+        state->world = world;
         states_.push_back(state);
         vfx::runtime::EffectId id = 0;
         if (!host_.spawn(std::make_unique<HostedPulse>(state), world,
@@ -215,7 +217,9 @@ public:
         batches.reserve(states_.size());
         for (const auto& state : states_) {
             if (!state->active) continue;
-            const float t = std::clamp(state->age / effectLifetime, 0.0f, 1.0f);
+            const float t = static_cast<float>(std::clamp(
+                (state->age + frame.presentationRemainderSeconds) / effectLifetime,
+                0.0, 1.0));
             const glm::vec3 center(state->world[3]);
             WorldIndexedBatch batch;
             batch.textureKey = "cyberpunk-battle-impact-glow-v1";
@@ -237,7 +241,8 @@ public:
         for (const auto& state : portableStates_) {
             if (!state->active) continue;
             state->effect->render(*frame.renderer,
-                static_cast<std::int64_t>(state->age * 1000.0f), state->world,
+                static_cast<std::int64_t>(state->age * 1000.0f +
+                    frame.presentationRemainderSeconds * 1000.0), state->world,
                 right, up, frame.viewProjection, frame.width, frame.height);
         }
     }
@@ -338,7 +343,9 @@ bool step(void* context, float dt) noexcept {
 }
 
 bool render(void* context, const BattleVfxFrame* frame) noexcept {
-    if (!frame) return false;
+    if (!context || !frame || !std::isfinite(frame->presentationRemainderSeconds) ||
+        frame->presentationRemainderSeconds < 0.0 ||
+        frame->presentationRemainderSeconds > 1.0 / 60.0) return false;
     try { static_cast<BattleVfxAdapter*>(context)->render(*frame); return true; }
     catch (...) { return false; }
 }

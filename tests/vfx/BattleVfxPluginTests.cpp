@@ -2,17 +2,42 @@
 
 #include <cstdint>
 #include <chrono>
+#include <cmath>
 #include <iostream>
+#include <limits>
+#include <source_location>
 #include <stdexcept>
+#include <vector>
 
 extern "C" bool phlosionBattleVfxPluginCreate(
     std::uint32_t requestedAbi,
     cyberpunk::preview::BattleVfxPluginApi* out) noexcept;
 
-int main() {
+namespace {
+class RecordingBackend final : public IRenderBackend {
+public:
+    std::vector<WorldMeshVertex> vertices;
+    const char* backendId() const override { return "recording"; }
+    void beginFrame(float, float, float, float) override {}
+    void endFrame() override {}
+    void onResize(int, int) override {}
+    bool requiresOpenGLContext() const override { return false; }
+    bool handlesPresentation() const override { return true; }
+    void shutdown() override {}
+    void drawWorldIndexedMeshTextured(const WorldMeshVertex* data, std::size_t count,
+        const std::uint32_t*, std::size_t, const WorldTextureData*,
+        const float*, int, int) override {
+        vertices.insert(vertices.end(), data, data + count);
+    }
+};
+}
+
+int main() try {
     using namespace cyberpunk::preview;
-    const auto require = [](bool value) {
-        if (!value) throw std::runtime_error("Battle VFX lifecycle contract failed");
+    const auto require = [](bool value,
+        const std::source_location location = std::source_location::current()) {
+        if (!value) throw std::runtime_error("Battle VFX lifecycle contract failed at line " +
+                                            std::to_string(location.line()));
     };
     BattleVfxPluginApi api{};
     require(!phlosionBattleVfxPluginCreate(0, &api));
@@ -69,7 +94,35 @@ int main() {
     require(api.activeCount(api.context) == 0);
     require(api.spawnImpact(api.context, -0.8f, 1.0f, 2.0f));
     require(api.activeCount(api.context) == 1);
+    RecordingBackend renderer;
+    const float identity[16]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1};
+    BattleVfxFrame frame;
+    frame.renderer = &renderer;
+    frame.viewProjection = identity;
+    frame.cameraRight[0] = frame.cameraUp[1] = 1.0f;
+    frame.width = 640;
+    frame.height = 360;
+    const auto sample = [&](double remainder) {
+        renderer.vertices.clear();
+        frame.presentationRemainderSeconds = remainder;
+        require(api.render(api.context, &frame));
+        require(!renderer.vertices.empty());
+        require(api.activeCount(api.context) == 1);
+        return renderer.vertices.front();
+    };
+    const auto initial = sample(0.0);
+    const auto quarter = sample(1.0 / 240.0);
+    const auto halfway = sample(1.0 / 120.0);
+    require(std::abs(quarter.x - initial.x) > 1e-5f &&
+            std::abs(halfway.x - quarter.x) > 1e-5f);
+    require(sample(0.0).x == initial.x); // Drawing cannot advance the effect.
+    const auto endOfStep = sample(1.0 / 60.0);
+    for (double bad : {-0.001, 1.0, std::numeric_limits<double>::quiet_NaN()}) {
+        frame.presentationRemainderSeconds = bad;
+        require(!api.render(api.context, &frame));
+    }
     require(api.step(api.context, 1.0f / 60.0f));
+    require(std::abs(sample(0.0).x - endOfStep.x) < 1e-6f);
     require(api.activeCount(api.context) == 1);
     api.stopAll(api.context);
     require(api.activeCount(api.context) == 0);
@@ -78,4 +131,8 @@ int main() {
         require(api.step(api.context, 1.0f / 60.0f));
     require(api.activeCount(api.context) == 0);
     api.destroy(api.context);
+    return 0;
+} catch (const std::exception& error) {
+    std::cerr << error.what() << '\n';
+    return 1;
 }

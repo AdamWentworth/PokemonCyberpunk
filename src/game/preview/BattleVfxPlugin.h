@@ -9,7 +9,7 @@
 namespace cyberpunk::preview {
 using namespace engine;
 
-inline constexpr std::uint32_t battleVfxPluginAbi = 6;
+inline constexpr std::uint32_t battleVfxPluginAbi = 7;
 
 struct BattleVfxFrame {
     IRenderBackend* renderer = nullptr;
@@ -20,6 +20,8 @@ struct BattleVfxFrame {
     float cameraForward[3]{};
     int width = 0;
     int height = 0;
+    // Sample after the last fixed step without advancing effect lifecycles.
+    double presentationRemainderSeconds = 0.0;
 };
 
 struct BattleVfxPluginApi {

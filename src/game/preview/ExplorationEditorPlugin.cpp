@@ -55,7 +55,8 @@ public:
     }
     void render(const editor::EditorProjectRenderContext& c) override {
         if(!c.renderer)return;
-        if(battle_)battle_->draw(*c.renderer,battleTicks_,c.surfaceWidth,c.surfaceHeight,false);
+        if(battle_)battle_->draw(*c.renderer,battleTicks_,c.surfaceWidth,c.surfaceHeight,false,
+            c.fixedUpdateRemainderSeconds);
         else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight);
     }
     editor::EditorProjectStats stats() const override {
@@ -213,9 +214,15 @@ public:
             }
         } else if(battle_)++battleTicks_;else session_->tick();
     }
+    bool consumeGamePreviewTimeReset() override {
+        const bool reset = gameTimeReset_;
+        gameTimeReset_ = false;
+        return reset;
+    }
     void renderGamePreview(const editor::EditorProjectRenderContext& c) override {
         if(!c.renderer)return;++frames_;c.renderer->beginWorldSceneColorPass(c.surfaceWidth,c.surfaceHeight);
-        if(battle_)battle_->draw(*c.renderer,battleTicks_,c.surfaceWidth,c.surfaceHeight);
+        if(battle_)battle_->draw(*c.renderer,battleTicks_,c.surfaceWidth,c.surfaceHeight,true,
+            c.fixedUpdateRemainderSeconds);
         else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight);
         c.renderer->endWorldSceneColorPass();
         if(battle_)battle_->drawOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
@@ -252,6 +259,7 @@ public:
         if(battleNavigationEnabled(c)&&(!battle_->usesRules()||editor::gameInputEnabled(c))&&
            e.type==SDL_KEYDOWN&&e.key.repeat==0&&
            e.key.keysym.sym==SDLK_r){
+            gameTimeReset_=true;
             if(battle_->usesRules()){battle_->reset();battleTicks_=0;cameraUpdateTime_={};}
             else resetGamePreview();
             return;
@@ -295,6 +303,7 @@ public:
             (!battle_->usesRules() || editor::gameInputEnabled(c)));
     }
 private:
+    bool gameTimeReset_=false;
     std::unique_ptr<cyberpunk::preview::ExplorationSession> session_;
     std::unique_ptr<cyberpunk::preview::ExplorationPresentation> presentation_;
     std::unique_ptr<cyberpunk::preview::BattlePreview> battle_;
