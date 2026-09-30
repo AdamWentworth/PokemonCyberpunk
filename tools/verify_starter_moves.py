@@ -33,6 +33,25 @@ for case in cases:
         assert state['api'].lower() == api and state['mode'] == 'battle', (path, state['api'])
         assert action['vfx_cue'] == case['move'] and action['actor'] == case['actor'], (path, action)
         assert rules['action_delay'] == case['delay'] + 1, (path, rules['action_delay'])
+        if case['move'] in ('moonlight', 'morning-sun'):
+            heal_tick = 178 if case['move'] == 'moonlight' else 264
+            expected_hp = 899 if rules['action_delay'] >= heal_tick else 400
+            assert rules['party'][case['actor']]['hp'] == expected_hp, (path, 'early/late heal')
+            assert not any(a.get('damage_reaction') for a in battle['actors']), (path, 'support recoil')
+        if case['move'] in ('reflect', 'swift') and case['phase'] == 1:
+            group = battle['camera_group']
+            assert [a['slot'] for a in group] == action['targets'], (path, 'group camera recipients')
+            center = [sum(a['center'][k] for a in group)/len(group) for k in range(3)]
+            assert max(abs(a-b) for a,b in zip(center,battle['camera']['target'])) < 1e-5, (path, 'unequal camera follow')
+            # Fit the conservative actor spheres, not just their midpoints.
+            width,height = ASPECTS[aspect]
+            for actor in group:
+                for axis in range(3):
+                    for sign in (-1,1):
+                        edge = actor['center'][:]
+                        edge[axis] += actor['radius'] * sign
+                        x,y = projected_point(width,height,battle['camera'],edge)
+                        assert 0 < x < width and 0 < y < height, (path, 'clipped paired bounds', actor['slot'])
         if case['phase'] < 0:
             assert battle['actor_afterimages'] == case['count'], path
             if case['actor'] == 0:
@@ -56,13 +75,21 @@ for case in cases:
             radius = round(height * .30)
             region = image.crop((max(0,x-radius),max(155*height/468,y-radius),
                                  min(width,x+radius),min(height*.80,y+radius)))
-            if case['phase'] < 0:
+            if case['name'] == 'swift-recoil-start':
+                # The recovered damage stream's first card span starts at
+                # 200 ms. This 83 ms pose probe deliberately precedes the flash.
+                assert actor['damage_reaction'], (path,'missing early recoil',subject)
+                visible = sum(max(rgb) < 110 for rgb in region.get_flattened_data())
+                assert visible > 80, (path,'missing recoiling actor',subject,visible)
+            elif case['phase'] < 0:
                 # Actor and translucent copies must occupy a visible world region.
                 visible = sum(max(rgb)-min(rgb) < 70 and max(rgb) < 130 for rgb in region.get_flattened_data())
                 assert visible > 80, (path, 'missing actor/trail', visible)
             elif case['move'] == 'reflect':
                 visible = sum(g > 180 and b > 180 and g > r+25 for r,g,b in region.get_flattened_data())
-                assert visible > 80, (path,'missing cyan barrier',visible)
+                # Each barrier is half the old linear size and the pair is
+                # framed together, so its saturated pixel area is smaller.
+                assert visible > 20, (path,'missing cyan barrier',visible)
             elif case['move'] in ('swift','quick-attack','helping-hand'):
                 visible = sum(r > 225 and g > 180 and b < g-25 for r,g,b in region.get_flattened_data())
                 assert visible > 40, (path,'missing golden effect',visible)

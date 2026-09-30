@@ -196,6 +196,8 @@ private:
     bool cameraProbeApplied_ = false;
     int cameraProbeAspectNumerator_ = 0;
     int cameraSubject_ = -1;
+    std::vector<int> cameraGroupSubjects_;
+    std::array<camera::BattleCameraTarget, 2> cameraGroupTargets_{};
     int cameraMotion_ = 0;
     double cameraMotionSeconds_ = 0.0;
     BattleIdleShot cameraIdleShot_{};

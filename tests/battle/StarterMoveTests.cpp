@@ -63,7 +63,16 @@ int main() try {
             check(s["last_move_succeeded"] == true);
             check(s["party"][actor]["moves"][0]["pp"] == definition(name)["pp"].get<int>() - 1);
             if (cue->behavior == MoveBehavior::Heal) {
+                check(s["party"][actor]["hp"] == 400);
+                check(s["result_message"] == "");
+                until(b, actor, cue->healTick - 1);
+                check(b.state()["party"][actor]["hp"] == 400);
+                b.step();
+                s = b.state();
                 check(s["party"][actor]["hp"] == 899);
+                check(s["pending_heal"] == 0);
+                b.step();
+                check(b.state()["party"][actor]["hp"] == 899);
                 check(s["last_move_hit"] == false);
                 check(s["current_action"]["target"] == actor);
             } else if (cue->behavior == MoveBehavior::AllyBoost) {
@@ -72,6 +81,7 @@ int main() try {
             } else if (cue->behavior == MoveBehavior::SideBarrier) {
                 check(s["reflect_turns"][actor / 2] == 5);
                 check(s["last_move_hit"] == false);
+                check(s["current_action"]["targets"] == json::array({actor / 2 * 2, actor / 2 * 2 + 1}));
             } else {
                 check(s["last_move_hit"] == true);
                 if (cue->behavior == MoveBehavior::Spread) {
@@ -94,6 +104,28 @@ int main() try {
     check(full.state()["last_move_succeeded"] == false);
     check(full.state()["result_message"] == "But it failed!");
     check(full.state()["party"][0]["moves"][0]["pp"] == 4);
+    // Resetting during the opening cannot carry a queued heal into a new battle.
+    c = quiet(); c["pokemon"][0]["moves"][0] = definition("Moonlight");
+    c["pokemon"][0]["speed"] = 999;
+    BattleSession interrupted(c); commands(interrupted); until(interrupted,0,100);
+    check(interrupted.state()["pending_heal"] == 499);
+    interrupted.reset();
+    check(interrupted.state()["pending_heal"] == 0);
+    for (int i = 0; i < 300; ++i) interrupted.step();
+    check(interrupted.state()["party"][0]["hp"] == 400);
+    BattleSession cancelled(c); commands(cancelled); until(cancelled,0,100);
+    cancelled.abort();
+    for (int i = 0; i < 300; ++i) cancelled.step();
+    check(cancelled.state()["pending_heal"] == 0 && cancelled.state()["party"][0]["hp"] == 400);
+    c["pokemon"][0]["moves"][0]["id"] = "moonlight";
+    c["pokemon"][0]["moves"][0]["name"] = "Lunar Restore";
+    BattleSession renamed(c); commands(renamed);
+    until(renamed,0,findMovePresentation("moonlight")->healTick);
+    check(renamed.state()["history"].back().get<std::string>().find("Lunar Restore - HEALED 499") != std::string::npos);
+    c = quiet(); c["pokemon"][0]["moves"][0] = definition("Reflect");
+    c["pokemon"][0]["speed"] = 999; c["pokemon"][1]["hp"] = 0;
+    BattleSession soloBarrier(c); commands(soloBarrier); until(soloBarrier,0,64);
+    check(soloBarrier.state()["current_action"]["targets"] == json::array({0}));
     c = quiet(); c["pokemon"][0]["moves"][0] = definition("Helping Hand");
     c["pokemon"][1]["hp"] = 0;
     BattleSession alone(c); commands(alone); until(alone,0,205);

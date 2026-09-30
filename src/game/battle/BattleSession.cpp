@@ -92,6 +92,7 @@ void BattleSession::reset() {
     actionIndex_ = 0;
     actionDelay_ = 0;
     minimumActionCompletionTick_ = 0;
+    pendingHeal_ = 0;
     lastMoveHit_ = false;
     lastMoveEffectiveness_ = 1.0f;
     complete_ = false;
@@ -322,10 +323,8 @@ void BattleSession::execute(const Action& action) {
     if (behavior == MoveBehavior::Heal) {
         const int restored = std::min(user.maxHp - user.hp, std::max(1, user.maxHp / 2));
         if (restored == 0) { fail(); return; }
-        user.hp += restored;
+        pendingHeal_ = restored;
         lastMoveSucceeded_ = true;
-        resultMessage_ = user.name + " regained health!";
-        log(user.name + " USED " + move.name + " - HEALED " + std::to_string(restored));
         return;
     }
     if (behavior == MoveBehavior::AllyBoost) {
@@ -399,7 +398,13 @@ void BattleSession::resolveTargets(Action& action) {
     action.targets.clear();
     const auto* cue = presentation(action);
     const auto behavior = cue ? cue->behavior : MoveBehavior::Damage;
-    if (behavior == MoveBehavior::Heal || behavior == MoveBehavior::SideBarrier) {
+    if (behavior == MoveBehavior::SideBarrier) {
+        const int first = action.actor / 2 * 2;
+        for (int slot = first; slot < first + 2; ++slot)
+            if (party_[slot].hp > 0) action.targets.push_back(slot);
+        action.target = action.actor;
+        return;
+    } else if (behavior == MoveBehavior::Heal) {
         action.target = action.actor;
     } else if (behavior == MoveBehavior::AllyBoost) {
         const int ally = action.actor ^ 1;
@@ -433,6 +438,14 @@ void BattleSession::step() {
         announce(action);
     }
     if (actionDelay_ == executionTick) execute(action);
+    if (cue && cue->behavior == MoveBehavior::Heal && actionDelay_ == cue->healTick && pendingHeal_ > 0) {
+        auto& user = party_[action.actor];
+        const int restored = std::min(pendingHeal_, user.maxHp - user.hp);
+        user.hp += restored;
+        pendingHeal_ = 0;
+        resultMessage_ = user.name + " regained health!";
+        log(user.name + " USED " + user.moves[action.move].name + " - HEALED " + std::to_string(restored));
+    }
     if (lastMoveHit_ && lastMoveEffectiveness_ != 1.0f) {
         const int messages = party_[action.target].hp == 0 ? 2 : 1;
         completionTick = std::max(completionTick,
@@ -441,6 +454,7 @@ void BattleSession::step() {
     if (actionDelay_ < std::max(completionTick, minimumActionCompletionTick_)) return;
     actionDelay_ = 0;
     minimumActionCompletionTick_ = 0;
+    pendingHeal_ = 0;
     ++actionIndex_;
     if (sideDefeated(1) || sideDefeated(0)) {
         outcome_ = sideDefeated(1) ? "victory" : "defeat";
@@ -487,6 +501,7 @@ int BattleSession::nextPlayer(int after) const {
 bool BattleSession::sideDefeated(int side) const { return firstLiving(side) < 0; }
 
 void BattleSession::abort() {
+    pendingHeal_ = 0;
     outcome_ = "aborted";
     complete_ = true;
     screen_ = "result";
@@ -590,6 +605,7 @@ nlohmann::json BattleSession::state() const {
         {"history", history_}, {"potion_count", potionCount_},
         {"action_index", actionIndex_}, {"action_delay", actionDelay_},
         {"minimum_action_completion_tick", minimumActionCompletionTick_},
+        {"pending_heal", pendingHeal_},
         {"current_action", std::move(currentAction)}, {"last_move_hit", lastMoveHit_},
         {"last_move_succeeded", lastMoveSucceeded_},
         {"result_message", screen_ == "resolving" && actionDelay_ > 0 ? resultMessage_ : ""},

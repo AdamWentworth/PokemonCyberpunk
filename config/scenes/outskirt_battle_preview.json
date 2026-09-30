@@ -73,7 +73,7 @@
       "display_name": "Zigzagoon",
       "source_game": "colosseum-temporary-no-sv-model",
       "model": "zigzagoon/output/zigzagoon_engine.glb",
-      "sha256": "520e2bcfaf6649230c40d7dd5db1385eec282ba7741c827d8826c39c2d86730e",
+      "sha256": "71ccd79da9ae6d968aeee84940d0a827c1f4c302b67ccd5dd4f73ccea0c3a74e",
       "position": [3.5, 0.0, 2.625],
       "yaw_degrees": -90.0,
       "scale": 1.4,

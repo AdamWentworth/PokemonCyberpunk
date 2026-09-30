@@ -12,13 +12,19 @@ entry = json.loads((root / 'tests/outskirt_battle_rules_replay.json').read_text(
 cases = []
 # (case, definition, caster, action tick, expected phase, recipients)
 for name, move, actor, delay, phase, count in [
-    ('moonlight','Moonlight',0,179,1,1),
-    ('morning-sun','Morning Sun',1,173,1,1),
-    ('reflect','Reflect',1,154,1,1),
+    ('moonlight-before','Moonlight',0,176,1,1),
+    ('moonlight','Moonlight',0,177,1,1),
+    ('moonlight-after','Moonlight',0,197,1,1),
+    ('morning-sun-before','Morning Sun',1,262,1,1),
+    ('morning-sun','Morning Sun',1,263,1,1),
+    ('morning-sun-after','Morning Sun',1,283,1,1),
+    ('reflect','Reflect',1,154,1,2),
     ('helping-hand-caster','Helping Hand',0,94,0,1),
     ('helping-hand-ally','Helping Hand',0,235,1,1),
     ('swift-caster','Swift',1,124,0,1),
     ('swift-targets','Swift',1,253,1,2),
+    ('swift-recoil-start','Swift',1,227,1,2),
+    ('swift-recoil-late','Swift',1,303,1,2),
     ('quick-attack-trail','Quick Attack',0,80,-1,4),
     ('quick-attack-hit','Quick Attack',0,138,1,1),
     ('opponent-quick-trail','Quick Attack',2,92,-1,4),

@@ -72,6 +72,7 @@ private:
     int turn_ = 1, actor_ = 0, cursor_ = 0, chosenMove_ = -1, inspected_ = 0;
     int potionCount_ = 0, actionIndex_ = 0, actionDelay_ = 0;
     int minimumActionCompletionTick_ = 0;
+    int pendingHeal_ = 0;
     bool lastMoveHit_ = false;
     bool lastMoveSucceeded_ = false;
     std::string resultMessage_;

@@ -108,7 +108,10 @@ if ($OnlyPhase -in @('bite-lethal', 'bite-faint')) {
     $inputs.PHLOSION_BATTLE_RULES_JSON = $lethalPath.Replace('\', '/')
 }
 if ($PacedBattle -or $BattleStartup) { $inputs.PHLOSION_EXPLORATION_CASE = 'outskirt-battle' }
-if ($BattleStartup) { $output = Join-Path $projectRoot 'artifacts/battle-startup' }
+if ($BattleStartup) {
+    $output = Join-Path $projectRoot 'artifacts/battle-startup'
+    $inputs.PHLOSION_BATTLE_STARTUP_TRACE = '1'
+}
 $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON = $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON.Replace('\', '/')
 $inputs.PHLOSION_BATTLE_SCENE_JSON = $inputs.PHLOSION_BATTLE_SCENE_JSON.Replace('\', '/')
 $inputs.PHLOSION_BATTLE_POKEMON_ROOT = $inputs.PHLOSION_BATTLE_POKEMON_ROOT.Replace('\', '/')
@@ -210,11 +213,20 @@ try {
         'm2-analog-blend' = 25; 'm2-analog-run' = 25 }
     $replay = if ($Confusion) { 'outskirt_confusion_replay.json' } elseif ($PacedBattle) { 'outskirt_battle_paced_replay.json' } elseif ($Gamepad) { 'outskirt_battle_rules_gamepad_replay.json' } elseif ($BattleRules) { 'outskirt_battle_rules_replay.json' } elseif ($Controls) { 'outskirt_encounter_controls_replay.json' } else { 'outskirt_encounter_replay.json' }
     if ($BattleStartup) {
-        $phases = @('startup-loaded', 'startup-running')
+        $phases = @('startup-loaded', 'startup-running', 'startup-restarted', 'startup-transition')
         $frameByPhase['startup-loaded'] = 2
         $frameByPhase['startup-running'] = 12
+        $frameByPhase['startup-restarted'] = 16
+        $frameByPhase['startup-transition'] = 30
         $startupReplay = Join-Path $output 'empty-replay.json'
         '{"schema":"phlosion-sdl-replay-v1","events":[]}' | Set-Content -LiteralPath $startupReplay
+        '{"schema":"phlosion-sdl-replay-v1","events":[{"frame":6,"type":"key","key":"R","down":true},{"frame":7,"type":"key","key":"R","down":false}]}' |
+            Set-Content -LiteralPath (Join-Path $output 'restart-replay.json')
+        '{"schema":"phlosion-sdl-replay-v1","events":[{"frame":6,"type":"key","key":"E","down":true},{"frame":7,"type":"key","key":"E","down":false}]}' |
+            Set-Content -LiteralPath (Join-Path $output 'transition-replay.json')
+        $nearWillie = Get-Content -LiteralPath $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON -Raw | ConvertFrom-Json
+        $nearWillie.wes_spawn = @(-3.5, .9, 3.0)
+        $nearWillie | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $output 'near-willie.json')
     }
     Push-Location $engineRoot
     try {
@@ -239,7 +251,17 @@ try {
                     else { 'outskirt_m2_wall_replay.json' }
                 } else { $replay }
                 $replayPath = if ($ReplayOverride) { [IO.Path]::GetFullPath($ReplayOverride) } else { "$projectRoot/tests/$phaseReplay" }
-                if ($BattleStartup) { $replayPath = $startupReplay }
+                if ($BattleStartup) {
+                    $replayPath = $startupReplay
+                    $env:PHLOSION_EXPLORATION_CASE = 'outskirt-battle'
+                    $env:PHLOSION_OUTSKIRT_ENCOUNTER_JSON = $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON
+                    if ($phase -eq 'startup-restarted') { $replayPath = Join-Path $output 'restart-replay.json' }
+                    if ($phase -eq 'startup-transition') {
+                        $replayPath = Join-Path $output 'transition-replay.json'
+                        $env:PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
+                        $env:PHLOSION_OUTSKIRT_ENCOUNTER_JSON = Join-Path $output 'near-willie.json'
+                    }
+                }
                 foreach ($api in $apis) {
                     foreach ($hostName in $hosts) {
                         $frame = $frameByPhase[$phase] + [int]($hostName -eq 'editor' -and -not ($PacedBattle -or $BattleStartup))
@@ -272,7 +294,7 @@ try {
                             } else {
                                 & "$engineBin/PhlosionEditor.exe" "--project=$projectRoot/phlosion.project.json" "--renderer=$api" '--hidden' `
                                     "--state-directory=$output/editor-state-$api-$aspect" $(if ($PacedBattle) { '--fixed-delta=0.05' } elseif (-not $BattleStartup) { '--fixed-delta=0.016666667' }) `
-                                    "--frames=$($frame+1)" $(if ($PacedBattle -or $BattleStartup) { '--game-preview=battle' } else { '--game-preview=exploration' }) '--play-game-preview' `
+                                    "--frames=$($frame+1)" $(if ($PacedBattle -or ($BattleStartup -and $phase -ne 'startup-transition')) { '--game-preview=battle' } else { '--game-preview=exploration' }) '--play-game-preview' `
                                     "--game-aspect=$($aspect.Replace('x', ':'))" `
                                     "--input-replay=$replayPath" *> $log
                             }

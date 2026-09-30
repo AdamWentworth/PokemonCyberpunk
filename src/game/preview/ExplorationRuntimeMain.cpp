@@ -136,6 +136,8 @@ int main(int argc,char** argv) {
                 ++frame; const auto now=std::chrono::steady_clock::now();
                 const double elapsed=std::chrono::duration<double>(now-previous).count();
                 double delta=(replay || (battle && a.hidden)) ? 1.0 / 60.0 : elapsed;
+                bool worldChanged = frame == 1;
+                if (worldChanged && !replay && !a.hidden) delta = 0;
                 previous=now;
                 context.viewport={0,0,width,height}; if(replay)replay->frame(context);if(session&&!battle)session->begin(context);
                 if(battle)battle->setNavigationEnabled(context.windowFocused&&
@@ -163,6 +165,7 @@ int main(int argc,char** argv) {
                         if(battle&&context.windowFocused&&(!battle->usesRules()||!context.paused)&&
                            e.key.repeat==0&&e.key.keysym.sym==SDLK_r){
                             battle->reset();battleTicks=0;accumulator=0;delta=0;
+                            worldChanged=true;
                         }
                         if(!replay&&e.key.keysym.sym==SDLK_p)context.paused=!context.paused;
                     }
@@ -204,6 +207,7 @@ int main(int argc,char** argv) {
                                         state["encounter"]["cancelled"].get<bool>() ? "cancelled" :
                                         state["encounter"]["skipped"].get<bool>() ? "skipped" : "completed";
                                     battle->release();battle.reset();battleTicks=0;session->suspendInput();
+                                    worldChanged=true;accumulator=0;break;
                                 } else ++battleTicks;
                             } else {
                                 session->tick();
@@ -212,6 +216,7 @@ int main(int argc,char** argv) {
                                     battle=std::make_unique<cyberpunk::preview::BattlePreview>(
                                         !a.hidden || engine::env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("0")=="1");
                                     ++encounterCount;battleTicks=0;session->suspendInput();
+                                    worldChanged=true;accumulator=0;break;
                                 }
                             }
                         } else if(battle)++battleTicks;else session->tick();
@@ -234,6 +239,9 @@ int main(int argc,char** argv) {
                     else cyberpunk::preview::writeHandshake(a.handshake,"runtime",a.api,*session,*presentation,renderer,width,height,frame);
                 }
                 if(!renderer.handlesPresentation())graphics.window->swapBuffers();
+                // Loading and the first present precede the new world's clock.
+                // Ordinary slow-frame debt is retained.
+                if (worldChanged) previous=std::chrono::steady_clock::now();
                 if(!replay&&!battle&&!battleMode&&frame%30==0) {
                     const std::string title=encounterMode
                         ? "Outskirt Stand | WASD / left stick move | Shift / L3 run | E / A talk to Willie | P pause"

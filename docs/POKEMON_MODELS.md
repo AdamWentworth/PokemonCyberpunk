@@ -16,7 +16,10 @@ The temporary Outskirt battle preview renders this package's regular Umbreon,
 Espeon, and Poochyena cooked PHLOs through the same path as the inspector. It
 uses recovered Colosseum Zigzagoon, Wes, and Rider Willie for the other slots.
 Zigzagoon therefore does not appear as a Scarlet/Violet Character Prefab in
-Assets. `tools/Prepare-Battle-Models.py` stages the three private Colosseum
+Assets. The original cast, including Zigzagoon, is previewable under
+**Models / Colosseum**; see [asset browsing](ASSET_BROWSER.md) for controls and
+the recovered exports' material limitations.
+`tools/Prepare-Battle-Models.py` stages the three private Colosseum
 GLBs; the game scene pins those and the three native PHLO identities.
 
 Espeon's native eye base is flat purple. Its pale pupil is recovered from the
@@ -58,8 +61,9 @@ The mount requires the Autochess private content tree on this machine.
 
 The separate [Umbreon Colosseum motion prototype](UMBREON_RETARGET.md) adds a
 ninth game-owned prefab with 83 clips, bringing the Pokemon catalog to 579.
-It preserves the eight canonical variants and is available for animation review;
-current battle bindings continue to use the original SV package.
+It preserves the eight canonical variants and is available for animation review.
+Umbreon's battle binding uses its approved Idle, Damage and Bite-only Physical
+clips; Quick Attack retains its original SV motion.
 
 The editor's optional asset-preview provider uses Autochess's
 `PokemonPrefabPreview` implementation for both mounts. This gives Cyberpunk

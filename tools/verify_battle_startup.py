@@ -14,18 +14,33 @@ def verify(root: Path, aspects: list[str], apis: list[str]) -> None:
     report = []
     for aspect, api in product(aspects, apis):
         ticks = []
-        for phase, frame, limit in (("startup-loaded", 2, 6), ("startup-running", 12, 90)):
+        for phase, frame, limit in (("startup-loaded", 2, 6), ("startup-running", 12, 90),
+                                    ("startup-restarted", 16, 90), ("startup-transition", 30, 120)):
             label = f"{aspect}-{phase}-{api}-editor"
             result = json.loads((root / f"{label}.json").read_text(encoding="utf-8"))
             raw_log = (root / f"{label}.log").read_bytes()
             log = raw_log.decode("utf-16" if raw_log.startswith(b"\xff\xfe") else "utf-8",
                                  errors="replace")
             assert f"[ParityContract][{DISPLAY[api]}] PASS" in log, label
-            assert result["schema"] == "phlosion-battle-preview-v1", label
+            transition = phase == 'startup-transition'
+            assert result["schema"] == ('phlosion-outskirt-encounter-v1' if transition else 'phlosion-battle-preview-v1'), label
             assert result["api"] == api and result["host"] == "editor", label
             assert result["render_frame"] == frame, label
             assert tuple(item["identity"] for item in result["imports"]) == BATTLE_IMPORTS, label
-            state = result["state"]
+            state = result['battle'] if transition else result["state"]
+            if transition:
+                assert result['mode'] == 'battle' and result['encounter_count'] == 1, label
+            trace = [json.loads(line.split('[BattleStartup] ',1)[1]) for line in log.splitlines()
+                     if '[BattleStartup] ' in line]
+            assert len(trace) >= 2, (label, 'missing early-frame evidence')
+            assert trace[0]['tick'] == 0 and trace[-1]['tick'] > 0, (label, trace)
+            for sample in trace:
+                assert sample['mode'] == 'floor' and sample['subject'] == -1, (label, sample)
+                assert sample['random']['state'] == 64 and sample['random']['draw_count'] == 0, (label,sample)
+            if transition:
+                assert trace[0]['encounters'] == 1 and trace[0]['load_ms'] > 0, (label, trace[0])
+            if phase == 'startup-restarted':
+                assert any(b['tick'] < a['tick'] for a,b in zip(trace,trace[1:])), (label,'reset not exercised')
             # Cold upload must not consume the initial shot. These deliberately
             # loose real-time limits distinguish startup debt from normal work
             # on this machine; exact clock semantics are covered by CPU tests.
@@ -48,7 +63,7 @@ def verify(root: Path, aspects: list[str], apis: list[str]) -> None:
                 visible = {actor["display_name"]: cast_pixels(
                     data, width, height, state["camera"], actor) for actor in state["actors"]}
             ticks.append(state["tick"])
-            report.append({"capture": label, "tick": state["tick"], "actor_pixels": visible})
+            report.append({"capture": label, "tick": state["tick"], "actor_pixels": visible, 'trace':trace})
         assert ticks[1] > ticks[0], (aspect, api, "clock did not resume", ticks)
     (root / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"PASS {len(report)} real-time startup captures: no loading debt, initial shot retained, clock advancing")

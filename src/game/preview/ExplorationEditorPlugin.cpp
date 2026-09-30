@@ -1,4 +1,5 @@
 #include "BattlePreview.h"
+#include "BattleAssetPreview.h"
 #include "ExplorationPresentation.h"
 #include "engine/core/Environment.h"
 #include "engine/editor/EditorProjectPlugin.h"
@@ -8,6 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <iostream>
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
@@ -21,8 +23,10 @@ class Runtime final : public editor::IEditorProjectRuntime {
 public:
     bool open(const editor::EditorProjectOpenContext&,std::string* outError) override {
         try {
-        portableRoot_=env::get("PHLOSION_VFX_LIBRARY_ROOT").value_or("");
+        assetPreview_.configure(env::get("PHLOSION_VFX_LIBRARY_ROOT").value_or(""),
+            env::get("PHLOSION_COLOSSEUM_MODEL_ROOT").value_or(""));
         automation_=env::get("PHLOSION_EXPLORATION_AUTOMATION").value_or("0")=="1";
+        traceBattleClock_=automation_ && env::get("PHLOSION_BATTLE_STARTUP_TRACE").value_or("0")=="1";
         const auto caseName=env::get("PHLOSION_EXPLORATION_CASE").value_or("walk");
         battleMode_=caseName=="outskirt-battle";
         encounterMode_=caseName=="outskirt-encounter";
@@ -106,84 +110,20 @@ public:
         selected_=true;return true;
     }
     bool gamePreviewReady() const noexcept override {return ready_;}
-    std::size_t assetCount() const noexcept override {
-        return portableRoot_.empty() ? 0u : 4u;
+    std::size_t assetCount() const noexcept override { return cyberpunk::preview::battlePreviewAssets().size(); }
+    editor::EditorProjectAsset asset(std::size_t index) const noexcept override { return assetPreview_.asset(index); }
+    bool selectAssetPreview(const char* id,const char*,std::string* error) override {
+        return assetPreview_.select(id ? id : "", error);
     }
-    editor::EditorProjectAsset asset(std::size_t index) const noexcept override {
-        if (index == 0) return {"vfx/bite-attack", "Bite - Attack", "Visual Effect",
-            "Battle VFX", "vfxlibrary://bite/attack", "Portable Bite jaw phase", true, false};
-        if (index == 1) return {"vfx/bite-damage", "Bite - Damage", "Visual Effect",
-            "Battle VFX", "vfxlibrary://bite/damage", "Portable Bite impact phase", true, false};
-        if (index == 2) return {"vfx/confusion-attack", "Confusion - Attack", "Visual Effect",
-            "Battle VFX", "vfxlibrary://confusion/attack-3d", "Portable Confusion fixed-plane phase", true, false};
-        if (index == 3) return {"vfx/confusion-damage", "Confusion - Damage", "Visual Effect",
-            "Battle VFX", "vfxlibrary://confusion/damage", "Portable Confusion impact phase", true, false};
-        return {};
-    }
-    bool selectAssetPreview(const char* id,const char*,std::string* outError) override {
-        try {
-            const std::string_view selected = id ? id : "";
-            const bool confusion = selected.starts_with("vfx/confusion-");
-            if (selected != "vfx/bite-attack" && selected != "vfx/bite-damage" &&
-                selected != "vfx/confusion-attack" && selected != "vfx/confusion-damage") {
-                if (outError) *outError = "This asset has no visual-effect preview.";
-                return false;
-            }
-            const bool attack = selected.ends_with("-attack");
-            const char* phase = attack ? (confusion ? "attack-3d" : "attack") : "damage";
-            auto effect = std::make_unique<vfx::portable::PortableEffect>(
-                std::filesystem::path(portableRoot_) / "effects/colosseum" /
-                (confusion ? "confusion" : "bite") /
-                (std::string(phase) + ".vfx.json"));
-            portablePreview_ = std::move(effect);
-            portableAssetId_ = std::string(selected);
-            portableSeconds_ = 0.0f;
-            if (outError) outError->clear();
-            return true;
-        } catch (const std::exception& error) {
-            if (outError) *outError = error.what();
-            return false;
-        }
-    }
-    editor::EditorProjectAssetPreviewInfo assetPreviewInfo() const noexcept override {
-        if (!portablePreview_) return {};
-        return {.kind=editor::EditorProjectAssetPreviewKind::VisualEffect,
-            .assetId=portableAssetId_.c_str(), .status="VFXLibrary portable battle package",
-            .activeElementCount=portableActiveElements_, .animationCount=1,
-            .animationIndex=0, .animationTimeSeconds=portableSeconds_,
-            .animationDurationSeconds=portablePreview_->effect().durationMs/1000.0f,
-            .boundsRadius=portableAssetId_ == "vfx/confusion-damage" ? 0.5f : 1.5f,
-            .ready=true};
-    }
+    editor::EditorProjectAssetPreviewInfo assetPreviewInfo() const noexcept override { return assetPreview_.info(); }
     editor::EditorProjectAssetAnimation assetPreviewAnimation(std::size_t index) const noexcept override {
-        if (index != 0 || !portablePreview_) return {};
-        return {"Effect loop", portablePreview_->effect().durationMs/1000.0f};
+        return assetPreview_.animation(index);
     }
-    void setAssetPreviewOptions(const editor::EditorProjectAssetPreviewOptions& options) override {
-        portableOptions_=options;
-        if (portablePreview_ && options.seekRequested)
-            portableSeconds_=std::clamp(options.seekTimeSeconds, 0.0f,
-                portablePreview_->effect().durationMs/1000.0f);
-    }
-    void updateAssetPreview(float deltaSeconds) override {
-        if (!portablePreview_ || !portableOptions_.animationPlaying) return;
-        const float duration=portablePreview_->effect().durationMs/1000.0f;
-        portableSeconds_=std::fmod(portableSeconds_+
-            std::max(0.0f,deltaSeconds)*std::max(0.0f,portableOptions_.playbackSpeed),duration);
-    }
-    void renderAssetPreview(const editor::EditorProjectRenderContext& context) override {
-        if (!portablePreview_ || !context.renderer || !context.viewProjectionMatrix4x4) return;
-        const glm::vec3 forward=context.cameraForward3
-            ? glm::make_vec3(context.cameraForward3) : glm::vec3(0,0,-1);
-        const glm::vec3 right=glm::normalize(glm::cross(forward,glm::vec3(0,1,0)));
-        const glm::vec3 up=glm::normalize(glm::cross(right,forward));
-        const auto timeMs=static_cast<std::int64_t>(portableSeconds_*1000.0f);
-        portableActiveElements_=static_cast<std::uint32_t>(portablePreview_->sample(
-            timeMs,glm::mat4(1.0f),right,up).size());
-        portablePreview_->render(*context.renderer,timeMs,glm::mat4(1.0f),right,up,
-            context.viewProjectionMatrix4x4,context.surfaceWidth,context.surfaceHeight);
-    }
+    void setAssetPreviewOptions(const editor::EditorProjectAssetPreviewOptions& options) override { assetPreview_.setOptions(options); }
+    void updateAssetPreview(float seconds) override { assetPreview_.update(seconds); }
+    void renderAssetPreview(const editor::EditorProjectRenderContext& context) override { assetPreview_.render(context); }
     void resetGamePreview() override {
+        gameTimeReset_ = true;
         if (encounterMode_) {
             if (battle_) { battle_->release(); battle_.reset(); }
             session_->reset(); battleTicks_=0;cameraUpdateTime_={};lastOutcome_="reset";
@@ -200,15 +140,20 @@ public:
                         state["encounter"]["cancelled"].get<bool>() ? "cancelled" :
                         state["encounter"]["skipped"].get<bool>() ? "skipped" : "completed";
                     battle_->release();battle_.reset();battleTicks_=0;cameraUpdateTime_={};
+                    gameTimeReset_ = true;
                     session_->suspendInput();
                 } else ++battleTicks_;
             } else {
                 session_->tick();
                 if (session_->takeEncounterRequest()) {
+                    const auto loadStart = std::chrono::steady_clock::now();
                     presentation_->release();
                     battle_=std::make_unique<cyberpunk::preview::BattlePreview>(
                         env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1");
                     ++encounterCount_;battleTicks_=0;cameraUpdateTime_={};
+                    gameTimeReset_ = true;
+                    battleLoadMilliseconds_ = std::chrono::duration<double, std::milli>(
+                        std::chrono::steady_clock::now() - loadStart).count();
                     session_->suspendInput();
                 }
             }
@@ -225,6 +170,13 @@ public:
             c.fixedUpdateRemainderSeconds);
         else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight);
         c.renderer->endWorldSceneColorPass();
+        if (traceBattleClock_ && battle_ && frames_ <= 120) {
+            const auto state = battle_->state(battleTicks_, {0,0,c.surfaceWidth,c.surfaceHeight});
+            std::cout << "[BattleStartup] " << nlohmann::json{
+                {"frame",frames_}, {"tick",battleTicks_}, {"encounters",encounterCount_},
+                {"mode",state["camera_mode"]}, {"subject",state["camera_subject"]},
+                {"random",state["move_camera_random"]}, {"load_ms",battleLoadMilliseconds_}}.dump() << '\n';
+        }
         if(battle_)battle_->drawOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
         const int capture=std::stoi(env::get("PHLOSION_BACKEND_SCREENSHOT_FRAME").value_or("160"));
         if(frames_==capture) {
@@ -304,6 +256,8 @@ public:
     }
 private:
     bool gameTimeReset_=false;
+    bool traceBattleClock_=false;
+    double battleLoadMilliseconds_=0;
     std::unique_ptr<cyberpunk::preview::ExplorationSession> session_;
     std::unique_ptr<cyberpunk::preview::ExplorationPresentation> presentation_;
     std::unique_ptr<cyberpunk::preview::BattlePreview> battle_;
@@ -312,11 +266,7 @@ private:
     int frames_=0,battleTicks_=0,encounterCount_=0;
     std::string lastOutcome_="none";
     std::chrono::steady_clock::time_point cameraUpdateTime_{};
-    std::string portableRoot_, portableAssetId_;
-    std::unique_ptr<vfx::portable::PortableEffect> portablePreview_;
-    editor::EditorProjectAssetPreviewOptions portableOptions_{};
-    float portableSeconds_=0.0f;
-    std::uint32_t portableActiveElements_=0;
+    cyberpunk::preview::BattleAssetPreview assetPreview_;
 };
 editor::IEditorProjectRuntime* create(){return new Runtime;}
 void destroy(editor::IEditorProjectRuntime* r){delete r;}

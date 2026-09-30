@@ -35,7 +35,8 @@ target_include_directories(cyberpunk_preview PUBLIC "${CYBERPUNK_PREVIEW_ROOT}")
 target_link_libraries(cyberpunk_preview PUBLIC Engine Phlosion::Camera Phlosion::AudioSdl PhlosionVFX::Portable engine_sdl_replay)
 add_executable(CyberpunkPreviewRuntime src/game/preview/ExplorationRuntimeMain.cpp)
 target_link_libraries(CyberpunkPreviewRuntime PRIVATE cyberpunk_preview)
-add_library(CyberpunkEditorPlugin MODULE src/game/preview/ExplorationEditorPlugin.cpp)
+add_library(CyberpunkEditorPlugin MODULE src/game/preview/ExplorationEditorPlugin.cpp
+    src/game/preview/BattleAssetPreview.cpp)
 target_link_libraries(CyberpunkEditorPlugin PRIVATE cyberpunk_preview engine_editor_core PhlosionVFX::Portable)
 target_compile_definitions(CyberpunkEditorPlugin PRIVATE
     PHLOSION_EDITOR_BUILD_CONFIGURATION="$<CONFIG>")
@@ -66,6 +67,11 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(CyberpunkBattleAssetPreviewTests tests/preview/TestBattleAssetPreview.cpp
+        src/game/preview/BattleAssetPreview.cpp)
+    target_link_libraries(CyberpunkBattleAssetPreviewTests PRIVATE cyberpunk_preview engine_editor_core)
+    add_test(NAME CyberpunkBattleAssetPreview COMMAND CyberpunkBattleAssetPreviewTests
+        "${PHLOSION_VFX_LIBRARY_SOURCE_DIR}")
     add_executable(CyberpunkBattleIdleCameraTests
         src/game/preview/BattleIdleCamera.cpp tests/battle/BattleIdleCameraTests.cpp)
     target_link_libraries(CyberpunkBattleIdleCameraTests PRIVATE Engine)

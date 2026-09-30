@@ -801,6 +801,7 @@ void BattlePreview::reset() {
     rightMouseDown_ = false;
     cameraProbeApplied_ = false;
     cameraSubject_ = -1;
+    cameraGroupSubjects_.clear();
     cameraMotion_ = 0;
     cameraMotionSeconds_ = 0.0;
     cameraIdleAimValid_ = false;
@@ -1117,6 +1118,7 @@ void BattlePreview::advanceMoveCamera(const nlohmann::json& rules, int tick) {
 
 void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
     std::string error;
+    cameraGroupSubjects_.clear();
     auto all = targets();
     if (castEnabled_) {
         for (std::size_t index = 0; index < castActors_.size(); ++index)
@@ -1248,15 +1250,33 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
                     (presentation ? presentation->damageTick : 24);
                 const bool targetEffect = move && delay >=
                     (presentation ? presentation->attackTick : 12);
-                const int subject = presentation ? (impact ? target : actor) :
+                int subject = presentation ? (impact ? target : actor) :
                     (targetEffect ? target : actor);
                 const std::string phase = impact ? "impact" :
                                           targetEffect ? "effect" : "attack";
                 auto activeTargets = subjectTargets(subject);
-                if (presentation && presentation->behavior == battle::MoveBehavior::Spread && impact &&
-                    action.at("targets").size() > 1) {
-                    const int opposingSide = actor < 2 ? 2 : 0;
-                    activeTargets = std::span<const camera::BattleCameraTarget>(&commandTargets[opposingSide], 2);
+                const bool group = presentation && impact &&
+                    (presentation->behavior == battle::MoveBehavior::Spread ||
+                     presentation->behavior == battle::MoveBehavior::SideBarrier) &&
+                    action.at("targets").size() > 1;
+                if (group) {
+                    float radius = 1.0f;
+                    for (const auto& recipient : action.at("targets")) {
+                        const int slot = recipient.get<int>();
+                        cameraGroupSubjects_.push_back(slot);
+                        if (castEnabled_) radius = std::max(radius,
+                            std::max(castActors_[slot].focusHeight * 1.25f, castActors_[slot].cameraSourceSpan));
+                    }
+                    require(cameraGroupSubjects_.size() == 2, "Paired camera requires two recipients");
+                    for (std::size_t i = 0; i < cameraGroupSubjects_.size(); ++i) {
+                        const int slot = cameraGroupSubjects_[i];
+                        cameraGroupTargets_[i] = {sampleAnimatedPart(slot, rules, tick, extraSeconds)
+                            .value_or(all[slot].position), radius};
+                    }
+                    // Equal sphere radii make the fitted focus the arithmetic
+                    // mean of the two posed centers, regardless of actor size.
+                    activeTargets = cameraGroupTargets_;
+                    subject = -1;
                 }
                 if (!cameraRigActive_ || cameraSubject_ != subject ||
                     (presentation && phase_ != phase) ||
@@ -1265,7 +1285,7 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
                     cameraSubject_ = subject;
                     cameraMotion_ = 0;
                     cameraIdleTimer_.reset();
-                    auto actionShot = actorShot(subject, 0);
+                    auto actionShot = actorShot(subject < 0 ? target : subject, 0);
                     if (bite && phase != "impact") {
                         // Hold the caster shot through the physical attack and its effect.
                         actionShot = shot(0.0f, .10f, 48.0f);
@@ -1294,6 +1314,14 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
                         actionShot.maxDistance = 16.0f;
                         actionShot.focusOffset = {0.0f, .4f, 0.0f};
                         actionShot.marginFraction = .15f;
+                    }
+                    if (group) {
+                        actionShot.yawRadians = target < 2 ? 1.35f : -1.35f;
+                        actionShot.pitchRadians = .12f;
+                        actionShot.verticalFovDegrees = 42.0f;
+                        actionShot.focusOffset = glm::vec3(0);
+                        actionShot.minDistance = 6.0f;
+                        actionShot.maxDistance = 30.0f;
                     }
                     require(camera_.cut(actionShot, activeTargets,
                                         aspect, cameraPose_, &error), error);
@@ -1620,6 +1648,13 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                 if (!biteAction && !confusionAction)
                     yaw = std::atan2(cameraPose_.position.x - position.x,
                                      cameraPose_.position.z - position.z);
+                if (presentation->behavior == battle::MoveBehavior::SideBarrier) {
+                    scale = .5f;
+                    // Center the source shield's 2.54-unit vertical envelope
+                    // around this recipient; spawnMove adds the common .45 lift.
+                    const float centerY = castEnabled_ ? castActors_[slot].focusHeight : .8f;
+                    position.y += centerY + .2178291f * scale - .45f;
+                }
                 if (presentation->id == "swift" && castEnabled_) {
                     const auto casterPosition = castActors_[action.at("actor").get<int>()].position;
                     glm::vec3 destination(0);
@@ -2102,6 +2137,10 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
         result["phase"] = "interactive";
         result["camera_mode"] = freeCamera_.active() ? "free" : phase_;
         result["camera_subject"] = cameraSubject_;
+        result["camera_group"] = nlohmann::json::array();
+        for (std::size_t i = 0; i < cameraGroupSubjects_.size(); ++i)
+            result["camera_group"].push_back({{"slot", cameraGroupSubjects_[i]},
+                {"center", vec(cameraGroupTargets_[i].position)}, {"radius", cameraGroupTargets_[i].radius}});
         result["move_effects"] = nlohmann::json::object();
         for (const auto& move : battle::movePresentations)
             result["move_effects"][std::string(move.id)] = {

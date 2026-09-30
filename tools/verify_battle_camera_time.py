@@ -146,6 +146,22 @@ def verify(manifest):
         if case == "starter" and 0 < record["source_ticks"] <= 120:
             action = state["rules"]["current_action"]
             assert action["actor"] == 0 and action["vfx_cue"] == record["move"], (label, action)
+        if case == 'starter' and state['camera_group']:
+            group = state['camera_group']
+            assert len(group) == 2 and group[0]['radius'] == group[1]['radius'], label
+            mean = [sum(a['center'][k] for a in group)/2 for k in range(3)]
+            assert distance(mean, state['camera']['target']) < 1e-5, (label,'biased group target')
+            assert [a['slot'] for a in group] == state['rules']['current_action']['targets'], label
+        if case == 'starter' and record['move'] == 'swift':
+            tick = record['source_ticks']
+            if 224 <= tick < 580:
+                assert state['rules']['current_action']['vfx_cue'] == 'swift', (label,'early reaction handoff')
+                assert len(state['camera_group']) == 2, (label,'lost paired reaction shot')
+                assert state['rules']['minimum_action_completion_tick'] == 580, label
+            if tick >= 264 and tick < 579:
+                assert not state['actors'][3]['damage_reaction'] and state['actors'][2]['damage_reaction'], (label,'unequal clip completion')
+            if tick == 580:
+                assert not state['camera_group'] and state['rules']['action_index'] == 1, (label,'late reaction handoff')
         for field in ("position", "target", "fov"):
             values = [state["camera"][field]] if field == "fov" else state["camera"][field]
             assert len(values) == (1 if field == "fov" else 3) and all(math.isfinite(value) for value in values), label
@@ -171,6 +187,10 @@ def verify(manifest):
                     assert state[field] == reference[field], (label, field)
                 for field in ("helping_hand", "reflect_turns", "last_move_succeeded", "result_message"):
                     assert state["rules"][field] == reference["rules"][field], (label, field)
+                assert state['rules']['pending_heal'] == reference['rules']['pending_heal'], label
+                assert len(state['camera_group']) == len(reference['camera_group']), label
+                for actual, expected in zip(state['camera_group'],reference['camera_group']):
+                    assert actual['slot'] == expected['slot'] and distance(actual['center'],expected['center']) < .0002, label
             for field in ("turn", "screen", "action_index", "current_action", "party", "history"):
                 assert state["rules"][field] == reference["rules"][field], (label, field)
             # Float CLI deltas may land just below an exact fixed-tick boundary.
@@ -187,6 +207,17 @@ def verify(manifest):
                 assert difference < 0.0002, (label, field, difference)
             comparisons += 1
     checks = {}
+    if case == 'starter':
+        recoil = [state for record,state in samples if record['move'] == 'swift' and
+                  record['hz'] == manifest['records'][0]['hz'] and state['camera_group']]
+        if len(recoil) > 1:
+            movement = max(distance(recoil[0]['camera']['target'], s['camera']['target']) for s in recoil[1:])
+            fractional = all(s['tick'] == recoil[0]['tick'] for s in recoil)
+            assert movement > (1e-7 if fractional else .001), ('paired camera stayed at the static slots',movement)
+            if fractional:
+                assert all(distance(a['camera']['target'],b['camera']['target']) > 1e-7
+                           for a,b in zip(recoil,recoil[1:])), 'paired camera froze between simulation ticks'
+            checks['paired_recoil_follow_distance'] = movement
     if case == "second-turn":
         checks["persistent_rng_groups"] = verify_second_turn(samples)
     elif case == "subframe":

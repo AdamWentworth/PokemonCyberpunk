@@ -1,0 +1,88 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('RelWithDebInfo','Debug')][string]$Configuration = 'RelWithDebInfo',
+    [ValidateSet('opengl','vulkan','d3d12')][string[]]$Backends = @('opengl','vulkan','d3d12'),
+    [string[]]$Cases = @(),
+    [switch]$SkipReport
+)
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$engine = (Resolve-Path (Join-Path $root '../../Phlosion/PhlosionEngine')).Path
+$output = Join-Path $root "artifacts/battle-assets/$Configuration"
+$matrix = @(
+    @{Name='bite-attack'; Id='vfx/bite-attack'; Time=.4},
+    @{Name='bite-damage'; Id='vfx/bite-damage'; Time=.55},
+    @{Name='confusion-attack'; Id='vfx/confusion-attack'; Time=.83},
+    @{Name='confusion-damage'; Id='vfx/confusion-damage'; Time=.5},
+    @{Name='moonlight'; Id='vfx/moonlight'; Time=2.0},
+    @{Name='morning-sun'; Id='vfx/morning-sun'; Time=2.0},
+    @{Name='reflect'; Id='vfx/reflect'; Time=1.0},
+    @{Name='helping-hand-attack'; Id='vfx/helping-hand-attack'; Time=.7},
+    @{Name='helping-hand-special'; Id='vfx/helping-hand-special'; Time=1.0},
+    @{Name='quick-attack'; Id='vfx/quick-attack-damage'; Time=.3},
+    @{Name='swift-attack'; Id='vfx/swift-attack'; Time=.8},
+    @{Name='swift-damage'; Id='vfx/swift-damage'; Time=.5},
+    @{Name='swift-combined'; Id='vfx/swift-combined'; Time=1.7},
+    @{Name='umbreon'; Id='colosseum/umbreon'; Time=.7; Clip=0},
+    @{Name='espeon'; Id='colosseum/espeon'; Time=.7; Clip=1},
+    @{Name='poochyena'; Id='colosseum/poochyena'; Time=.7; Clip=0},
+    @{Name='zigzagoon'; Id='colosseum/zigzagoon'; Time=.7; Clip=0},
+    @{Name='wes'; Id='colosseum/wes'; Time=.7; Clip=1},
+    @{Name='willie'; Id='colosseum/willie'; Time=.7; Clip=1}
+)
+$sv = @(Get-ChildItem (Join-Path $root 'content/phlosion/objects') -Directory -Filter '0196_Espeon_SV-*')
+if ($sv.Count -ne 1) { throw 'Expected the existing SV Espeon package' }
+$matrix += @{Name='espeon-sv'; Id="content/phlosion/objects/$($sv[0].Name)/0196_Espeon_SV.phlo"; Time=.7; Clip=0}
+if ($Cases.Count) {
+    if (@($Cases | Where-Object { $_ -notin $matrix.Name }).Count) { throw 'Unknown battle asset case' }
+    $matrix = @($matrix | Where-Object { $_.Name -in $Cases })
+}
+$variables = @{
+    PHLOSION_VFX_LIBRARY_ROOT = (Resolve-Path (Join-Path $root '../../Phlosion/VFXLibrary')).Path
+    PHLOSION_COLOSSEUM_MODEL_ROOT = 'D:/ProjectData/Research/PokemonColosseum/BattleCast'
+    PHLOSION_EXPLORATION_CASE = 'walk'
+    PHLOSION_BACKEND_SCREENSHOT_PATH = ''
+    PHLOSION_BACKEND_SCREENSHOT_FRAME = '5'
+}
+$old = @{}
+foreach ($name in $variables.Keys) { $old[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
+try {
+    foreach ($name in $variables.Keys) { [Environment]::SetEnvironmentVariable($name, $variables[$name], 'Process') }
+    foreach ($case in $matrix) {
+        foreach ($api in $Backends) {
+            $run = Join-Path $output "$($case.Name)/$api"
+            New-Item -ItemType Directory -Path $run -Force | Out-Null
+            $png = Join-Path $run 'capture.png'
+            $metrics = Join-Path $run 'metrics.json'
+            $env:PHLOSION_BACKEND_SCREENSHOT_PATH = $png
+            $started = [DateTime]::UtcNow
+            $arguments = @("--project=$root/phlosion.project.json", "--renderer=$api", '--hidden',
+                '--no-auto-reload', '--frames=7', '--fixed-delta=0.016666667',
+                "--asset-preview=$($case.Id)", "--asset-preview-time=$($case.Time)",
+                "--state-directory=$run/state", "--metrics-output=$metrics")
+            if ($case.ContainsKey('Clip')) { $arguments += "--asset-preview-animation=$($case.Clip)" }
+            Push-Location $engine
+            try {
+                $ErrorActionPreference = 'Continue'
+                try {
+                    & "$engine/build-presentation/$Configuration/PhlosionEditor.exe" @arguments *> "$run/editor.log"
+                    $nativeExit = $LASTEXITCODE
+                } finally { $ErrorActionPreference = 'Stop' }
+            } finally { Pop-Location }
+            if ($nativeExit -ne 0) { throw "$($case.Name)/$api failed; see $run/editor.log" }
+            foreach ($path in @($png,$metrics)) {
+                if (-not (Test-Path -LiteralPath $path) -or (Get-Item -LiteralPath $path).LastWriteTimeUtc -lt $started) {
+                    throw "Missing/stale asset evidence: $path"
+                }
+            }
+            Write-Host "PASS $($case.Name)/$api capture"
+        }
+    }
+    if (-not $SkipReport) {
+        $reportArgs = @($output, '--cases') + @($matrix.Name) + @('--apis') + $Backends
+        & py -3.13 (Join-Path $PSScriptRoot 'verify_battle_assets.py') @reportArgs
+        if ($LASTEXITCODE -ne 0) { throw 'Battle asset inspector verification failed' }
+    }
+} finally {
+    foreach ($name in $old.Keys) { [Environment]::SetEnvironmentVariable($name, $old[$name], 'Process') }
+}
