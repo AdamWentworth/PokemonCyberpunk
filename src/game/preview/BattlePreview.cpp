@@ -1,5 +1,6 @@
 #include "../battle/QuickAttackTrail.h"
 #include "BattlePreview.h"
+#include "engine/render/IWorldDepthControl.h"
 #include "../battle/MovePresentation.h"
 
 #include "engine/core/Environment.h"
@@ -783,6 +784,9 @@ void BattlePreview::tickMoveAudio() {
 void BattlePreview::reset() {
     if (usesRules()) { rulesApi_.reset(rulesApi_.context); rulesTick_ = 0; }
     damageReactions_ = {};
+    healingDisplay_ = {};
+    cameraGroupFollow_.reset();
+    cameraGroupTurn_ = cameraGroupAction_ = -1;
     menuStickController_ = -1;
     menuStickAxes_.fill(0.0f);
     menuStickDirection_ = 0;
@@ -876,6 +880,8 @@ void BattlePreview::navigationFrame(float deltaSeconds) {
 
 void BattlePreview::cancel() {
     if (usesRules()) {
+        healingDisplay_ = {};
+        cameraGroupFollow_.reset();
         rulesApi_.abort(rulesApi_.context);
         vfxPlugin_.stopAll();
         audioOutput_.stopAll();
@@ -1247,7 +1253,7 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
                     return;
                 }
                 const bool impact = move && delay >=
-                    (presentation ? presentation->damageTick : 24);
+                    (presentation ? presentation->cameraCutTick() : 24);
                 const bool targetEffect = move && delay >=
                     (presentation ? presentation->attackTick : 12);
                 int subject = presentation ? (impact ? target : actor) :
@@ -1275,8 +1281,38 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
                     }
                     // Equal sphere radii make the fitted focus the arithmetic
                     // mean of the two posed centers, regardless of actor size.
-                    activeTargets = cameraGroupTargets_;
-                    subject = -1;
+                    cameraGroupMean_ = (cameraGroupTargets_[0].position + cameraGroupTargets_[1].position) * .5f;
+                    cameraGroupFocus_ = cameraGroupMean_;
+                    if (presentation->behavior == battle::MoveBehavior::Spread) {
+                        const int turn = rules.at("turn").get<int>();
+                        const int actionIndex = rules.at("action_index").get<int>();
+                        if (turn != cameraGroupTurn_ || actionIndex != cameraGroupAction_) {
+                            cameraGroupFollow_.reset();
+                            cameraGroupTurn_ = turn;
+                            cameraGroupAction_ = actionIndex;
+                        }
+                        const auto focus = cameraGroupFollow_.sample(
+                            {cameraGroupMean_.x, cameraGroupMean_.y, cameraGroupMean_.z}, tick, extraSeconds);
+                        cameraGroupFocus_ = {focus[0], focus[1], focus[2]};
+                    }
+                    auto pairedShot = actorShot(target, 0);
+                    pairedShot.yawRadians = target < 2 ? 1.35f : -1.35f;
+                    pairedShot.pitchRadians = .12f;
+                    pairedShot.verticalFovDegrees = 42.0f;
+                    pairedShot.marginFraction = .15f;
+                    pairedShot.minDistance = 6.0f;
+                    pairedShot.maxDistance = 30.0f;
+                    // Fit the actual spheres about the filtered focus. Inflating
+                    // their radii by follow lag introduces unnecessary zoom.
+                    pairedShot.focusOffset = cameraGroupFocus_ - cameraGroupMean_;
+                    require(camera_.cut(pairedShot, cameraGroupTargets_,
+                                        aspect, cameraPose_, &error), error);
+                    cameraSubject_ = -1;
+                    cameraMotion_ = 0;
+                    cameraIdleTimer_.reset();
+                    cameraRigActive_ = true;
+                    phase_ = phase;
+                    return;
                 }
                 if (!cameraRigActive_ || cameraSubject_ != subject ||
                     (presentation && phase_ != phase) ||
@@ -1314,14 +1350,6 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
                         actionShot.maxDistance = 16.0f;
                         actionShot.focusOffset = {0.0f, .4f, 0.0f};
                         actionShot.marginFraction = .15f;
-                    }
-                    if (group) {
-                        actionShot.yawRadians = target < 2 ? 1.35f : -1.35f;
-                        actionShot.pitchRadians = .12f;
-                        actionShot.verticalFovDegrees = 42.0f;
-                        actionShot.focusOffset = glm::vec3(0);
-                        actionShot.minDistance = 6.0f;
-                        actionShot.maxDistance = 30.0f;
                     }
                     require(camera_.cut(actionShot, activeTargets,
                                         aspect, cameraPose_, &error), error);
@@ -1578,6 +1606,14 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             battle::findMovePresentation(executedAction.value("vfx_cue", "")) : nullptr;
         const auto* presentation = action.is_object() ?
             battle::findMovePresentation(action.value("vfx_cue", "")) : nullptr;
+        for (std::size_t index = 0; index < healingDisplay_.size(); ++index) {
+            const int oldHp = before["party"][index]["hp"].get<int>();
+            const int newHp = actionFrame["party"][index]["hp"].get<int>();
+            if (newHp > oldHp && reactionPresentation &&
+                reactionPresentation->behavior == battle::MoveBehavior::Heal)
+                healingDisplay_[index].begin(oldHp, newHp, rulesTick_ / 60.0);
+            else if (newHp != oldHp) healingDisplay_[index] = {};
+        }
         const bool biteAction = action.is_object() &&
             action.value("vfx_cue", "") == "bite";
         const bool confusionAction = action.is_object() &&
@@ -1802,6 +1838,12 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
     const bool drewField = drawGltfSceneAsset(renderer, *field_, fieldPose_,
                                                options, stats, &error);
     require(drewField, error);
+    if (vfxPlugin_.activeCount() > 0) {
+        // Compose actors and effects over the arena color. Actors then write
+        // fresh depth, so their bodies still occlude depth-tested particles.
+        auto* depth = dynamic_cast<IWorldDepthControl*>(&renderer);
+        require(depth && depth->clearWorldDepth(), "Battle VFX needs world depth composition support");
+    }
     if (castEnabled_) {
         // Backends may read skin palettes after this call returns.
         auto& actorPoses = castPoses_;
@@ -1997,9 +2039,21 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
     vfxPlugin_.render(effectFrame);
 }
 
+nlohmann::json BattlePreview::displayedRulesState() const {
+    auto displayed = rulesState();
+    const double seconds = rulesTick_ / 60.0 + cameraPresentationRemainderSeconds_;
+    for (std::size_t i = 0; i < healingDisplay_.size(); ++i) {
+        auto& member = displayed["party"][i];
+        const double hp = healingDisplay_[i].sample(member["hp"].get<int>(), seconds);
+        member["display_hp"] = hp;
+        member["hp"] = static_cast<int>(std::floor(hp + 1e-7));
+    }
+    return displayed;
+}
+
 void BattlePreview::drawOverlay(IRenderBackend& renderer, int width, int height) const {
     if (usesRules()) {
-        drawBattleRulesOverlay(renderer, rulesState(), width, height,
+        drawBattleRulesOverlay(renderer, displayedRulesState(), width, height,
                                portraitRoot_, battleFontAtlas_,
                                portraitFrameAtlas_, statusDetailAtlas_,
                                commandFrameAtlas_, commandFontAtlas_, moveFontAtlas_,
@@ -2138,6 +2192,10 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
         result["camera_mode"] = freeCamera_.active() ? "free" : phase_;
         result["camera_subject"] = cameraSubject_;
         result["camera_group"] = nlohmann::json::array();
+        if (!cameraGroupSubjects_.empty()) {
+            result["camera_group_mean"] = vec(cameraGroupMean_);
+            result["camera_group_focus"] = vec(cameraGroupFocus_);
+        }
         for (std::size_t i = 0; i < cameraGroupSubjects_.size(); ++i)
             result["camera_group"].push_back({{"slot", cameraGroupSubjects_[i]},
                 {"center", vec(cameraGroupTargets_[i].position)}, {"radius", cameraGroupTargets_[i].radius}});
@@ -2208,9 +2266,13 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
         status["vfx_active"] = vfxPlugin_.activeCount() > 0;
         status["gesture_clip"] = 0;
         status["health"] = nlohmann::json::array();
-        for (const auto& member : activeRules["party"])
-            status["health"].push_back(static_cast<float>(member["hp"].get<int>()) /
+        result["displayed_hp"] = nlohmann::json::array();
+        const auto displayed = displayedRulesState();
+        for (const auto& member : displayed["party"]) {
+            result["displayed_hp"].push_back(member["display_hp"]);
+            status["health"].push_back(member["display_hp"].get<float>() /
                                         member["max_hp"].get<int>());
+        }
     }
     return result;
 }

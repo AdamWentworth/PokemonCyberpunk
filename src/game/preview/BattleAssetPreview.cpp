@@ -31,6 +31,10 @@ constexpr BattlePreviewAsset catalog[] = {
     {"colosseum/espeon", "Espeon (Colosseum)", "Models/Colosseum/Pokemon", "espeon/output/espeon_engine.glb", "Original Colosseum model and animations", true},
     {"colosseum/poochyena", "Poochyena (Colosseum)", "Models/Colosseum/Pokemon", "poochyena/output/poochyena_engine.glb", "Original Colosseum model and animations", true},
     {"colosseum/zigzagoon", "Zigzagoon (Colosseum)", "Models/Colosseum/Pokemon", "zigzagoon/output/zigzagoon_engine.glb", "Original Colosseum model and animations", true},
+    {"colosseum/umbreon-shiny", "Umbreon (Colosseum, Shiny)", "Models/Colosseum/Shiny Pokemon", "umbreon/output/umbreon_shiny_engine.glb", "Original shiny color parameters, model and animations", true},
+    {"colosseum/espeon-shiny", "Espeon (Colosseum, Shiny)", "Models/Colosseum/Shiny Pokemon", "espeon/output/espeon_shiny_engine.glb", "Original shiny color parameters, model and animations", true},
+    {"colosseum/poochyena-shiny", "Poochyena (Colosseum, Shiny)", "Models/Colosseum/Shiny Pokemon", "poochyena/output/poochyena_shiny_engine.glb", "Original shiny color parameters, model and animations", true},
+    {"colosseum/zigzagoon-shiny", "Zigzagoon (Colosseum, Shiny)", "Models/Colosseum/Shiny Pokemon", "zigzagoon/output/zigzagoon_shiny_engine.glb", "Original shiny color parameters, model and animations", true},
     {"colosseum/wes", "Wes (Colosseum)", "Models/Colosseum/Trainers", "wes/output/wes_engine.glb", "Original Colosseum trainer and animations", true},
     {"colosseum/willie", "Rider Willie (Colosseum)", "Models/Colosseum/Trainers", "willie/output/willie_engine.glb", "Original Colosseum trainer and animations", true},
 };
@@ -88,6 +92,9 @@ bool BattleAssetPreview::select(std::string_view id, std::string* error) {
         if (found->model) {
             std::string problem;
             require(loadGltfSceneAsset(path.string(), model_, &problem), problem);
+            auto colorsPath = path;
+            colorsPath.replace_extension(".materials.json");
+            materialColors_.load(colorsPath, *model_);
             if (!model_->animations.empty()) clip_ = 0;
             for (std::size_t i = 0; i < model_->animations.size(); ++i) {
                 const auto& name = model_->animations[i].name;
@@ -241,6 +248,7 @@ void BattleAssetPreview::render(const EditorProjectRenderContext& context) {
         draw.surfaceWidth = context.surfaceWidth;
         draw.surfaceHeight = context.surfaceHeight;
         draw.resourceScope = scope_;
+        draw.baseColorFactors = materialColors_.sample(clip_, sampleTime);
         GltfSceneDrawStats stats;
         require(drawGltfSceneAsset(*context.renderer, *model_, pose_, draw, stats, &error), error);
     } else {

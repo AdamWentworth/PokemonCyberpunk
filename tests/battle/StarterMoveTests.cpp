@@ -185,6 +185,20 @@ int main() try {
         const auto trail = quickAttackTrail(time);
         check(trail[0].alpha > 0 && trail[3].alpha > trail[0].alpha);
         check(std::abs(trail[0].forward - quickAttackTrail(1.6)[0].forward) < 1e-6);
+        const auto* quick = findMovePresentation("quick-attack");
+        const double cut = quick->cameraCutTick() / 60.0;
+        // The visible attacker only advances. Recovery samples are already
+        // on the recipient shot, including frames that step across the cut.
+        float previous = 0;
+        for (int frame = 0; frame <= rate * 2; ++frame) {
+            const double seconds = double(frame) / rate;
+            const float travel = quickAttackTravel(seconds);
+            if (seconds < cut) check(travel + 1e-6 >= previous);
+            if (travel + 1e-6 < previous) check(seconds >= cut);
+            previous = travel;
+        }
+        check(quickAttackTravel(cut) > 1.59f);
+        check(quick->cameraCutTick() < quick->damageTick);
     }
     std::cout << "Starter targeting, support, spread, PP, failures, expiry and time contracts passed\n";
     return 0;

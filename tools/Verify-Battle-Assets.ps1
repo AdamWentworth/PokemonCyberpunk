@@ -27,6 +27,10 @@ $matrix = @(
     @{Name='espeon'; Id='colosseum/espeon'; Time=.7; Clip=1},
     @{Name='poochyena'; Id='colosseum/poochyena'; Time=.7; Clip=0},
     @{Name='zigzagoon'; Id='colosseum/zigzagoon'; Time=.7; Clip=0},
+    @{Name='umbreon-shiny'; Id='colosseum/umbreon-shiny'; Time=.7; Clip=0},
+    @{Name='espeon-shiny'; Id='colosseum/espeon-shiny'; Time=.7; Clip=1},
+    @{Name='poochyena-shiny'; Id='colosseum/poochyena-shiny'; Time=.7; Clip=0},
+    @{Name='zigzagoon-shiny'; Id='colosseum/zigzagoon-shiny'; Time=.7; Clip=0},
     @{Name='wes'; Id='colosseum/wes'; Time=.7; Clip=1},
     @{Name='willie'; Id='colosseum/willie'; Time=.7; Clip=1}
 )

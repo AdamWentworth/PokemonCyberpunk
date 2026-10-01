@@ -146,11 +146,17 @@ def verify(manifest):
         if case == "starter" and 0 < record["source_ticks"] <= 120:
             action = state["rules"]["current_action"]
             assert action["actor"] == 0 and action["vfx_cue"] == record["move"], (label, action)
+            if record['move'] == 'quick-attack':
+                expected = action['targets'][0] if record['source_ticks'] >= 92 else 0
+                assert state['camera_subject'] == expected, (label,'lunge recovery on attacker shot')
         if case == 'starter' and state['camera_group']:
             group = state['camera_group']
             assert len(group) == 2 and group[0]['radius'] == group[1]['radius'], label
             mean = [sum(a['center'][k] for a in group)/2 for k in range(3)]
-            assert distance(mean, state['camera']['target']) < 1e-5, (label,'biased group target')
+            assert distance(mean, state['camera_group_mean']) < 1e-5, (label,'biased group target')
+            assert distance(state['camera_group_focus'], state['camera']['target']) < 1e-5, (label,'lost filtered target')
+            if record['move'] == 'reflect':
+                assert distance(mean, state['camera_group_focus']) < 1e-5, (label,'filtered barrier shot')
             assert [a['slot'] for a in group] == state['rules']['current_action']['targets'], label
         if case == 'starter' and record['move'] == 'swift':
             tick = record['source_ticks']
@@ -188,6 +194,9 @@ def verify(manifest):
                 for field in ("helping_hand", "reflect_turns", "last_move_succeeded", "result_message"):
                     assert state["rules"][field] == reference["rules"][field], (label, field)
                 assert state['rules']['pending_heal'] == reference['rules']['pending_heal'], label
+                assert max(abs(a-b) for a,b in zip(state['displayed_hp'], reference['displayed_hp'])) < .02, (label, 'frame-dependent healing')
+                if state['camera_group']:
+                    assert distance(state['camera_group_focus'], reference['camera_group_focus']) < .0002, (label, 'frame-dependent damping')
                 assert len(state['camera_group']) == len(reference['camera_group']), label
                 for actual, expected in zip(state['camera_group'],reference['camera_group']):
                     assert actual['slot'] == expected['slot'] and distance(actual['center'],expected['center']) < .0002, label

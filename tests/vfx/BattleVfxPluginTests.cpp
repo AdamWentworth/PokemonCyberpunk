@@ -162,7 +162,7 @@ int main() try {
             renderer.vertices.clear();
             frame.presentationRemainderSeconds = 0;
             require(api.render(api.context, &frame));
-            require(!renderer.vertices.empty());
+            require(renderer.vertices.empty() == (move.id == "quick-attack" && phase == 0));
             for (int i = steps; i < 600; ++i) require(api.step(api.context, 1.0f/60));
             require(api.activeMoveCount(api.context, move.id.data(), phase) == 0);
             api.stopAll(api.context);

@@ -585,7 +585,7 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
             {origin.x+(i < 2 ? 111.0f : 166.0f)*t,
              origin.y+14*t, 14*t, 9*t},
             {181,26,14,9}, 256, 239));
-        const int hp = p.at("hp").get<int>();
+        const float hp = p.value("display_hp", static_cast<float>(p.at("hp").get<int>()));
         const int maxHp = p.at("max_hp").get<int>();
         if (hp > 0 && maxHp > 0) {
             const Rect gauge = {origin.x+(i < 2 ? 33.0f : 90.0f)*t,

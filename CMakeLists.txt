@@ -67,6 +67,9 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(CyberpunkBattlePresentationTests tests/preview/TestBattlePresentation.cpp)
+    target_include_directories(CyberpunkBattlePresentationTests PRIVATE "${CYBERPUNK_PREVIEW_ROOT}")
+    add_test(NAME CyberpunkBattlePresentation COMMAND CyberpunkBattlePresentationTests)
     add_executable(CyberpunkBattleAssetPreviewTests tests/preview/TestBattleAssetPreview.cpp
         src/game/preview/BattleAssetPreview.cpp)
     target_link_libraries(CyberpunkBattleAssetPreviewTests PRIVATE cyberpunk_preview engine_editor_core)

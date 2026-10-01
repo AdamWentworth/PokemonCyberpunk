@@ -3,6 +3,7 @@
 #include "engine/editor/EditorProjectPlugin.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
 #include "vfx/portable/PortableEffect.h"
+#include "ColosseumMaterialColors.h"
 
 #include <filesystem>
 #include <span>
@@ -43,6 +44,7 @@ private:
     std::unique_ptr<vfx::portable::PortableEffect> effect_;
     std::shared_ptr<const engine::render::gltf::scene::GltfSceneAsset> model_;
     engine::render::gltf::scene::GltfScenePose pose_;
+    ColosseumMaterialColors materialColors_;
     engine::editor::EditorProjectAssetPreviewOptions options_{};
     float seconds_ = 0.0f, radius_ = 1.5f, centerY_ = 0.0f;
     int clip_ = -1;

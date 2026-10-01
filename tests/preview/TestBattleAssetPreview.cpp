@@ -9,6 +9,30 @@ int main(int argc, char** argv) {
     using namespace cyberpunk::preview;
     const auto check = [](bool ok, const char* reason) { if (!ok) throw std::runtime_error(reason); };
     try {
+        // Synthetic source-color track: fractional sampling is independent of
+        // display FPS, and clip changes restore unaffected material defaults.
+        engine::render::gltf::scene::GltfSceneAsset colorAsset;
+        colorAsset.materials.resize(1);
+        colorAsset.materials[0].name = "ring";
+        colorAsset.animations.resize(1);
+        colorAsset.animations[0].name = "idle";
+        colorAsset.animations[0].durationSec = 1;
+        const auto colorPath = std::filesystem::temp_directory_path() / "cyberpunk-material-color-test.json";
+        { std::ofstream file(colorPath); file << R"({"schema":"colosseum-material-colors-v1","materials":[
+            {"name":"ring","clips":[{"name":"idle","sample_rate":2,"colors":[
+            [0,0,0,1],[1,1,0,1],[0,0,0,1]]}]}]})"; }
+        struct Cleanup { std::filesystem::path path; ~Cleanup() { std::error_code e; std::filesystem::remove(path,e); } } cleanup{colorPath};
+        ColosseumMaterialColors colors;
+        colors.load(colorPath, colorAsset);
+        for (int rate : {15,60,240}) {
+            const float at = (.25f * rate) / rate;
+            check(std::abs(colors.sample(0,at)[0][0] - .5f) < 1e-6, "Material color depends on render FPS");
+        }
+        check(colors.sample(-1,.25f)[0][0] == 1, "Unanimated clip retained another clip's color");
+        colorAsset.materials[0].name = "mismatch";
+        bool rejected = false;
+        try { colors.load(colorPath, colorAsset); } catch (const std::exception&) { rejected = true; }
+        check(rejected, "Stale material track must fail explicitly");
         check(argc >= 2, "VFXLibrary path required");
         BattleAssetPreview preview;
         std::string error;
@@ -58,7 +82,7 @@ int main(int argc, char** argv) {
                 check(info.boneCount > 0 && info.vertexCount > 0, "Original rig/geometry missing");
             }
         }
-        check(effects == 13 && models == 6, "Incomplete starter moves or Colosseum cast");
+        check(effects == 13 && models == 10, "Incomplete starter moves or Colosseum cast/shinies");
         check(std::string_view(preview.asset(0).path) == "vfxlibrary://bite/attack", "Existing VFX path changed");
         check(preview.asset(999).id == nullptr, "Invalid catalog index");
         check(!preview.select("colosseum/../../private", &error) && !preview.info().ready,
@@ -66,8 +90,8 @@ int main(int argc, char** argv) {
         preview.configure(argv[1], "missing-preview-directory");
         check(!preview.select("colosseum/umbreon", &error) && error.find("missing") != std::string::npos,
             "Missing optional model must fail at selection");
-        std::cout << "PASS 13 VFX assets, 6 model entries, selection/errors and playback controls"
-                  << (argc > 2 ? "; six original model rigs loaded\n" : "; private model loading checked separately\n");
+        std::cout << "PASS 13 VFX assets, 10 model entries, selection/errors and playback controls"
+                  << (argc > 2 ? "; original and shiny model rigs loaded\n" : "; private model loading checked separately\n");
         return 0;
     } catch (const std::exception& error) {
         std::cerr << "FAIL " << error.what() << '\n';

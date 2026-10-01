@@ -143,6 +143,7 @@ int main(int argc,char** argv) {
                 if(battle)battle->setNavigationEnabled(context.windowFocused&&
                     (!battle->usesRules()||!context.paused));
                 SDL_Event e{};while(SDL_PollEvent(&e)) {
+                    if(replay && !replay->acceptsEvent(e))continue;
                     if(e.type==SDL_QUIT)running=false;
                     if(e.type==SDL_WINDOWEVENT && e.window.windowID==context.windowId) {
                         if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST)context.windowFocused=false;

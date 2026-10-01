@@ -37,12 +37,19 @@ for case in cases:
             heal_tick = 178 if case['move'] == 'moonlight' else 264
             expected_hp = 899 if rules['action_delay'] >= heal_tick else 400
             assert rules['party'][case['actor']]['hp'] == expected_hp, (path, 'early/late heal')
+            elapsed = max(0, rules['action_delay'] - heal_tick) / 60
+            display_hp = 400 + 499 * min(1, elapsed)
+            assert abs(battle['displayed_hp'][case['actor']] - display_hp) < .01, (path, 'healing count timing')
             assert not any(a.get('damage_reaction') for a in battle['actors']), (path, 'support recoil')
         if case['move'] in ('reflect', 'swift') and case['phase'] == 1:
             group = battle['camera_group']
             assert [a['slot'] for a in group] == action['targets'], (path, 'group camera recipients')
             center = [sum(a['center'][k] for a in group)/len(group) for k in range(3)]
-            assert max(abs(a-b) for a,b in zip(center,battle['camera']['target'])) < 1e-5, (path, 'unequal camera follow')
+            assert max(abs(a-b) for a,b in zip(center,battle['camera_group_mean'])) < 1e-5, (path, 'unequal camera weighting')
+            focus = battle['camera_group_focus']
+            assert max(abs(a-b) for a,b in zip(focus,battle['camera']['target'])) < 1e-5, (path, 'camera lost filtered focus')
+            if case['move'] == 'reflect':
+                assert max(abs(a-b) for a,b in zip(center,focus)) < 1e-5, (path, 'barrier camera unexpectedly filtered')
             # Fit the conservative actor spheres, not just their midpoints.
             width,height = ASPECTS[aspect]
             for actor in group:
@@ -53,7 +60,11 @@ for case in cases:
                         x,y = projected_point(width,height,battle['camera'],edge)
                         assert 0 < x < width and 0 < y < height, (path, 'clipped paired bounds', actor['slot'])
         if case['phase'] < 0:
+            expected_subject = action['targets'][0] if rules['action_delay'] >= 92 else case['actor']
+            assert battle['camera_subject'] == expected_subject, (path, 'lunge return still on attacker camera')
             assert battle['actor_afterimages'] == case['count'], path
+            assert battle['move_effects']['quick-attack'][0] == 1, (path, 'attack audio package missing')
+            assert battle['encounter']['audio_voices'] > 0 and battle['encounter']['audio_peak'] > 0, (path, 'silent Quick Attack')
             if case['actor'] == 0:
                 assert battle['actors'][0]['animation'] == 'pm0197_00_00_00400_attack01', path
         else:
@@ -65,6 +76,8 @@ for case in cases:
         data = pixels(path.with_suffix('.png'), viewport)
         image = Image.frombytes('RGB', (width,height), data)
         subjects = [case['actor']] if case['phase'] != 1 else action['targets']
+        if case['move'] == 'quick-attack' and rules['action_delay'] >= 92:
+            subjects = action['targets']
         counts = []
         for subject in subjects:
             actor = battle['actors'][subject]
@@ -75,10 +88,11 @@ for case in cases:
             radius = round(height * .30)
             region = image.crop((max(0,x-radius),max(155*height/468,y-radius),
                                  min(width,x+radius),min(height*.80,y+radius)))
-            if case['name'] == 'swift-recoil-start':
+            if case['name'] in ('swift-recoil-start', 'swift-recovery'):
                 # The recovered damage stream's first card span starts at
                 # 200 ms. This 83 ms pose probe deliberately precedes the flash.
-                assert actor['damage_reaction'], (path,'missing early recoil',subject)
+                if case['name'] == 'swift-recoil-start' or actor['damage_duration_seconds'] > 1:
+                    assert actor['damage_reaction'], (path,'missing recoil',subject)
                 visible = sum(max(rgb) < 110 for rgb in region.get_flattened_data())
                 assert visible > 80, (path,'missing recoiling actor',subject,visible)
             elif case['phase'] < 0:

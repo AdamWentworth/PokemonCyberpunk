@@ -7,6 +7,7 @@
 #include "BattleWazaCamera.h"
 #include "BattleVfxPlugin.h"
 #include "BattleRulesPlugin.h"
+#include "BattlePresentation.h"
 #include "../battle/MovePresentation.h"
 #include "engine/render/ModelRenderPlugin.h"
 #include "engine/audio/AudioMixer.h"
@@ -158,6 +159,7 @@ private:
     void startMoveAudio(const char* id, int phase, const glm::vec3& position);
     void tickMoveAudio();
     nlohmann::json rulesState() const;
+    nlohmann::json displayedRulesState() const;
 
     std::shared_ptr<const render::gltf::scene::GltfSceneAsset> field_, wes_;
     std::array<CastActor, 6> castActors_{};
@@ -174,6 +176,7 @@ private:
         bool unscaledRootTravel = false;
     };
     std::array<DamageReaction, 4> damageReactions_{};
+    std::array<HealingDisplay, 4> healingDisplay_{};
     void* battlePokemonLibrary_ = nullptr;
     render::ModelRenderPluginApi battlePokemonApi_{};
     int castGestureClip_ = -1;
@@ -198,6 +201,9 @@ private:
     int cameraSubject_ = -1;
     std::vector<int> cameraGroupSubjects_;
     std::array<camera::BattleCameraTarget, 2> cameraGroupTargets_{};
+    PairedCameraFollow cameraGroupFollow_;
+    glm::vec3 cameraGroupMean_{}, cameraGroupFocus_{};
+    int cameraGroupTurn_ = -1, cameraGroupAction_ = -1;
     int cameraMotion_ = 0;
     double cameraMotionSeconds_ = 0.0;
     BattleIdleShot cameraIdleShot_{};

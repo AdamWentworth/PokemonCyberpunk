@@ -10,6 +10,7 @@ EFFECTS = ['bite-attack', 'bite-damage', 'confusion-attack', 'confusion-damage',
            'moonlight', 'morning-sun', 'reflect', 'helping-hand-attack',
            'helping-hand-special', 'quick-attack', 'swift-attack', 'swift-damage', 'swift-combined']
 MODELS = ['umbreon', 'espeon', 'poochyena', 'zigzagoon', 'wes', 'willie']
+MODELS += [name + '-shiny' for name in MODELS[:4]]
 ALL = EFFECTS + MODELS + ['espeon-sv']
 
 
@@ -58,6 +59,14 @@ def verify(root: Path, cases: list[str], apis: list[str]) -> None:
                 assert sum(r > 120 and g > 120 and b < min(r,g)-15 for r,g,b in rgb) > 20, (case,api,'missing lit rings')
             if case in ('espeon', 'espeon-sv'):
                 assert sum(r > g+12 and b > g+10 for r,g,b in rgb) > 100, (case, api, 'missing purple coat')
+            if case == 'umbreon-shiny':
+                assert sum(b > r+25 and b > g+10 for r,g,b in rgb) > 20, (case, api, 'missing blue rings')
+            if case == 'espeon-shiny':
+                assert sum(g > r+10 and g > b+20 for r,g,b in rgb) > 100, (case, api, 'missing green coat')
+            if case == 'poochyena-shiny':
+                assert sum(r > b+30 and g > b+20 for r,g,b in rgb) > 100, (case, api, 'missing golden coat')
+            if case == 'zigzagoon-shiny':
+                assert sum(r > g+20 and g > b+5 for r,g,b in rgb) > 100, (case, api, 'missing orange coat')
             data = crop.tobytes()
             difference = compare(reference, data) if reference is not None else None
             if difference:

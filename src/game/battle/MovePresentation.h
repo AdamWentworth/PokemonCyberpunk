@@ -28,6 +28,13 @@ struct MovePresentation {
     MoveBehavior behavior = MoveBehavior::Damage;
     // Recovery applies at the visible recovery particles, after the opening.
     int healTick = 0;
+    // Lunges cut to the recipient before the attacker begins recovering.
+    // Zero retains the normal impact cut; this belongs to the move, not a cast slot.
+    int targetCameraTick = 0;
+
+    constexpr int cameraCutTick() const {
+        return targetCameraTick > 0 ? targetCameraTick : damageTick;
+    }
 };
 
 inline constexpr std::array movePresentations{
@@ -51,7 +58,7 @@ inline constexpr std::array movePresentations{
         {"attack.vfx.json", "special.vfx.json"}, MoveBehavior::AllyBoost},
     MovePresentation{"quick-attack", "Quick Attack", AttackMotion::Physical,
         32, 64, 120, 120, 169, 1.0f, false,
-        {nullptr, "damage.vfx.json"}},
+        {"attack.vfx.json", "damage.vfx.json"}, MoveBehavior::Damage, 0, 92},
     MovePresentation{"reflect", "Reflect", AttackMotion::Special,
         32, 64, 64, 64, 286, 1.0f, false,
         {nullptr, "special.vfx.json"}, MoveBehavior::SideBarrier},
