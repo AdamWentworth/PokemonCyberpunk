@@ -1,5 +1,6 @@
 [CmdletBinding()]
 param(
+    [ValidateSet('Debug','RelWithDebInfo')][string]$Configuration = 'RelWithDebInfo',
     [string]$OutputDirectory = 'artifacts/pokemon-catalog-preview',
     [string[]]$Backends = @('opengl', 'vulkan', 'd3d12'),
     [string[]]$Cases = @()
@@ -9,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
 $autochessRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../PokemonAutochess')).Path
-$editor = Join-Path $engineRoot 'build-presentation/Debug/PhlosionEditor.exe'
+$editor = Join-Path $engineRoot "build-presentation/$Configuration/PhlosionEditor.exe"
 $project = Join-Path $projectRoot 'phlosion.project.json'
 $output = [IO.Path]::GetFullPath([IO.Path]::Combine($projectRoot, $OutputDirectory))
 $layout = Join-Path $autochessRoot 'config/editor/material_capture_layout.ini'
@@ -21,7 +22,7 @@ Import-Module (Join-Path $autochessRoot 'tools/RenderParityContentGuard.psm1') -
 
 & (Join-Path $PSScriptRoot 'Attach-Autochess-Pokemon-Catalog.ps1') | Out-Host
 foreach ($path in @($editor, $project, $layout, $materialProfile,
-        (Join-Path $projectRoot '.phlosion/editor/Debug/PokemonModelPreviewPlugin.dll'))) {
+        (Join-Path $projectRoot ".phlosion/editor/$Configuration/PokemonModelPreviewPlugin.dll"))) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Missing preview input: $path. Run tools/Launch-Editor.ps1 first."
     }
@@ -34,6 +35,11 @@ if ((Get-FileHash -LiteralPath $materialProfile).Hash -ne
 $matrix = @(
     @{ Name='espeon'; Mount='content/phlosion'; Stem='0196_Espeon_SV'; Vertices=9002; Bones=70 },
     @{ Name='espeon-shiny'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Shiny'; Vertices=9002; Bones=70 },
+    @{ Name='espeon-gc-idle'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Colosseum'; Vertices=9002; Bones=70; Animation=77; Time=.7 },
+    @{ Name='espeon-gc-idle-subframe'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Colosseum'; Vertices=9002; Bones=70; Animation=77; Time=.704166667 },
+    @{ Name='espeon-gc-attack'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Colosseum'; Vertices=9002; Bones=70; Animation=78; Time=2.8 },
+    @{ Name='espeon-gc-damage'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Colosseum'; Vertices=9002; Bones=70; Animation=79; Time=.5 },
+    @{ Name='espeon-gc-faint'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Colosseum'; Vertices=9002; Bones=70; Animation=80; Time=3.9 },
     @{ Name='umbreon'; Mount='content/phlosion'; Stem='0197_Umbreon_SV'; Vertices=5472; Bones=55 },
     @{ Name='umbreon-shiny'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Shiny'; Vertices=5472; Bones=55 },
     @{ Name='umbreon-gc-idle'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55; Animation=77; Time=.7 },
@@ -119,18 +125,18 @@ try {
                  $preview.animation_time_seconds -ge $preview.animation_duration_seconds)) {
                 throw 'Faint capture wrapped past its terminal pose'
             }
-            $assets = @($metrics.project.editor_contents.assets)
+            $assets = @($metrics.project.editor_contents.assets | Where-Object { $_.type -eq 'Character Prefab' })
             if ($metrics.renderer.backend -ne $backend -or -not $preview.ready -or
                 $preview.path -ne $relativeObject -or $preview.vertex_count -le 0 -or
                 $preview.triangle_count -le 0 -or $preview.bone_count -le 0 -or
                 $preview.texture_count -le 0 -or $preview.animation_index -ne $animation -or
                 ($case.Lighting -eq 'za' -and $preview.lighting_profile -ne 4) -or
                 $metrics.renderer.last_frame_stats.triangles -le 0 -or
-                $assets.Count -ne 579 -or
+                $assets.Count -ne 580 -or
                 @($assets | Where-Object { $_.type -ne 'Character Prefab' }).Count -ne 0 -or
                 @($assets | Where-Object { -not $_.previewable }).Count -ne 0 -or
                 @($assets | Where-Object { $_.id -like 'content/autochess/*' }).Count -ne 570 -or
-                @($assets | Where-Object { $_.id -like 'content/phlosion/*' }).Count -ne 9 -or
+                @($assets | Where-Object { $_.id -like 'content/phlosion/*' }).Count -ne 10 -or
                 ($case.Vertices -and $preview.vertex_count -ne $case.Vertices) -or
                 ($case.Bones -and $preview.bone_count -ne $case.Bones)) {
                 throw "Preview or catalog contract mismatch: $($case.Name)/$backend"
@@ -279,8 +285,7 @@ try {
         }
         $caseImages[$case.Name] = $images
     }
-    foreach ($motion in @('physical', 'idle')) {
-        $baseCase = "umbreon-gc-$motion"
+    foreach ($baseCase in @('umbreon-gc-physical', 'umbreon-gc-idle', 'espeon-gc-idle')) {
         $subframeCase = "$baseCase-subframe"
         if (-not $caseImages.ContainsKey($baseCase) -or
             -not $caseImages.ContainsKey($subframeCase)) { continue }
@@ -292,7 +297,7 @@ try {
             if ($difference.MeanAbsoluteError -le 0.000001) {
                 throw "Retarget animation did not interpolate a 1/240-second step: $backend"
             }
-            Write-Host "PASS retarget $motion subframe interpolation: $backend"
+            Write-Host "PASS retarget $baseCase subframe interpolation: $backend"
         }
     }
     foreach ($species in @('espeon', 'umbreon', 'poochyena', 'mightyena')) {

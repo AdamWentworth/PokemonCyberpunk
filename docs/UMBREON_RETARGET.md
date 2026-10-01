@@ -9,9 +9,9 @@ clips, plus Idle, Physical, Damage, Faint, Special_A and Special_B at indices
 `tools/Restore-Pokemon-Models.ps1 -Apply`; check it with
 `py -3.13 tools/verify_umbreon_retarget.py`. Verification covers original IR and
 payload bytes, identical cooked mesh/skin/material payloads, all original clips,
-new track invariants and publication hashes. The catalog now has 579 Pokemon
-prefabs: 570 mounted Autochess assets, eight originals, and this regular Umbreon
-derivative. The shiny original remains unchanged.
+new track invariants and publication hashes. The catalog now has 580 Pokemon
+prefabs: 570 mounted Autochess assets, eight originals, and regular Umbreon and
+Espeon derivatives. The shiny originals remain unchanged.
 
 The comparison blend and reel are under
 `D:/ProjectData/Research/PokemonColosseum/Retargeting/UmbreonSV`. Research recipes,
@@ -20,8 +20,9 @@ mapping, evidence and limits are documented in the sibling repository's
 
 GL/Vulkan/D3D12 viewer checks cover all six clips. Two Physical samples separated
 by 1/240 second verify interpolation. Keys use seconds; render FPS is unrestricted.
-The game now selects this package for regular Umbreon. Idle and Damage use the
-retargeted clips, and Bite has a move-specific `GC_Umbreon_Physical` binding.
+The game selects this package for every regular Umbreon battle role. Idle,
+Physical, Damage and Faint use their matching recovered clips. Special_A is the
+default special action (including Helping Hand); Moonlight uses Special_B.
 
 Idle preserves the full Colosseum torso rotation with planted front paws and
 the SV rig's natural elbow bend. Small body-height adjustments and shoulder
@@ -41,10 +42,11 @@ calibration for the SV body; the retail trace establishes animation timing and
 camera cuts, not exact VFX attachment parity.
 
 Damage plays all 149/30 seconds and uses the reaction-completion hold. Quick
-Attack keeps the original SV physical clip, including its procedural dash and
-afterimages. Special and faint roles also retain their original clips. Source
-eye/material animations are still unmapped; complete retail facial parity and
-the two unnamed special roles remain separate work.
+Attack uses Physical at twice its library rate, from ticks 32 through 111. Its
+own root travel replaces the procedural dash; afterimages sample the same clip,
+rate and historical poses. The target camera begins at tick 92, before the
+tick-112 reset. These Quick Attack/special bindings are authored choreography,
+not newly measured retail timing. Source eye/material animations remain unmapped.
 
 `tools/Verify-Umbreon-Battle.ps1` checks entry, lunge, reset, incoming damage,
 recovery and handoff across runtime/editor, both aspects and all three APIs.

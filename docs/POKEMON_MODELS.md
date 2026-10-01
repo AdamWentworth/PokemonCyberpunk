@@ -59,11 +59,10 @@ adding its 570 Pokemon prefabs without duplicating the payloads. Run
 directly, or use the normal Phlosion project picker, which runs the launcher.
 The mount requires the Autochess private content tree on this machine.
 
-The separate [Umbreon Colosseum motion prototype](UMBREON_RETARGET.md) adds a
-ninth game-owned prefab with 83 clips, bringing the Pokemon catalog to 579.
-It preserves the eight canonical variants and is available for animation review.
-Umbreon's battle binding uses its approved Idle, Damage and Bite-only Physical
-clips; Quick Attack retains its original SV motion.
+The separate [Umbreon Colosseum motion](UMBREON_RETARGET.md) prefab has 83 clips;
+[Espeon's seated retarget](ESPEON_RETARGET.md) has 81. Together they bring the
+Pokemon catalog to 580. Both preserve the eight canonical variants and are
+available for animation review. Their battle roles use the recovered body clips.
 
 The editor's optional asset-preview provider uses Autochess's
 `PokemonPrefabPreview` implementation for both mounts. This gives Cyberpunk
@@ -81,13 +80,13 @@ preview matrix checks Bulbasaur's green and Espeon's pink Composite palettes
 to catch this.
 
 After building and staging the editor with `tools/Launch-Editor.ps1`, run
-`tools/Verify-Pokemon-Catalog-Preview.ps1`. Its editor matrix checks 579 asset
+`tools/Verify-Pokemon-Catalog-Preview.ps1`. Its editor matrix checks 580 Pokemon
 entries and captures all four game-owned species in both appearances plus
 Autochess Bulbasaur from Scarlet/Violet and Z-A, including the Z-A source-stage
 lighting preset, on OpenGL, Vulkan, and D3D12.
 It also covers the six retarget clips and fractional Physical samples. It checks
 loaded mesh, skeleton, texture, and frame output, then compares images across
-APIs. These representative cases do not qualify every animation or all 579
+APIs. These representative cases do not qualify every animation or all 580
 model appearances. The Autochess material profile
 also resolves the earlier Z-A Bulbasaur D3D12 appearance difference in these
 captures.

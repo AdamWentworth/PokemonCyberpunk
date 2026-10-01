@@ -134,6 +134,13 @@ def verify(manifest):
             assert actor['animation'] == ('GC_Umbreon_Physical' if attacking else 'GC_Umbreon_Idle'), label
             if attacking:
                 assert abs(actor['animation_time']-(delay-56)/60) < .0001, label
+        if case == 'first-turn' and record['move'] == 'confusion':
+            actor = state['actors'][1]
+            delay = state['rules']['action_delay']
+            attacking = 54 <= delay < 304
+            assert actor['animation'] == ('GC_Espeon_Attack' if attacking else 'GC_Espeon_Idle'), label
+            if attacking:
+                assert abs(actor['animation_time']-(delay-54)/60) < .0001, label
         if case == "opponent":
             action = state["rules"]["current_action"]
             assert action["actor"] == 3 and action["target"] == 1 and action["vfx_cue"] == record["move"], label
@@ -149,6 +156,12 @@ def verify(manifest):
             if record['move'] == 'quick-attack':
                 expected = action['targets'][0] if record['source_ticks'] >= 92 else 0
                 assert state['camera_subject'] == expected, (label,'lunge recovery on attacker shot')
+                actor = state['actors'][0]
+                delay = state['rules']['action_delay']
+                attacking = 32 <= delay < 112
+                assert actor['animation'] == ('GC_Umbreon_Physical' if attacking else 'GC_Umbreon_Idle'), label
+                if attacking:
+                    assert abs(actor['animation_time']-(delay-32)/30) < .0001, label
         if case == 'starter' and state['camera_group']:
             group = state['camera_group']
             assert len(group) == 2 and group[0]['radius'] == group[1]['radius'], label
@@ -182,11 +195,13 @@ def verify(manifest):
             label = f'{key}/{record["hz"]}'
             for field in ("camera_mode", "camera_subject", "camera_motion", "move_camera_random"):
                 assert state[field] == reference[field], (label, field)
-            if case == 'umbreon-damage' or (case == 'first-turn' and record['move'] == 'bite'):
-                actor, expected = state['actors'][0], reference['actors'][0]
+            if case == 'umbreon-damage' or (case == 'first-turn' and record['move'] in ('bite','confusion')) or (case == 'starter' and record['move'] == 'quick-attack'):
+                index = 1 if case == 'first-turn' and record['move'] == 'confusion' else 0
+                actor, expected = state['actors'][index], reference['actors'][index]
                 assert actor['animation'] == expected['animation'], label
-                actual_time = actor['animation_time'] + state['camera_presentation_remainder_seconds']
-                expected_time = expected['animation_time'] + reference['camera_presentation_remainder_seconds']
+                rate = 2 if record['move'] == 'quick-attack' and actor['animation'] == 'GC_Umbreon_Physical' else 1
+                actual_time = actor['animation_time'] + state['camera_presentation_remainder_seconds']*rate
+                expected_time = expected['animation_time'] + reference['camera_presentation_remainder_seconds']*rate
                 assert abs(actual_time-expected_time) < .0001, (label, 'animation time')
             if case == "starter":
                 for field in ("move_effects", "actor_afterimages"):

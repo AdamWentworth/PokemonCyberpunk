@@ -33,22 +33,25 @@
       "camera_target_node_name": "spine_02",
       "camera_target_offset": [0.249, 0.386, 0.0],
       "idle_animation": "GC_Umbreon_Idle",
-      "physical_animation": "pm0197_00_00_00400_attack01",
-      "special_animation": "pm0197_00_00_00450_rangeattack01",
+      "physical_animation": "GC_Umbreon_Physical",
+      "special_animation": "GC_Umbreon_Special_A",
       "damage_animation": "GC_Umbreon_Damage",
       "move_animations": {
         "bite": {"animation": "GC_Umbreon_Physical", "start_tick": 56, "end_tick": 161,
-                 "attack_vfx_forward": 2.3}
+                 "attack_vfx_forward": 2.3},
+        "quick-attack": {"animation": "GC_Umbreon_Physical", "start_tick": 32, "end_tick": 112,
+                         "playback_rate": 2.0, "uses_root_motion": true},
+        "moonlight": {"animation": "GC_Umbreon_Special_B", "start_tick": 32, "end_tick": 150}
       },
-      "faint_animation": "pm0197_00_00_00520_down01_start"
+      "faint_animation": "GC_Umbreon_Faint"
     },
     {
       "slot": "ally-right",
       "display_name": "Espeon",
       "source_game": "scarlet-violet",
-      "native_object": "content/phlosion/objects/0196_Espeon_SV-16f51e6e120f8f96/0196_Espeon_SV.phlo",
-      "native_sha256": "51565f64acd6db41d0b848290449607686b4d4aeee0f2ef3d8dfcb609f03430c",
-      "native_stats": {"primitives": 5, "vertices": 9002, "indices": 14616, "materials": 5, "clips": 77},
+      "native_object": "content/phlosion/objects/0196_Espeon_SV_Colosseum-6f1aae869e29a83b/0196_Espeon_SV_Colosseum.phlo",
+      "native_sha256": "7d9b8657dea7ab05286187fcf3e2ed117a89ff36aa8349df2b636d8cbf21b04c",
+      "native_stats": {"primitives": 5, "vertices": 9002, "indices": 14616, "materials": 5, "clips": 81},
       "position": [-3.5, 0.0, 2.625],
       "yaw_degrees": 90.0,
       "scale": 1.4,
@@ -62,11 +65,14 @@
       "camera_move_template": {"index": 1, "count": 4, "markers": [0, 130, 210], "movement_frames": 210},
       "camera_target_node_name": "spine_03",
       "camera_target_offset": [0.130, 0.354, -0.083],
-      "idle_animation": "pm0196_00_00_00001_battlewait01_loop",
-      "physical_animation": "pm0196_00_00_00400_attack01",
-      "special_animation": "pm0196_00_00_00450_rangeattack01",
-      "damage_animation": "pm0196_00_00_00500_damage01",
-      "faint_animation": "pm0196_00_00_00520_down01_start"
+      "idle_animation": "GC_Espeon_Idle",
+      "physical_animation": "GC_Espeon_Attack",
+      "special_animation": "GC_Espeon_Attack",
+      "damage_animation": "GC_Espeon_Damage",
+      "faint_animation": "GC_Espeon_Faint",
+      "move_animations": {
+        "confusion": {"animation": "GC_Espeon_Attack", "start_tick": 54, "end_tick": 304}
+      }
     },
     {
       "slot": "opponent-left",

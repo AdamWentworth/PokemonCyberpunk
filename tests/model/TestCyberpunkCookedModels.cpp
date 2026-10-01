@@ -20,6 +20,7 @@ int main(int argc, char** argv) {
     constexpr std::array expected{
         Expected{"0196_Espeon_SV", 9002u, 77u},
         Expected{"0196_Espeon_SV_Shiny", 9002u, 77u},
+        Expected{"0196_Espeon_SV_Colosseum", 9002u, 81u},
         Expected{"0197_Umbreon_SV", 5472u, 77u},
         Expected{"0197_Umbreon_SV_Shiny", 5472u, 77u},
         Expected{"0197_Umbreon_SV_Colosseum", 5472u, 83u},
@@ -47,11 +48,21 @@ int main(int argc, char** argv) {
             return 1;
         }
         if (model.objectId == "0197_Umbreon_SV_Colosseum") {
-            for (const char* name : {"GC_Umbreon_Idle", "GC_Umbreon_Physical", "GC_Umbreon_Damage"})
+            for (const char* name : {"GC_Umbreon_Idle", "GC_Umbreon_Physical", "GC_Umbreon_Damage",
+                                    "GC_Umbreon_Faint", "GC_Umbreon_Special_A", "GC_Umbreon_Special_B"})
                 if (std::none_of(model.clips.begin(), model.clips.end(), [&](const auto& clip) {
                     return clip.name == name && clip.durationSeconds > 1.9f;
                 })) {
                     std::cerr << "Umbreon is missing battle retarget clip " << name << '\n';
+                    return 1;
+                }
+        }
+        if (model.objectId == "0196_Espeon_SV_Colosseum") {
+            for (const char* name : {"GC_Espeon_Idle", "GC_Espeon_Attack", "GC_Espeon_Damage", "GC_Espeon_Faint"})
+                if (std::none_of(model.clips.begin(), model.clips.end(), [&](const auto& clip) {
+                    return clip.name == name && clip.durationSeconds > 2.9f;
+                })) {
+                    std::cerr << "Espeon is missing battle retarget clip " << name << '\n';
                     return 1;
                 }
         }
@@ -65,7 +76,7 @@ int main(int argc, char** argv) {
         }
     }
     if (std::any_of(seen.begin(), seen.end(), [](unsigned count) { return count != 1u; })) {
-        std::cerr << "Expected eight original models and the Umbreon retarget\n";
+        std::cerr << "Expected eight original models and both Eeveelution retargets\n";
         return 1;
     }
     return 0;

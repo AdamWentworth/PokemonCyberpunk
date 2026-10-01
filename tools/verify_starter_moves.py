@@ -5,6 +5,7 @@ from itertools import product
 from pathlib import Path
 from PIL import Image
 from verify_outskirt_encounter import APIS, ASPECTS, HOSTS, pixels, compare, projected_point
+from verify_umbreon_battle import native_chest
 
 parser = argparse.ArgumentParser()
 parser.add_argument('root', type=Path)
@@ -66,7 +67,8 @@ for case in cases:
             assert battle['move_effects']['quick-attack'][0] == 1, (path, 'attack audio package missing')
             assert battle['encounter']['audio_voices'] > 0 and battle['encounter']['audio_peak'] > 0, (path, 'silent Quick Attack')
             if case['actor'] == 0:
-                assert battle['actors'][0]['animation'] == 'pm0197_00_00_00400_attack01', path
+                expected = 'GC_Umbreon_Physical' if rules['action_delay'] < 112 else 'GC_Umbreon_Idle'
+                assert battle['actors'][0]['animation'] == expected, path
         else:
             assert battle['move_effects'][case['move']][case['phase']] == case['count'], path
             if case['phase'] == 1:
@@ -83,6 +85,8 @@ for case in cases:
             actor = battle['actors'][subject]
             center = actor['position'][:]
             center[1] += .8
+            if case['move']=='quick-attack' and subject==0 and rules['action_delay']<92:
+                center = native_chest(actor['animation'],actor['animation_time'],actor)
             x,y = projected_point(width,height,battle['camera'],center)
             assert 20 < x < width-20 and 20 < y < height-70, (path,subject,x,y)
             radius = round(height * .30)

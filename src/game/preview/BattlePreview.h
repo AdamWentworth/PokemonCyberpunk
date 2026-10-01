@@ -68,6 +68,8 @@ private:
         int clip = -1;
         float duration = 0.0f;
         float attackVfxForward = .6f;
+        float playbackRate = 1.0f;
+        bool usesRootMotion = false;
     };
     struct CastActor {
         std::string slot;
@@ -125,6 +127,8 @@ private:
         float duration;
         int startTick;
         int endTick;
+        float playbackRate = 1.0f;
+        bool usesRootMotion = false;
     };
     CastAttack castAttack(std::size_t index, const battle::MovePresentation& cue) const;
     CastMotion castMotion(std::size_t index, const nlohmann::json& rules,

@@ -13,14 +13,37 @@ from verify_outskirt_battle_rules import bite_attack_visible_pixels
 
 
 @lru_cache
-def native_model():
-    path = Path(__file__).resolve().parent.parent/'assets/models/0197_Umbreon_SV_Colosseum.phmodel'
+def native_model(species='Umbreon'):
+    number = {'Umbreon':197, 'Espeon':196}[species]
+    path = Path(__file__).resolve().parent.parent/f'assets/models/{number:04}_{species}_SV_Colosseum.phmodel'
     model = json.loads(path.read_text())
     return model, (path.parent/model['payload']['file']).read_bytes()
 
 
+@lru_cache
+def native_support_height(species):
+    model, data = native_model(species)
+    support = {i for i,b in enumerate(model['skeleton']['bones'])
+               if any(token in b['name'].lower() for token in ('foot','toe','hoof','paw'))}
+    heights = []
+    for sub in model['model']['submeshes']:
+        if not sub.get('has_skinning'): continue
+        def read(channel):
+            view = sub[channel]
+            fmt = {'float32':'f','uint16':'H','uint32':'I'}[view['component_type']]
+            return list(struct.iter_unpack('<'+fmt*view['components'],
+                data[view['offset_bytes']:view['offset_bytes']+view['byte_length']]))
+        positions, joints, weights = read('positions'), read('joints_0'), read('weights_0')
+        for i in {v for row in read('indices') for v in row}:
+            if any(j in support and w>.01 for j,w in zip(joints[i],weights[i])):
+                heights.append(positions[i][1])
+    assert heights, 'Expected skinned support vertices'
+    return min(heights)
+
+
 def native_chest(name, seconds, actor):
-    model, data = native_model()
+    species = name.split('_')[1]
+    model, data = native_model(species)
     clip = next(c for c in model['animations'] if c['name'] == name)
     seconds = seconds % clip['duration_seconds'] if clip['loop'] else min(seconds, clip['duration_seconds'])
     frame = seconds*clip['frame_rate']
@@ -48,13 +71,13 @@ def native_chest(name, seconds, actor):
                             for j in range(4)] for i in range(4)])
         else:
             worlds.append(local)
-        if bone['name'] == 'spine_02':
-            # The current provider fits the largest bind-bound extent to 0.8
-            # and raises this ground-zero model to its 0.0025 support plane.
+        if bone['name'] == ('spine_03' if species == 'Espeon' else 'spine_02'):
+            # Fit the largest bind-bound extent to 0.8 and place the lowest
+            # foot-weighted bind vertex on the provider's 0.0025 support plane.
             extent = max(b-a for a,b in zip(model['model']['bounds_minimum'],
                                             model['model']['bounds_maximum']))
             point = [worlds[-1][i][3]*actor['scale']*.8/extent for i in range(3)]
-            point[1] += .0025
+            point[1] += .0025-native_support_height(species)*actor['scale']*.8/extent
             sine, cosine = math.sin(actor['yaw_radians']), math.cos(actor['yaw_radians'])
             rotated = [cosine*point[0]+sine*point[2], point[1], -sine*point[0]+cosine*point[2]]
             return [a+b for a,b in zip(actor['position'],rotated)]

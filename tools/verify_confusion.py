@@ -7,6 +7,7 @@ from itertools import product
 from pathlib import Path
 
 from verify_outskirt_encounter import APIS, ASPECTS, HOSTS, compare, pixels
+from verify_umbreon_battle import native_chest
 
 
 PHASES = ("confusion-lead", "confusion-attack", "confusion-preimpact",
@@ -39,7 +40,7 @@ CONFUSION_CAMERA_PROGRAMS = {
 # The procedural RNG/eye/FOV program above is independently specified; this
 # target is a scene-animation binding golden, not a retail trace identity.
 CONFUSION_TARGET_GOLDENS = {
-    "confusion-attack": (-3.4450011253, .2572711110, 2.6229720116),
+    "confusion-attack": (-3.6136558056, .2960687578, 2.5781998634),
     "confusion-preimpact": (3.0474450588, .4361276925, 2.6855375767),
     "confusion-hit-onset": (3.0651795864, .4571774006, 2.6353180408),
     "confusion-damage": (3.0683944225, .4600872397, 2.6201725006),
@@ -110,6 +111,13 @@ def main() -> None:
         if not lead:
             assert battle["camera_motion"] == (3 if attack else 2), label
         source_frame = rules["action_delay"] - 1
+        if attack:
+            shot = battle['move_camera_phases'][-1]
+            callback = rules['action_delay']-(rules['action_delay']-shot['start_delay']) % 2
+            actor = battle['actors'][1]
+            expected = [a-b for a,b in zip(native_chest('GC_Espeon_Attack',
+                (callback-54)/60, actor), actor['position'])]
+            assert math.dist(expected, shot['follow']['end']) < .0002, (label,'native chest follow')
         source_camera = camera_samples[source_frame]
         if lead:
             eye_error = max(abs(actual - source / 10)
@@ -161,7 +169,7 @@ def main() -> None:
             assert rules["party"][2]["hp"] == rules["party"][2]["max_hp"], label
         elif attack:
             assert battle["actors"][1]["animation"] == \
-                "pm0196_00_00_00450_rangeattack01" and \
+                "GC_Espeon_Attack" and \
                 0 < battle["actors"][1]["animation_time"] < 2 and \
                 rules["party"][2]["hp"] == rules["party"][2]["max_hp"], label
         elif preimpact or phase == "confusion-hit-onset":

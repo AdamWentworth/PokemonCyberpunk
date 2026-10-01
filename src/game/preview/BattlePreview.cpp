@@ -385,7 +385,11 @@ BattlePreview::BattlePreview(bool audioOutput)
                     animation.startTick = binding.at("start_tick").get<int>();
                     animation.endTick = binding.at("end_tick").get<int>();
                     animation.attackVfxForward = binding.value("attack_vfx_forward", .6f);
+                    animation.playbackRate = binding.value("playback_rate", 1.0f);
+                    animation.usesRootMotion = binding.value("uses_root_motion", false);
                     require(!animation.animation.empty() && std::isfinite(animation.attackVfxForward) &&
+                        std::isfinite(animation.playbackRate) && animation.playbackRate > 0 &&
+                        animation.playbackRate <= 8 &&
                         animation.startTick >= 1 &&
                         animation.endTick > animation.startTick && animation.endTick <= 36000,
                         "Invalid move animation window: " + id);
@@ -506,7 +510,7 @@ BattlePreview::BattlePreview(bool audioOutput)
             }
             for (const auto& [id, binding] : actor.moveAnimations)
                 require(std::isfinite(binding.duration) && binding.duration > 0.0f &&
-                    (binding.endTick-binding.startTick) * battleFixedDelta <= binding.duration + 1e-5f,
+                    (binding.endTick-binding.startTick) * battleFixedDelta * binding.playbackRate <= binding.duration + 1e-5f,
                     "Move animation window exceeds clip: " + id);
         }
         require(castGestureClip_ >= 0, "Battle cast needs Wes's gesture animation");
@@ -1499,7 +1503,7 @@ BattlePreview::CastAttack BattlePreview::castAttack(
         found != actor.moveAnimations.end()) {
         const auto& binding = found->second;
         return {&binding.animation, binding.clip, binding.duration,
-                binding.startTick, binding.endTick};
+                binding.startTick, binding.endTick, binding.playbackRate, binding.usesRootMotion};
     }
     const bool physical = cue.motion == battle::AttackMotion::Physical;
     const float duration = physical ? actor.physicalDuration : actor.specialDuration;
@@ -1523,7 +1527,7 @@ BattlePreview::CastMotion BattlePreview::castMotion(
             const int delay = rules.at("action_delay").get<int>();
             const auto attack = castAttack(index, *cue);
             const float age = static_cast<float>(
-                (delay - attack.startTick) * battleFixedDelta + extraSeconds);
+                ((delay - attack.startTick) * battleFixedDelta + extraSeconds) * attack.playbackRate);
             if (delay >= attack.startTick && delay < attack.endTick && age < attack.duration)
                 return {attack.animation, attack.clip, age};
         }
@@ -1826,12 +1830,14 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                        presentationRemainderSeconds;
     }
     const auto trail = battle::quickAttackTrail(trailSeconds);
+    const auto* quickAttack = battle::findMovePresentation("quick-attack");
+    const auto trailAttack = trailActor >= 0 ? castAttack(trailActor, *quickAttack) : CastAttack{};
     auto forward = [&](const CastActor& actor) {
         return glm::vec3(std::sin(actor.yawRadians), 0.0f, std::cos(actor.yawRadians));
     };
     auto actorPosition = [&](std::size_t index) {
         const auto& actor = castActors_[index];
-        return actor.position + (static_cast<int>(index) == trailActor ?
+        return actor.position + (static_cast<int>(index) == trailActor && !trailAttack.usesRootMotion ?
             forward(actor) * battle::quickAttackTravel(trailSeconds) : glm::vec3(0));
     };
     GltfSceneDrawStats stats;
@@ -1911,10 +1917,10 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                 for (std::size_t i = 0; i < trail.size(); ++i) {
                     if (trail[i].alpha <= 0) continue;
                     require(sampleGltfScenePose(castModels_[index],
-                        trail[i].seconds - 32.0f / 60.0f, actor.physicalClip,
+                        (trail[i].seconds - trailAttack.startTick / 60.0f) * trailAttack.playbackRate, trailAttack.clip,
                         trailPoses_[i], &error), error);
                     const auto ghostPlacement = glm::translate(glm::mat4(1),
-                        actor.position + forward(actor) * trail[i].forward) *
+                        actor.position + forward(actor) * (trailAttack.usesRootMotion ? 0.0f : trail[i].forward)) *
                         glm::rotate(glm::mat4(1), actor.yawRadians, glm::vec3(0,1,0)) *
                         glm::scale(glm::mat4(1), glm::vec3(actor.scale)) *
                         glm::translate(glm::mat4(1), actor.modelOffset);
@@ -1961,13 +1967,13 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             if (static_cast<int>(index) == trailActor) {
                 frame.translucent = true;
                 frame.unlit = true;
-                frame.animation = actor.physicalAnimation.c_str();
+                frame.animation = trailAttack.animation->c_str();
                 frame.looping = false;
                 for (const auto& ghost : trail) {
                     ++frame.poseSlot;
                     if (ghost.alpha <= 0) continue;
-                    frame.animationTime = ghost.seconds - 32.0f / 60.0f;
-                    const auto ghostPosition = actor.position + forward(actor) * ghost.forward;
+                    frame.animationTime = (ghost.seconds - trailAttack.startTick / 60.0f) * trailAttack.playbackRate;
+                    const auto ghostPosition = actor.position + forward(actor) * (trailAttack.usesRootMotion ? 0.0f : ghost.forward);
                     std::copy_n(glm::value_ptr(ghostPosition), 3, frame.position);
                     frame.tint[3] = ghost.alpha;
                     drawModel();

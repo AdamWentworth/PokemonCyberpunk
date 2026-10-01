@@ -1,0 +1,51 @@
+{
+  "schema": "pokemon-cyberpunk-retarget-package-v1",
+  "status": "motion-review-library",
+  "object": "content/phlosion/objects/0196_Espeon_SV_Colosseum-6f1aae869e29a83b/0196_Espeon_SV_Colosseum.phlo",
+  "base_model": "0196_Espeon_SV",
+  "input_hashes": {
+    "source": "bb0196b81e1d4fcfb50d658941cda2f24c315b94f66fbe7ddcab20653cf69539",
+    "target": "d983ebd002d941111b4536e82984aebb649024fbd08dad37b4f9fd0c9920a765"
+  },
+  "profile_sha256": "0163fc7d2d41b7268cba2f928a870e53b7f768e840c41b7356dd83dc5e7cdc15",
+  "new_clips": [
+    "GC_Espeon_Idle",
+    "GC_Espeon_Attack",
+    "GC_Espeon_Damage",
+    "GC_Espeon_Faint"
+  ],
+  "files": [
+    {
+      "path": "assets/models/0196_Espeon_SV_Colosseum.phmodel",
+      "sha256": "aeff04773224b9db38aaf44c30bf59fb64a9f51b1a2ce0545b1e8593f7643f16"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Colosseum.animset.json",
+      "sha256": "3997893e89f238889541a90dc1dd60d82914d1171cec5b728e2cb023de1c446e"
+    },
+    {
+      "path": "assets/models/_payloads/sha256/4efc5d97284520c65893213e396e015e222d79f5fc6cc249824bf57c5cb94576.bin",
+      "sha256": "4efc5d97284520c65893213e396e015e222d79f5fc6cc249824bf57c5cb94576"
+    },
+    {
+      "path": "content/phlosion/objects/0196_Espeon_SV_Colosseum-6f1aae869e29a83b/0196_Espeon_SV_Colosseum.phlo",
+      "sha256": "7d9b8657dea7ab05286187fcf3e2ed117a89ff36aa8349df2b636d8cbf21b04c"
+    },
+    {
+      "path": "content/phlosion/objects/0196_Espeon_SV_Colosseum-6f1aae869e29a83b/model.phanim",
+      "sha256": "d95e890bac630fffbda183865072e2412351262b5d14dd4b677b9d6365f2c182"
+    },
+    {
+      "path": "content/phlosion/objects/0196_Espeon_SV_Colosseum-6f1aae869e29a83b/model.phmat",
+      "sha256": "985a5c4a1674bbc6370b8b09f2dffe724246437086b2a911321f2761689b8483"
+    },
+    {
+      "path": "content/phlosion/objects/0196_Espeon_SV_Colosseum-6f1aae869e29a83b/model.phmesh",
+      "sha256": "c20a19b483ce4466611701709974cb88c1636b21d9d0ee25a2277ad41466d73c"
+    },
+    {
+      "path": "content/phlosion/objects/0196_Espeon_SV_Colosseum-6f1aae869e29a83b/model.phskel",
+      "sha256": "77e6735ab5f7b91b6033346e422cf9cf229d0c289681cd88b41c9da547d14ee5"
+    }
+  ]
+}

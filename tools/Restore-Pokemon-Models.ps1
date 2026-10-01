@@ -49,3 +49,5 @@ foreach ($item in $pending) {
 & (Join-Path $PSScriptRoot 'Verify-Pokemon-Models.ps1') -GameRoot $root
 & py -3.13 (Join-Path $PSScriptRoot 'verify_umbreon_retarget.py') --game-root $root
 if ($LASTEXITCODE -ne 0) { throw 'Retarget package verification failed' }
+& py -3.13 (Join-Path $PSScriptRoot 'verify_umbreon_retarget.py') --game-root $root --species espeon
+if ($LASTEXITCODE -ne 0) { throw 'Espeon retarget package verification failed' }
