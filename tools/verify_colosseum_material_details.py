@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ENGINE = ROOT.parent.parent / 'Phlosion/PhlosionEngine'
 OUT = ROOT / 'artifacts/material-lunge-fix/materials'
 OUT.mkdir(parents=True, exist_ok=True)
-env = dict(os.environ, PHLOSION_VFX_LIBRARY_ROOT=str(ENGINE.parent / 'VFXLibrary'),
+env = dict(os.environ, PHLOSION_VFX_LIBRARY_ROOT=str(ROOT.parent.parent / 'VFX/VFXLibrary'),
     PHLOSION_COLOSSEUM_MODEL_ROOT='D:/ProjectData/Research/PokemonColosseum/BattleCast',
     PHLOSION_EXPLORATION_CASE='walk', PHLOSION_BACKEND_SCREENSHOT_FRAME='5')
 reports = []

@@ -4,7 +4,7 @@ param()
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
-$libraryRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/VFXLibrary')).Path
+$libraryRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../VFX/VFXLibrary')).Path
 $editor = Join-Path $engineRoot 'build-presentation/Debug/PhlosionEditor.exe'
 $project = Join-Path $projectRoot 'phlosion.project.json'
 $output = Join-Path $projectRoot 'artifacts/confusion-inspector'

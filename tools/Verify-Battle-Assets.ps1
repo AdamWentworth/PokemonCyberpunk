@@ -42,7 +42,7 @@ if ($Cases.Count) {
     $matrix = @($matrix | Where-Object { $_.Name -in $Cases })
 }
 $variables = @{
-    PHLOSION_VFX_LIBRARY_ROOT = (Resolve-Path (Join-Path $root '../../Phlosion/VFXLibrary')).Path
+    PHLOSION_VFX_LIBRARY_ROOT = (Resolve-Path (Join-Path $root '../../VFX/VFXLibrary')).Path
     PHLOSION_COLOSSEUM_MODEL_ROOT = 'D:/ProjectData/Research/PokemonColosseum/BattleCast'
     PHLOSION_EXPLORATION_CASE = 'walk'
     PHLOSION_BACKEND_SCREENSHOT_PATH = ''

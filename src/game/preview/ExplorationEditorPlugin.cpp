@@ -3,7 +3,7 @@
 #include "ExplorationPresentation.h"
 #include "engine/core/Environment.h"
 #include "engine/editor/EditorProjectPlugin.h"
-#include "vfx/portable/PortableEffect.h"
+#include "engine/vfx/portable/PortableEffect.h"
 
 #include <algorithm>
 #include <chrono>

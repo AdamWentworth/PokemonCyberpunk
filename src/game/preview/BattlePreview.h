@@ -14,7 +14,7 @@
 #include "engine/audio/SdlAudioOutput.h"
 #include "engine/camera/BattleCamera.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
-#include "vfx/portable/PortableAudio.h"
+#include "engine/vfx/portable/PortableAudio.h"
 
 #include <array>
 #include <cstdint>

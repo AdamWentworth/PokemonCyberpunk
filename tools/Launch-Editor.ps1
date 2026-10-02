@@ -27,7 +27,7 @@ function Copy-StagedFile([string]$Source, [string]$Destination) {
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 & (Join-Path $PSScriptRoot 'Attach-Pokemon-Catalog.ps1') -CatalogRoot $ModelCatalogRoot
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
-$vfxLibraryRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/VFXLibrary')).Path
+$vfxLibraryRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../VFX/VFXLibrary')).Path
 $depotRoot = (Resolve-Path -LiteralPath $DepotRoot).Path
 $engineBuild = Join-Path $engineRoot 'build-presentation'
 $engineBin = Join-Path $engineBuild $Configuration

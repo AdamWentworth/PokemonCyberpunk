@@ -12,15 +12,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 get_filename_component(_engine_default
     "${CMAKE_CURRENT_SOURCE_DIR}/../../Phlosion/PhlosionEngine" ABSOLUTE)
 set(PHLOSION_ENGINE_ROOT "${_engine_default}" CACHE PATH "PhlosionEngine source checkout")
-get_filename_component(_vfx_default
-    "${CMAKE_CURRENT_SOURCE_DIR}/../../Phlosion/PhlosionVFX" ABSOLUTE)
-set(PHLOSION_VFX_ROOT "${_vfx_default}" CACHE PATH "PhlosionVFX source checkout")
-set(PHLOSION_VFX_ENGINE_SOURCE_DIR "${PHLOSION_ENGINE_ROOT}" CACHE PATH "Local engine" FORCE)
 set(PHLOSION_BUILD_TESTS OFF CACHE BOOL "Engine tests" FORCE)
 set(PHLOSION_BUILD_EDITOR OFF CACHE BOOL "Engine editor" FORCE)
 set(PHLOSION_BUILD_SCENE_FIXTURE ON CACHE BOOL "Generic scene verification support" FORCE)
-set(PHLOSION_VFX_BUILD_TESTS OFF CACHE BOOL "VFX tests" FORCE)
-add_subdirectory("${PHLOSION_VFX_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/phlosion-vfx")
+set(PHLOSION_BUILD_VFX_LIBRARY_BRIDGE ON CACHE BOOL "Portable VFX playback" FORCE)
+add_subdirectory("${PHLOSION_ENGINE_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/phlosion-engine")
 get_filename_component(_model_support_default
     "${PHLOSION_ENGINE_ROOT}/../PokemonModelSupport" ABSOLUTE)
 set(POKEMON_MODEL_SUPPORT_SOURCE_DIR "${_model_support_default}" CACHE PATH "Shared Pokemon source adapter")
@@ -50,12 +46,12 @@ add_library(cyberpunk_preview STATIC
     src/game/preview/ExplorationSession.cpp
     src/game/preview/ExplorationPresentation.cpp)
 target_include_directories(cyberpunk_preview PUBLIC "${CYBERPUNK_PREVIEW_ROOT}")
-target_link_libraries(cyberpunk_preview PUBLIC Engine Phlosion::Camera Phlosion::AudioSdl PhlosionVFX::Portable engine_sdl_replay)
+target_link_libraries(cyberpunk_preview PUBLIC Engine Phlosion::Camera Phlosion::AudioSdl Phlosion::VfxLibraryBridge engine_sdl_replay)
 add_executable(CyberpunkPreviewRuntime src/game/preview/ExplorationRuntimeMain.cpp)
 target_link_libraries(CyberpunkPreviewRuntime PRIVATE cyberpunk_preview)
 add_library(CyberpunkEditorPlugin MODULE src/game/preview/ExplorationEditorPlugin.cpp
     src/game/preview/BattleAssetPreview.cpp)
-target_link_libraries(CyberpunkEditorPlugin PRIVATE cyberpunk_preview engine_editor_core PhlosionVFX::Portable)
+target_link_libraries(CyberpunkEditorPlugin PRIVATE cyberpunk_preview engine_editor_core Phlosion::VfxLibraryBridge)
 target_compile_definitions(CyberpunkEditorPlugin PRIVATE
     PHLOSION_EDITOR_BUILD_CONFIGURATION="$<CONFIG>")
 set_target_properties(CyberpunkEditorPlugin PROPERTIES PREFIX "")
@@ -64,7 +60,7 @@ target_link_libraries(CyberpunkPreviewGuard PRIVATE cyberpunk_preview scene_fixt
 add_library(CyberpunkBattleVfx MODULE src/game/vfx/BattleVfxPlugin.cpp)
 target_include_directories(CyberpunkBattleVfx PRIVATE
     "${CYBERPUNK_PREVIEW_ROOT}")
-target_link_libraries(CyberpunkBattleVfx PRIVATE PhlosionVFX::Portable)
+target_link_libraries(CyberpunkBattleVfx PRIVATE Phlosion::VfxLibraryBridge)
 set_target_properties(CyberpunkBattleVfx PROPERTIES PREFIX "")
 find_package(nlohmann_json CONFIG REQUIRED)
 add_library(CyberpunkBattleRules MODULE
@@ -128,7 +124,7 @@ if(BUILD_TESTING)
         src/game/vfx/BattleVfxPlugin.cpp tests/vfx/BattleVfxPluginTests.cpp)
     target_include_directories(CyberpunkBattleVfxTests PRIVATE
         "${CYBERPUNK_PREVIEW_ROOT}")
-    target_link_libraries(CyberpunkBattleVfxTests PRIVATE PhlosionVFX::Portable)
+    target_link_libraries(CyberpunkBattleVfxTests PRIVATE Phlosion::VfxLibraryBridge)
     add_test(NAME CyberpunkBattleVfxLifecycle COMMAND CyberpunkBattleVfxTests)
     set_tests_properties(CyberpunkBattleVfxLifecycle PROPERTIES
         ENVIRONMENT "PHLOSION_VFX_LIBRARY_ROOT=${PHLOSION_VFX_LIBRARY_SOURCE_DIR}")
@@ -143,4 +139,17 @@ if(BUILD_TESTING)
         COMMAND CyberpunkPreviewGuard selftest "${CMAKE_CURRENT_BINARY_DIR}/preview-evidence-tests")
     set_tests_properties(CyberpunkPreviewEvidenceContracts PROPERTIES
         TIMEOUT 120 ENVIRONMENT "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1")
+endif()
+
+if (BUILD_TESTING)
+    foreach(_effect IN ITEMS Starter Bite Confusion)
+        add_executable(CyberpunkPortable${_effect}Contracts tests/vfx/Portable${_effect}Contracts.cpp)
+        target_link_libraries(CyberpunkPortable${_effect}Contracts PRIVATE Phlosion::VfxLibraryBridge)
+        string(TOLOWER "${_effect}" _effect_dir)
+        if (_effect STREQUAL "Starter")
+            set(_effect_dir "")
+        endif()
+        add_test(NAME CyberpunkPortable${_effect}
+            COMMAND CyberpunkPortable${_effect}Contracts "${PHLOSION_VFX_LIBRARY_SOURCE_DIR}/effects/colosseum/${_effect_dir}")
+    endforeach()
 endif()

@@ -100,7 +100,7 @@ For the provisional Colosseum presentation, set `PHLOSION_BATTLE_HUD_PNG` to
 the private decoded `fight_common.fsys/menu_048.gtx` sheet (520×190 RGBA PNG).
 The preview crops source status-panel and A/B command art, then draws scripted
 health fills over it. Set `PHLOSION_BATTLE_VFX_PLUGIN` to the game-owned
-`CyberpunkBattleVfx.dll`; it maps the impact cue into PhlosionVFX's `EffectHost`
+`CyberpunkBattleVfx.dll`; it maps the impact cue into PhlosionEngine's `EffectHost`
 and submits a temporary world-space glow through the shared VFX render path.
 The public fallback bars and flash remain available without these inputs.
 The private `run_battle_presentation_native.ps1` runner and verifier exercise

@@ -2,7 +2,7 @@
 
 #include "engine/editor/EditorProjectPlugin.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
-#include "vfx/portable/PortableEffect.h"
+#include "engine/vfx/portable/PortableEffect.h"
 #include "ColosseumMaterialColors.h"
 
 #include <filesystem>

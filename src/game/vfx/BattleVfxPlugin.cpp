@@ -3,10 +3,10 @@
 
 
 #include "engine/core/Environment.h"
-#include "vfx/runtime/EffectHost.h"
-#include "vfx/runtime/shared/SharedAuthoredVfxBatches.h"
-#include "vfx/runtime/shared/SharedAuthoredVfxSubmission.h"
-#include "vfx/portable/PortableEffect.h"
+#include "engine/vfx/runtime/EffectHost.h"
+#include "engine/vfx/runtime/shared/SharedAuthoredVfxBatches.h"
+#include "engine/vfx/runtime/shared/SharedAuthoredVfxSubmission.h"
+#include "engine/vfx/portable/PortableEffect.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
