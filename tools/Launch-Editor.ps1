@@ -7,6 +7,7 @@ param(
     [ValidateSet('16:9', '21:9')]
     [string]$GameAspect = '16:9',
     [string]$DepotRoot = 'D:/ProjectData/Research/PokemonColosseum',
+    [string]$ModelCatalogRoot = $(if ($env:PHLOSION_POKEMON_CATALOG_ROOT) { $env:PHLOSION_POKEMON_CATALOG_ROOT } else { 'D:/ProjectData/Phlosion/PokemonModels/cooked' }),
     [switch]$Probe,
     [switch]$SkipBuild,
     [switch]$Detached
@@ -24,21 +25,21 @@ function Copy-StagedFile([string]$Source, [string]$Destination) {
     }
 }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-& (Join-Path $PSScriptRoot 'Attach-Autochess-Pokemon-Catalog.ps1')
+& (Join-Path $PSScriptRoot 'Attach-Pokemon-Catalog.ps1') -CatalogRoot $ModelCatalogRoot
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
 $vfxLibraryRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/VFXLibrary')).Path
 $depotRoot = (Resolve-Path -LiteralPath $DepotRoot).Path
 $engineBuild = Join-Path $engineRoot 'build-presentation'
 $engineBin = Join-Path $engineBuild $Configuration
 $gameBuild = Join-Path $projectRoot 'build'
-$autochessRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../PokemonAutochess')).Path
-$autochessBuild = Join-Path $autochessRoot 'build'
+$modelProbeRoot = Join-Path (Resolve-Path -LiteralPath $ModelCatalogRoot).Path 'probes'
 $project = Join-Path $projectRoot 'phlosion.project.json'
 $editor = Join-Path $engineBin 'PhlosionEditor.exe'
 $editorPlugin = Join-Path $gameBuild "$Configuration/CyberpunkEditorPlugin.dll"
-$modelPreviewPlugin = Join-Path $autochessRoot ".phlosion/editor/$Configuration/PokemonModelPreviewPlugin.dll"
-$worldMaterialProfile = Join-Path $autochessRoot 'config/render/world_materials.json'
-$worldMaterialShaders = Join-Path $autochessRoot '.phlosion/materials/world'
+$modelPreviewPlugin = Join-Path $gameBuild "$Configuration/PokemonModelPreviewPlugin.dll"
+$modelRuntimePlugin = Join-Path $gameBuild "$Configuration/PokemonModelRuntime.dll"
+$worldMaterialProfile = Join-Path $projectRoot 'config/render/world_materials.json'
+$worldMaterialShaders = Join-Path $projectRoot '.phlosion/materials/world'
 $gamePlugin = Join-Path $gameBuild "$Configuration/CyberpunkBattleVfx.dll"
 $rulesPlugin = Join-Path $gameBuild "$Configuration/CyberpunkBattleRules.dll"
 $rulesConfig = Join-Path $projectRoot 'config/scenes/outskirt_willie_battle_rules.json'
@@ -213,49 +214,21 @@ if (-not $SkipBuild) {
             "-DVCPKG_INSTALLED_DIR=$(Join-Path $engineRoot 'build/vcpkg_installed')"
         if ($LASTEXITCODE -ne 0) { throw 'Game adapter configure failed' }
     }
-    & cmake --build $gameBuild --config $Configuration --target CyberpunkPreviewRuntime CyberpunkEditorPlugin CyberpunkBattleVfx CyberpunkBattleRules
+    & cmake --build $gameBuild --config $Configuration --target CyberpunkPreviewRuntime CyberpunkEditorPlugin CyberpunkBattleVfx CyberpunkBattleRules PokemonModelRuntime PokemonModelPreviewPlugin
     if ($LASTEXITCODE -ne 0) { throw 'Game adapter build failed' }
-    & cmake --build $autochessBuild --config $Configuration --target PokemonModelPreviewPlugin
-    if ($LASTEXITCODE -ne 0) { throw 'Autochess model preview adapter build failed' }
 }
-foreach ($path in @($editor, $editorPlugin, $gamePlugin, $rulesPlugin, $modelPreviewPlugin)) {
+foreach ($path in @($editor, $editorPlugin, $gamePlugin, $rulesPlugin, $modelPreviewPlugin, $modelRuntimePlugin)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing executable: $path" }
 }
 if (-not (Test-Path -LiteralPath $worldMaterialProfile -PathType Leaf) -or
     -not (Test-Path -LiteralPath $worldMaterialShaders -PathType Container)) {
-    throw 'Missing Autochess world-material profile. Build PokemonModelPreviewPlugin first.'
-}
-$profileTarget = Join-Path $projectRoot 'config/render/world_materials.json'
-$shaderTarget = Join-Path $projectRoot '.phlosion/materials/world'
-New-Item -ItemType Directory -Path (Split-Path $profileTarget),$shaderTarget -Force | Out-Null
-Copy-StagedFile $worldMaterialProfile $profileTarget
-Get-ChildItem -LiteralPath $worldMaterialShaders -File | ForEach-Object {
-    if ($_.Name -in @('world.frag.spv', 'world_dual_source.frag.spv',
-            'world_indirect.frag.spv', 'world_indirect_dual_source.frag.spv')) { return }
-    Copy-StagedFile $_.FullName (Join-Path $shaderTarget $_.Name)
-}
-$glslang = Join-Path $engineRoot 'build/vcpkg_installed/x64-windows/tools/glslang/glslangValidator.exe'
-if (-not (Test-Path -LiteralPath $glslang -PathType Leaf)) {
-    $glslang = (Get-Command glslangValidator.exe -ErrorAction Stop).Source
-}
-$engineShaders = Join-Path $engineRoot 'assets/shaders/vulkan'
-foreach ($variant in @(
-        @{ Name = 'world'; Source = 'world.frag'; Dual = $false },
-        @{ Name = 'world_dual_source'; Source = 'world.frag'; Dual = $true },
-        @{ Name = 'world_indirect'; Source = 'world_indirect.frag'; Dual = $false },
-        @{ Name = 'world_indirect_dual_source'; Source = 'world_indirect.frag'; Dual = $true })) {
-    $source = Join-Path $engineShaders $variant.Source
-    $output = Join-Path $shaderTarget "$($variant.Name).frag.spv"
-    $flags = @('-V', '--target-env', 'vulkan1.1', '-DPHLOSION_PROJECT_MATERIAL',
-        "-I$engineShaders", "-I$shaderTarget", '-o', $output, $source)
-    if ($variant.Dual) { $flags = @('-DPHLOSION_VULKAN_DUAL_SOURCE_BLEND') + $flags }
-    & $glslang @flags | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Could not compile project Vulkan shader: $source" }
+    throw 'Missing shared model material profile. Build the game model provider targets first.'
 }
 $pluginDirectory = Join-Path $projectRoot ".phlosion/editor/$Configuration"
 New-Item -ItemType Directory -Path $pluginDirectory -Force | Out-Null
 Copy-StagedFile $editorPlugin (Join-Path $pluginDirectory 'CyberpunkEditorPlugin.dll')
 Copy-StagedFile $modelPreviewPlugin (Join-Path $pluginDirectory 'PokemonModelPreviewPlugin.dll')
+Copy-StagedFile $modelRuntimePlugin (Join-Path $pluginDirectory 'PokemonModelRuntime.dll')
 $previewRuntimeLibraries = if ($Configuration -eq 'Debug') { @(
     'SDL2d.dll', 'SDL2_ttfd.dll', 'fastgltf.dll', 'ktx.dll',
     'freetyped.dll', 'libpng16d.dll', 'zlibd1.dll',
@@ -268,9 +241,14 @@ $previewRuntimeLibraries = if ($Configuration -eq 'Debug') { @(
     'simdjson.dll', 'zstd.dll'
 ) }
 foreach ($name in $previewRuntimeLibraries) {
-    $source = Join-Path $autochessRoot ".phlosion/editor/$Configuration/$name"
+    $source = Join-Path $gameBuild "$Configuration/$name"
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
-        throw "Missing Autochess preview runtime library: $source"
+        $installed = (Select-String -LiteralPath (Join-Path $gameBuild 'CMakeCache.txt') -Pattern '^VCPKG_INSTALLED_DIR:PATH=(.+)$').Matches[0].Groups[1].Value
+        $dependencyBin = if ($Configuration -eq 'Debug') { 'x64-windows/debug/bin' } else { 'x64-windows/bin' }
+        $source = Join-Path (Join-Path $installed $dependencyBin) $name
+    }
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+        throw "Missing model runtime library: $source"
     }
     Copy-StagedFile $source (Join-Path $pluginDirectory $name)
     Copy-StagedFile $source (Join-Path $gameBuild "$Configuration/$name")
@@ -283,7 +261,7 @@ foreach ($name in $previewRuntimeLibraries) {
 $names = @('PHLOSION_OUTSKIRT_BATTLE_GLB', 'PHLOSION_OUTSKIRT_ENVIRONMENT_GLB',
     'PHLOSION_OUTSKIRT_ENCOUNTER_JSON', 'PHLOSION_OUTSKIRT_WES_GLB',
     'PHLOSION_BATTLE_CAST_ROOT', 'PHLOSION_BATTLE_SCENE_JSON', 'PHLOSION_COLOSSEUM_MODEL_ROOT',
-    'PHLOSION_BATTLE_POKEMON_ROOT', 'PHLOSION_BATTLE_POKEMON_PLUGIN',
+    'PHLOSION_BATTLE_POKEMON_ROOT', 'PHLOSION_BATTLE_POKEMON_PLUGIN', 'PHLOSION_MODEL_PROBE_ROOT',
     'PHLOSION_BATTLE_HUD_PNG', 'PHLOSION_BATTLE_PORTRAIT_DIR', 'PHLOSION_BATTLE_PORTRAIT_FRAME_PNG', 'PHLOSION_BATTLE_STATUS_DETAILS_PNG', 'PHLOSION_BATTLE_FONT_PNG', 'PHLOSION_BATTLE_COMMAND_FRAME_PNG', 'PHLOSION_BATTLE_COMMAND_FONT_PNG', 'PHLOSION_BATTLE_MOVE_FONT_PNG', 'PHLOSION_BATTLE_MESSAGE_FONT_PNG', 'PHLOSION_BATTLE_MOVE_TYPE_PNG', 'PHLOSION_BATTLE_VFX_PLUGIN',
     'PHLOSION_BATTLE_RULES_PLUGIN', 'PHLOSION_BATTLE_RULES_JSON',
     'PHLOSION_VFX_LIBRARY_ROOT',
@@ -303,7 +281,8 @@ try {
     [Environment]::SetEnvironmentVariable('PHLOSION_COLOSSEUM_MODEL_ROOT', $gcCastRoot.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_SCENE_JSON', $castScene.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_POKEMON_ROOT', $projectRoot.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_POKEMON_PLUGIN', (Join-Path $pluginDirectory 'PokemonModelPreviewPlugin.dll').Replace('\', '/'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_POKEMON_PLUGIN', (Join-Path $pluginDirectory 'PokemonModelRuntime.dll').Replace('\', '/'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_MODEL_PROBE_ROOT', $modelProbeRoot.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_HUD_PNG', $hud.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_PORTRAIT_FRAME_PNG', $portraitFrame.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_STATUS_DETAILS_PNG', $statusDetails.Replace('\', '/'), 'Process')

@@ -9,18 +9,19 @@ param(
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
-$autochessRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../PokemonAutochess')).Path
+$modelSupportRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PokemonModelSupport')).Path
+$catalogRoot = if ($env:PHLOSION_POKEMON_CATALOG_ROOT) { $env:PHLOSION_POKEMON_CATALOG_ROOT } else { 'D:/ProjectData/Phlosion/PokemonModels/cooked' }
 $editor = Join-Path $engineRoot "build-presentation/$Configuration/PhlosionEditor.exe"
 $project = Join-Path $projectRoot 'phlosion.project.json'
 $output = [IO.Path]::GetFullPath([IO.Path]::Combine($projectRoot, $OutputDirectory))
-$layout = Join-Path $autochessRoot 'config/editor/material_capture_layout.ini'
+$layout = Join-Path $projectRoot 'config/editor/material_capture_layout.ini'
 $materialProfile = Join-Path $projectRoot 'config/render/world_materials.json'
-$limits = (Get-Content (Join-Path $autochessRoot 'config/render_parity_scene_matrix.json') -Raw |
-    ConvertFrom-Json).thresholds
-Import-Module (Join-Path $autochessRoot 'tools/RenderParityImageDiff.psm1') -Force
-Import-Module (Join-Path $autochessRoot 'tools/RenderParityContentGuard.psm1') -Force
+$limits = (Get-Content (Join-Path $projectRoot 'config/render/model_preview_thresholds.json') -Raw |
+    ConvertFrom-Json)
+Import-Module (Join-Path $engineRoot 'tools/render/RenderParityImageDiff.psm1') -Force
+Import-Module (Join-Path $engineRoot 'tools/render/RenderParityContentGuard.psm1') -Force
 
-& (Join-Path $PSScriptRoot 'Attach-Autochess-Pokemon-Catalog.ps1') | Out-Host
+& (Join-Path $PSScriptRoot 'Attach-Pokemon-Catalog.ps1') -CatalogRoot $catalogRoot | Out-Host
 foreach ($path in @($editor, $project, $layout, $materialProfile,
         (Join-Path $projectRoot ".phlosion/editor/$Configuration/PokemonModelPreviewPlugin.dll"))) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
@@ -28,7 +29,7 @@ foreach ($path in @($editor, $project, $layout, $materialProfile,
     }
 }
 if ((Get-FileHash -LiteralPath $materialProfile).Hash -ne
-    (Get-FileHash -LiteralPath (Join-Path $autochessRoot 'config/render/world_materials.json')).Hash) {
+    (Get-FileHash -LiteralPath (Join-Path $modelSupportRoot 'config/character_materials.json')).Hash) {
     throw 'Cyberpunk material profile is stale. Run tools/Launch-Editor.ps1 first.'
 }
 
@@ -91,9 +92,10 @@ if (-not $matrix.Count -or @($Backends | Where-Object { $_ -notin @('opengl','vu
 }
 
 $previous = @{}
-foreach ($name in @('PHLOSION_BACKEND_SCREENSHOT_PATH', 'PHLOSION_BACKEND_SCREENSHOT_FRAME')) {
+foreach ($name in @('PHLOSION_BACKEND_SCREENSHOT_PATH', 'PHLOSION_BACKEND_SCREENSHOT_FRAME', 'PHLOSION_MODEL_PROBE_ROOT')) {
     $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
 }
+$env:PHLOSION_MODEL_PROBE_ROOT = Join-Path $catalogRoot 'probes'
 $results = @()
 $caseImages = @{}
 try {
@@ -185,6 +187,12 @@ try {
                 # The collapsed face is below/right of the standing-body region.
                 $guard.x = .58; $guard.y = .71
                 $guard.width = .18; $guard.height = .21
+            }
+            if ($case.Name -eq 'umbreon-gc-special-a') {
+                # Rings are fully dim at this pose. Check the visible face/eyes,
+                # retaining the same contrast threshold rather than requiring yellow.
+                $guard.x = .35; $guard.y = .47
+                $guard.width = .15; $guard.height = .23
             }
             $content = Test-RenderParityImageContent -ImagePath $modelImage -Guard $guard
             if (-not $content.Passed) {

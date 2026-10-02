@@ -1,8 +1,11 @@
 [CmdletBinding()]
-param([ValidateSet('Debug','RelWithDebInfo')][string]$Configuration = 'RelWithDebInfo')
+param(
+    [ValidateSet('Debug','RelWithDebInfo')][string]$Configuration = 'RelWithDebInfo',
+    [string]$OutputDirectory = 'artifacts/umbreon-dim-teal/battle'
+)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$output = Join-Path $root 'artifacts/umbreon-dim-teal/battle'
+$output = Join-Path $root $OutputDirectory
 & py -3.13 (Join-Path $PSScriptRoot 'umbreon_battle_fixtures.py') $root $output
 if ($LASTEXITCODE -ne 0) { throw 'Could not prepare ring battle fixtures' }
 $fixtures = Get-Content (Join-Path $output 'cases.json') -Raw | ConvertFrom-Json

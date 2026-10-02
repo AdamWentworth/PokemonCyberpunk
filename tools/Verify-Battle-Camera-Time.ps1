@@ -39,7 +39,7 @@ $inputs = @{
     PHLOSION_BATTLE_SCENE_JSON = "$projectRoot/config/scenes/outskirt_battle_preview.json"
     PHLOSION_BATTLE_CAST_ROOT = 'D:/ProjectData/Games/PokemonCyberpunk/BattlePreview'
     PHLOSION_BATTLE_POKEMON_ROOT = $projectRoot
-    PHLOSION_BATTLE_POKEMON_PLUGIN = "$projectRoot/.phlosion/editor/$Configuration/PokemonModelPreviewPlugin.dll"
+    PHLOSION_BATTLE_POKEMON_PLUGIN = "$projectRoot/.phlosion/editor/$Configuration/PokemonModelRuntime.dll"
     PHLOSION_BATTLE_WORLD_MATERIAL_PROFILE = 'config/render/world_materials.json'
     PHLOSION_BATTLE_HUD_PNG = "$depot/BattleHud/previews/fight_common-menu_048.png"
     PHLOSION_BATTLE_PORTRAIT_FRAME_PNG = "$depot/BattleHud/vanilla/menu001_upright.png"
@@ -173,7 +173,7 @@ if ($PlanOnly) {
     return
 }
 $editor = "$engineRoot/build-presentation/$Configuration/PhlosionEditor.exe"
-foreach ($name in @('CyberpunkEditorPlugin.dll','PokemonModelPreviewPlugin.dll')) {
+foreach ($name in @('CyberpunkEditorPlugin.dll','PokemonModelRuntime.dll')) {
     if (-not (Test-Path "$projectRoot/.phlosion/editor/$Configuration/$name")) {
         throw "Stage the current editor/provider with tools/Launch-Editor.ps1: missing $name"
     }

@@ -1,0 +1,7 @@
+{
+  "meanAbsoluteError": 0.01,
+  "rootMeanSquareError": 0.08,
+  "changedPixelRatio": 0.05,
+  "pixelChannelTolerance": 8,
+  "heatmapScale": 4
+}

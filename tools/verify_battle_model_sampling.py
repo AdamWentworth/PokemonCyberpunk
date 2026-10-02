@@ -13,7 +13,8 @@ class Request(c.Structure):
     _fields_ = [('assetId', c.c_char_p), ('phloPath', c.c_char_p),
                 ('animation', c.c_char_p), ('nodeName', c.c_char_p),
                 ('animationTime', c.c_float), ('position', c.c_float*3),
-                ('yawRadians', c.c_float), ('scale', c.c_float), ('looping', c.c_bool)]
+                ('yawRadians', c.c_float), ('scale', c.c_float), ('looping', c.c_bool), ('groundPlaneEnabled', c.c_bool),
+                ('groundPlaneY', c.c_float), ('groundClearance', c.c_float)]
 
 
 class Result(c.Structure):
@@ -31,14 +32,14 @@ def main():
     parser.add_argument('--configuration', default='RelWithDebInfo', choices=['Debug','RelWithDebInfo'])
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
-    dll = root/f'.phlosion/editor/{args.configuration}/PokemonModelPreviewPlugin.dll'
+    dll = root/f'.phlosion/editor/{args.configuration}/PokemonModelRuntime.dll'
     directory = os.add_dll_directory(str(dll.parent))
     library = c.CDLL(str(dll))
     create = library.phlosionModelRenderPluginCreate
     create.argtypes, create.restype = [c.c_uint32,c.POINTER(Api)], c.c_bool
     api = Api()
-    assert not create(3,c.byref(api)), 'Old ABI accepted'
-    assert create(4,c.byref(api)) and api.size == c.sizeof(Api)
+    assert not create(4,c.byref(api)), 'Old ABI accepted'
+    assert create(5,c.byref(api)) and api.size == c.sizeof(Api)
     sample = c.CFUNCTYPE(c.c_bool,c.c_void_p,c.POINTER(Request),c.POINTER(Result))(api.sampleNodePose)
     error = c.CFUNCTYPE(c.c_char_p,c.c_void_p)(api.lastError)
     destroy = c.CFUNCTYPE(None,c.c_void_p)(api.destroy)
@@ -46,7 +47,7 @@ def main():
     path = str(root/manifest['object']).encode()
     actor = dict(position=[-3.5,0,-2.625],scale=1.4,yaw_radians=math.pi/2)
     request = Request(b'umbreon-contract',path,b'GC_Umbreon_Physical',b'spine_02',
-                      0,(c.c_float*3)(*actor['position']),actor['yaw_radians'],actor['scale'],False)
+                      0,(c.c_float*3)(*actor['position']),actor['yaw_radians'],actor['scale'],False,True,0,.0025)
     points = []
     try:
         for seconds in [0,1/240,1/30,47/30,80/30,4]:

@@ -87,7 +87,7 @@ not newly measured retail timing. Source eye/expression material animations rema
 recovery and handoff across runtime/editor, both aspects and all three APIs.
 Its camera check independently reconstructs the native chest from the payload.
 `verify_battle_model_sampling.py` checks the provider directly at time zero,
-fractional time, the last frame and beyond the endpoint. Model-render ABI 4
+fractional time, the last frame and beyond the endpoint. Model-render ABI 5
 distinguishes one-shot battle motions from looping idle, preventing an attack's
 last pose from bleeding into its first frame. Stage matching game/provider DLLs.
 For equal-time incoming recoil probes use `Verify-Battle-Camera-Time.ps1

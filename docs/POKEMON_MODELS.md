@@ -24,7 +24,7 @@ GLBs; the game scene pins those and the three native PHLO identities.
 
 Espeon's native eye base is flat purple. Its pale pupil is recovered from the
 retained `pm0196_00_00_eye_msk.bntx` source mask and composed during the offline
-Forge cook for both appearances. The editor preview matrix checks the pupil
+source-adapter cook for both appearances. The editor preview matrix checks the pupil
 against the surrounding purple eye on all three renderer APIs.
 
 The private source is the retained Scarlet 3.0.1 catalog in the Autochess
@@ -32,9 +32,10 @@ research depot. `PokemonSwitchAssetResearch` owns the species/form/appearance
 recipe and decoder. [Import-SV-Pokemon.ps1](../tools/Import-SV-Pokemon.ps1)
 publishes canonical `.phmodel` and `.animset.json` imports, their binary and
 texture dependencies, and cooked `.phlo` objects into this game's own private
-asset depot and ignored workspace view. The current authoring step borrows the
-Autochess `PhlosionForge` executable; its native cook verifies a PHLO round
-trip. It does not add an Autochess runtime dependency to PokemonCyberpunk.
+asset depot and ignored workspace view. The game builds `PokemonModelCook` from
+`PokemonModelSupport`; the tool translates native IR and calls the engine cooker,
+then verifies a PHLO round trip. `-SourceProjectDepot` selects a retained private
+source snapshot, independently of any game checkout.
 
 ```powershell
 .\tools\Import-SV-Pokemon.ps1 -PlanOnly
@@ -53,40 +54,38 @@ review and update those hashes. No extracted model, texture, animation, or
 cooked binary belongs in Git.
 
 The eight PHLO prefabs are under `content/phlosion/objects`. The launcher also
-attaches the sibling Autochess private cooked content as `content/autochess`,
-adding its 570 Pokemon prefabs without duplicating the payloads. Run
-`tools/Attach-Autochess-Pokemon-Catalog.ps1` to restore the ignored junction
-directly, or use the normal Phlosion project picker, which runs the launcher.
-The mount requires the Autochess private content tree on this machine.
+attaches the shared private publication as `content/autochess`, adding 570 Pokemon
+prefabs. The legacy mount name and IDs are preserved. Run
+`tools/Attach-Pokemon-Catalog.ps1 -CatalogRoot <publication>` to restore the
+ignored junction, or pass `-ModelCatalogRoot` to the launcher. The default is
+`D:/ProjectData/Phlosion/PokemonModels/cooked`; `PHLOSION_POKEMON_CATALOG_ROOT`
+can override it. No sibling game checkout is required.
 
 The separate [Umbreon Colosseum motion](UMBREON_RETARGET.md) prefab has 83 clips;
 [Espeon's seated retarget](ESPEON_RETARGET.md) has 81. Both species have regular
 and shiny derivatives, bringing the Pokemon catalog to 582. They preserve the eight canonical variants and are
 available for animation review. Their battle roles use the recovered body clips.
 
-The editor's optional asset-preview provider uses Autochess's
-`PokemonPrefabPreview` implementation for both mounts. This gives Cyberpunk
-the same Character Prefab viewer, with animation, lighting, and material
-controls, while the Outskirt fixture remains the Game-view runtime. The
-provider is a temporary cross-project bridge; the reusable viewer still needs
-to move into PhlosionEngine. Selecting a prefab does not place it in the game
-scene.
+The engine owns the ordinary model inspector and runtime instance. The optional
+`PokemonModelSupport` adapter provides source-specific pose/material interpretation.
+Cyberpunk builds `PokemonModelPreviewPlugin.dll` for inspection and
+`PokemonModelRuntime.dll` for battle rendering in its own CMake graph. Selecting
+a prefab does not place it in the scene.
 
-The Autochess world-material profile and generated shaders are also required
-for the viewer's Composite mode. `tools/Launch-Editor.ps1` stages them into
-ignored Cyberpunk paths before opening the editor. Without that profile,
-models can decode with valid texture counts yet render nearly white. The
-preview matrix checks Bulbasaur's green and Espeon's pink Composite palettes
-to catch this.
+CMake composes the shared character shaders and profile into ignored Cyberpunk
+outputs. Autochess field/terrain programs are not part of that profile. Source-stage
+lighting reads the shared catalog's `probes` directory through
+`PHLOSION_MODEL_PROBE_ROOT`. The preview matrix checks Bulbasaur's green and
+Espeon's pink Composite palettes to detect missing material interpretation.
 
 After building and staging the editor with `tools/Launch-Editor.ps1`, run
 `tools/Verify-Pokemon-Catalog-Preview.ps1`. Its editor matrix checks 582 Pokemon
 entries and captures all four game-owned species in both appearances plus
-Autochess Bulbasaur from Scarlet/Violet and Z-A, including the Z-A source-stage
+shared-catalog Bulbasaur from Scarlet/Violet and Z-A, including the Z-A source-stage
 lighting preset, on OpenGL, Vulkan, and D3D12.
 It also covers the six retarget clips and fractional Physical samples. It checks
 loaded mesh, skeleton, texture, and frame output, then compares images across
 APIs. These representative cases do not qualify every animation or all 582
-model appearances. The Autochess material profile
+model appearances. The shared character material profile
 also resolves the earlier Z-A Bulbasaur D3D12 appearance difference in these
 captures.

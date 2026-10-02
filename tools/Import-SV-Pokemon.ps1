@@ -3,7 +3,7 @@ param(
     [string]$ResearchRoot = 'D:/Projects/Research/PokemonSwitchAssetResearch',
     [string]$SourceProjectDepot = 'D:/ProjectData/Games/PokemonAutochess/Assets/pokemon-autochess',
     [string]$DepotRoot = 'D:/ProjectData/Games/PokemonCyberpunk/Assets',
-    [string]$AutochessRoot = 'D:/Projects/Games/PokemonAutochess',
+    [string]$ModelSupportRoot = 'D:/Projects/Phlosion/PokemonModelSupport',
     [switch]$PlanOnly,
     [switch]$Force,
     [switch]$SkipBuild
@@ -12,15 +12,19 @@ param(
 $ErrorActionPreference = 'Stop'
 $gameRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $research = (Resolve-Path -LiteralPath $ResearchRoot).Path
-$autochess = (Resolve-Path -LiteralPath $AutochessRoot).Path
+$modelSupport = (Resolve-Path -LiteralPath $ModelSupportRoot).Path
 $importer = Join-Path $research 'tools/assets/import_gamefreak_pokemon.ps1'
 $recipe = Join-Path $research 'tools/assets/gamefreak_pokemon_imports_cyberpunk.json'
-$forge = Join-Path $autochess 'build/Debug/PhlosionForge.exe'
-$payloadModule = Join-Path $autochess 'tools/assets/NativeModelPayloadStore.psm1'
+$forge = Join-Path $gameRoot 'build/Debug/PokemonModelCook.exe'
+$payloadModule = Join-Path $modelSupport 'tools/NativeModelPayloadStore.psm1'
 foreach ($path in @($importer, $recipe)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing research input: $path" }
 }
 if (-not $PlanOnly) {
+    if (-not $SkipBuild) {
+        & cmake --build (Join-Path $gameRoot 'build') --config Debug --target PokemonModelCook
+        if ($LASTEXITCODE -ne 0) { throw 'Model cooker build failed' }
+    }
     foreach ($path in @($forge, $payloadModule)) {
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing authoring tool: $path" }
     }

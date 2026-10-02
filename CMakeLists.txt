@@ -9,16 +9,34 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-get_filename_component(PHLOSION_ENGINE_ROOT
+get_filename_component(_engine_default
     "${CMAKE_CURRENT_SOURCE_DIR}/../../Phlosion/PhlosionEngine" ABSOLUTE)
-get_filename_component(PHLOSION_VFX_ROOT
+set(PHLOSION_ENGINE_ROOT "${_engine_default}" CACHE PATH "PhlosionEngine source checkout")
+get_filename_component(_vfx_default
     "${CMAKE_CURRENT_SOURCE_DIR}/../../Phlosion/PhlosionVFX" ABSOLUTE)
+set(PHLOSION_VFX_ROOT "${_vfx_default}" CACHE PATH "PhlosionVFX source checkout")
 set(PHLOSION_VFX_ENGINE_SOURCE_DIR "${PHLOSION_ENGINE_ROOT}" CACHE PATH "Local engine" FORCE)
 set(PHLOSION_BUILD_TESTS OFF CACHE BOOL "Engine tests" FORCE)
 set(PHLOSION_BUILD_EDITOR OFF CACHE BOOL "Engine editor" FORCE)
 set(PHLOSION_BUILD_SCENE_FIXTURE ON CACHE BOOL "Generic scene verification support" FORCE)
 set(PHLOSION_VFX_BUILD_TESTS OFF CACHE BOOL "VFX tests" FORCE)
 add_subdirectory("${PHLOSION_VFX_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/phlosion-vfx")
+get_filename_component(_model_support_default
+    "${PHLOSION_ENGINE_ROOT}/../PokemonModelSupport" ABSOLUTE)
+set(POKEMON_MODEL_SUPPORT_SOURCE_DIR "${_model_support_default}" CACHE PATH "Shared Pokemon source adapter")
+set(POKEMON_MODELS_BUILD_TESTS OFF CACHE BOOL "Adapter tests" FORCE)
+set(POKEMON_MODELS_BUILD_TOOLS ON CACHE BOOL "Offline model cooker" FORCE)
+set(POKEMON_MODELS_BUILD_PLUGINS ON CACHE BOOL "Model providers" FORCE)
+add_subdirectory("${POKEMON_MODEL_SUPPORT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/pokemon-model-support")
+pokemon_compose_material_profile(TARGET CyberpunkModelMaterialShaders
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/materials/world"
+    ENGINE_ROOT "${PHLOSION_ENGINE_ROOT}")
+add_dependencies(PokemonModelPreviewPlugin CyberpunkModelMaterialShaders)
+add_dependencies(PokemonModelRuntime CyberpunkModelMaterialShaders)
+set_target_properties(PokemonModelRuntime PokemonModelPreviewPlugin PokemonModelCook PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
+configure_file("${POKEMON_MODEL_SUPPORT_SOURCE_DIR}/config/character_materials.json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/config/render/world_materials.json" COPYONLY)
 
 set(CYBERPUNK_PREVIEW_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src/game/preview")
 add_library(cyberpunk_preview STATIC

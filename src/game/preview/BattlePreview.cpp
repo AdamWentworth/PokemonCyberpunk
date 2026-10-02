@@ -1013,6 +1013,8 @@ std::optional<glm::vec3> BattlePreview::sampleAnimatedPart(
     const auto& actor = castActors_[index];
     if (!actor.nativeObject.empty()) {
         render::ModelNodePoseRequest request;
+        request.groundPlaneEnabled = true;
+        request.groundClearance = 0.0025f;
         request.assetId = actor.slot.c_str();
         request.phloPath = actor.nativeObject.c_str();
         const auto motion = castMotion(index, rules, tick, extraSeconds);
@@ -1989,6 +1991,9 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             if (usesRules() && index < 4 && rulesFrame["party"][index]["hp"].get<int>() == 0 &&
                 !castMotions[index].reacting && damageReactions_[index].startTick < rulesTick_) continue;
             render::ModelRenderFrame frame;
+            frame.groundPlaneEnabled = true;
+            frame.groundClearance = 0.0025f;
+            frame.lightingPreset = 1;
             frame.renderer = &renderer;
             frame.assetId = actor.slot.c_str();
             frame.phloPath = actor.nativeObject.c_str();
