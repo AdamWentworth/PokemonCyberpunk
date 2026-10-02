@@ -130,7 +130,8 @@ def main():
                 assert actor['animation'] == ('GC_Umbreon_Physical' if delay < 161 else 'GC_Umbreon_Idle'), path
                 if delay < 161:
                     assert abs(actor['animation_time']-(delay-56)/60) < 1e-5, path
-                assert state['camera_subject'] == (0 if delay < 161 else 2), path
+                assert state['camera_subject'] == (0 if delay < 158 else 2), path
+                assert (rules['party'][2]['hp'] == 400) == (delay < 161), (path, 'camera cut moved HP timing')
             # Independently sample the native tracks at the latest 30-Hz callback.
             if state['camera_subject'] == 0 and not handoff:
                 shot = state['move_camera_phases'][-1]
@@ -152,7 +153,7 @@ def main():
             center = native_chest(actor['animation'], actor['animation_time'], actor)
             # The target shot deliberately leaves the attacker out of view.
             dark = None
-            if case['name'] != 'bite-reset':
+            if case['incoming'] or delay < 158:
                 x,y = projected_point(width, height, state['camera'], center)
                 assert 0 <= x < width and 0 <= y < height, (path, 'Umbreon offscreen')
                 radius = round(width*.10)

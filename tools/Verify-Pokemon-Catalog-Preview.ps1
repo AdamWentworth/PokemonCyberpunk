@@ -35,10 +35,23 @@ if ((Get-FileHash -LiteralPath $materialProfile).Hash -ne
 $matrix = @(
     @{ Name='espeon'; Mount='content/phlosion'; Stem='0196_Espeon_SV'; Vertices=9002; Bones=70 },
     @{ Name='espeon-shiny'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Shiny'; Vertices=9002; Bones=70 },
+    @{ Name='espeon-shiny-gc-original'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Shiny_Colosseum'; Vertices=9002; Bones=70 },
+    @{ Name='espeon-shiny-gc-idle'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Shiny_Colosseum'; Vertices=9002; Bones=70; Animation=77; Time=.7 },
+    @{ Name='espeon-shiny-gc-gem-idle-peak'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Shiny_Colosseum'; Vertices=9002; Bones=70; Animation=77; Time=.9 },
+    @{ Name='espeon-shiny-gc-gem-attack-peak'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Shiny_Colosseum'; Vertices=9002; Bones=70; Animation=78; Time=2.566666667 },
+    @{ Name='espeon-shiny-gc-attack-plant'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Shiny_Colosseum'; Vertices=9002; Bones=70; Animation=78; Time=3.4 },
+    @{ Name='espeon-shiny-gc-damage-knee'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Shiny_Colosseum'; Vertices=9002; Bones=70; Animation=79; Time=.216666667 },
+    @{ Name='espeon-shiny-gc-faint'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Shiny_Colosseum'; Vertices=9002; Bones=70; Animation=80; Time=3.9 },
     @{ Name='espeon-gc-idle'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Colosseum'; Vertices=9002; Bones=70; Animation=77; Time=.7 },
     @{ Name='espeon-gc-idle-subframe'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Colosseum'; Vertices=9002; Bones=70; Animation=77; Time=.704166667 },
+    @{ Name='espeon-gc-gem-idle-peak'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Colosseum'; Vertices=9002; Bones=70; Animation=77; Time=.9 },
+    @{ Name='espeon-gc-gem-attack-peak'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Colosseum'; Vertices=9002; Bones=70; Animation=78; Time=2.566666667 },
     @{ Name='espeon-gc-attack'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Colosseum'; Vertices=9002; Bones=70; Animation=78; Time=2.8 },
+    @{ Name='espeon-gc-attack-plant'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Colosseum'; Vertices=9002; Bones=70; Animation=78; Time=3.4 },
+    @{ Name='espeon-gc-attack-plant-subframe'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Colosseum'; Vertices=9002; Bones=70; Animation=78; Time=3.404166667 },
     @{ Name='espeon-gc-damage'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Colosseum'; Vertices=9002; Bones=70; Animation=79; Time=.5 },
+    @{ Name='espeon-gc-damage-knee'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Colosseum'; Vertices=9002; Bones=70; Animation=79; Time=.216666667 },
+    @{ Name='espeon-gc-damage-recovery'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Colosseum'; Vertices=9002; Bones=70; Animation=79; Time=2.370833333 },
     @{ Name='espeon-gc-faint'; Mount='content/phlosion'; Stem='0196_Espeon_SV_Colosseum'; Vertices=9002; Bones=70; Animation=80; Time=3.9 },
     @{ Name='umbreon'; Mount='content/phlosion'; Stem='0197_Umbreon_SV'; Vertices=5472; Bones=55 },
     @{ Name='umbreon-shiny'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Shiny'; Vertices=5472; Bones=55 },
@@ -52,6 +65,14 @@ $matrix = @(
     @{ Name='umbreon-gc-faint'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55; Animation=80; Time=4.5 },
     @{ Name='umbreon-gc-special-a'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55; Animation=81; Time=1.666666667 },
     @{ Name='umbreon-gc-special-b'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55; Animation=82; Time=.5 },
+    @{ Name='umbreon-gc-rings-dim'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55; Animation=77; Time=0 },
+    @{ Name='umbreon-gc-rings-color'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55; Animation=77; Time=.85 },
+    @{ Name='umbreon-gc-rings-peak'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55; Animation=77; Time=.95 },
+    @{ Name='umbreon-shiny-gc-rings-dim'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Shiny_Colosseum'; Vertices=5472; Bones=55; Animation=77; Time=0 },
+    @{ Name='umbreon-shiny-gc-rings-color'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Shiny_Colosseum'; Vertices=5472; Bones=55; Animation=77; Time=.85 },
+    @{ Name='umbreon-shiny-gc-rings-peak'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Shiny_Colosseum'; Vertices=5472; Bones=55; Animation=77; Time=.95 },
+    @{ Name='umbreon-gc-original'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Colosseum'; Vertices=5472; Bones=55 },
+    @{ Name='umbreon-shiny-gc-original'; Mount='content/phlosion'; Stem='0197_Umbreon_SV_Shiny_Colosseum'; Vertices=5472; Bones=55 },
     @{ Name='poochyena'; Mount='content/phlosion'; Stem='0261_Poochyena_SV'; Vertices=5258; Bones=72 },
     @{ Name='poochyena-shiny'; Mount='content/phlosion'; Stem='0261_Poochyena_SV_Shiny'; Vertices=5258; Bones=72 },
     @{ Name='mightyena'; Mount='content/phlosion'; Stem='0262_Mightyena_SV'; Vertices=8548; Bones=101 },
@@ -100,7 +121,7 @@ try {
             $env:PHLOSION_BACKEND_SCREENSHOT_PATH = $image
             $env:PHLOSION_BACKEND_SCREENSHOT_FRAME = '5'
             $arguments = @("--project=$project", "--renderer=$backend", '--hidden',
-                '--no-auto-reload', '--frames=7', '--fixed-delta=0.016666667',
+                '--no-auto-reload', '--frames=7', '--fixed-delta=0.0001',
                 "--state-directory=$state", "--metrics-output=$metricsPath",
                 "--asset-preview=$relativeObject", "--asset-preview-animation=$animation",
                 "--asset-preview-time=$time", '--asset-preview-quality=ultra',
@@ -130,13 +151,14 @@ try {
                 $preview.path -ne $relativeObject -or $preview.vertex_count -le 0 -or
                 $preview.triangle_count -le 0 -or $preview.bone_count -le 0 -or
                 $preview.texture_count -le 0 -or $preview.animation_index -ne $animation -or
+                [Math]::Abs($preview.animation_time_seconds - $time) -gt .001 -or
                 ($case.Lighting -eq 'za' -and $preview.lighting_profile -ne 4) -or
                 $metrics.renderer.last_frame_stats.triangles -le 0 -or
-                $assets.Count -ne 580 -or
+                $assets.Count -ne 582 -or
                 @($assets | Where-Object { $_.type -ne 'Character Prefab' }).Count -ne 0 -or
                 @($assets | Where-Object { -not $_.previewable }).Count -ne 0 -or
                 @($assets | Where-Object { $_.id -like 'content/autochess/*' }).Count -ne 570 -or
-                @($assets | Where-Object { $_.id -like 'content/phlosion/*' }).Count -ne 10 -or
+                @($assets | Where-Object { $_.id -like 'content/phlosion/*' }).Count -ne 12 -or
                 ($case.Vertices -and $preview.vertex_count -ne $case.Vertices) -or
                 ($case.Bones -and $preview.bone_count -ne $case.Bones)) {
                 throw "Preview or catalog contract mismatch: $($case.Name)/$backend"
@@ -187,6 +209,28 @@ try {
                         throw "Bulbasaur Composite material palette is missing: $backend"
                     }
                 } finally { $modelBitmap.Dispose() }
+            }
+            $gemCase = $case.Name -replace '^espeon-shiny-', 'espeon-'
+            if ($gemCase -in @('espeon-gc-idle','espeon-gc-gem-idle-peak','espeon-gc-gem-attack-peak')) {
+                $bitmap = [Drawing.Bitmap]::new($modelImage)
+                try {
+                    $attackPeak = $gemCase -eq 'espeon-gc-gem-attack-peak'
+                    $x0 = if ($attackPeak) { 399 } else { 435 }
+                    $y0 = if ($attackPeak) { 228 } else { 145 }
+                    $white = 0; $red = 0
+                    for ($y=$y0; $y -lt $y0+25; $y++) {
+                        for ($x=$x0; $x -lt $x0+21; $x++) {
+                            $pixel = $bitmap.GetPixel($x,$y)
+                            if ($pixel.R -gt 220 -and $pixel.G -gt 220 -and $pixel.B -gt 220) { $white++ }
+                            if ($pixel.R -gt 80 -and $pixel.R -gt $pixel.G+30 -and $pixel.R -gt $pixel.B+10) { $red++ }
+                        }
+                    }
+                    if ($gemCase -eq 'espeon-gc-idle') {
+                        if ($red -lt 15 -or $white -gt 3) { throw "Gem did not return to its red surface: $backend" }
+                    } elseif ($white -lt 8 -or $red -lt 8) {
+                        throw "Missing glint over a red gem: $($case.Name)/$backend (white=$white, red=$red)"
+                    }
+                } finally { $bitmap.Dispose() }
             }
             if ($case.Name -eq 'espeon') {
                 $modelBitmap = [Drawing.Bitmap]::new($modelImage)
@@ -285,7 +329,7 @@ try {
         }
         $caseImages[$case.Name] = $images
     }
-    foreach ($baseCase in @('umbreon-gc-physical', 'umbreon-gc-idle', 'espeon-gc-idle')) {
+    foreach ($baseCase in @('umbreon-gc-physical', 'umbreon-gc-idle', 'espeon-gc-idle','espeon-gc-attack-plant')) {
         $subframeCase = "$baseCase-subframe"
         if (-not $caseImages.ContainsKey($baseCase) -or
             -not $caseImages.ContainsKey($subframeCase)) { continue }

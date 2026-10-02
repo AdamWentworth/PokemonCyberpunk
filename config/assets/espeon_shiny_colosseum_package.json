@@ -1,0 +1,175 @@
+{
+  "schema": "pokemon-cyberpunk-retarget-package-v1",
+  "status": "motion-review-library",
+  "object": "content/phlosion/objects/0196_Espeon_SV_Shiny_Colosseum-0745821fea0a7893/0196_Espeon_SV_Shiny_Colosseum.phlo",
+  "base_model": "0196_Espeon_SV_Shiny",
+  "input_hashes": {
+    "source": "bb0196b81e1d4fcfb50d658941cda2f24c315b94f66fbe7ddcab20653cf69539",
+    "target": "e302bcc6e5c9e11bb789ec27f70bf68e2d063877e5953ce019764be1209014df"
+  },
+  "profile_sha256": "2844ebe0a5a6d81f75199bdc9bf6dc9cdfe47ecf44e11a29033464dabb099ebf",
+  "new_clips": [
+    "GC_Espeon_Idle",
+    "GC_Espeon_Attack",
+    "GC_Espeon_Damage",
+    "GC_Espeon_Faint"
+  ],
+  "files": [
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_Colosseum.phmodel",
+      "sha256": "1395703690e8febabc1982de19585aa9ca75a8d3e7f713ceda471369b5f79cfd"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_Colosseum.animset.json",
+      "sha256": "52f7bcf6cf954d3713f17983a9d59ce24a8d0f977fa0d12fd5d94cc6411f1dbf"
+    },
+    {
+      "path": "assets/models/_payloads/sha256/e2348627cf1e3fc5d34350107ca19a58e73f26304f2ecc9d8e0e14ac76bc9966.bin",
+      "sha256": "e2348627cf1e3fc5d34350107ca19a58e73f26304f2ecc9d8e0e14ac76bc9966"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_Colosseum_textures/body_a_colosseum_fur.png",
+      "sha256": "d68d6073b3433aaf46c6927924853c1f19bd1c5ae41bef930f3e2064df2f4a1b"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_Colosseum_textures/body_b_colosseum_fur.png",
+      "sha256": "ecf10fbd64f8741f0e47fc1b561d3e3fed7c57a2ba6f62c280bcea4f00e3e9e6"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_textures/pm0196_00_00_body_a_ao_AOMap_8d859256f533.png",
+      "sha256": "a701d1f2e912862cf88e666c3d844d9341ca1b6adf8c308ed401c7b9dca13be1"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_textures/pm0196_00_00_body_a_nrm_NormalMap_f4e834e73ced.png",
+      "sha256": "54b9eb6ce6e3e1085857ebb7c43000095297ffb6a761d85b145c62a65526840e"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_textures/pm0196_00_00_body_a_rgn_RoughnessMap_f709120ce0bc.png",
+      "sha256": "41738a72a06b1adebc9e9f3c58a8c331f62d15e8b63fb5c9590e56b0a202145c"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_textures/pm0196_00_00_body_b_ao_AOMap_6a262fe8236f.png",
+      "sha256": "d867181fac1b923699dacf3707b7e245d89b8d680335a1154ef9259937c3e864"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_textures/pm0196_00_00_body_b_lym_LayerMaskMap_2137d0fd30f0.png",
+      "sha256": "8fa642c5c5fef990678c2c757743f7bb323667b7d44e91793ae890b17a5b1149"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_textures/pm0196_00_00_body_b_nrm_NormalMap_c32eebbb24a9.png",
+      "sha256": "9beb91f47915fa4b9d117de37f6ded63f34cbf741abcc206898e66c2781a8201"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_textures/pm0196_00_00_body_b_rare_alb_BaseColorMap_a26b7e824b65.png",
+      "sha256": "ff5953b7459d3b4dbb6294fd222ebca2f7c60b7fe73d3a21c1b3f328276c6fb5"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_textures/pm0196_00_00_body_b_rgn_RoughnessMap_41483aa552ce.png",
+      "sha256": "c363372d4727ca4af0668b63b42d7dcebabf976bd306e766a0c9d529e3d87005"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_textures/pm0196_00_00_body_c_nrm_NormalMap1_6e47ab490ec3.png",
+      "sha256": "0a49034871df3524b927f2ad2cc1004ce0ebddc7357a14509ecaff4bce515b6f"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_textures/pm0196_00_00_body_msk_SSSMaskMap_6e2feedb2150.png",
+      "sha256": "8ba9d457b6e82fc893638e6b9c5ac4d1f640a17c5bf847d300599e239fbbd995"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_textures/pm0196_00_00_eye2_nrm_NormalMap1_af015decc2db.png",
+      "sha256": "4ee210861e33b695b208b7617b2cc020a07655dbefce37372c184e05e94c9d54"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_textures/pm0196_00_00_eye_alb_BaseColorMap_5a68010b0d56.png",
+      "sha256": "82a2c01f44bb0a56d2b6d415e6d574153a4da89609cd470de58e00e1541adca6"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_textures/pm0196_00_00_eye_lym_LayerMaskMap_8e68c08da892.png",
+      "sha256": "26de31c55fb233973b3aba073ae5e34c3bb610c6a7228150bf5cefc41580c713"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_textures/pm0196_00_00_eye_msk_EyePupilMaskMap.png",
+      "sha256": "6590df7fd8b715244dbc3a742990dc8d0c0b48810ad7f5101936844c89a6f7c6"
+    },
+    {
+      "path": "assets/models/0196_Espeon_SV_Shiny_textures/pm0196_00_00_eye_nrm_NormalMap_b3ec5e3bc52a.png",
+      "sha256": "3b09f0f0eaebaafa02feda11571f09eb84477af394397904604a6afed7915189"
+    },
+    {
+      "path": "content/phlosion/objects/0196_Espeon_SV_Shiny_Colosseum-0745821fea0a7893/0196_Espeon_SV_Shiny_Colosseum.phlo",
+      "sha256": "80c140b30e390051afcd75aebc24c5e974419cd6319926aebff16605af85940b"
+    },
+    {
+      "path": "content/phlosion/objects/0196_Espeon_SV_Shiny_Colosseum-0745821fea0a7893/model.phanim",
+      "sha256": "c08f53d5a74255df036e0294d252f79f8729e044ae6eb583849322c39359c537"
+    },
+    {
+      "path": "content/phlosion/objects/0196_Espeon_SV_Shiny_Colosseum-0745821fea0a7893/model.phmat",
+      "sha256": "327efe15ccdb074bbaa7c8a951979ea1d3d4153adcf008f686bcc1efb440c950"
+    },
+    {
+      "path": "content/phlosion/objects/0196_Espeon_SV_Shiny_Colosseum-0745821fea0a7893/model.phmesh",
+      "sha256": "4765e197936a9b9a2276fb0c9866e5f73d51e4a1ab45702f53ea84a7202ee858"
+    },
+    {
+      "path": "content/phlosion/objects/0196_Espeon_SV_Shiny_Colosseum-0745821fea0a7893/model.phskel",
+      "sha256": "8c135f0af89cc650cee2561d8038790c267e9e540631052c2e52f92a07021c6e"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/0d43029bf4db3019-950469ad6cbd2678.ktx2",
+      "sha256": "39ff1886bd9e1d0182e7334ab7b4f284ceb5524a615515343b6d1d256be7ffd9"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/2df033e941d91e29-376f2f6f65e3604d.ktx2",
+      "sha256": "7aa72e572679e7b1ca565cf85a3d56d3a742aeb684e18fcfee9bf4ae22886373"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/373093d683fed9a2-a73eeb3f97e26d84.ktx2",
+      "sha256": "a898d67cfe199cf4f062f159c08dd764a08aa22194b3867aee74e9623db3c287"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/3ed141d4a4920876-3921da1c927a68da.ktx2",
+      "sha256": "455a97a7f3079b5d2823fbb9276fc942c9a65e1ab3fa16af42911231532f6b16"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/45200a727bf4c8bd-340e23e78ee7194c.ktx2",
+      "sha256": "52ba8c5de79469deab574f152c35c7dcf7b6289b4064c032959b5f0919c96eb4"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/49c06f387145ecc8-2534addd3abe1941.ktx2",
+      "sha256": "8eb4eb077d3e083664372c95d7180832cc03ad997c3b6cb1df8def2f118afd53"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/8319a1394775d337-cc113bca17f33920.ktx2",
+      "sha256": "bde51e4d3abf27c96fb454773e1e2b431e73cc5fe2382739d6aa5e91a120332e"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/c799827023f40eb2-349e794e5cd0c305.ktx2",
+      "sha256": "eacc628abba85406cb1869471d866d18bdac6ba67e4db663651346b56a11e1b7"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/d3769a8bb38e8375-340e23e78ee7194c.ktx2",
+      "sha256": "91ef43954cb605b96bfeb6b4a7e0a03ac09438a87f83f17f4fbaf470851cbf52"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/d855affead3bd6c2-950469ad6cbd2678.ktx2",
+      "sha256": "2c388f6e3331649acd73068973663bce6834ccd79dc2940075ebf23a9c0f31f1"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/d9f8b00822358556-668fbf9f5179b23a.ktx2",
+      "sha256": "24768dc125034bfe979ffdae5e7295ab1c4491a9665f6393232c68d2231262d1"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/ddf41bf77fd92dbf-349e794e5cd0c305.ktx2",
+      "sha256": "be575150e4882388b3439b1129fb84b821ef36caa4282e46d9f39532fc71b9b6"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/f29c656c8c7d8949-376f2f6f65e3604d.ktx2",
+      "sha256": "2c2c148ce075d9762d959b3f35033439355c5a930e402c7f05763167514b1320"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/faa13c6d11f84ada-668fbf9f5179b23a.ktx2",
+      "sha256": "6b2b40c7ffa2a7c9ae508a35d9ea05736050e2792e269d163ae08bdb8e378aee"
+    }
+  ]
+}

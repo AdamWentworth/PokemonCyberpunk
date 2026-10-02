@@ -11,7 +11,7 @@ bite = next(m for m in shipped['pokemon'][0]['moves'] if m['name'] == 'Bite')
 entry = json.loads((root/'tests/outskirt_battle_rules_replay.json').read_text())['events'][:6]
 cases = []
 for name, incoming, delay in [
-    ('bite-entry', False, 56), ('bite-lunge', False, 150), ('bite-reset', False, 161),
+    ('bite-entry', False, 56), ('bite-lunge', False, 150), ('bite-before-cut', False, 157), ('bite-early-cut', False, 158), ('bite-reset', False, 161),
     ('damage-hit', True, 211), ('damage-return', True, 421),
     ('damage-last', True, 478), ('damage-end', True, 479), ('damage-handoff', True, 548),
 ]:

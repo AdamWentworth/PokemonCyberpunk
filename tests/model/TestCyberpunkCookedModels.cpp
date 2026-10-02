@@ -21,9 +21,11 @@ int main(int argc, char** argv) {
         Expected{"0196_Espeon_SV", 9002u, 77u},
         Expected{"0196_Espeon_SV_Shiny", 9002u, 77u},
         Expected{"0196_Espeon_SV_Colosseum", 9002u, 81u},
+        Expected{"0196_Espeon_SV_Shiny_Colosseum", 9002u, 81u},
         Expected{"0197_Umbreon_SV", 5472u, 77u},
         Expected{"0197_Umbreon_SV_Shiny", 5472u, 77u},
         Expected{"0197_Umbreon_SV_Colosseum", 5472u, 83u},
+        Expected{"0197_Umbreon_SV_Shiny_Colosseum", 5472u, 83u},
         Expected{"0261_Poochyena_SV", 5258u, 49u},
         Expected{"0261_Poochyena_SV_Shiny", 5258u, 49u},
         Expected{"0262_Mightyena_SV", 8548u, 53u},
@@ -47,7 +49,8 @@ int main(int argc, char** argv) {
             std::cerr << "Unexpected cooked model metadata: " << model.objectId << '\n';
             return 1;
         }
-        if (model.objectId == "0197_Umbreon_SV_Colosseum") {
+        if (model.objectId == "0197_Umbreon_SV_Colosseum" ||
+            model.objectId == "0197_Umbreon_SV_Shiny_Colosseum") {
             for (const char* name : {"GC_Umbreon_Idle", "GC_Umbreon_Physical", "GC_Umbreon_Damage",
                                     "GC_Umbreon_Faint", "GC_Umbreon_Special_A", "GC_Umbreon_Special_B"})
                 if (std::none_of(model.clips.begin(), model.clips.end(), [&](const auto& clip) {
@@ -57,7 +60,8 @@ int main(int argc, char** argv) {
                     return 1;
                 }
         }
-        if (model.objectId == "0196_Espeon_SV_Colosseum") {
+        if (model.objectId == "0196_Espeon_SV_Colosseum" ||
+            model.objectId == "0196_Espeon_SV_Shiny_Colosseum") {
             for (const char* name : {"GC_Espeon_Idle", "GC_Espeon_Attack", "GC_Espeon_Damage", "GC_Espeon_Faint"})
                 if (std::none_of(model.clips.begin(), model.clips.end(), [&](const auto& clip) {
                     return clip.name == name && clip.durationSeconds > 2.9f;
@@ -76,7 +80,7 @@ int main(int argc, char** argv) {
         }
     }
     if (std::any_of(seen.begin(), seen.end(), [](unsigned count) { return count != 1u; })) {
-        std::cerr << "Expected eight original models and both Eeveelution retargets\n";
+        std::cerr << "Expected eight original models and four Eeveelution retargets\n";
         return 1;
     }
     return 0;

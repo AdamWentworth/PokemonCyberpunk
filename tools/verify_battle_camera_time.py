@@ -134,6 +134,11 @@ def verify(manifest):
             assert actor['animation'] == ('GC_Umbreon_Physical' if attacking else 'GC_Umbreon_Idle'), label
             if attacking:
                 assert abs(actor['animation_time']-(delay-56)/60) < .0001, label
+            if 56 <= delay < 240:
+                assert state['camera_subject'] == (2 if delay >= 158 else 0), (label, 'clip cutoff')
+                if delay >= 158:
+                    target_phase = next(p for p in state['move_camera_phases'] if p['phase'] == 1)
+                    assert target_phase['start_delay'] == 161, (label, 'native camera clock moved')
         if case == 'first-turn' and record['move'] == 'confusion':
             actor = state['actors'][1]
             delay = state['rules']['action_delay']
@@ -150,18 +155,18 @@ def verify(manifest):
                 assert state["move_camera_phases"][-1]["subject"] == expected_subject, label
             else:
                 assert not state["move_camera_phases"], label
-        if case == "starter" and 0 < record["source_ticks"] <= 120:
+        if case == "starter" and 0 < record["source_ticks"] <= (245 if record["move"] == "quick-attack" else 120):
             action = state["rules"]["current_action"]
             assert action["actor"] == 0 and action["vfx_cue"] == record["move"], (label, action)
             if record['move'] == 'quick-attack':
-                expected = action['targets'][0] if record['source_ticks'] >= 92 else 0
+                expected = action['targets'][0] if record['source_ticks'] >= 168 else 0
                 assert state['camera_subject'] == expected, (label,'lunge recovery on attacker shot')
                 actor = state['actors'][0]
                 delay = state['rules']['action_delay']
-                attacking = 32 <= delay < 112
+                attacking = 32 <= delay < 246
                 assert actor['animation'] == ('GC_Umbreon_Physical' if attacking else 'GC_Umbreon_Idle'), label
                 if attacking:
-                    assert abs(actor['animation_time']-(delay-32)/30) < .0001, label
+                    assert abs(actor['animation_time']-(delay-32)/60*.75) < .0001, label
         if case == 'starter' and state['camera_group']:
             group = state['camera_group']
             assert len(group) == 2 and group[0]['radius'] == group[1]['radius'], label
@@ -199,7 +204,7 @@ def verify(manifest):
                 index = 1 if case == 'first-turn' and record['move'] == 'confusion' else 0
                 actor, expected = state['actors'][index], reference['actors'][index]
                 assert actor['animation'] == expected['animation'], label
-                rate = 2 if record['move'] == 'quick-attack' and actor['animation'] == 'GC_Umbreon_Physical' else 1
+                rate = .75 if record['move'] == 'quick-attack' and actor['animation'] == 'GC_Umbreon_Physical' else 1
                 actual_time = actor['animation_time'] + state['camera_presentation_remainder_seconds']*rate
                 expected_time = expected['animation_time'] + reference['camera_presentation_remainder_seconds']*rate
                 assert abs(actual_time-expected_time) < .0001, (label, 'animation time')

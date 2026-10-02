@@ -20,16 +20,17 @@ param(
     [switch]$AudioOutput,
     [string]$RulesOverride = '',
     [string]$ReplayOverride = '',
+    [string]$SceneOverride = '',
     [int]$FrameOverride = 0,
     [string]$OutputOverride = ''
 )
 $ErrorActionPreference = 'Stop'
 if ($BattleStartup -and (-not $BattleRules -or $PacedBattle -or $Confusion -or $Controls -or
     $Gamepad -or $M2Scene -or $StatusViewport -or $RuntimeOnly -or $OnlyPhase -or $AudioOutput -or
-    $RulesOverride -or $ReplayOverride -or $FrameOverride -or $OutputOverride)) {
+    $RulesOverride -or $ReplayOverride -or $SceneOverride -or $FrameOverride -or $OutputOverride)) {
     throw '-BattleStartup requires -BattleRules and uses its own real-time editor phases'
 }
-if (($RulesOverride -or $ReplayOverride -or $FrameOverride -or $OutputOverride) -and
+if (($RulesOverride -or $ReplayOverride -or $SceneOverride -or $FrameOverride -or $OutputOverride) -and
     (-not $BattleRules -or -not $SkipReport -or $OnlyPhase -ne 'resolving' -or
      -not $RulesOverride -or -not $ReplayOverride -or $FrameOverride -lt 80 -or -not $OutputOverride)) {
     throw 'Custom captures require BattleRules, SkipReport, phase resolving and all four overrides; the caller owns their content oracle.'
@@ -93,6 +94,7 @@ $inputs = @{
     SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = '1'
 }
 if ($AudioOutput) { $inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '1' }
+if ($SceneOverride) { $inputs.PHLOSION_BATTLE_SCENE_JSON = [IO.Path]::GetFullPath($SceneOverride) }
 if ($OutputOverride) { $output = [IO.Path]::GetFullPath($OutputOverride) }
 if ($BattleRules) {
     $inputs.PHLOSION_BATTLE_RULES_PLUGIN = "$projectRoot/build/$Configuration/CyberpunkBattleRules.dll"

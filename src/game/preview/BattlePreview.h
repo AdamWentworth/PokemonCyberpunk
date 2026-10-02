@@ -106,6 +106,7 @@ private:
         std::string damageAnimation;
         std::string faintAnimation;
         std::unordered_map<std::string, MoveAnimation> moveAnimations;
+        std::unordered_map<std::string, float> attackCameraEndSeconds;
         float physicalDuration = 0.0f;
         float specialDuration = 0.0f;
         float damageDuration = 0.0f;
@@ -131,6 +132,7 @@ private:
         bool usesRootMotion = false;
     };
     CastAttack castAttack(std::size_t index, const battle::MovePresentation& cue) const;
+    int attackCameraCut(std::size_t index, const battle::MovePresentation& cue, int requested) const;
     CastMotion castMotion(std::size_t index, const nlohmann::json& rules,
                           int tick, double extraSeconds = 0.0) const;
     std::optional<glm::vec3> sampleAnimatedPart(int index,

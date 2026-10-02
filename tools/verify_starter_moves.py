@@ -60,14 +60,16 @@ for case in cases:
                         edge[axis] += actor['radius'] * sign
                         x,y = projected_point(width,height,battle['camera'],edge)
                         assert 0 < x < width and 0 < y < height, (path, 'clipped paired bounds', actor['slot'])
+        quick_cut = 168 if case['actor'] == 0 else 176
         if case['phase'] < 0:
-            expected_subject = action['targets'][0] if rules['action_delay'] >= 92 else case['actor']
+            expected_subject = action['targets'][0] if rules['action_delay'] >= quick_cut else case['actor']
             assert battle['camera_subject'] == expected_subject, (path, 'lunge return still on attacker camera')
             assert battle['actor_afterimages'] == case['count'], path
+            assert all(rules['party'][target]['hp'] == 400 for target in action['targets']), (path, 'early damage')
             assert battle['move_effects']['quick-attack'][0] == 1, (path, 'attack audio package missing')
             assert battle['encounter']['audio_voices'] > 0 and battle['encounter']['audio_peak'] > 0, (path, 'silent Quick Attack')
             if case['actor'] == 0:
-                expected = 'GC_Umbreon_Physical' if rules['action_delay'] < 112 else 'GC_Umbreon_Idle'
+                expected = 'GC_Umbreon_Physical' if rules['action_delay'] < 246 else 'GC_Umbreon_Idle'
                 assert battle['actors'][0]['animation'] == expected, path
         else:
             assert battle['move_effects'][case['move']][case['phase']] == case['count'], path
@@ -78,14 +80,14 @@ for case in cases:
         data = pixels(path.with_suffix('.png'), viewport)
         image = Image.frombytes('RGB', (width,height), data)
         subjects = [case['actor']] if case['phase'] != 1 else action['targets']
-        if case['move'] == 'quick-attack' and rules['action_delay'] >= 92:
+        if case['move'] == 'quick-attack' and rules['action_delay'] >= quick_cut:
             subjects = action['targets']
         counts = []
         for subject in subjects:
             actor = battle['actors'][subject]
             center = actor['position'][:]
             center[1] += .8
-            if case['move']=='quick-attack' and subject==0 and rules['action_delay']<92:
+            if case['move']=='quick-attack' and subject==0 and rules['action_delay']<quick_cut:
                 center = native_chest(actor['animation'],actor['animation_time'],actor)
             x,y = projected_point(width,height,battle['camera'],center)
             assert 20 < x < width-20 and 20 < y < height-70, (path,subject,x,y)

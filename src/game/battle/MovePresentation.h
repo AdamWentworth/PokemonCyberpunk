@@ -31,6 +31,7 @@ struct MovePresentation {
     // Lunges cut to the recipient before the attacker begins recovering.
     // Zero retains the normal impact cut; this belongs to the move, not a cast slot.
     int targetCameraTick = 0;
+    float attackPlaybackRate = 1.0f;
 
     constexpr int cameraCutTick() const {
         return targetCameraTick > 0 ? targetCameraTick : damageTick;
@@ -57,8 +58,8 @@ inline constexpr std::array movePresentations{
         32, 64, 205, 205, 387, 1.0f, false,
         {"attack.vfx.json", "special.vfx.json"}, MoveBehavior::AllyBoost},
     MovePresentation{"quick-attack", "Quick Attack", AttackMotion::Physical,
-        32, 64, 120, 120, 169, 1.0f, false,
-        {"attack.vfx.json", "damage.vfx.json"}, MoveBehavior::Damage, 0, 92},
+        32, 64, 196, 196, 245, 1.0f, false,
+        {"attack.vfx.json", "damage.vfx.json"}, MoveBehavior::Damage, 0, 176, .75f},
     MovePresentation{"reflect", "Reflect", AttackMotion::Special,
         32, 64, 64, 64, 286, 1.0f, false,
         {nullptr, "special.vfx.json"}, MoveBehavior::SideBarrier},

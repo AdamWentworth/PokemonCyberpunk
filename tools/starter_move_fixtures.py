@@ -29,12 +29,12 @@ for name, move, actor, delay, phase, count in [
     ('swift-recoil-late','Swift',1,303,1,2),
     ('swift-recovery','Swift',1,480,1,0),
     ('quick-attack-trail','Quick Attack',0,80,-1,4),
-    ('quick-attack-before-cut','Quick Attack',0,90,-1,4),
-    ('quick-attack-after-cut','Quick Attack',0,92,-1,4),
-    ('quick-attack-return','Quick Attack',0,116,-1,4),
-    ('quick-attack-hit','Quick Attack',0,138,1,1),
+    ('quick-attack-before-cut','Quick Attack',0,166,-1,4),
+    ('quick-attack-after-cut','Quick Attack',0,168,-1,4),
+    ('quick-attack-return','Quick Attack',0,190,-1,4),
+    ('quick-attack-hit','Quick Attack',0,214,1,1),
     ('opponent-quick-trail','Quick Attack',2,80,-1,4),
-    ('opponent-quick-return','Quick Attack',2,116,-1,4),
+    ('opponent-quick-return','Quick Attack',2,190,-1,4),
     ('opponent-moonlight','Moonlight',3,179,1,1),
 ]:
     config = copy.deepcopy(shipped)

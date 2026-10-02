@@ -7,7 +7,7 @@
     "source": "bb0196b81e1d4fcfb50d658941cda2f24c315b94f66fbe7ddcab20653cf69539",
     "target": "d983ebd002d941111b4536e82984aebb649024fbd08dad37b4f9fd0c9920a765"
   },
-  "profile_sha256": "0163fc7d2d41b7268cba2f928a870e53b7f768e840c41b7356dd83dc5e7cdc15",
+  "profile_sha256": "585cb52f5fa1c43d89810f6ad63a7569683c37d36c152b3a30bc66fd2fee4a2b",
   "new_clips": [
     "GC_Espeon_Idle",
     "GC_Espeon_Attack",
@@ -17,23 +17,23 @@
   "files": [
     {
       "path": "assets/models/0196_Espeon_SV_Colosseum.phmodel",
-      "sha256": "aeff04773224b9db38aaf44c30bf59fb64a9f51b1a2ce0545b1e8593f7643f16"
+      "sha256": "1e01bca96c8598c669625dda5e205284ebacab2b1e4659d5bc5c287a24adbf26"
     },
     {
       "path": "assets/models/0196_Espeon_SV_Colosseum.animset.json",
-      "sha256": "3997893e89f238889541a90dc1dd60d82914d1171cec5b728e2cb023de1c446e"
+      "sha256": "c7cbe2527f3e3949fdcc9c2e78ec043922e213450e372f436a8a9a933a4b3835"
     },
     {
-      "path": "assets/models/_payloads/sha256/4efc5d97284520c65893213e396e015e222d79f5fc6cc249824bf57c5cb94576.bin",
-      "sha256": "4efc5d97284520c65893213e396e015e222d79f5fc6cc249824bf57c5cb94576"
+      "path": "assets/models/_payloads/sha256/e2348627cf1e3fc5d34350107ca19a58e73f26304f2ecc9d8e0e14ac76bc9966.bin",
+      "sha256": "e2348627cf1e3fc5d34350107ca19a58e73f26304f2ecc9d8e0e14ac76bc9966"
     },
     {
       "path": "content/phlosion/objects/0196_Espeon_SV_Colosseum-6f1aae869e29a83b/0196_Espeon_SV_Colosseum.phlo",
-      "sha256": "7d9b8657dea7ab05286187fcf3e2ed117a89ff36aa8349df2b636d8cbf21b04c"
+      "sha256": "7116275480aaa6c196a0f32924fc9eb160cd3d2ccff52d35ea9698415aeb8231"
     },
     {
       "path": "content/phlosion/objects/0196_Espeon_SV_Colosseum-6f1aae869e29a83b/model.phanim",
-      "sha256": "d95e890bac630fffbda183865072e2412351262b5d14dd4b677b9d6365f2c182"
+      "sha256": "f5d25e067459e0856c9b2140b890a241e36f1ceef0695287f1b40421602fb0e6"
     },
     {
       "path": "content/phlosion/objects/0196_Espeon_SV_Colosseum-6f1aae869e29a83b/model.phmat",

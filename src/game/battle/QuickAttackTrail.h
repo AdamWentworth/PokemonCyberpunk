@@ -3,23 +3,30 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include "MovePresentation.h"
 
 namespace cyberpunk::battle {
-// Host choreography; the accepted standalone package supplies only the impact.
+// Slowed body motion, copied silhouettes and the recovered attack sound share
+// one elapsed-time window. Recovery happens behind the recipient camera.
 // Sampling a fixed age lattice keeps trail density independent of render FPS.
 struct TrailSample { float seconds = 0, forward = 0, alpha = 0; };
 inline float quickAttackTravel(double actionSeconds) {
-    const double t = (actionSeconds - 64.0 / 60.0) / (56.0 / 60.0);
-    if (t <= 0.0 || t >= 1.0) return 0.0f;
-    return static_cast<float>(1.6 * std::sin(t * 3.141592653589793));
+    const auto& cue = *findMovePresentation("quick-attack");
+    const double tick = actionSeconds * 60.0;
+    if (tick <= cue.attackTick || tick >= cue.damageTick) return 0.0f;
+    const double t = tick < cue.cameraCutTick() ?
+        (tick-cue.attackTick)/(cue.cameraCutTick()-cue.attackTick) :
+        (cue.damageTick-tick)/(cue.damageTick-cue.cameraCutTick());
+    return static_cast<float>(1.6 * std::sin(t * 1.5707963267948966));
 }
 inline std::array<TrailSample, 4> quickAttackTrail(double actionSeconds) {
     std::array<TrailSample, 4> result{};
-    if (actionSeconds < 64.0 / 60.0 || actionSeconds >= 120.0 / 60.0) return result;
+    const auto& cue = *findMovePresentation("quick-attack");
+    if (actionSeconds < cue.attackTick / 60.0 || actionSeconds >= cue.damageTick / 60.0) return result;
     for (int index = 0; index < 4; ++index) {
         const double age = (4 - index) / 30.0;
         const double time = actionSeconds - age;
-        if (time < 64.0 / 60.0) continue;
+        if (time < cue.attackTick / 60.0) continue;
         result[index] = {static_cast<float>(time), quickAttackTravel(time),
                         .30f * (index + 1) / 4.0f};
     }

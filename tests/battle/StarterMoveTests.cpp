@@ -144,7 +144,7 @@ int main() try {
     auto damageWithHelp = [](bool help) {
         auto c = quiet(); c["pokemon"][0]["moves"][0] = definition("Helping Hand");
         c["pokemon"][1]["moves"][0] = definition("Quick Attack");
-        BattleSession b(c); commands(b,!help); until(b,1,120);
+        BattleSession b(c); commands(b,!help); until(b,1,findMovePresentation("quick-attack")->damageTick);
         check(b.state()["helping_hand"][1] == false);
         return 400 - b.state()["party"][2]["hp"].get<int>();
     };
@@ -157,7 +157,7 @@ int main() try {
         c["pokemon"][0]["moves"][0]["priority"] = 5;
         c["pokemon"][0]["speed"] = 999;
         c["pokemon"][2]["moves"][0] = definition("Quick Attack");
-        BattleSession b(c); commands(b,!shield); until(b,2,120);
+        BattleSession b(c); commands(b,!shield); until(b,2,findMovePresentation("quick-attack")->damageTick);
         return 400 - b.state()["party"][1]["hp"].get<int>();
     };
     check(damageWithReflect(true) == static_cast<int>(damageWithReflect(false) * (2.0f/3.0f)));
@@ -178,7 +178,7 @@ int main() try {
         return 400 - b.state()["party"][2]["hp"].get<int>();
     };
     check(swiftDamage(false) == swiftDamage(true) / 2);
-    for (const double t : {0.0, 1.0, 2.0, 3.0})
+    for (const double t : {0.0, 1.0, 196.0/60.0, 4.0})
         for (auto ghost : quickAttackTrail(t)) check(ghost.alpha == 0);
     for (int rate : {15,60,240}) {
         const double time = (rate * 1.6) / rate;
@@ -190,7 +190,7 @@ int main() try {
         // The visible attacker only advances. Recovery samples are already
         // on the recipient shot, including frames that step across the cut.
         float previous = 0;
-        for (int frame = 0; frame <= rate * 2; ++frame) {
+        for (int frame = 0; frame <= rate * 4; ++frame) {
             const double seconds = double(frame) / rate;
             const float travel = quickAttackTravel(seconds);
             if (seconds < cut) check(travel + 1e-6 >= previous);

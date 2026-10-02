@@ -7,7 +7,7 @@
     "source": "54a0e52dda4ddce5334a4bc5351b43e6838d91d100710487f5dbc50abc5a19ae",
     "target": "0c3b0be9e09697e079bdaec455f624e23276c02573bf746dffe77ecdceb61cec"
   },
-  "profile_sha256": "25bf8ed5719577f3573d6490089239ca290bd87378b85b450f882c0b57a8b4a1",
+  "profile_sha256": "3f2e94fd4f5a5e164ca8d4ed48aafe4f99b66d4dfbabbf63a617d79fd68d7f6a",
   "new_clips": [
     "GC_Umbreon_Idle",
     "GC_Umbreon_Physical",
@@ -19,7 +19,7 @@
   "files": [
     {
       "path": "assets/models/0197_Umbreon_SV_Colosseum.phmodel",
-      "sha256": "56bcc435356885171ae04440a3c21320a08ab67ffb8ef7f4dc18698825ece3fe"
+      "sha256": "c255fb7e3fd30736c9a99b69910b3e7c10331851ff12d3eda646a8ecb227c5fc"
     },
     {
       "path": "assets/models/0197_Umbreon_SV_Colosseum.animset.json",
@@ -31,15 +31,15 @@
     },
     {
       "path": "content/phlosion/objects/0197_Umbreon_SV_Colosseum-bbb286753681702e/0197_Umbreon_SV_Colosseum.phlo",
-      "sha256": "e2e306d37974b08b9144e16268d70c86b809fa461242845a2f9fea63923dce90"
+      "sha256": "9adcc206a11a00361425fce2cb660350a603d3b101be2205716599732cacd263"
     },
     {
       "path": "content/phlosion/objects/0197_Umbreon_SV_Colosseum-bbb286753681702e/model.phanim",
-      "sha256": "7e2b1fedec58779851da115f078cd0cd366a744a3a52ea87a5d2fd3d9b2cb831"
+      "sha256": "4dca444fb8c88ada02ebb26da0a7166f6e3c4e348bb65dbee4573a8c97b2073b"
     },
     {
       "path": "content/phlosion/objects/0197_Umbreon_SV_Colosseum-bbb286753681702e/model.phmat",
-      "sha256": "5b934b3965cefb2a17fd16258ab4949268200ab9c7d7f32a3d16a739c7a12be4"
+      "sha256": "b41d532931a516f7148f999590389447dd1d3d789441bb6ae66b6857cbbfc16f"
     },
     {
       "path": "content/phlosion/objects/0197_Umbreon_SV_Colosseum-bbb286753681702e/model.phmesh",
@@ -48,6 +48,58 @@
     {
       "path": "content/phlosion/objects/0197_Umbreon_SV_Colosseum-bbb286753681702e/model.phskel",
       "sha256": "145202efae6deaed97083bf2e45ce4b93fc53d3708bd0bc7a6d81e36853b678c"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/0a7488eeee45c831-c298fe732838756f.ktx2",
+      "sha256": "8905aad07e3e33edcb658851c51b23179bc276fb42b66986895da9010329928d"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/12a4dc5caf51742f-68e55349506f8cfb.ktx2",
+      "sha256": "06465e1848da6aecb0695d36de42f10696054217c212bd1a8d4c7624c7011b7e"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/1a6e60f91a9aa96b-a73eeb3f97e26d84.ktx2",
+      "sha256": "58b0f929087e9ed6d8bc8353352e6ab54b9b330376b33fff098f967be0ec1877"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/3f6b8a73093a6394-c40477252a3cfb77.ktx2",
+      "sha256": "bb236eb3b26ea00079bbe08ef63372746bed05975cd790bff4dffdb2dcd95ecf"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/4b9d9f5262859078-eff732b6b0c2a4d5.ktx2",
+      "sha256": "56e9e0b305de7754638ad5af1462376634d030bcc006598ece9119289f92cacb"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/69ca4409e7ec78c4-a73eeb3f97e26d84.ktx2",
+      "sha256": "7d00455542dc9f37510b3096eadfaaa8396cc36476bd82707f711d653360d2a1"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/6f008859fb64458e-e56f021f12920de6.ktx2",
+      "sha256": "8c17a8c7ed6363a3f230ad8612984331e03eb81f656b158b0f8a9ab911f1d54d"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/8f693cc78417135e-2534addd3abe1941.ktx2",
+      "sha256": "89c4c3a0842ac09fb4f1a9bfc3e1e4ca4e116d581108fdeafe0c1e6b1adebdd0"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/a000a9f85c89dedf-c298fe732838756f.ktx2",
+      "sha256": "6da76ace00a49ab8d4e83e3a668484980748cd6a6324af06b15eb5d6b42e2c5e"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/a30d2fd9b5141681-eff732b6b0c2a4d5.ktx2",
+      "sha256": "882315f4c915a46e944103d8603820574e85a1f9ca67d925d511ddb47277978a"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/a52a871c5ef536ac-7cc97e2725ee6c42.ktx2",
+      "sha256": "3fc25f1c1c1439b92c6550e9531beb86fea58d151c59f231d491c4f43b96e906"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/ad4058529ccf4eb5-c40477252a3cfb77.ktx2",
+      "sha256": "769ea8f1eac4f7fcd3c433c8773ccddfaa078b1c46d049c51f3284f5c397942b"
+    },
+    {
+      "path": "content/phlosion/dependencies/ktx2/ad62fd815c63e6d8-2534addd3abe1941.ktx2",
+      "sha256": "59b8c07ee462c3d4ad5853b1b3f04c24c73acdca6121069ad609d66600e52c3a"
     }
   ]
 }

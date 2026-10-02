@@ -375,6 +375,15 @@ BattlePreview::BattlePreview(bool audioOutput)
             actor.physicalAnimation = authored.value("physical_animation", std::string{});
             actor.specialAnimation = authored.value("special_animation", std::string{});
             actor.damageAnimation = authored.value("damage_animation", std::string{});
+            if (const auto limits = authored.find("attack_camera_end_seconds"); limits != authored.end()) {
+                require(index < 4u && limits->is_object(), "Invalid attack camera limits");
+                for (const auto& [clip, value] : limits->items()) {
+                    const float seconds = value.get<float>();
+                    require(!clip.empty() && std::isfinite(seconds) && seconds > 0,
+                            "Invalid attack camera endpoint");
+                    actor.attackCameraEndSeconds.emplace(clip, seconds);
+                }
+            }
             if (const auto overrides = authored.find("move_animations"); overrides != authored.end()) {
                 require(index < 4u && overrides->is_object(), "Invalid actor move animations");
                 for (const auto& [id, binding] : overrides->items()) {
@@ -508,10 +517,21 @@ BattlePreview::BattlePreview(bool audioOutput)
                 for (auto& [id, binding] : actor.moveAnimations)
                     binding.duration = duration(binding.animation);
             }
-            for (const auto& [id, binding] : actor.moveAnimations)
+            for (const auto& [id, binding] : actor.moveAnimations) {
                 require(std::isfinite(binding.duration) && binding.duration > 0.0f &&
                     (binding.endTick-binding.startTick) * battleFixedDelta * binding.playbackRate <= binding.duration + 1e-5f,
                     "Move animation window exceeds clip: " + id);
+                const auto& move = *battle::findMovePresentation(id);
+                require(move.attackPlaybackRate == 1.0f || binding.startTick < move.damageTick,
+                        "Slowed attack must begin before impact: " + id);
+            }
+            for (const auto& [clip, seconds] : actor.attackCameraEndSeconds) {
+                float duration = clip == actor.physicalAnimation ? actor.physicalDuration :
+                    clip == actor.specialAnimation ? actor.specialDuration : 0.0f;
+                for (const auto& [id, binding] : actor.moveAnimations)
+                    if (binding.animation == clip) duration = binding.duration;
+                require(seconds < duration, "Attack camera endpoint is outside a bound clip: " + clip);
+            }
         }
         require(castGestureClip_ >= 0, "Battle cast needs Wes's gesture animation");
         if (std::any_of(castActors_.begin(), castActors_.end(),
@@ -1052,7 +1072,8 @@ const BattlePreview::MoveCameraPhase* BattlePreview::moveCameraPhase(
     if (moveCameraCache_.turn != rules.at("turn").get<int>() ||
         moveCameraCache_.actionIndex != rules.at("action_index").get<int>() ||
         moveCameraCache_.cue != cue ||
-        (phase == 1 && !rules.value("last_move_hit", false))) return nullptr;
+        (phase == 1 && rules.at("action_delay").get<int>() >=
+            battle::findMovePresentation(cue)->damageTick && !rules.value("last_move_hit", false))) return nullptr;
     const auto& cached = moveCameraCache_.phases[phase];
     return cached ? &*cached : nullptr;
 }
@@ -1077,10 +1098,12 @@ void BattlePreview::advanceMoveCamera(const nlohmann::json& rules, int tick) {
     }
     const int delay = rules.at("action_delay").get<int>();
     const auto& cues = found->second;
-    const int phase = delay >= cues[1].startTick ? 1 : 0;
+    const auto& presentation = *battle::findMovePresentation(cueName);
+    const int cut = attackCameraCut(action.at("actor").get<int>(), presentation, cues[1].startTick);
+    const int phase = delay >= cut ? 1 : 0;
     const auto& cue = cues[phase];
-    if (delay < cue.startTick ||
-        (phase == 1 && !rules.value("last_move_hit", false))) return;
+    if (delay < (phase == 1 ? cut : cue.startTick) ||
+        (phase == 1 && delay >= presentation.damageTick && !rules.value("last_move_hit", false))) return;
     auto& cached = moveCameraCache_.phases[phase];
     if (!cached) {
         const int subject = action.at(phase == 0 ? "actor" : "target").get<int>();
@@ -1103,8 +1126,10 @@ void BattlePreview::advanceMoveCamera(const nlohmann::json& rules, int tick) {
         moveCameraRandom_.state = cameraRandom_;
         moveCameraRandom_.previousMotion = cameraPreviousMotion_;
         MoveCameraPhase phaseState;
-        phaseState.startRulesTick = tick;
-        phaseState.startDelay = delay;
+        // An early clip cutoff shows the recipient's opening pose sooner.
+        // Keep the native shot/follow clock on its authored impact boundary.
+        phaseState.startRulesTick = tick + std::max(0, cue.startTick-delay);
+        phaseState.startDelay = std::max(delay, cue.startTick);
         phaseState.subject = subject;
         phaseState.shot = makeBattleWazaNativeCameraShot(
             input, moveCameraRandom_);
@@ -1114,6 +1139,11 @@ void BattlePreview::advanceMoveCamera(const nlohmann::json& rules, int tick) {
             actor.position + glm::vec3(0.0f, actor.focusHeight, 0.0f));
         phaseState.follow.reset(focus - actor.position);
         cached = std::move(phaseState);
+    } else if (tick == cached->startRulesTick) {
+        const auto& actor = castActors_[cached->subject];
+        const auto focus = sampleAnimatedPart(cached->subject, rules, tick).value_or(
+            actor.position + glm::vec3(0.0f, actor.focusHeight, 0.0f));
+        cached->follow.reset(focus - actor.position);
     } else if (tick > cached->startRulesTick) {
         cached->follow.advance(1.0 / 60.0);
         if ((tick - cached->startRulesTick) % 2 == 0) {
@@ -1193,10 +1223,11 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
                     action.value("vfx_cue", std::string{}));
                 if (move && presentation && castEnabled_ && foundCamera != moveCameraSequences_.end()) {
                     const auto& cues = foundCamera->second;
-                    const bool impact = delay >= cues[1].startTick;
+                    const int cut = attackCameraCut(actor, *presentation, cues[1].startTick);
+                    const bool impact = delay >= cut;
                     const auto& cue = cues[impact ? 1 : 0];
-                    if (delay >= cue.startTick &&
-                        (!impact || rules.value("last_move_hit", false))) {
+                    if (delay >= (impact ? cut : cue.startTick) &&
+                        (!impact || delay < presentation->damageTick || rules.value("last_move_hit", false))) {
                         const int subject = impact ? target : actor;
                         const auto& subjectActor = castActors_[subject];
                         if (const auto* active = moveCameraPhase(
@@ -1209,9 +1240,9 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
                                 delay >= presentation->attackTick ? "effect" : "attack";
                             cameraRigActive_ = false;
                             cameraIdleTimer_.reset();
-                            const double age =
+                            const double age = std::max(0.0,
                                 (delay - active->startDelay) * battleFixedDelta +
-                                extraSeconds;
+                                extraSeconds);
                             cameraPose_ = sampleBattleWazaNativeCameraShot(
                                 active->shot, age + moveCameraCallbackSeconds,
                                 std::max(0.0, age - moveCameraCallbackSeconds),
@@ -1257,7 +1288,7 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
                     return;
                 }
                 const bool impact = move && delay >=
-                    (presentation ? presentation->cameraCutTick() : 24);
+                    (presentation ? attackCameraCut(actor, *presentation, presentation->cameraCutTick()) : 24);
                 const bool targetEffect = move && delay >=
                     (presentation ? presentation->attackTick : 12);
                 int subject = presentation ? (impact ? target : actor) :
@@ -1499,17 +1530,35 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
 BattlePreview::CastAttack BattlePreview::castAttack(
     std::size_t index, const battle::MovePresentation& cue) const {
     const auto& actor = castActors_[index];
+    const bool physical = cue.motion == battle::AttackMotion::Physical;
+    const float duration = physical ? actor.physicalDuration : actor.specialDuration;
+    CastAttack result{physical ? &actor.physicalAnimation : &actor.specialAnimation,
+        physical ? actor.physicalClip : actor.specialClip, duration, cue.animationTick,
+        cue.animationTick + static_cast<int>(std::ceil(duration / battleFixedDelta))};
     if (const auto found = actor.moveAnimations.find(std::string(cue.id));
         found != actor.moveAnimations.end()) {
         const auto& binding = found->second;
-        return {&binding.animation, binding.clip, binding.duration,
+        result = {&binding.animation, binding.clip, binding.duration,
                 binding.startTick, binding.endTick, binding.playbackRate, binding.usesRootMotion};
     }
-    const bool physical = cue.motion == battle::AttackMotion::Physical;
-    const float duration = physical ? actor.physicalDuration : actor.specialDuration;
-    return {physical ? &actor.physicalAnimation : &actor.specialAnimation,
-            physical ? actor.physicalClip : actor.specialClip, duration,
-            cue.animationTick, cue.animationTick + static_cast<int>(std::ceil(duration / battleFixedDelta))};
+    if (cue.attackPlaybackRate != 1.0f) {
+        // Short source clips also last through the attack-side presentation.
+        const float window = (cue.damageTick-result.startTick) * battleFixedDelta;
+        result.playbackRate = std::min(result.playbackRate * cue.attackPlaybackRate, result.duration/window);
+        result.endTick = result.startTick + static_cast<int>(
+            std::ceil(result.duration / result.playbackRate / battleFixedDelta));
+    }
+    return result;
+}
+
+int BattlePreview::attackCameraCut(std::size_t index, const battle::MovePresentation& cue, int requested) const {
+    if (!castEnabled_) return requested;
+    const auto attack = castAttack(index, cue);
+    const auto& limits = castActors_[index].attackCameraEndSeconds;
+    if (const auto found = limits.find(*attack.animation); found != limits.end())
+        return std::min(requested, attack.startTick + static_cast<int>(
+            std::floor(found->second / attack.playbackRate * 60.0f + 1e-4f)));
+    return requested;
 }
 
 BattlePreview::CastMotion BattlePreview::castMotion(
