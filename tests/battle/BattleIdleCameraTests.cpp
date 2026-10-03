@@ -163,7 +163,7 @@ int main() {
     check(tracedHold.fovPatternIndex == 1);
     check(near(tracedHold.eyeStart,
                {.0039665f, .8755508f, 5.4489998f}, .0001f));
-    check(std::abs(tracedHold.fovDegrees - 16.81991f) < .005f);
+    check(std::abs(tracedHold.fovDegrees - 16.81991f) < .0001f);
 
     // Two reverse-side Espeon holds from the user's Willie state. Their
     // distance/height pairs recover the LCG state independently; the next
@@ -214,44 +214,13 @@ int main() {
     retailSeed = 1u;
     check(battleIdleRandomIndex(retailSeed, 6) == 3);
 
-    // The fixed game-local stream makes the long move-selection replay cover
-    // track, orbit, dolly, and hold without altering the retail draw order.
-    std::uint32_t replaySeed = 64u;
-    int previousSubject = -1;
-    int previousMotion = -1;
-    constexpr std::array<int, 6> order{4, 0, 1, 5, 2, 3};
-    constexpr std::array<int, 4> motionOrder{3, 0, 1, 2};
-    constexpr std::array<int, 5> expectedSubjects{0, 2, 1, 4, 5};
-    constexpr std::array<int, 5> expectedMotions{1, 2, 0, 3, 1};
-    constexpr std::array<int, 5> expectedPatterns{2, 3, -1, 0, 2};
-    constexpr std::array<int, 6> durations{118, 180, 98, 118, 60, 60};
-    constexpr std::array<float, 6> heights{.9948917f, .8707726f, .9f, .9f,
-                                            1.5081402f, 1.7317545f};
-    constexpr std::array<float, 6> spans{1.0943809f, .9820458f, .6139539f,
-                                          .5751364f, 1.8136784f, 2.0819790f};
-    for (int shotIndex = 0; shotIndex < 5; ++shotIndex) {
-        while (battleIdleRandom(replaySeed) > .5f) {}
-        int subject;
-        do {
-            subject = order[battleIdleRandomIndex(replaySeed, 6)];
-        } while (subject == previousSubject);
-        previousSubject = subject;
-        int motion;
-        do {
-            motion = motionOrder[std::min(3, static_cast<int>(
-                battleIdleRandom(replaySeed) * 4.0f))];
-        } while (motion == previousMotion);
-        previousMotion = motion;
-        const bool trainer = subject >= 4;
-        const bool reverse = subject == 0 || subject == 1 || subject == 4;
-        const auto shot = makeBattleIdleShot({}, reverse ? rightAngle : -rightAngle,
-            trainer ? .9f : .55f, heights[subject], spans[subject], trainer,
-            subject == 4, reverse, durations[subject], motion, replaySeed);
-        check(subject == expectedSubjects[shotIndex] &&
-              motion == expectedMotions[shotIndex] &&
-              shot.fovPatternIndex == expectedPatterns[shotIndex]);
-        if (subject == 5) check(shot.fovKeyCount == 0);
-    }
+    // Binary-derived fixtures exercise the previously missed duration tier
+    // and a hold lens whose old yaw contribution hid below the loose tolerance.
+    std::uint32_t tierSeed = 1;
+    const auto tierDolly = makeBattleIdleShot({}, -rightAngle, .55f, .9f,
+        .3473792f, false, false, false, 118, 0, tierSeed);
+    check(tierDolly.durationTicks == 100 && tierSeed == 1766988168u);
+    check(std::abs(tierDolly.fovDegrees - 15.94973f) < .0001f);
 
     // The same source 200-unit interval is 3 1/3 seconds at any render/update
     // cadence. Sampling the shot at the same time must also produce the same

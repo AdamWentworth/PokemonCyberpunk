@@ -269,22 +269,30 @@ BattlePreview::BattlePreview(bool audioOutput)
         const auto& moveCameras = document.at("move_camera_sequences");
         require(moveCameras.is_object(), "Battle move cameras must be an object");
         for (auto it = moveCameras.begin(); it != moveCameras.end(); ++it) {
-            std::array<MoveCameraCue, 2> cues;
-            for (int phase = 0; phase < 2; ++phase) {
-                const auto& source = it.value().at(phase == 0 ? "attack" : "damage");
-                auto& cue = cues[phase];
+            require(battle::findMovePresentation(it.key()) && it.value().is_array() &&
+                    !it.value().empty() && it.value().size() <= 2,
+                    "Invalid move-camera profile: " + it.key());
+            std::vector<MoveCameraCue> cues;
+            for (const auto& source : it.value()) {
+                MoveCameraCue cue;
                 cue.startTick = source.at("start_tick").get<int>();
                 cue.flags = source.at("flags").get<std::uint32_t>();
-                require(cue.startTick > 0,
+                cue.templateIndex = source.at("template_index").get<int>();
+                const auto subject = source.at("subject").get<std::string>();
+                cue.recipient = subject == "recipient";
+                cue.requiresHit = source.value("requires_hit", false);
+                cue.simultaneousGroup = source.value("simultaneous_group", false);
+                require((subject == "actor" || cue.recipient) &&
+                        cue.startTick > 0 && cue.templateIndex >= 0 &&
+                        (cues.empty() || cues.back().startTick < cue.startTick),
                         "Invalid move-camera sequence for " + it.key());
+                cues.push_back(cue);
             }
-            require(cues[0].startTick < cues[1].startTick,
-                    "Move attack camera must precede damage camera");
-            moveCameraSequences_.emplace(it.key(), cues);
+            moveCameraSequences_.emplace(it.key(), std::move(cues));
         }
-        require(moveCameraSequences_.contains("bite") &&
-                moveCameraSequences_.contains("confusion"),
-                "Missing recovered move-camera sequences");
+        for (const auto& move : battle::movePresentations)
+            require(moveCameraSequences_.contains(std::string(move.id)),
+                    "Missing recovered move-camera profile: " + std::string(move.id));
         constexpr std::array<const char*, 6> expectedSlots{
             "ally-left", "ally-right", "opponent-left", "opponent-right",
             "ally-trainer", "opponent-trainer"};
@@ -336,13 +344,21 @@ BattlePreview::BattlePreview(bool audioOutput)
                 actor.cameraBoundExtent = {extent[0], extent[1], extent[2]};
                 actor.cameraBoundsProvenance = authored.value(
                     "camera_bounds_provenance", "native");
-                const auto& descriptor = authored.at("camera_move_template");
-                actor.cameraMoveTemplate.index = descriptor.at("index").get<int>();
-                actor.cameraMoveTemplate.count = descriptor.at("count").get<int>();
-                actor.cameraMoveTemplate.markers = descriptor.at("markers")
-                    .get<std::array<int, 3>>();
-                actor.cameraMoveTemplate.movementFrames =
-                    descriptor.at("movement_frames").get<int>();
+                for (const auto& descriptor : authored.at("camera_templates")) {
+                    BattleWazaNativeTemplate cameraTemplate;
+                    cameraTemplate.index = descriptor.at("index").get<int>();
+                    cameraTemplate.count = descriptor.at("count").get<int>();
+                    cameraTemplate.markers = descriptor.at("markers").get<std::array<int, 3>>();
+                    cameraTemplate.movementFrames = descriptor.at("movement_frames").get<int>();
+                    require(cameraTemplate.index >= 0 && cameraTemplate.count >= 2 &&
+                            cameraTemplate.count <= 4 && cameraTemplate.movementFrames > 0 &&
+                            actor.cameraTemplates.emplace(cameraTemplate.index, cameraTemplate).second,
+                            "Invalid or duplicate source camera template for " + actor.slot);
+                }
+                for (const auto& [move, cues] : moveCameraSequences_)
+                    for (const auto& cue : cues)
+                        require(actor.cameraTemplates.contains(cue.templateIndex),
+                                "Missing camera template for " + actor.slot + ": " + move);
                 actor.cameraTargetNodeName = authored.value(
                     "camera_target_node_name", std::string{});
                 require(std::isfinite(actor.cameraBoundMinY) &&
@@ -353,9 +369,6 @@ BattlePreview::BattlePreview(bool audioOutput)
                         std::isfinite(actor.cameraBoundExtent.z) &&
                         glm::all(glm::greaterThan(actor.cameraBoundExtent,
                                                   glm::vec3(0.0f))) &&
-                        actor.cameraMoveTemplate.index >= 0 &&
-                        actor.cameraMoveTemplate.count >= 2 &&
-                        actor.cameraMoveTemplate.movementFrames > 0 &&
                         (actor.nativeObject.empty() ||
                          !actor.cameraTargetNodeName.empty()),
                         "Invalid source camera model inputs for " + actor.slot);
@@ -1071,10 +1084,13 @@ const BattlePreview::MoveCameraPhase* BattlePreview::moveCameraPhase(
         !rules.at("current_action").is_object()) return nullptr;
     const auto& action = rules.at("current_action");
     const std::string cue = action.value("vfx_cue", std::string{});
+    const auto profile = moveCameraSequences_.find(cue);
+    if (profile == moveCameraSequences_.end() ||
+        static_cast<std::size_t>(phase) >= profile->second.size()) return nullptr;
     if (moveCameraCache_.turn != rules.at("turn").get<int>() ||
         moveCameraCache_.actionIndex != rules.at("action_index").get<int>() ||
         moveCameraCache_.cue != cue ||
-        (phase == 1 && rules.at("action_delay").get<int>() >=
+        (profile->second[phase].requiresHit && rules.at("action_delay").get<int>() >=
             battle::findMovePresentation(cue)->damageTick && !rules.value("last_move_hit", false))) return nullptr;
     const auto& cached = moveCameraCache_.phases[phase];
     return cached ? &*cached : nullptr;
@@ -1101,14 +1117,16 @@ void BattlePreview::advanceMoveCamera(const nlohmann::json& rules, int tick) {
     const int delay = rules.at("action_delay").get<int>();
     const auto& cues = found->second;
     const auto& presentation = *battle::findMovePresentation(cueName);
-    const int cut = attackCameraCut(action.at("actor").get<int>(), presentation, cues[1].startTick);
-    const int phase = delay >= cut ? 1 : 0;
+    const int cut = cues.size() == 2 ? attackCameraCut(
+        action.at("actor").get<int>(), presentation, cues[1].startTick) : cues[0].startTick;
+    const int phase = cues.size() == 2 && delay >= cut ? 1 : 0;
     const auto& cue = cues[phase];
     if (delay < (phase == 1 ? cut : cue.startTick) ||
-        (phase == 1 && delay >= presentation.damageTick && !rules.value("last_move_hit", false))) return;
+        (cue.requiresHit && delay >= presentation.damageTick && !rules.value("last_move_hit", false)) ||
+        (cue.simultaneousGroup && action.at("targets").size() > 1)) return;
     auto& cached = moveCameraCache_.phases[phase];
     if (!cached) {
-        const int subject = action.at(phase == 0 ? "actor" : "target").get<int>();
+        const int subject = action.at(cue.recipient ? "target" : "actor").get<int>();
         require(subject >= 0 && subject < 4,
                 "Invalid procedural move-camera subject");
         const auto& actor = castActors_[subject];
@@ -1123,7 +1141,7 @@ void BattlePreview::advanceMoveCamera(const nlohmann::json& rules, int tick) {
         input.boundMinY = actor.cameraBoundMinY;
         input.boundMaxY = actor.cameraBoundMaxY;
         input.boundExtent = actor.cameraBoundExtent;
-        input.cameraTemplate = actor.cameraMoveTemplate;
+        input.cameraTemplate = actor.cameraTemplates.at(cue.templateIndex);
         input.origin = actor.position;
         moveCameraRandom_.state = cameraRandom_;
         moveCameraRandom_.previousMotion = cameraPreviousMotion_;
@@ -1133,6 +1151,7 @@ void BattlePreview::advanceMoveCamera(const nlohmann::json& rules, int tick) {
         phaseState.startRulesTick = tick + std::max(0, cue.startTick-delay);
         phaseState.startDelay = std::max(delay, cue.startTick);
         phaseState.subject = subject;
+        phaseState.templateIndex = cue.templateIndex;
         phaseState.shot = makeBattleWazaNativeCameraShot(
             input, moveCameraRandom_);
         cameraRandom_ = moveCameraRandom_.state;
@@ -1225,15 +1244,18 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
                     action.value("vfx_cue", std::string{}));
                 if (move && presentation && castEnabled_ && foundCamera != moveCameraSequences_.end()) {
                     const auto& cues = foundCamera->second;
-                    const int cut = attackCameraCut(actor, *presentation, cues[1].startTick);
-                    const bool impact = delay >= cut;
-                    const auto& cue = cues[impact ? 1 : 0];
-                    if (delay >= (impact ? cut : cue.startTick) &&
-                        (!impact || delay < presentation->damageTick || rules.value("last_move_hit", false))) {
+                    const int cut = cues.size() == 2 ? attackCameraCut(
+                        actor, *presentation, cues[1].startTick) : cues[0].startTick;
+                    const int phaseIndex = cues.size() == 2 && delay >= cut ? 1 : 0;
+                    const auto& cue = cues[phaseIndex];
+                    const bool impact = cue.recipient;
+                    if (delay >= (phaseIndex == 1 ? cut : cue.startTick) &&
+                        (!cue.requiresHit || delay < presentation->damageTick || rules.value("last_move_hit", false)) &&
+                        !(cue.simultaneousGroup && action.at("targets").size() > 1)) {
                         const int subject = impact ? target : actor;
                         const auto& subjectActor = castActors_[subject];
                         if (const auto* active = moveCameraPhase(
-                                rules, impact ? 1 : 0)) {
+                                rules, phaseIndex)) {
                             const auto focus = subjectActor.position +
                                 active->follow.sample(extraSeconds);
                             cameraSubject_ = subject;
@@ -1444,12 +1466,12 @@ void BattlePreview::frameCamera(int tick, float aspect, double extraSeconds) {
                         cameraSubject_ = candidates[battleIdleRandomIndex(cameraRandom_, count)];
                     } while (count > 1 && cameraSubject_ == cameraPreviousSubject_);
                     cameraPreviousSubject_ = cameraSubject_;
-                    constexpr std::array<int, 4> motions{3, 0, 1, 2};
-                    do {
-                        cameraMotion_ = motions[std::min(3,
-                            static_cast<int>(battleIdleRandom(cameraRandom_) * 4))];
-                    } while (cameraMotion_ == cameraPreviousMotion_);
-                    cameraPreviousMotion_ = cameraMotion_;
+                    BattleWazaCameraRandom idleRandom;
+                    idleRandom.state = cameraRandom_;
+                    idleRandom.previousMotion = cameraPreviousMotion_;
+                    cameraMotion_ = idleRandom.selectMotion(0);
+                    cameraRandom_ = idleRandom.state;
+                    cameraPreviousMotion_ = idleRandom.previousMotion;
                     constexpr std::array<int, 6> duration{118, 180, 98, 118, 60, 60};
                     const bool trainer = cameraSubject_ >= 4;
                     const bool reverse = cameraSubject_ == 0 || cameraSubject_ == 1 ||
@@ -2293,6 +2315,7 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
                 {"start_rules_tick", phase->startRulesTick},
                 {"start_delay", phase->startDelay},
                 {"subject", phase->subject},
+                {"template_index", phase->templateIndex},
                 {"motion", phase->shot.motion},
                 {"fov_pattern", phase->shot.fovPattern},
                 {"duration_frames", phase->shot.durationFrames},

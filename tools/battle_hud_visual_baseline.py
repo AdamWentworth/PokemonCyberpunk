@@ -19,9 +19,9 @@ BASELINE = Path(__file__).resolve().parent.parent / "tests/battle_hud_visual_bas
 PHASES = ("command", "command-idle", "move", "move-second", "target", "target-second",
           "resolving", "bite-attack", "bite-damage", "next-turn",
           "move-orbit-start", "move-orbit-middle", "move-orbit-far",
-          "move-orbit-return", "move-idle-dolly", "move-idle-hold",
-          "move-idle-hold-zoom",
-          "move-idle-orbit", "move-idle-willie")
+          "move-orbit-return", "move-idle-dolly", "move-idle-wes-start",
+          "move-idle-wes-zoom",
+          "move-idle-orbit", "move-idle-return")
 
 
 def visual_signature(data: bytes, width: int, height: int) -> dict:

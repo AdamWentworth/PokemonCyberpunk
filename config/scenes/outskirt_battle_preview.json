@@ -1,15 +1,37 @@
 {
   "schema": "pokemon-cyberpunk-outskirt-battle-preview-v1",
   "confusion_camera": "outskirt_confusion_camera.json",
+  "camera_profile_evidence": "docs/colosseum/CAMERA_GENERALIZATION.md",
   "move_camera_sequences": {
-    "bite": {
-      "attack": {"start_tick": 56, "flags": 2101320},
-      "damage": {"start_tick": 161, "flags": 2099272}
-    },
-    "confusion": {
-      "attack": {"start_tick": 54, "flags": 2099272},
-      "damage": {"start_tick": 198, "flags": 72}
-    }
+    "bite": [
+      {"start_tick": 56, "flags": 2101320, "template_index": 2, "subject": "actor"},
+      {"start_tick": 161, "flags": 2099272, "template_index": 8, "subject": "recipient", "requires_hit": true}
+    ],
+    "confusion": [
+      {"start_tick": 54, "flags": 2099272, "template_index": 1, "subject": "actor"},
+      {"start_tick": 198, "flags": 72, "template_index": 8, "subject": "recipient", "requires_hit": true}
+    ],
+    "moonlight": [
+      {"start_tick": 64, "flags": 2152, "template_index": 0, "subject": "actor"}
+    ],
+    "morning-sun": [
+      {"start_tick": 64, "flags": 2099288, "template_index": 0, "subject": "actor"}
+    ],
+    "helping-hand": [
+      {"start_tick": 64, "flags": 120, "template_index": 1, "subject": "actor"},
+      {"start_tick": 205, "flags": 120, "template_index": 0, "subject": "recipient"}
+    ],
+    "quick-attack": [
+      {"start_tick": 64, "flags": 2120, "template_index": 2, "subject": "actor"},
+      {"start_tick": 176, "flags": 2120, "template_index": 8, "subject": "recipient", "requires_hit": true}
+    ],
+    "reflect": [
+      {"start_tick": 64, "flags": 2634, "template_index": 0, "subject": "recipient", "simultaneous_group": true}
+    ],
+    "swift": [
+      {"start_tick": 64, "flags": 120, "template_index": 1, "subject": "actor"},
+      {"start_tick": 223, "flags": 120, "template_index": 8, "subject": "recipient", "requires_hit": true, "simultaneous_group": true}
+    ]
   },
   "actors": [
     {
@@ -29,7 +51,12 @@
       "camera_classifier": -1,
       "camera_source_bounds": {"min_y": 0.00000017775892047211528, "max_y": 9.948917388916016,
                                "extent": [4.795790672302246, 9.948917388916016, 9.231264114379883]},
-      "camera_move_template": {"index": 2, "count": 4, "markers": [0, 72, 100], "movement_frames": 100},
+      "camera_templates": [
+        {"index": 0, "count": 2, "markers": [0, 118, 0], "movement_frames": 118},
+        {"index": 1, "count": 4, "markers": [0, 90, 240], "movement_frames": 240},
+        {"index": 2, "count": 4, "markers": [0, 72, 100], "movement_frames": 100},
+        {"index": 8, "count": 3, "markers": [0, 170, 298], "movement_frames": 170}
+      ],
       "camera_target_node_name": "spine_02",
       "camera_target_offset": [0.249, 0.386, 0.0],
       "idle_animation": "GC_Umbreon_Idle",
@@ -63,7 +90,12 @@
       "camera_classifier": -1,
       "camera_source_bounds": {"min_y": -0.21996361017227173, "max_y": 8.707725524902344,
                                "extent": [9.245992660522461, 8.927689552307129, 5.3269853591918945]},
-      "camera_move_template": {"index": 1, "count": 4, "markers": [0, 130, 210], "movement_frames": 210},
+      "camera_templates": [
+        {"index": 0, "count": 2, "markers": [0, 180, 0], "movement_frames": 180},
+        {"index": 1, "count": 4, "markers": [0, 130, 210], "movement_frames": 210},
+        {"index": 2, "count": 4, "markers": [0, 100, 130], "movement_frames": 130},
+        {"index": 8, "count": 3, "markers": [0, 100, 176], "movement_frames": 100}
+      ],
       "camera_target_node_name": "spine_03",
       "camera_target_offset": [0.130, 0.354, -0.083],
       "idle_animation": "GC_Espeon_Idle",
@@ -91,7 +123,12 @@
       "camera_classifier": -1,
       "camera_source_bounds": {"min_y": 0.0044467393308877945, "max_y": 5.585561275482178,
                                "extent": [4.799437999725342, 5.581114768981934, 9.638012886047363]},
-      "camera_move_template": {"index": 8, "count": 3, "markers": [0, 190, 358], "movement_frames": 190},
+      "camera_templates": [
+        {"index": 0, "count": 2, "markers": [0, 98, 0], "movement_frames": 98},
+        {"index": 1, "count": 4, "markers": [0, 130, 244], "movement_frames": 244},
+        {"index": 2, "count": 4, "markers": [0, 62, 130], "movement_frames": 130},
+        {"index": 8, "count": 3, "markers": [0, 190, 358], "movement_frames": 190}
+      ],
       "idle_animation": "ziguzaguma_0_Idle",
       "physical_animation": "ziguzaguma_4_Physical",
       "special_animation": "ziguzaguma_1_Special",
@@ -116,7 +153,12 @@
       "camera_source_bounds": {"min_y": -0.29487695544958115, "max_y": 4.933635592460632,
                                "extent": [4.001713246107101, 5.2285125479102135, 7.061703205108643]},
       "camera_bounds_provenance": "imported_geometry_fallback",
-      "camera_move_template": {"index": 8, "count": 3, "markers": [0, 130, 166], "movement_frames": 130},
+      "camera_templates": [
+        {"index": 0, "count": 2, "markers": [0, 118, 0], "movement_frames": 118},
+        {"index": 1, "count": 4, "markers": [0, 58, 172], "movement_frames": 172},
+        {"index": 2, "count": 4, "markers": [0, 52, 96], "movement_frames": 96},
+        {"index": 8, "count": 3, "markers": [0, 130, 166], "movement_frames": 130}
+      ],
       "camera_target_node_name": "spine_02",
       "idle_animation": "pm0261_00_00_00001_battlewait01_loop",
       "physical_animation": "pm0261_00_00_00400_attack01",

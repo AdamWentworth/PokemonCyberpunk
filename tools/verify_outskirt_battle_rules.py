@@ -21,16 +21,16 @@ EXTRA_PHASES = {"command-idle": 280, "second-command": 63, "opponent-bite": 679,
                 "bite-damage-start": 263,
                 "move-orbit-start": 58, "move-orbit-middle": 150,
                 "move-orbit-far": 300, "move-orbit-return": 440,
-                "move-idle-dolly": 1100, "move-idle-hold": 1460,
-                "move-idle-hold-zoom": 1510,
-                "move-idle-orbit": 620, "move-idle-willie": 1860}
+                "move-idle-dolly": 1100, "move-idle-wes-start": 1460,
+                "move-idle-wes-zoom": 1510,
+                "move-idle-orbit": 620, "move-idle-return": 1860}
 SCREENS = {"command": "command", "command-idle": "command", "second-command": "command",
            "move": "move", "move-second": "move", "target": "target",
            "move-orbit-start": "move", "move-orbit-middle": "move",
            "move-orbit-far": "move", "move-orbit-return": "move",
-           "move-idle-dolly": "move", "move-idle-hold": "move",
-           "move-idle-hold-zoom": "move",
-           "move-idle-orbit": "move", "move-idle-willie": "move",
+           "move-idle-dolly": "move", "move-idle-wes-start": "move",
+           "move-idle-wes-zoom": "move",
+           "move-idle-orbit": "move", "move-idle-return": "move",
            "target-second": "target",
            "resolving": "resolving", "bite-attack": "resolving",
            "bite-damage": "resolving", "bite-damage-start": "resolving",
@@ -830,9 +830,8 @@ def main(root: Path, phases: dict[str, int] = PHASES,
                 assert math.dist(battle["camera"]["target"],
                                  target_from_follow) < .00002, label
         elif phase in ("command-idle", "move-orbit-far",
-                       "move-idle-dolly", "move-idle-hold",
-                       "move-idle-hold-zoom", "move-idle-orbit",
-                       "move-idle-willie"):
+                       "move-idle-dolly", "move-idle-wes-start",
+                       "move-idle-wes-zoom", "move-idle-orbit"):
             assert battle["camera_mode"] == "idle" and 0 <= battle["camera_subject"] < 6, label
         else:
             assert battle["camera_mode"] == "floor" and battle["camera_subject"] == -1, label
@@ -847,23 +846,15 @@ def main(root: Path, phases: dict[str, int] = PHASES,
         if phase == "move-orbit-far":
             assert battle["camera_subject"] == 0 and battle["camera_motion"] == 1, label
         expected_idle = {"move-idle-dolly": (1, 0),
-                         "move-idle-hold": (4, 3),
-                         "move-idle-hold-zoom": (4, 3),
-                         "move-idle-orbit": (2, 2),
-                         "move-idle-willie": (5, 1)}.get(phase)
+                         "move-idle-wes-start": (4, 1),
+                         "move-idle-wes-zoom": (4, 1),
+                         "move-idle-orbit": (2, 2)}.get(phase)
         if expected_idle:
             assert (battle["camera_subject"], battle["camera_motion"]) == expected_idle, label
             assert 15 <= battle["camera"]["fov"] <= 85, label
         if phase == "move-idle-dolly":
             assert max(abs(actual - expected) for actual, expected in zip(
                 battle["camera"]["target"], (-3.370, .354, 2.542))) < .002, label
-        if phase == "move-idle-willie":
-            # Scene replay golden at the middle of Willie's lateral move;
-            # this guards the staged result, not an untraced retail arena eye.
-            assert max(abs(actual - expected) for actual, expected in zip(
-                battle["camera"]["position"],
-                (2.13042, .633633, 3.51923))) < .01, label
-            assert abs(battle["camera"]["fov"] - 38.68719) < .01, label
         if phase == "command-idle" or phase.startswith(("move-orbit-", "move-idle-")):
             assert battle["camera_floor_frames"] == phases[phase] - 45, label
         if battle["camera_mode"] == "floor":
@@ -884,7 +875,11 @@ def main(root: Path, phases: dict[str, int] = PHASES,
                 150: (-5.87091, 6.99857, 14.49732),
                 395: (-13.39278, 6.99875, 8.11270),
             }
-            expected_position = native_eye.get(battle["camera_floor_frames"])
+            # This later return is a game regression of the continuing fitted
+            # floor clip, not a newly measured retail landmark.
+            expected_position = ((15.6694117, 6.9989214, .4770399)
+                                 if phase == "move-idle-return" else
+                                 native_eye.get(battle["camera_floor_frames"]))
             assert expected_position is not None, (label, "unqualified floor eye phase")
             assert max(abs(actual - expected) for actual, expected in
                        zip(camera["position"], expected_position)) < .025, label
@@ -894,7 +889,8 @@ def main(root: Path, phases: dict[str, int] = PHASES,
                           15: 39.0898, 27: 39.0889, 30: 39.0885,
                           53: 39.08482, 54: 39.08466,
                           105: 39.0765, 150: 36.7385, 395: 30.3044}
-            expected_fov = native_fov.get(battle["camera_floor_frames"])
+            expected_fov = (39.0514259 if phase == "move-idle-return" else
+                            native_fov.get(battle["camera_floor_frames"]))
             assert expected_fov is not None, (label, "unqualified floor lens phase")
             assert abs(camera["fov"] - expected_fov) < .06, label
             assert abs(camera["forward"][1] +
@@ -969,9 +965,11 @@ def main(root: Path, phases: dict[str, int] = PHASES,
                 assert attacker["animation"] == "pm0261_00_00_00400_attack01", label
                 assert 0.5 < attacker["animation_time"] < 0.8, label
             else:
-                assert target["animation"].endswith("_damage01") and target["damage_reaction"], label
+                assert target["animation"] == "GC_Espeon_Damage" and target["damage_reaction"], label
                 assert rules["party"][3]["moves"][0]["pp"] == 24, label
-            assert battle["move_camera_phases"][-1]["subject"] == (3 if phase.endswith("attack") else 1), label
+            shot = battle["move_camera_phases"][-1]
+            assert shot["subject"] == (3 if phase.endswith("attack") else 1), label
+            assert shot["template_index"] == (2 if phase.endswith("attack") else 8), label
         if phase == "next-turn":
             assert rules["turn"] == 2 and len(rules["history"]) == 4, label
             assert rules["party"][2]["hp"] < 52 and rules["party"][3]["hp"] < 55, label
@@ -1071,13 +1069,17 @@ def main(root: Path, phases: dict[str, int] = PHASES,
             after = captured[(aspect, orbit_phases[2], api, host)]
             assert compare(before, after)["changed_over_8_ratio"] > .08, (
                 aspect, api, host, "orbit did not change the image")
-    if {"move-idle-hold", "move-idle-hold-zoom"} <= set(phases):
+    if {"move-idle-wes-start", "move-idle-wes-zoom"} <= set(phases):
         for aspect, api, host in product(ASPECTS, APIS, hosts):
-            before = states[(aspect, "move-idle-hold", api, host)]["battle"]["camera"]
-            after = states[(aspect, "move-idle-hold-zoom", api, host)]["battle"]["camera"]
-            assert max(abs(a - b) for a, b in zip(before["position"],
-                                                  after["position"])) < .001, (
-                aspect, api, host, "held actor eye moved")
+            before = states[(aspect, "move-idle-wes-start", api, host)]["battle"]["camera"]
+            after = states[(aspect, "move-idle-wes-zoom", api, host)]["battle"]["camera"]
+            # Corrected RNG now selects Wes's lateral motion at these same
+            # two replay times. Preserve the seed and test its actual program.
+            assert after["position"][0] > before["position"][0] + 1.0, (
+                aspect, api, host, "Wes lateral eye stopped")
+            assert max(abs(a-b) for a,b in zip(before["position"][1:],
+                                               after["position"][1:])) < .001, (
+                aspect, api, host, "Wes lateral eye changed height/depth")
             assert after["fov"] < before["fov"] - 3, (
                 aspect, api, host, "Wes FOV key ramp missing")
             assert max(abs(a - b) for a, b in zip(before["target"],

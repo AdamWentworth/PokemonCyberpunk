@@ -1,0 +1,43 @@
+# Development uses local checkouts; qualification requires the committed lock.
+option(CYBERPUNK_REQUIRE_LOCKED_DEPENDENCIES
+    "Require clean dependency checkouts at the exact locked revisions" OFF)
+find_package(Git REQUIRED)
+file(READ "${CMAKE_CURRENT_LIST_DIR}/../dependencies.lock.json" _dependency_lock)
+string(JSON _lock_schema GET "${_dependency_lock}" schema_version)
+if (NOT _lock_schema EQUAL 1)
+    message(FATAL_ERROR "Unsupported Cyberpunk dependency lock schema")
+endif()
+string(JSON _dependency_count LENGTH "${_dependency_lock}" dependencies)
+math(EXPR _dependency_last "${_dependency_count} - 1")
+set(_dependency_report "Cyberpunk dependency revisions (local changes include untracked files)\n")
+foreach(_index RANGE ${_dependency_last})
+    foreach(_field IN ITEMS name cmake_variable revision)
+        string(JSON _${_field} GET "${_dependency_lock}" dependencies ${_index} ${_field})
+    endforeach()
+    set(_source "${${_cmake_variable}}")
+    if (NOT IS_DIRECTORY "${_source}")
+        message(FATAL_ERROR "${_name} is missing at ${_source}. See docs/DEPENDENCIES.md and tools/Dependencies.ps1.")
+    endif()
+    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${_source}" rev-parse HEAD
+        RESULT_VARIABLE _head_result OUTPUT_VARIABLE _head ERROR_QUIET
+        OUTPUT_STRIP_TRAILING_WHITESPACE)
+    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${_source}" status --porcelain --untracked-files=normal
+        RESULT_VARIABLE _status_result OUTPUT_VARIABLE _status ERROR_QUIET
+        OUTPUT_STRIP_TRAILING_WHITESPACE)
+    set(_dirty false)
+    if (NOT _status STREQUAL "" OR NOT _status_result EQUAL 0)
+        set(_dirty true)
+    endif()
+    if (NOT _head_result EQUAL 0)
+        set(_head "unknown")
+    endif()
+    string(APPEND _dependency_report
+        "${_name}: expected=${_revision} actual=${_head} dirty=${_dirty} source=${_source}\n")
+    if (NOT _head STREQUAL _revision OR _dirty)
+        if (CYBERPUNK_REQUIRE_LOCKED_DEPENDENCIES)
+            message(FATAL_ERROR "${_name} must be clean at ${_revision}; actual=${_head}, dirty=${_dirty}. See docs/DEPENDENCIES.md.")
+        endif()
+        message(STATUS "${_name}: development checkout differs from lock (HEAD=${_head}, dirty=${_dirty})")
+    endif()
+endforeach()
+file(WRITE "${CMAKE_BINARY_DIR}/dependency-revisions.txt" "${_dependency_report}")

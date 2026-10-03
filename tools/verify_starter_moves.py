@@ -61,6 +61,20 @@ for case in cases:
                         x,y = projected_point(width,height,battle['camera'],edge)
                         assert 0 < x < width and 0 < y < height, (path, 'clipped paired bounds', actor['slot'])
         quick_cut = 168 if case['actor'] == 0 else 176
+        # Rendering must use the recovered per-sequence template, not the
+        # actor's previous single descriptor or the authored fallback camera.
+        group_camera = case['move'] in ('reflect', 'swift') and case['phase'] == 1
+        if not group_camera and rules['action_delay'] >= 64:
+            recipient = case['move'] in ('helping-hand', 'quick-attack') and rules['action_delay'] >= (
+                205 if case['move'] == 'helping-hand' else quick_cut)
+            template = (0 if case['move'] in ('moonlight', 'morning-sun') else
+                        (0 if recipient else 1) if case['move'] == 'helping-hand' else
+                        (8 if recipient else 2) if case['move'] == 'quick-attack' else 1)
+            phases = battle['move_camera_phases']
+            active = next((p for p in phases if p['phase'] == int(recipient)), None)
+            assert active and active['cue'] == case['move'] and active['template_index'] == template, (
+                path, 'missing recovered sequence camera', phases)
+            assert active['subject'] == (action['target'] if recipient else case['actor']), (path, 'wrong camera owner')
         if case['phase'] < 0:
             expected_subject = action['targets'][0] if rules['action_delay'] >= quick_cut else case['actor']
             assert battle['camera_subject'] == expected_subject, (path, 'lunge return still on attacker camera')
@@ -87,13 +101,20 @@ for case in cases:
             actor = battle['actors'][subject]
             center = actor['position'][:]
             center[1] += .8
-            if case['move']=='quick-attack' and subject==0 and rules['action_delay']<quick_cut:
+            # Close source shots aim at the animated chest. A fixed +0.8 point
+            # can lie above an otherwise fully visible SV model (Swift caster).
+            if actor['animation'].startswith(('GC_Umbreon_', 'GC_Espeon_')):
                 center = native_chest(actor['animation'],actor['animation_time'],actor)
             x,y = projected_point(width,height,battle['camera'],center)
             assert 20 < x < width-20 and 20 < y < height-70, (path,subject,x,y)
             radius = round(height * .30)
             region = image.crop((max(0,x-radius),max(155*height/468,y-radius),
                                  min(width,x+radius),min(height*.80,y+radius)))
+            if case['move'] == 'swift' and case['phase'] == 0:
+                # Expanding caster stars leave the body-centered crop in the
+                # recovered close lens. Keep the independent actor projection
+                # check above and inspect the world band, excluding the HUD.
+                region = image.crop((0, 155*height/468, width, height*.80))
             if case['name'] in ('swift-recoil-start', 'swift-recovery'):
                 # The recovered damage stream's first card span starts at
                 # 200 ms. This 83 ms pose probe deliberately precedes the flash.

@@ -12,14 +12,20 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 get_filename_component(_engine_default
     "${CMAKE_CURRENT_SOURCE_DIR}/../../Phlosion/PhlosionEngine" ABSOLUTE)
 set(PHLOSION_ENGINE_ROOT "${_engine_default}" CACHE PATH "PhlosionEngine source checkout")
+get_filename_component(_model_support_default
+    "${PHLOSION_ENGINE_ROOT}/../PokemonModelSupport" ABSOLUTE)
+set(POKEMON_MODEL_SUPPORT_SOURCE_DIR "${_model_support_default}" CACHE PATH "Shared Pokemon source adapter")
+get_filename_component(_vfx_library_default
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../VFX/VFXLibrary" ABSOLUTE)
+set(PHLOSION_VFX_LIBRARY_SOURCE_DIR "${_vfx_library_default}" CACHE PATH "Independent VFXLibrary source checkout")
+include(cmake/VerifyDependencies.cmake)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/dependencies.lock.json")
 set(PHLOSION_BUILD_TESTS OFF CACHE BOOL "Engine tests" FORCE)
 set(PHLOSION_BUILD_EDITOR OFF CACHE BOOL "Engine editor" FORCE)
 set(PHLOSION_BUILD_SCENE_FIXTURE ON CACHE BOOL "Generic scene verification support" FORCE)
 set(PHLOSION_BUILD_VFX_LIBRARY_BRIDGE ON CACHE BOOL "Portable VFX playback" FORCE)
 add_subdirectory("${PHLOSION_ENGINE_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/phlosion-engine")
-get_filename_component(_model_support_default
-    "${PHLOSION_ENGINE_ROOT}/../PokemonModelSupport" ABSOLUTE)
-set(POKEMON_MODEL_SUPPORT_SOURCE_DIR "${_model_support_default}" CACHE PATH "Shared Pokemon source adapter")
 set(POKEMON_MODELS_BUILD_TESTS OFF CACHE BOOL "Adapter tests" FORCE)
 set(POKEMON_MODELS_BUILD_TOOLS ON CACHE BOOL "Offline model cooker" FORCE)
 set(POKEMON_MODELS_BUILD_PLUGINS ON CACHE BOOL "Model providers" FORCE)
@@ -101,6 +107,14 @@ if(BUILD_TESTING)
     target_link_libraries(CyberpunkBattleWazaCameraTests PRIVATE Engine)
     target_include_directories(CyberpunkBattleWazaCameraTests PRIVATE "${CYBERPUNK_PREVIEW_ROOT}")
     add_test(NAME CyberpunkBattleWazaCamera COMMAND CyberpunkBattleWazaCameraTests)
+    add_executable(CyberpunkCameraProfileTests
+        src/game/preview/BattleIdleCamera.cpp src/game/preview/BattleWazaCamera.cpp
+        tests/battle/CameraProfileTests.cpp)
+    target_link_libraries(CyberpunkCameraProfileTests PRIVATE Engine nlohmann_json::nlohmann_json)
+    target_include_directories(CyberpunkCameraProfileTests PRIVATE "${CYBERPUNK_PREVIEW_ROOT}")
+    add_test(NAME CyberpunkCameraProfiles COMMAND CyberpunkCameraProfileTests
+        "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_battle_preview.json"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/battle/fixtures/camera_generalization.json")
     add_executable(CyberpunkCookedModelsTests tests/model/TestCyberpunkCookedModels.cpp)
     target_link_libraries(CyberpunkCookedModelsTests PRIVATE Engine)
     add_test(NAME CyberpunkCookedModels COMMAND CyberpunkCookedModelsTests

@@ -139,8 +139,9 @@ BattleIdleShot makeBattleIdleShot(glm::vec3 root, float actorYaw,
         const bool alternate = battleIdleRandom(randomState) <= .7f;
         const float lower = alternate ? .3f : .5f;
         const float upper = alternate ? .65f : .75f;
-        if (battleIdleRandom(randomState) >= lower) {
-            if (battleIdleRandom(randomState) < upper) {
+        const float tier = battleIdleRandom(randomState);
+        if (tier >= lower) {
+            if (tier < upper) {
                 result.durationTicks = std::max(result.durationTicks / 2,
                     battleIdleRandomIndex(randomState, result.durationTicks));
             } else {
@@ -211,7 +212,7 @@ BattleIdleShot makeBattleIdleShot(glm::vec3 root, float actorYaw,
                 (rotationMax - rotationMin) * battleIdleRandom(randomState)
             : actorYaw + rotationMin + (rotationMax - rotationMin) * battleIdleRandom(randomState);
         result.eyeStart = result.eyeEnd = root + polar(yaw, distance, height);
-        fovRange = std::sqrt(distance * distance + height * height + yaw * yaw * units * units);
+        fovRange = std::hypot(distance, height);
         fovMidRange = fovRange;
     }
 

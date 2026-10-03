@@ -1282,268 +1282,86 @@
         "16x9-move-idle-dolly-vulkan-runtime",
         "16x9-move-idle-dolly-d3d12-runtime"
       ],
-      "viewport_sha256": "4fc67060f859b33d1c990ebf9a71355351393657394580cbee7ebafc46665a68",
+      "viewport_sha256": "7ccad50d308d265ae06c2b4318df9150ea57dc8ab89df23dfca3462edf8debc2",
       "signature": {
         "frame": {
-          "dhash": "8696933331c0c1d1",
+          "dhash": "8796973321c0c1d1",
           "mean_rgb": [
-            147.72,
-            155.07,
-            149.25
+            160.11,
+            166.84,
+            160.23
           ]
         },
         "field": {
-          "dhash": "3131313130303030",
+          "dhash": "3131313120202020",
           "mean_rgb": [
-            183.17,
-            185.24,
-            168.69
+            187.91,
+            189.76,
+            173.77
           ]
         },
         "lower": {
-          "dhash": "80c480b0f1f19191",
+          "dhash": "80c480b0f1f18191",
           "mean_rgb": [
-            151.66,
-            158.51,
-            149.96
+            154.54,
+            161.31,
+            153.07
           ]
         },
         "field_0": {
           "dhash": "8000000000000cc0",
           "mean_rgb": [
-            191.14,
-            193.49,
-            165.38
+            195.1,
+            197.42,
+            170.45
           ]
         },
         "field_1": {
-          "dhash": "7074767270c0e068",
+          "dhash": "6074766664c4c240",
           "mean_rgb": [
-            173.47,
-            173.27,
-            166.15
+            180.95,
+            180.22,
+            172.57
           ]
         },
         "field_2": {
-          "dhash": "0301030100080000",
+          "dhash": "0701010100100004",
           "mean_rgb": [
-            184.95,
-            189.0,
-            174.57
+            187.69,
+            191.67,
+            178.3
           ]
         },
         "status_0": {
-          "dhash": "b16262222a2aa898",
+          "dhash": "f66262222a2aaa98",
           "mean_rgb": [
-            72.51,
-            85.22,
-            80.75
+            79.22,
+            91.78,
+            86.65
           ]
         },
         "status_1": {
-          "dhash": "386061212828a8b8",
+          "dhash": "3a6060212828a8b9",
           "mean_rgb": [
-            81.31,
-            94.35,
-            88.06
+            86.52,
+            99.65,
+            93.56
           ]
         },
         "status_2": {
-          "dhash": "384c0c0ca0202080",
+          "dhash": "986c0c2ca020a082",
           "mean_rgb": [
-            80.79,
-            98.68,
-            88.58
+            91.58,
+            108.42,
+            96.75
           ]
         },
         "status_3": {
-          "dhash": "a81c5c24a0a0b097",
+          "dhash": "881c5ca4a0a0b096",
           "mean_rgb": [
-            81.66,
-            96.66,
-            82.09
-          ]
-        }
-      }
-    },
-    "16x9-move-idle-hold": {
-      "source": "16x9-move-idle-hold-opengl-runtime",
-      "reference_sources": [
-        "16x9-move-idle-hold-opengl-runtime",
-        "16x9-move-idle-hold-vulkan-runtime",
-        "16x9-move-idle-hold-d3d12-runtime"
-      ],
-      "viewport_sha256": "0fc368afe00bda597cb55d8112442974dfc05ea0d62de083d4aa8bad3e7c0286",
-      "signature": {
-        "frame": {
-          "dhash": "a0b0861431c19180",
-          "mean_rgb": [
-            118.31,
-            131.6,
-            142.8
-          ]
-        },
-        "field": {
-          "dhash": "e430341430333333",
-          "mean_rgb": [
-            163.52,
-            167.53,
-            159.51
-          ]
-        },
-        "lower": {
-          "dhash": "13c3819190f08080",
-          "mean_rgb": [
-            147.16,
-            154.18,
-            148.78
-          ]
-        },
-        "field_0": {
-          "dhash": "848480c080000000",
-          "mean_rgb": [
-            168.28,
-            171.0,
-            159.26
-          ]
-        },
-        "field_1": {
-          "dhash": "6030307072702028",
-          "mean_rgb": [
-            157.41,
-            162.77,
-            157.5
-          ]
-        },
-        "field_2": {
-          "dhash": "80808181490d0d06",
-          "mean_rgb": [
-            164.89,
-            168.82,
-            161.79
-          ]
-        },
-        "status_0": {
-          "dhash": "016062222a2a2a18",
-          "mean_rgb": [
-            56.25,
-            73.94,
-            77.85
-          ]
-        },
-        "status_1": {
-          "dhash": "206161212828a9b0",
-          "mean_rgb": [
-            69.58,
-            89.02,
-            91.81
-          ]
-        },
-        "status_2": {
-          "dhash": "604c0c0c20203010",
-          "mean_rgb": [
-            66.44,
-            86.91,
-            83.76
-          ]
-        },
-        "status_3": {
-          "dhash": "a01c5c24a0a0a080",
-          "mean_rgb": [
-            75.78,
-            95.13,
-            89.11
-          ]
-        }
-      }
-    },
-    "16x9-move-idle-hold-zoom": {
-      "source": "16x9-move-idle-hold-zoom-opengl-runtime",
-      "reference_sources": [
-        "16x9-move-idle-hold-zoom-opengl-runtime",
-        "16x9-move-idle-hold-zoom-vulkan-runtime",
-        "16x9-move-idle-hold-zoom-d3d12-runtime"
-      ],
-      "viewport_sha256": "0bcb907afdce273ded9624e8e3e3761ee966450a2328f61b10bef46b301ad70d",
-      "signature": {
-        "frame": {
-          "dhash": "2086863331d090c0",
-          "mean_rgb": [
-            139.12,
-            148.47,
-            147.46
-          ]
-        },
-        "field": {
-          "dhash": "5333333331303030",
-          "mean_rgb": [
-            162.43,
-            164.8,
-            152.07
-          ]
-        },
-        "lower": {
-          "dhash": "90c08090b0f1c140",
-          "mean_rgb": [
-            149.98,
-            156.78,
-            147.38
-          ]
-        },
-        "field_0": {
-          "dhash": "0800000000000000",
-          "mean_rgb": [
-            178.55,
-            183.81,
-            166.54
-          ]
-        },
-        "field_1": {
-          "dhash": "3232f3f1d4f0e8e8",
-          "mean_rgb": [
-            137.61,
-            142.11,
-            135.81
-          ]
-        },
-        "field_2": {
-          "dhash": "385818dacac30000",
-          "mean_rgb": [
-            171.22,
-            168.57,
-            153.9
-          ]
-        },
-        "status_0": {
-          "dhash": "006262222a2aa898",
-          "mean_rgb": [
-            67.19,
-            83.28,
-            81.81
-          ]
-        },
-        "status_1": {
-          "dhash": "f16161212828a9b0",
-          "mean_rgb": [
-            72.48,
-            90.5,
-            91.98
-          ]
-        },
-        "status_2": {
-          "dhash": "224c0c0c20202080",
-          "mean_rgb": [
-            78.32,
-            97.34,
-            87.3
-          ]
-        },
-        "status_3": {
-          "dhash": "e01c5c24a0a0b080",
-          "mean_rgb": [
-            73.27,
-            91.73,
-            86.58
+            86.13,
+            101.08,
+            86.72
           ]
         }
       }
@@ -1635,97 +1453,6 @@
             72.52,
             86.4,
             68.15
-          ]
-        }
-      }
-    },
-    "16x9-move-idle-willie": {
-      "source": "16x9-move-idle-willie-opengl-runtime",
-      "reference_sources": [
-        "16x9-move-idle-willie-opengl-runtime",
-        "16x9-move-idle-willie-vulkan-runtime",
-        "16x9-move-idle-willie-d3d12-runtime"
-      ],
-      "viewport_sha256": "959ec518046a9766c1f771bac5183e3662107eee6ce0e1e2091fd17ba791a682",
-      "signature": {
-        "frame": {
-          "dhash": "e096969090549098",
-          "mean_rgb": [
-            115.08,
-            129.4,
-            137.45
-          ]
-        },
-        "field": {
-          "dhash": "f0f070d0d1919434",
-          "mean_rgb": [
-            164.36,
-            171.52,
-            171.49
-          ]
-        },
-        "lower": {
-          "dhash": "145418b0f4f89858",
-          "mean_rgb": [
-            124.91,
-            128.57,
-            113.94
-          ]
-        },
-        "field_0": {
-          "dhash": "91be8198984c2c44",
-          "mean_rgb": [
-            169.67,
-            172.54,
-            172.27
-          ]
-        },
-        "field_1": {
-          "dhash": "3030303030303121",
-          "mean_rgb": [
-            157.49,
-            162.65,
-            163.41
-          ]
-        },
-        "field_2": {
-          "dhash": "800080000c0ca426",
-          "mean_rgb": [
-            165.95,
-            179.43,
-            178.79
-          ]
-        },
-        "status_0": {
-          "dhash": "f96062222a2aaa99",
-          "mean_rgb": [
-            64.86,
-            82.38,
-            82.37
-          ]
-        },
-        "status_1": {
-          "dhash": "c26060212828a8b0",
-          "mean_rgb": [
-            80.71,
-            97.56,
-            95.04
-          ]
-        },
-        "status_2": {
-          "dhash": "404c0c0c20202080",
-          "mean_rgb": [
-            60.06,
-            87.73,
-            86.56
-          ]
-        },
-        "status_3": {
-          "dhash": "401c5ca4a0a0a080",
-          "mean_rgb": [
-            68.24,
-            94.28,
-            91.19
           ]
         }
       }
@@ -3011,268 +2738,86 @@
         "21x9-move-idle-dolly-vulkan-runtime",
         "21x9-move-idle-dolly-d3d12-runtime"
       ],
-      "viewport_sha256": "40d2a4bb5e966902939bbfa84d2fe56060d08f653ac7af46a15579e93dc13a18",
+      "viewport_sha256": "672a9aa76a00e2cd552e8bdd4458ce0a520d2ca8f392c860589ce3bde87b3d5c",
       "signature": {
         "frame": {
-          "dhash": "039313333280a2c3",
+          "dhash": "079633323280a2c3",
           "mean_rgb": [
-            153.62,
-            160.25,
-            153.71
+            167.22,
+            173.17,
+            165.85
           ]
         },
         "field": {
-          "dhash": "9333333330303190",
+          "dhash": "b233323230323180",
           "mean_rgb": [
-            182.92,
-            185.12,
-            166.41
+            187.72,
+            189.77,
+            171.74
           ]
         },
         "lower": {
           "dhash": "808080a0e2e2c353",
           "mean_rgb": [
-            160.55,
-            166.72,
-            156.76
+            163.73,
+            169.78,
+            160.21
           ]
         },
         "field_0": {
-          "dhash": "0100000000000210",
+          "dhash": "0000000000000218",
           "mean_rgb": [
-            191.79,
-            193.56,
-            160.61
+            195.74,
+            197.56,
+            165.86
           ]
         },
         "field_1": {
-          "dhash": "7074347470e06060",
+          "dhash": "60b4b424e4e46060",
           "mean_rgb": [
-            177.31,
-            178.04,
-            168.39
+            183.97,
+            184.25,
+            174.41
           ]
         },
         "field_2": {
-          "dhash": "1c1c1c0c00400600",
+          "dhash": "1c1c180800400600",
           "mean_rgb": [
-            179.63,
-            183.75,
-            170.22
+            183.42,
+            187.51,
+            174.94
           ]
         },
         "status_0": {
-          "dhash": "826262222a2aa898",
+          "dhash": "866262222a2aa898",
           "mean_rgb": [
-            68.56,
-            81.48,
-            78.36
+            75.75,
+            88.38,
+            84.37
           ]
         },
         "status_1": {
-          "dhash": "b86060212828a8b0",
+          "dhash": "9a6060212828a8b0",
           "mean_rgb": [
-            78.05,
-            91.35,
-            86.08
+            82.3,
+            95.56,
+            90.12
           ]
         },
         "status_2": {
-          "dhash": "046c0c2c20203898",
+          "dhash": "806c0c2c2020b89e",
           "mean_rgb": [
-            76.82,
-            91.67,
-            82.53
+            86.83,
+            101.17,
+            90.68
           ]
         },
         "status_3": {
-          "dhash": "341c5c24a0a0a8cd",
+          "dhash": "b41c5c24a0a0a889",
           "mean_rgb": [
-            73.7,
-            86.98,
-            73.91
-          ]
-        }
-      }
-    },
-    "21x9-move-idle-hold": {
-      "source": "21x9-move-idle-hold-opengl-runtime",
-      "reference_sources": [
-        "21x9-move-idle-hold-opengl-runtime",
-        "21x9-move-idle-hold-vulkan-runtime",
-        "21x9-move-idle-hold-d3d12-runtime"
-      ],
-      "viewport_sha256": "8e8fda6a4dd33e59694a395b0ad8a5342192e3b5fbf7c02e69623bcf3e4e1457",
-      "signature": {
-        "frame": {
-          "dhash": "e0b203101292a2e0",
-          "mean_rgb": [
-            122.79,
-            135.55,
-            147.17
-          ]
-        },
-        "field": {
-          "dhash": "64109191101216b2",
-          "mean_rgb": [
-            163.99,
-            166.66,
-            157.05
-          ]
-        },
-        "lower": {
-          "dhash": "928682a3a1e18040",
-          "mean_rgb": [
-            155.07,
-            161.45,
-            154.84
-          ]
-        },
-        "field_0": {
-          "dhash": "91919090d08020a0",
-          "mean_rgb": [
-            168.07,
-            167.22,
-            153.01
-          ]
-        },
-        "field_1": {
-          "dhash": "2031313132303030",
-          "mean_rgb": [
-            160.0,
-            165.26,
-            159.88
-          ]
-        },
-        "field_2": {
-          "dhash": "00000d0929282c34",
-          "mean_rgb": [
-            163.88,
-            167.48,
-            158.26
-          ]
-        },
-        "status_0": {
-          "dhash": "197062222a2aa898",
-          "mean_rgb": [
-            55.01,
-            72.51,
-            76.59
-          ]
-        },
-        "status_1": {
-          "dhash": "e16160212828a9b0",
-          "mean_rgb": [
-            66.81,
-            84.62,
-            86.99
-          ]
-        },
-        "status_2": {
-          "dhash": "604c0c2c20202091",
-          "mean_rgb": [
-            73.89,
-            91.56,
-            84.58
-          ]
-        },
-        "status_3": {
-          "dhash": "be1c5c24a0a0a002",
-          "mean_rgb": [
-            72.37,
-            90.28,
-            84.06
-          ]
-        }
-      }
-    },
-    "21x9-move-idle-hold-zoom": {
-      "source": "21x9-move-idle-hold-zoom-opengl-runtime",
-      "reference_sources": [
-        "21x9-move-idle-hold-zoom-opengl-runtime",
-        "21x9-move-idle-hold-zoom-vulkan-runtime",
-        "21x9-move-idle-hold-zoom-d3d12-runtime"
-      ],
-      "viewport_sha256": "a316cedfbad9b4ac74eeacd9009745bb3a22081f50436669af8c9b58531ef3cd",
-      "signature": {
-        "frame": {
-          "dhash": "338607323290a080",
-          "mean_rgb": [
-            144.27,
-            153.61,
-            153.11
-          ]
-        },
-        "field": {
-          "dhash": "7232323232303030",
-          "mean_rgb": [
-            164.8,
-            167.13,
-            153.49
-          ]
-        },
-        "lower": {
-          "dhash": "909080a0a1e28000",
-          "mean_rgb": [
-            158.78,
-            164.82,
-            153.69
-          ]
-        },
-        "field_0": {
-          "dhash": "0200000000000000",
-          "mean_rgb": [
-            174.92,
-            178.15,
-            161.44
-          ]
-        },
-        "field_1": {
-          "dhash": "303232f070716868",
-          "mean_rgb": [
-            146.58,
-            150.81,
-            142.26
-          ]
-        },
-        "field_2": {
-          "dhash": "e060606050180000",
-          "mean_rgb": [
-            172.88,
-            172.44,
-            156.75
-          ]
-        },
-        "status_0": {
-          "dhash": "026262222a2aa898",
-          "mean_rgb": [
-            61.59,
-            77.46,
-            78.1
-          ]
-        },
-        "status_1": {
-          "dhash": "e16060212828a9b0",
-          "mean_rgb": [
-            69.71,
-            86.68,
-            87.88
-          ]
-        },
-        "status_2": {
-          "dhash": "a06c0c2c20202087",
-          "mean_rgb": [
-            76.65,
-            94.25,
-            84.9
-          ]
-        },
-        "status_3": {
-          "dhash": "3c1c5c24a0a0a080",
-          "mean_rgb": [
-            68.78,
-            87.25,
-            82.71
+            77.96,
+            91.43,
+            79.0
           ]
         }
       }
@@ -3368,93 +2913,548 @@
         }
       }
     },
-    "21x9-move-idle-willie": {
-      "source": "21x9-move-idle-willie-opengl-runtime",
+    "16x9-move-idle-wes-zoom": {
+      "source": "16x9-move-idle-wes-zoom-opengl-runtime",
       "reference_sources": [
-        "21x9-move-idle-willie-opengl-runtime",
-        "21x9-move-idle-willie-vulkan-runtime",
-        "21x9-move-idle-willie-d3d12-runtime"
+        "16x9-move-idle-wes-zoom-opengl-runtime",
+        "16x9-move-idle-wes-zoom-vulkan-runtime",
+        "16x9-move-idle-wes-zoom-d3d12-runtime"
       ],
-      "viewport_sha256": "08bf044ed66838e22ca2350112cec53ab943c8c949554234ec8148f78602f22d",
+      "viewport_sha256": "aec5421040781d60e44956370c2329f4e31a284916bbfd1fe244f7ab3ccccc00",
       "signature": {
         "frame": {
-          "dhash": "e0b217125090b8b8",
+          "dhash": "988e9692d4c1e0f8",
           "mean_rgb": [
-            121.84,
-            136.0,
-            143.08
+            127.56,
+            140.16,
+            152.79
           ]
         },
         "field": {
-          "dhash": "7070305052d25134",
+          "dhash": "1010929696d5d1c5",
           "mean_rgb": [
-            166.88,
-            172.3,
-            171.21
+            162.82,
+            166.41,
+            173.44
           ]
         },
         "lower": {
-          "dhash": "149498b8b8f89838",
+          "dhash": "c5c4c0e0e0e0f8f8",
           "mean_rgb": [
-            133.1,
-            135.81,
-            117.58
+            122.49,
+            128.55,
+            129.63
           ]
         },
         "field_0": {
-          "dhash": "16071016336b0b89",
+          "dhash": "c2c0e170383cfcfc",
           "mean_rgb": [
-            170.88,
-            167.63,
-            163.71
+            149.52,
+            147.08,
+            157.76
           ]
         },
         "field_1": {
-          "dhash": "303030303030b3b3",
+          "dhash": "1830707270703010",
           "mean_rgb": [
-            159.08,
-            164.67,
-            165.3
+            150.03,
+            161.59,
+            172.01
           ]
         },
         "field_2": {
-          "dhash": "0000000020213190",
+          "dhash": "0100707032260e0b",
           "mean_rgb": [
-            170.67,
-            184.56,
-            184.62
+            188.95,
+            190.57,
+            190.53
           ]
         },
         "status_0": {
-          "dhash": "8d6062222a2aa898",
+          "dhash": "9f6262222a2aaa98",
           "mean_rgb": [
-            72.9,
-            86.69,
-            82.59
+            77.53,
+            92.18,
+            88.19
           ]
         },
         "status_1": {
-          "dhash": "026060212828a9b0",
+          "dhash": "126060212828a8b0",
           "mean_rgb": [
-            74.57,
-            90.69,
-            89.26
+            84.35,
+            99.01,
+            96.38
           ]
         },
         "status_2": {
-          "dhash": "606c0c2c20202000",
+          "dhash": "002c0c2ca0a0b090",
           "mean_rgb": [
-            63.17,
-            89.48,
-            86.95
+            95.53,
+            111.78,
+            98.5
           ]
         },
         "status_3": {
-          "dhash": "f01c5c24a0a0a080",
+          "dhash": "a01c5ca4a0a0a080",
           "mean_rgb": [
-            66.63,
-            90.44,
-            86.58
+            85.73,
+            104.29,
+            96.84
+          ]
+        }
+      }
+    },
+    "21x9-move-idle-wes-zoom": {
+      "source": "21x9-move-idle-wes-zoom-opengl-runtime",
+      "reference_sources": [
+        "21x9-move-idle-wes-zoom-opengl-runtime",
+        "21x9-move-idle-wes-zoom-vulkan-runtime",
+        "21x9-move-idle-wes-zoom-d3d12-runtime"
+      ],
+      "viewport_sha256": "c82d34af85927a1b8d9d0b98d41aac2fa51d03147e1951a1c322d26336826aad",
+      "signature": {
+        "frame": {
+          "dhash": "f0921793d1e3e1f0",
+          "mean_rgb": [
+            137.7,
+            147.65,
+            156.62
+          ]
+        },
+        "field": {
+          "dhash": "9393d1d5d5d1e3e3",
+          "mean_rgb": [
+            164.72,
+            164.69,
+            165.62
+          ]
+        },
+        "lower": {
+          "dhash": "e3e3e1e1e0e0f878",
+          "mean_rgb": [
+            127.88,
+            133.66,
+            132.91
+          ]
+        },
+        "field_0": {
+          "dhash": "78587c7c2e2f1fbf",
+          "mean_rgb": [
+            166.92,
+            163.88,
+            166.89
+          ]
+        },
+        "field_1": {
+          "dhash": "1030313131613393",
+          "mean_rgb": [
+            152.37,
+            161.58,
+            173.52
+          ]
+        },
+        "field_2": {
+          "dhash": "0e0686868e93333b",
+          "mean_rgb": [
+            174.87,
+            168.59,
+            156.46
+          ]
+        },
+        "status_0": {
+          "dhash": "066262222a2aa898",
+          "mean_rgb": [
+            75.93,
+            89.12,
+            85.1
+          ]
+        },
+        "status_1": {
+          "dhash": "ba6060212828a9b0",
+          "mean_rgb": [
+            78.3,
+            91.58,
+            89.59
+          ]
+        },
+        "status_2": {
+          "dhash": "802c0c2c2020a081",
+          "mean_rgb": [
+            93.45,
+            108.47,
+            95.55
+          ]
+        },
+        "status_3": {
+          "dhash": "b61c5c24a0a0ac98",
+          "mean_rgb": [
+            80.94,
+            92.82,
+            80.99
+          ]
+        }
+      }
+    },
+    "16x9-move-idle-wes-start": {
+      "source": "16x9-move-idle-wes-start-opengl-runtime",
+      "reference_sources": [
+        "16x9-move-idle-wes-start-opengl-runtime",
+        "16x9-move-idle-wes-start-vulkan-runtime",
+        "16x9-move-idle-wes-start-d3d12-runtime"
+      ],
+      "viewport_sha256": "48699b5983f440050a75bc1d13d2cdb51d00768610f54516b4fa2f0c459f6121",
+      "signature": {
+        "frame": {
+          "dhash": "20b09616b6e2a090",
+          "mean_rgb": [
+            126.86,
+            141.81,
+            152.86
+          ]
+        },
+        "field": {
+          "dhash": "12141696b6763626",
+          "mean_rgb": [
+            175.1,
+            173.61,
+            165.7
+          ]
+        },
+        "lower": {
+          "dhash": "a6c2c0a0b0f08094",
+          "mean_rgb": [
+            145.71,
+            152.76,
+            144.47
+          ]
+        },
+        "field_0": {
+          "dhash": "000028b8b89cc600",
+          "mean_rgb": [
+            186.7,
+            190.61,
+            188.39
+          ]
+        },
+        "field_1": {
+          "dhash": "1810303064e3e3c0",
+          "mean_rgb": [
+            157.66,
+            171.11,
+            176.73
+          ]
+        },
+        "field_2": {
+          "dhash": "c0c4d8d0d8f8e870",
+          "mean_rgb": [
+            181.02,
+            159.11,
+            131.95
+          ]
+        },
+        "status_0": {
+          "dhash": "016062222a2aaa98",
+          "mean_rgb": [
+            60.34,
+            79.72,
+            83.85
+          ]
+        },
+        "status_1": {
+          "dhash": "026060212828a8b0",
+          "mean_rgb": [
+            86.84,
+            102.08,
+            98.66
+          ]
+        },
+        "status_2": {
+          "dhash": "604c0c0c20602000",
+          "mean_rgb": [
+            67.97,
+            91.57,
+            90.52
+          ]
+        },
+        "status_3": {
+          "dhash": "801c5ca4a0a0b080",
+          "mean_rgb": [
+            87.88,
+            104.78,
+            95.36
+          ]
+        }
+      }
+    },
+    "21x9-move-idle-wes-start": {
+      "source": "21x9-move-idle-wes-start-opengl-runtime",
+      "reference_sources": [
+        "21x9-move-idle-wes-start-opengl-runtime",
+        "21x9-move-idle-wes-start-vulkan-runtime",
+        "21x9-move-idle-wes-start-d3d12-runtime"
+      ],
+      "viewport_sha256": "a623e1fde11d308e3e98bd83e69c3d88135c6c6de1f1cb07eb6646d71c7979ef",
+      "signature": {
+        "frame": {
+          "dhash": "80b2171474b4a080",
+          "mean_rgb": [
+            133.86,
+            148.31,
+            159.55
+          ]
+        },
+        "field": {
+          "dhash": "1414145454f4b434",
+          "mean_rgb": [
+            180.18,
+            178.36,
+            170.0
+          ]
+        },
+        "lower": {
+          "dhash": "b49480a0a0e08044",
+          "mean_rgb": [
+            155.16,
+            161.47,
+            150.84
+          ]
+        },
+        "field_0": {
+          "dhash": "0000868686b2e100",
+          "mean_rgb": [
+            187.54,
+            186.81,
+            182.28
+          ]
+        },
+        "field_1": {
+          "dhash": "181131b0f56262e0",
+          "mean_rgb": [
+            166.16,
+            177.77,
+            180.66
+          ]
+        },
+        "field_2": {
+          "dhash": "0301614141c3c0c0",
+          "mean_rgb": [
+            186.81,
+            170.54,
+            147.07
+          ]
+        },
+        "status_0": {
+          "dhash": "e16062222a2aa898",
+          "mean_rgb": [
+            61.71,
+            78.71,
+            81.19
+          ]
+        },
+        "status_1": {
+          "dhash": "826060212828a8b0",
+          "mean_rgb": [
+            79.12,
+            93.48,
+            91.17
+          ]
+        },
+        "status_2": {
+          "dhash": "604c0c2c2020a080",
+          "mean_rgb": [
+            72.91,
+            93.56,
+            89.94
+          ]
+        },
+        "status_3": {
+          "dhash": "a81c5c24a0a0a080",
+          "mean_rgb": [
+            83.69,
+            100.83,
+            91.97
+          ]
+        }
+      }
+    },
+    "16x9-move-idle-return": {
+      "source": "16x9-move-idle-return-opengl-runtime",
+      "reference_sources": [
+        "16x9-move-idle-return-opengl-runtime",
+        "16x9-move-idle-return-vulkan-runtime",
+        "16x9-move-idle-return-d3d12-runtime"
+      ],
+      "viewport_sha256": "14d3cb246af419d1185ca0bd7cd886eda19284270868034e50f5d6031c86925c",
+      "signature": {
+        "frame": {
+          "dhash": "0f9e961200c09080",
+          "mean_rgb": [
+            174.42,
+            178.15,
+            157.66
+          ]
+        },
+        "field": {
+          "dhash": "1128080000000008",
+          "mean_rgb": [
+            206.55,
+            208.37,
+            186.33
+          ]
+        },
+        "lower": {
+          "dhash": "88c880b0b0f08000",
+          "mean_rgb": [
+            163.63,
+            168.8,
+            155.14
+          ]
+        },
+        "field_0": {
+          "dhash": "0000000000000000",
+          "mean_rgb": [
+            209.55,
+            209.46,
+            173.01
+          ]
+        },
+        "field_1": {
+          "dhash": "3096860210188101",
+          "mean_rgb": [
+            202.56,
+            206.06,
+            197.06
+          ]
+        },
+        "field_2": {
+          "dhash": "0000100000000000",
+          "mean_rgb": [
+            207.55,
+            209.59,
+            188.89
+          ]
+        },
+        "status_0": {
+          "dhash": "c66262222a2aaa98",
+          "mean_rgb": [
+            80.46,
+            92.57,
+            82.12
+          ]
+        },
+        "status_1": {
+          "dhash": "386060212828a8b0",
+          "mean_rgb": [
+            82.9,
+            96.28,
+            86.38
+          ]
+        },
+        "status_2": {
+          "dhash": "804c0c0ca0203031",
+          "mean_rgb": [
+            85.89,
+            99.95,
+            79.69
+          ]
+        },
+        "status_3": {
+          "dhash": "a01c5ca4a0a0a080",
+          "mean_rgb": [
+            91.15,
+            105.72,
+            84.65
+          ]
+        }
+      }
+    },
+    "21x9-move-idle-return": {
+      "source": "21x9-move-idle-return-opengl-runtime",
+      "reference_sources": [
+        "21x9-move-idle-return-opengl-runtime",
+        "21x9-move-idle-return-vulkan-runtime",
+        "21x9-move-idle-return-d3d12-runtime"
+      ],
+      "viewport_sha256": "bf688de0626fa90da787f813731f8124935ac3dac38ef5c0b434092133111902",
+      "signature": {
+        "frame": {
+          "dhash": "0f9e17130080a0a0",
+          "mean_rgb": [
+            182.01,
+            184.6,
+            161.24
+          ]
+        },
+        "field": {
+          "dhash": "1211010100000028",
+          "mean_rgb": [
+            207.2,
+            208.38,
+            182.13
+          ]
+        },
+        "lower": {
+          "dhash": "888880a0e0e08000",
+          "mean_rgb": [
+            174.34,
+            178.54,
+            161.06
+          ]
+        },
+        "field_0": {
+          "dhash": "0000000000000000",
+          "mean_rgb": [
+            209.47,
+            208.91,
+            170.24
+          ]
+        },
+        "field_1": {
+          "dhash": "3054440000101082",
+          "mean_rgb": [
+            203.8,
+            207.06,
+            195.79
+          ]
+        },
+        "field_2": {
+          "dhash": "0000020200000000",
+          "mean_rgb": [
+            208.34,
+            209.16,
+            180.37
+          ]
+        },
+        "status_0": {
+          "dhash": "d27262222a2aa898",
+          "mean_rgb": [
+            75.88,
+            86.33,
+            78.09
+          ]
+        },
+        "status_1": {
+          "dhash": "ca6160212828a8b0",
+          "mean_rgb": [
+            81.0,
+            93.58,
+            84.72
+          ]
+        },
+        "status_2": {
+          "dhash": "a02c0c2c20203039",
+          "mean_rgb": [
+            89.44,
+            102.53,
+            82.13
+          ]
+        },
+        "status_3": {
+          "dhash": "b01c5c24a0a0a080",
+          "mean_rgb": [
+            84.68,
+            98.61,
+            79.11
           ]
         }
       }

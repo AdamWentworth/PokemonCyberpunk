@@ -90,7 +90,7 @@ private:
         float cameraBoundMinY = 0.0f;
         float cameraBoundMaxY = 0.0f;
         glm::vec3 cameraBoundExtent{0.0f};
-        BattleWazaNativeTemplate cameraMoveTemplate;
+        std::unordered_map<int, BattleWazaNativeTemplate> cameraTemplates;
         std::string cameraTargetNodeName;
         std::string cameraBoundsProvenance = "native";
         bool cameraSourceFovKeys = false;
@@ -141,11 +141,16 @@ private:
     struct MoveCameraCue {
         int startTick = 0;
         std::uint32_t flags = 0;
+        int templateIndex = 0;
+        bool recipient = false;
+        bool requiresHit = false;
+        bool simultaneousGroup = false;
     };
     struct MoveCameraPhase {
         int startRulesTick = 0;
         int startDelay = 0;
         int subject = -1;
+        int templateIndex = 0;
         BattleWazaNativeCameraShot shot;
         BattleWazaTargetFollow follow;
     };
@@ -170,7 +175,7 @@ private:
     std::shared_ptr<const render::gltf::scene::GltfSceneAsset> field_, wes_;
     std::array<CastActor, 6> castActors_{};
     std::vector<std::array<float, 7>> confusionCameraSamples_;
-    std::unordered_map<std::string, std::array<MoveCameraCue, 2>> moveCameraSequences_;
+    std::unordered_map<std::string, std::vector<MoveCameraCue>> moveCameraSequences_;
     std::array<std::shared_ptr<const render::gltf::scene::GltfSceneAsset>, 6> castModels_{};
     std::array<render::gltf::scene::GltfScenePose, 6> castPoses_{};
     std::array<render::gltf::scene::GltfScenePose, 4> trailPoses_{};

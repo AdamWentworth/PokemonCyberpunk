@@ -70,6 +70,11 @@ void checkRandom() {
           random.state == 0x742b2671u && random.drawCount == 2,
           "LCG second draw");
 
+    random.reset(1);
+    random.previousMotion = 3;
+    check(random.selectMotion(0) == 0 && random.drawCount == 1 &&
+          random.state == 2745024u, "Idle repeat falls through using the same draw");
+
     random.reset(0x12345678u);
     check(random.nextIndex(7) == 4 && random.state == 0x5b3f58b2u &&
           random.drawCount == 2, "Integer helper uses two ordered draws");
