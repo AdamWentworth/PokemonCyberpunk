@@ -1,0 +1,92 @@
+{
+  "_provenance": "Reviewed native D3D12 runtime captures, 2026-10-03: 16:9 UI regions plus a separate 21:9 model-pane reference for fine-grid rasterization. Retail layouts/assets and controls qualified separately in PokemonGCAssetResearch docs/colosseum/PARTY_SUMMARY.md; live SV models and native composition are adaptations.",
+  "info": {
+    "title": "0x3212161a32a94a0",
+    "identity": "0x8e8e8e8c0e1e0e01",
+    "content": "0x5a8e874a736e4ace",
+    "model": "0x13121a1a32326c6c",
+    "model-21x9": "0x6d4c787870706c6c"
+  },
+  "moves": {
+    "title": "0x8676377b3278080",
+    "identity": "0x8e8e8e8c0e1e0e01",
+    "content": "0x1091d412fae2e2e",
+    "model": "0x13123a1a32326c6c",
+    "model-21x9": "0x6d4c787870706c6c"
+  },
+  "detail": {
+    "title": "0x8676377b3278080",
+    "identity": "0x8e8e8e8c0e1e0e01",
+    "content": "0x387a1e32aeae2e2e",
+    "model": "0x131a1a1a32326c4c",
+    "model-21x9": "0x6d4c787870706c6c"
+  },
+  "swapping": {
+    "title": "0x8676377b3278080",
+    "identity": "0x8e8e8e8c0e1e0e01",
+    "content": "0x7b323e72aeaa2e2e",
+    "model": "0x131a1a1a32326c6c",
+    "model-21x9": "0x6d4c787870706c6c"
+  },
+  "reordered": {
+    "title": "0x8676377b3278080",
+    "identity": "0x8e8e8e8c0e1e0e01",
+    "content": "0x74723e76ae2eae2e",
+    "model": "0x131a3a1a32326d6c",
+    "model-21x9": "0x6d6c787870706c6c"
+  },
+  "espeon-moves": {
+    "title": "0x8676377b3278080",
+    "identity": "0x8d8c8c8e0c0c0e01",
+    "content": "0x1091d512f2eae2e",
+    "model": "0x3330313472f09c12",
+    "model-21x9": "0x7170717472f0cc64"
+  },
+  "espeon-detail": {
+    "title": "0x8676377b3278080",
+    "identity": "0x8d8c8c8e0c0c0e01",
+    "content": "0x787a1e6aae2eae2f",
+    "model": "0x3330313470f89c12",
+    "model-21x9": "0x7170717470f8cc66"
+  },
+  "ribbons": {
+    "title": "0x4c3676327238408",
+    "identity": "0x8d8c8c8e0c0c0e01",
+    "content": "0x101010101010111",
+    "model": "0x3330307474f0d812",
+    "model-21x9": "0x7170707474f8cc64"
+  },
+  "paused": {
+    "title": "0x4c3676327238408",
+    "identity": "0x8d8c8c8e0c0c0e01",
+    "content": "0x101010101010111",
+    "model": "0x3330307470f0d812",
+    "model-21x9": "0x7170707474f0cc64"
+  },
+  "espeon-info": {
+    "title": "0x3212161a32a94a0",
+    "identity": "0x8d8c8c8e0c0c0e01",
+    "content": "0x5e8e074a736e48ce",
+    "model": "0x333030347070d812",
+    "model-21x9": "0x7170707470704864"
+  },
+  "switched": {
+    "title": "0x3212161a32a94a0",
+    "identity": "0x8d8c8c8e0c0c0e01",
+    "content": "0x5e8e074a736e48ce",
+    "model": "0x3330313472f09c12",
+    "model-21x9": "0x7170717472f0cc64"
+  },
+  "party": {
+    "members": "0x39771e1f0931159d",
+    "empty-slots": "0x46445646467e6646",
+    "help": "0x2100453b5a594129",
+    "action": "0xd9d1d0f480c4542"
+  },
+  "action": {
+    "members": "0x39771e1f0931159d",
+    "empty-slots": "0x42045646467e6646",
+    "help": "0x2100493372714929",
+    "action": "0x3030585834347868"
+  }
+}

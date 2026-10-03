@@ -232,6 +232,7 @@ int main(int argc,char** argv) {
                 if(battle)battle->draw(renderer,battleTicks,width,height,true,
                     (replay || a.hidden) ? 0.0 : std::clamp(accumulator,0.0,1.0/60.0));
                 else presentation->draw(renderer,*session,width,height);
+                if(!battle)session->drawFieldMenuWorld(renderer,width,height);
                 renderer.endWorldSceneColorPass();
                 if(battle)battle->drawOverlay(renderer,width,height);
                 else session->drawFieldMenu(renderer,width,height);

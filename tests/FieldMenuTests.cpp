@@ -102,8 +102,54 @@ int main(int argc,char** argv){
     menu.update({},.1f,true);check(menu.visible(),"close ended early");
     menu.update({},.15f,true);check(!menu.visible(),"close did not release modal capture");
     menu.open();check(menu.state()["cursor"]==1,"reopening lost focus");
+    menu.reset();menu.open();menu.activate("1");menu.takeSounds();
+    menu.update({},.2f,true);check(menu.takeSounds().empty(),"device cue played during root exit");
+    menu.update({},.25f,false);check(menu.takeSounds().empty(),"paused device emitted sound");
+    menu.update({},.1f,true);check(menu.takeSounds()==std::vector<std::string>{"pda-open"},"device start cue missing");
+    for(int i=0;i<8;++i)menu.update({},.25f,true);
+    check(menu.takeSounds().empty(),"device sound repeated");
+    const auto ringClock=menu.state()["presentation"]["pda_seconds"];
+    menu.update({},.25f,false);check(menu.state()["presentation"]["pda_seconds"]==ringClock,"inactive cursor rotated");
+    menu.back();menu.activate("1");menu.takeSounds();
+    check(menu.state()["presentation"]["pda_seconds"]==0,"reopening did not reset cursor phase");
+    menu.update({},.25f,true);check(menu.takeSounds()==std::vector<std::string>{"pda-open"},"re-entry device cue missing");
+    menu.reset();menu.open();menu.activate("1");menu.takeSounds();menu.reset();
+    menu.update({},.25f,true);check(menu.takeSounds().empty(),"reset retained pending device cue");
+    menu.open();menu.activate("1");menu.takeSounds();menu.back();menu.takeSounds();
+    menu.update({},.25f,true);check(menu.takeSounds().empty(),"interrupted device emitted stale cue");
     rejects([&]{menu.update({},-.1f,true);});
     menu.reset();check(!menu.visible() && menu.takeSounds().empty(),"reset retained presentation");
+    menu.open();menu.activate("0");menu.activate("0");menu.activate("0");
+    auto direction=[&](float x,float y){menu.update({},.02f,true);menu.update({{x,y}},.02f,true);};
+    check(menu.state()["screen"]=="summary" && menu.state()["summary_page"]==0,"summary initial info page");
+    menu.takeSounds();menu.activate("0");check(menu.takeSounds().empty(),"info page A should be inert");
+    direction(-1,0);check(menu.state()["summary_page"]==0,"summary left edge wrapped");
+    direction(1,0);check(menu.state()["summary_page"]==1,"summary moves page");
+    direction(0,1);check(menu.state()["pokemon"]==1 && menu.state()["summary_page"]==1,"summary Pokemon changed page");
+    menu.update({},.02f,false);menu.update({{-1,0}},.02f,true);
+    check(menu.state()["summary_page"]==1,"inactive summary rearmed held direction");
+    direction(0,-1);menu.activate("0");check(menu.state()["move_info"],"move inspection did not open");
+    state=menu.battleState();state["party"][0]["moves"][1]["pp"]=2;
+    battle.setPlayerState(state);menu.acceptBattle(battle.state());
+    const auto movesBefore=menu.battleState()["party"][0]["moves"];
+    menu.activate("0");direction(0,1);check(menu.state()["move_swap"]==0 && menu.state()["cursor"]==1,"move swap source lost");
+    direction(1,0);check(menu.state()["summary_page"]==1 && menu.state()["pokemon"]==0,"move inspection leaked page navigation");
+    menu.back();check(menu.state()["move_swap"]==-1 && menu.state()["move_info"] &&
+        menu.battleState()["party"][0]["moves"]==movesBefore,"cancelled swap changed moves or exited inspection");
+    menu.activate("1");menu.activate("0");
+    check(menu.battleState()["party"][0]["moves"][0]==movesBefore[1] &&
+        menu.battleState()["party"][0]["moves"][1]==movesBefore[0],"swap lost move data");
+    battle.setPlayerState(menu.battleState());
+    check(battle.state()["party"][0]["moves"][0]["name"]=="Moonlight","reordered moves not handed to battle");
+    check(battle.state()["party"][0]["moves"][0]["pp"]==2 &&
+        battle.state()["party"][0]["moves"][0]["max_pp"]==5,"swap refilled or lost remaining PP");
+    menu.acceptBattle(battle.state());
+    invalid=menu.battleState();invalid["party"][0]["moves"][1]=invalid["party"][0]["moves"][0];
+    const auto battleBeforeInvalidMoves=battle.state();rejects([&]{battle.setPlayerState(invalid);});
+    check(battle.state()==battleBeforeInvalidMoves,"invalid move permutation mutated battle");
+    menu.back();check(!menu.state()["move_info"].get<bool>() && menu.state()["screen"]=="summary","inspection back exited summary");
+    direction(1,0);direction(1,0);check(menu.state()["summary_page"]==2,"summary right edge wrapped");
+    direction(0,1);menu.back();menu.back();check(menu.state()["screen"]=="party" && menu.state()["cursor"]==1,"summary lost selected Pokemon on return");
     std::cout<<"PASS field navigation, modal focus, pockets, party/items and transactional battle handoff\n";
     return 0;
  } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

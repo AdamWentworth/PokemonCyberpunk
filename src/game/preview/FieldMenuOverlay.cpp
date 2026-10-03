@@ -1,8 +1,10 @@
 #include "FieldMenuOverlay.h"
+#include "FieldSummaryModel.h"
 #include "engine/core/Environment.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -17,8 +19,8 @@ using Color = std::array<float, 4>;
 constexpr Color white{1,1,1,1}, green{.12f,1,0,1}, dark{.12f,.32f,.37f,1};
 struct Assets {
     std::filesystem::path root;
-    json data, font, device;
-    std::string fontPath;
+    json data, font, condensed, device, cursor;
+    std::string fontPath, condensedPath;
     explicit Assets(const std::string& path) : root(path) {
         std::ifstream f(root / "field_ui.json"), g(root / "font/manifest.json");
         if (!(f >> data) || !(g >> font) || data.at("schema") != "cyberpunk-field-ui-v1" ||
@@ -31,6 +33,11 @@ struct Assets {
                 throw std::runtime_error("Missing field-menu texture");
         }
         fontPath = (root / "font/font1_ascii.png").generic_string();
+        std::ifstream narrow(root / "font3/manifest.json");
+        if (!(narrow >> condensed) || condensed.at("font_id") != 3 ||
+            condensed.at("source_sha1") != data.at("source_sha1"))
+            throw std::runtime_error("Invalid recovered summary font");
+        condensedPath = (root / "font3/font3_ascii.png").generic_string();
         std::ifstream clip(root / "device/manifest.json");
         if (!(clip >> device) || device.at("schema") != "cyberpunk-pda-device-v1" ||
             device.at("source_sha256") != "f8e50ad88a0e20d7bdb3a7d67eb5adc4cda3f8fed745234922e9d8d6c5ae366b" ||
@@ -40,6 +47,19 @@ struct Assets {
             const std::filesystem::path file(atlas.at("file").get<std::string>());
             if (file != file.filename() || !std::filesystem::is_regular_file(root / "device" / file))
                 throw std::runtime_error("Missing PDA device atlas");
+        }
+        std::ifstream rings(root / "cursor/manifest.json");
+        if (!(rings >> cursor) || cursor.at("schema") != "cyberpunk-pda-cursor-v1" ||
+            cursor.at("source_sha1") != data.at("source_sha1") || cursor.at("frames") != 720 ||
+            cursor.at("cell") != 48 || cursor.at("columns") != 36 || cursor.at("rings").size() != 3)
+            throw std::runtime_error("Invalid recovered PDA cursor");
+        constexpr std::array<float,3> periods{14,-12,10};
+        for (int i=0;i<3;++i) {
+            const auto& ring=cursor.at("rings")[i];
+            const std::filesystem::path file(ring.at("file").get<std::string>());
+            if (file!=file.filename() || !std::filesystem::is_regular_file(root/"cursor"/file) ||
+                ring.at("period")!=periods[i] || ring.at("size")!=json::array({1728,960}))
+                throw std::runtime_error("Invalid PDA cursor atlas");
         }
     }
 };
@@ -95,7 +115,7 @@ struct Canvas {
         throw std::runtime_error("Missing field-menu layout record");
     }
     void menu(int id) { for(const auto& e:a.data.at("menus").at(std::to_string(id)).at("sprites")) record(id,e.at("id")); }
-    float textWidth(const std::string& value,float size=1) const {
+    float textWidth(const std::string& value,float size=1,bool narrow=false) const {
         float result=0;
         for(std::size_t i=0;i<value.size();) {
             unsigned int cp=static_cast<unsigned char>(value[i++]);
@@ -105,12 +125,14 @@ struct Canvas {
                 cp=((cp&15)<<12)|((b&63)<<6)|(static_cast<unsigned char>(value[i++])&63);
             }
             if(cp=='*') { result+=15*size; continue; }
-            const auto it=a.font.at("glyphs").find(std::to_string(cp));
-            if(it!=a.font.at("glyphs").end()) result+=it->at("advance").get<float>()*size;
+            const auto& glyphs=(narrow?a.condensed:a.font).at("glyphs");
+            const auto it=glyphs.find(std::to_string(cp));
+            if(it!=glyphs.end()) result+=it->at("advance").get<float>()*size;
         }
         return result;
     }
-    void text(const std::string& value,float x,float y,Color c=white,float size=1) {
+    void text(const std::string& value,float x,float y,Color c=white,float size=1,bool narrow=false) {
+        const float start=x;
         for (std::size_t i=0;i<value.size();) {
             unsigned int cp=static_cast<unsigned char>(value[i++]);
             if (cp>=0xc0 && cp<0xe0 && i<value.size()) cp=((cp&31)<<6)|(static_cast<unsigned char>(value[i++])&63);
@@ -118,7 +140,7 @@ struct Canvas {
                 const auto b=static_cast<unsigned char>(value[i++]);
                 cp=((cp&15)<<12)|((b&63)<<6)|(static_cast<unsigned char>(value[i++])&63);
             }
-            if (cp=='\n') { y+=24*size; continue; }
+            if (cp=='\n') { x=start; y+=24*size; continue; }
             if (cp=='*') {
                 // Five-point star adapter for the P-star-DA wordmark.
                 constexpr std::array<unsigned int,13> rows{64,64,224,224,8191,4094,2044,1016,1016,1848,3608,3084,2052};
@@ -126,13 +148,15 @@ struct Canvas {
                     if(rows[row]&(1u<<(12-col))) box(x+col*size,y+(row+3)*size,size,size,c);
                 x+=15*size;continue;
             }
-            const auto it=a.font.at("glyphs").find(std::to_string(cp));
-            if(it==a.font.at("glyphs").end()) continue;
+            const auto& glyphs=(narrow?a.condensed:a.font).at("glyphs");
+            const auto it=glyphs.find(std::to_string(cp));
+            if(it==glyphs.end()) continue;
             const int slot=it->at("slot"), advance=it->at("advance");
             const float u=static_cast<float>((slot%21)*24), v=static_cast<float>((slot/21)*24);
             if(cp!=32) {
-                sprite(a.fontPath,512,512,x+size,y+size,24*size,24*size,u,v,24,24,{0,0,0,.75f*c[3]});
-                sprite(a.fontPath,512,512,x,y,24*size,24*size,u,v,24,24,c);
+                const auto& path=narrow?a.condensedPath:a.fontPath;
+                sprite(path,512,512,x+size,y+size,24*size,24*size,u,v,24,24,{0,0,0,.75f*c[3]});
+                sprite(path,512,512,x,y,24*size,24*size,u,v,24,24,c);
             }
             x+=advance*size;
         }
@@ -148,36 +172,164 @@ struct Canvas {
     }
 };
 std::string number(const json& p,const char* name) { return std::to_string(p.at(name).get<int>()); }
+std::string upper(std::string s) {
+    for(auto& ch:s) if(static_cast<unsigned char>(ch)<128) ch=static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+    return s;
+}
+void gender(Canvas& c,const json& p,float x,float y,float size=1) {
+    const bool male=p.at("gender")=="male";
+    c.text(male?"\xe2\x99\x82":"\xe2\x99\x80",x,y,male?Color{0,.65f,1,1}:Color{1,.2f,.4f,1},size);
+}
 void party(Canvas& c,const json& state) {
     const std::string portraits=engine::env::get("PHLOSION_BATTLE_PORTRAIT_DIR").value_or("");
+    float incoming=0;
+    if(state.contains("presentation") && state["presentation"]["from"].is_object() &&
+        state["presentation"]["from"]["screen"]=="root")
+        incoming=1-std::sqrt(state["presentation"]["progress"].get<float>());
+    const float origin=c.ox;
+    c.ox=origin+403*incoming*c.scale;
+    constexpr std::array<float,4> emptyY{47,126,207,288};
     for(int i=0;i<4;++i) {
-        const float y=48.0f+i*84;
-        c.art("02071200",295,y,58,58,247,5,58,58);
-        c.art("02071200",353,y,257,58,4,105,257,58);
-        c.box(302,y+7,44,44,{0,0,0,1});
+        const float y=emptyY[i];
+        c.art("02071200",297,y,58,58,247,5,58,58);
+        c.art("02071200",355,y,257,58,4,105,257,58);
+        c.box(304,y+7,44,44,{0,0,0,1});
     }
+    c.ox=origin-361*incoming*c.scale;
     for(int i=0;i<2;++i) {
-        const auto& p=state.at("party")[i]; const float y=84.0f+i*144;
-        c.art("02071200",40,y,240,100,4,5,240,100);
-        c.art("02071200",40,y,58,58,247,5,58,58);
+        const auto& p=state.at("party")[i]; const float y=82.0f+i*136;
+        c.art("02071200",41,y,240,100,4,5,240,100);
+        c.art("02071200",41,y,58,58,247,5,58,58);
         c.sprite((std::filesystem::path(portraits)/p.at("portrait").get<std::string>()).generic_string(),64,64,47,y+7,44,44,0,0,64,64);
-        c.text(p.at("name"),108,y+10,white,.8f);
-        c.text("Lv"+number(p,"level"),221,y+10,{1,.9f,0,1},.8f);
+        const auto name=upper(p.at("name"));
+        c.text(name,108,y+10,white,1,true);gender(c,p,108+c.textWidth(name,1,true),y+10,.8f);
+        c.text("Lv",216,y+10,{1,.9f,0,1},.8f);c.text(number(p,"level"),237,y+10,white,.8f);
         c.text("HP",109,y+36,{1,.1f,.1f,1},.8f);
         c.box(140,y+42,117,10,{0,0,0,1});
         const float hp=p.at("hp").get<float>()/p.at("max_hp").get<float>();
         c.box(141,y+43,115*hp,8,hp>.5f?Color{0,.8f,0,1}:hp>.2f?Color{1,.8f,0,1}:Color{1,.1f,0,1});
         c.text(number(p,"hp")+" / "+number(p,"max_hp"),111,y+62);
         if(p.at("held_item")!="") c.text("ITEM",48,y+65,{1,.9f,0,1},.6f);
-        if(state.at("cursor")==i && (state.at("screen")=="party" || state.at("screen")=="switch" ||
-           state.at("screen")=="use-target" || state.at("screen")=="give-target"))
+        const bool popup=state.at("screen")=="party-action" || state.at("screen")=="held-item";
+        if((popup?state.at("pokemon"):state.at("cursor"))==i)
             c.art("00ed1200",38,y-2,244,104,3,3,244,104);
     }
-    c.menu(99);
+    c.ox=origin;
     const auto screen=state.at("screen").get<std::string>();
+    const bool popup=screen=="party-action" || screen=="held-item";
+    for(int id:{940,941,942}) c.record(99,id);
+    if(!popup) c.record(99,950);
     c.text(screen=="switch"?"Move to which position?":screen=="use-target"?"Use on which Pok\xc3\xa9mon?":
-           screen=="give-target"?"Give to which Pok\xc3\xa9mon?":"Choose a Pok\xc3\xa9mon.",31,404,white,.9f);
-    c.text("Exit",492,402,state.at("cursor")==2?green:white);
+           screen=="give-target"?"Give to which POK\xc3\xa9MON?":
+           screen=="party-action"?"Do what with "+upper(state["party"][state["pokemon"].get<int>()]["name"])+"?":
+           "Choose a POK\xc3\xa9MON.",31,404,white,.9f);
+    if(!popup) c.text("Exit",492,402,state.at("cursor")==2?green:white);
+}
+void typeBadge(Canvas& c,const std::string& type,float x,float y) {
+    const auto path=engine::env::get("PHLOSION_BATTLE_MOVE_TYPE_PNG");
+    if(!path) throw std::runtime_error("Summary requires the move type atlas");
+    const std::unordered_map<std::string,std::array<int,2>> crops{
+        {"dark",{6,162}}, {"psychic",{90,38}}, {"normal",{6,193}}};
+    const auto found=crops.find(type);
+    const auto crop=found==crops.end()?std::array<int,2>{173,38}:found->second;
+    c.sprite(*path,258,258,x,y,79,27,static_cast<float>(crop[0]),static_cast<float>(crop[1]),79,27);
+}
+void summary(Canvas& c,const json& state) {
+    const int page=state.at("summary_page"), pokemon=state.at("pokemon"), cursor=state.at("cursor");
+    const bool info=state.at("move_info");
+    const auto& p=state.at("party").at(pokemon);
+    const auto& meta=p.at("summary");
+    constexpr std::array<Color,3> colors{{{40/255.0f,200/255.0f,1,1},{55/255.0f,1,210/255.0f,1},{240/255.0f,1,5/255.0f,1}}};
+    const Color yellow{1,.72f,0,1};
+    const float left=-c.ox/c.scale,top=-c.oy/c.scale,wide=c.width/c.scale,bottom=top+c.height/c.scale;
+    const Color background{.65f,.65f,.65f,1};
+    c.box(left,top,wide,116-top,background);c.box(left,293,wide,bottom-293,background);
+    c.box(left,116,19-left,177,background);c.box(214,116,left+wide-214,177,background);
+    c.box(230,87,398,363,{0,0,0,1});
+    c.box(14,298,211,160,{0,0,0,1});
+    // Source frame art masks the model pane, without resizing either host's viewport.
+    for(const auto& e:c.a.data["menus"]["83"]["sprites"]) {
+        const int id=e.at("id");
+        if((id>=0xda && id<=0xe6) || id==0x113) continue;
+        if((id==0xf3 && page!=0) || (id==0xf5 && page!=1) || (id==0xf4 && page!=2)) continue;
+        if(id==0x106 && page!=1) continue;
+        if(id>=0x107 && id<=0x10a) continue;
+        if((id==0x110 && page!=0) || (id==0x112 && page!=1) || (id==0x111 && page!=2)) continue;
+        c.record(83,id,0,0,e.value("tinted",false)?colors[page]:white);
+    }
+    const int group=page==0?84:page==1?87:88;
+    for(const auto& e:c.a.data["menus"][std::to_string(group)]["sprites"]) {
+        const int id=e.at("id");
+        if(id==0x1c9 && !info) continue;
+        c.record(group,id,0,0,e.value("tinted",false)?colors[page]:white);
+    }
+    c.art("summary_frame",16,263,26,26,238,248,26,26);
+    const auto name=upper(p.at("name"));
+    c.text(name,36,316,white,1,true);
+    gender(c,p,36+c.textWidth(name,1,true),316,.8f);
+    c.text("/"+upper(meta.at("species")),36,337,white,1,true);
+    c.text("Lv",145,337,yellow);c.text(number(p,"level"),170,337);
+    c.text(upper(p.at("held_item")),36,392,white,.9f,true);
+    c.art("summary_header",0,0,640,58,0,0,9,58);
+    c.text("Exit",555,47);
+    if(page==1)c.text(info?"SWITCH":"INFO",430,47,white,.95f);
+    if(page==0) {
+        c.text("OT/",253,111,yellow);c.text(state["profile"]["name"],292,111);
+        c.text("ID No.",440,111,yellow);c.text(state["profile"]["trainer_id"],504,111);
+        c.text("TYPE/",253,136,yellow);typeBadge(c,p.at("type"),332,132);
+        c.text(upper(meta.at("ability")),253,186);c.text(meta.at("ability_description"),253,206,white,.93f);
+        const std::array<const char*,3> leftLabels{"HP","ATTACK","DEFENSE"},right{"SP. ATK","SP. DEF","SPEED"};
+        const std::array<std::string,3> lv{number(p,"hp")+"/ "+number(p,"max_hp"),number(p,"attack"),number(p,"defense")};
+        const std::array<const char*,3> keys{"special_attack","special_defense","speed"};
+        for(int i=0;i<3;++i) {
+            const float y=257+20.0f*i;
+            c.text(leftLabels[i],253,y,yellow);c.text(lv[i],(i==0?453.0f:405.0f)-c.textWidth(lv[i]),y);
+            c.text(right[i],473,y,yellow,.92f);
+            const auto v=number(p,keys[i]);c.text(v,603-c.textWidth(v),y);
+        }
+        // The prototype stores level progress; these two species use the cubic growth curve.
+        const int level=p.at("level"), base=level*level*level, next=(level+1)*(level+1)*(level+1);
+        const int gained=(next-base)*p.value("exp_percent",0)/100;
+        const float fraction=p.value("exp_percent",0)/100.0f;
+        c.art("summary_frame",428,326,195*fraction,14,267,315,41,14);
+        c.text("EXP POINTS",253,348,yellow);c.text("NEXT LV.",253,368,yellow);
+        const auto exp=std::to_string(base+gained), remaining=std::to_string(next-base-gained);
+        c.text(exp,603-c.textWidth(exp),348);c.text(remaining,603-c.textWidth(remaining),368);
+        const auto nature=upper(meta.at("nature"));
+        c.text(nature,253,402);c.text("nature.",263+c.textWidth(nature),402,yellow);
+        c.text(meta.at("origin"),253,421);
+    } else if(page==1) {
+        for(std::size_t i=0;i<p["moves"].size();++i) {
+            const auto& move=p["moves"][i];const float y=120+26.0f*static_cast<float>(i);
+            if(info && state.at("move_swap")==static_cast<int>(i))c.box(235,y-2,388,25,{0,0,.55f,1});
+            if(info && cursor==static_cast<int>(i))c.box(235,y-2,388,25,{.58f,0,0,1});
+            typeBadge(c,move.at("type"),240,y-4);
+            c.text(upper(move.at("name")),325,y,white,1,true);c.text("PP:",467,y);
+            const auto pp=number(move,"pp")+"/ "+number(move,"max_pp");
+            c.text(pp,605-c.textWidth(pp),y);
+        }
+        if(info) {
+            const auto& move=p["moves"][cursor];
+            const auto& detail=state["profile"]["move_details"].at(move.at("name").get<std::string>());
+            c.text("POWER",267,249,yellow);c.text(move.at("power")==0?"---":number(move,"power"),382,249);
+            c.text("ACCURACY",422,249,yellow);c.text(number(move,"accuracy"),546,249);
+            c.text(detail.at("description"),248,276,white,.95f);
+            const auto& contest=detail.at("contest");
+            const auto category=contest.at("category").get<std::string>();
+            const std::unordered_map<std::string,std::array<int,2>> badges{{"COOL",{84,56}},
+                {"BEAUTY",{0,168}}, {"CUTE",{83,140}}, {"SMART",{84,112}}, {"TOUGH",{82,168}}};
+            const auto badge=badges.at(category);
+            c.art("summary_badges",247,358,79,27,static_cast<float>(badge[0]),static_cast<float>(badge[1]),79,27);
+
+            for(int row=0;row<2;++row)for(int i=0;i<8;++i) {
+                const bool filled=i<contest.at(row==0?"appeal":"jam").get<int>();
+                c.art("summary_frame",409+26.0f*i,353+21.0f*row,25,19,filled?(row==0?335.0f:305.0f):365.0f,58,25,19);
+            }
+            c.text(contest.at("description"),248,398,white,.92f);
+        }
+    } else {
+        c.text(std::to_string(meta.at("ribbons").size()),454,88);
+    }
 }
 void items(Canvas& c,const json& state) {
     const int pocket=state.at("pocket"), cursor=state.at("screen")=="items"?state.at("cursor").get<int>():0;
@@ -230,7 +382,7 @@ float pdaOffset(float start,float seconds) {
 }
 void drawFieldMenuLayer(IRenderBackend& renderer,const json& state,int width,int height,
                         Assets& assets,float alpha,float slide,float seconds,
-                        float selectionAge,int previousCursor,float pdaAge=1,bool shadeWorld=true) {
+                        float selectionAge,int previousCursor,float pdaAge=1,bool shadeWorld=true,float pdaSeconds=0) {
     const auto screen=state.at("screen").get<std::string>(); if(screen.empty()||width<=0||height<=0)return;
     Canvas c(renderer,assets,width,height,screen=="root");
     c.alpha=alpha;
@@ -239,7 +391,7 @@ void drawFieldMenuLayer(IRenderBackend& renderer,const json& state,int width,int
     if(pda) c.ox=0;
     if(screen=="root") c.ox+=slide*c.scale;
     IRenderBackend::DebugQuad shade{0,0,static_cast<float>(width),static_cast<float>(height),0,0,0,.4f*alpha};
-    if(shadeWorld) renderer.drawDebugQuads(&shade,1,width,height);
+    if(shadeWorld && screen!="summary") renderer.drawDebugQuads(&shade,1,width,height);
     const int cursor=state.at("cursor");
     if(screen=="root") {
         for(int id=97;id<=100;++id)c.record(65,id);
@@ -285,11 +437,15 @@ void drawFieldMenuLayer(IRenderBackend& renderer,const json& state,int width,int
                 const auto label=state["options"][i].get<std::string>();c.text(label,69,149.0f+56*i);
                 c.art("0b511200",77+c.textWidth(label),148.0f+56*i,18,22,96,291,18,22);
             }
-            const float cursorPhase=std::min(selectionAge*12,1.0f);
-            const float cursorY=142.0f+56*(previousCursor+(cursor-previousCursor)*cursorPhase);
-            const float ring=32+10*std::fmod(seconds,1.0f);
-            c.art("0b511200",20-(ring-32)/2,cursorY-(ring-32)/2,ring,ring,3,291,32,32,{1,1,1,.35f});
-            c.art("0b511200",20,cursorY,32,32,3,291,32,32);
+            // Retail snaps the three concentric rings to the selected row.
+            // Private rotation banks preserve the original crops and pivot.
+            for (const auto& ring : assets.cursor.at("rings")) {
+                float phase=std::fmod(pdaSeconds/ring.at("period").get<float>(),1.0f);
+                if (phase<0) phase+=1;
+                const int frame=static_cast<int>(std::round(phase*720))%720;
+                c.sprite((assets.root/"cursor"/ring.at("file").get<std::string>()).generic_string(),
+                    1728,960,13.5f,132.5f+56*cursor,48,48,(frame%36)*48.0f,(frame/36)*48.0f,48,48);
+            }
             c.alpha=panelAlpha;
             c.ox+=profileOffset*c.scale;
             const auto& p=state["profile"];c.text(p["name"],494+extra,193,green);
@@ -348,33 +504,47 @@ void drawFieldMenuLayer(IRenderBackend& renderer,const json& state,int width,int
         c.panel(28,346,584,103);c.text(state.at("message"),47,366,white,.85f);
         c.text("Enter / A: continue",47,409,green,.7f);
     } else if(screen=="summary") {
-        const auto& p=state["party"][state["pokemon"].get<int>()];
-        c.panel(26,28,588,421);c.text(p.at("name"),49,45,green,1.2f);
-        c.text("Lv"+number(p,"level")+"   "+p.at("type").get<std::string>(),49,82);
-        c.text("HP   "+number(p,"hp")+" / "+number(p,"max_hp"),49,116);
-        c.text("Held item: "+(p["held_item"]==""?std::string("None"):p["held_item"].get<std::string>()),49,150);
-        const std::array<const char*,5> stats{"attack","defense","special_attack","special_defense","speed"};
-        const std::array<const char*,5> labels{"Attack","Defense","Sp. Attack","Sp. Defense","Speed"};
-        for(int i=0;i<5;++i)c.text(std::string(labels[i])+"  "+number(p,stats[i]),374,85.0f+32*i,white,.85f);
-        for(std::size_t i=0;i<p["moves"].size();++i) {
-            const auto& m=p["moves"][i];const float y=239+33.0f*static_cast<float>(i);
-            c.text(m["name"],49,y);c.text(number(m,"pp")+" / "+number(m,"max_pp")+" PP",374,y);
-        }
-        c.text("Escape / B: back",49,413,green,.8f);
+        summary(c,state);
     } else {
         party(c,state);
         if(screen=="party-action" || screen=="held-item") {
-            c.menu(screen=="party-action"?107:108);c.options(state,449,screen=="party-action"?332.0f:356.0f,27);
+            c.menu(screen=="party-action"?107:108);
+            int row=0;
+            for(const auto& label:state.at("options")) {
+                const float y=(screen=="party-action"?332.0f:356.0f)+27*row;
+                c.text(label,449,y);
+                if(row==cursor)c.text(">",428,y,{1,.08f,.04f,1});
+                ++row;
+            }
         }
     }
     c.flush();
 }
-void drawFieldMenuOverlay(IRenderBackend& renderer,const json& state,int width,int height) {
-    if(width<=0 || height<=0) return;
+Assets& fieldAssets() {
     const auto root=engine::env::get("PHLOSION_FIELD_UI_ROOT");
     if(!root) throw std::runtime_error("Field menu requires PHLOSION_FIELD_UI_ROOT");
     static std::unordered_map<std::string,std::unique_ptr<Assets>> cache;
     auto& assets=cache[*root];if(!assets) assets=std::make_unique<Assets>(*root);
+    return *assets;
+}
+void drawFieldMenuWorld(IRenderBackend& renderer,const json& state,int width,int height,FieldSummaryModel& model) {
+    if(width<=0 || height<=0) return;
+    const auto& p=state.at("presentation");
+    const json* shown=&state;float alpha=p.at("progress");
+    if(state.at("screen")!="summary") {
+        if(!p.at("from").is_object() || p["from"]["screen"]!="summary")return;
+        shown=&p.at("from");alpha=1-alpha;
+    }
+    Canvas c(renderer,fieldAssets(),width,height,false);c.alpha=alpha;
+    c.box(19,116,195,177,{0,0,0,1});
+    for(int id=0xda;id<=0xe6;++id)c.record(83,id);
+    c.flush();
+    model.draw(renderer,shown->at("party").at(shown->at("pokemon").get<int>()).at("name"),
+        p.at("model_seconds"),width,height,c.ox+116.5f*c.scale,c.oy+204.5f*c.scale,alpha);
+}
+void drawFieldMenuOverlay(IRenderBackend& renderer,const json& state,int width,int height) {
+    if(width<=0 || height<=0) return;
+    auto* assets=&fieldAssets();
     const auto& p=state.at("presentation");
     const float t=p.at("progress"), seconds=p.at("seconds");
     const auto kind=p.value("kind",std::string());
@@ -404,7 +574,7 @@ void drawFieldMenuOverlay(IRenderBackend& renderer,const json& state,int width,i
             c.flush();
         } else {
             drawFieldMenuLayer(renderer,state,width,height,*assets,1,0,seconds,
-                p.at("selection_age"),p.at("previous_cursor"),age-.25f-29.0f/30);
+                p.at("selection_age"),p.at("previous_cursor"),age-.25f-29.0f/30,true,p.at("pda_seconds"));
         }
         return;
     }
@@ -412,11 +582,11 @@ void drawFieldMenuOverlay(IRenderBackend& renderer,const json& state,int width,i
         const auto& from=p.at("from");
         const bool rootFrom=from.at("screen")=="root";
         drawFieldMenuLayer(renderer,from,width,height,*assets,1-t,
-            rootFrom?160*std::sqrt(t):-12*t,seconds,1,from.at("cursor"));
+            rootFrom?160*std::sqrt(t):-12*t,seconds,1,from.at("cursor"),1,true,p.at("pda_seconds"));
     }
     const bool rootTo=state.at("screen")=="root";
     drawFieldMenuLayer(renderer,state,width,height,*assets,t,
         rootTo?160*(1-std::sqrt(t)):12*(1-t),seconds,
-        p.at("selection_age"),p.at("previous_cursor"));
+        p.at("selection_age"),p.at("previous_cursor"),1,true,p.at("pda_seconds"));
 }
 } // namespace cyberpunk::preview

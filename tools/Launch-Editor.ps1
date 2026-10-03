@@ -95,7 +95,7 @@ $fieldAudio = Get-Content -LiteralPath (Join-Path $FieldUiRoot 'audio/manifest.j
 if ($fieldAudio.schema -ne 'cyberpunk-field-audio-v1' -or $fieldAudio.source_sha1 -ne $fieldManifest.source_sha1) {
     throw 'Field-menu audio differs from its source publication'
 }
-foreach ($cue in @('open','move','confirm','cancel','close')) {
+foreach ($cue in @('open','move','confirm','cancel','close','pda-open')) {
     $entry = $fieldAudio.cues.$cue
     if (-not $entry -or [IO.Path]::GetFileName([string]$entry.file) -ne [string]$entry.file -or
         (Get-FileHash -LiteralPath (Join-Path $FieldUiRoot "audio/$($entry.file)") -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.sha256) {
@@ -114,10 +114,26 @@ foreach ($entry in $fieldDevice.atlases) {
         throw 'PDA device atlas provenance differs'
     }
 }
+$fieldCursor = Get-Content -LiteralPath (Join-Path $FieldUiRoot 'cursor/manifest.json') -Raw | ConvertFrom-Json
+if ($fieldCursor.schema -ne 'cyberpunk-pda-cursor-v1' -or $fieldCursor.source_sha1 -ne $fieldManifest.source_sha1 -or
+    $fieldCursor.frames -ne 720 -or $fieldCursor.cell -ne 48 -or $fieldCursor.columns -ne 36 -or @($fieldCursor.rings).Count -ne 3) {
+    throw 'Unexpected recovered PDA cursor'
+}
+foreach ($entry in $fieldCursor.rings) {
+    if ([IO.Path]::GetFileName([string]$entry.file) -ne [string]$entry.file -or
+        (Get-FileHash -LiteralPath (Join-Path $FieldUiRoot "cursor/$($entry.file)") -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.sha256) {
+        throw 'PDA cursor atlas provenance differs'
+    }
+}
 $fieldFont = Get-Content -LiteralPath (Join-Path $FieldUiRoot 'font/manifest.json') -Raw | ConvertFrom-Json
 if ($fieldFont.source_sha1 -ne $fieldManifest.source_sha1 -or $fieldFont.font_id -ne 1 -or
     (Get-FileHash -LiteralPath (Join-Path $FieldUiRoot 'font/font1_ascii.png') -Algorithm SHA256).Hash.ToLowerInvariant() -ne $fieldFont.atlas_sha256) {
     throw 'Field-menu font differs from its source publication'
+}
+$summaryFont = Get-Content -LiteralPath (Join-Path $FieldUiRoot 'font3/manifest.json') -Raw | ConvertFrom-Json
+if ($summaryFont.source_sha1 -ne $fieldManifest.source_sha1 -or $summaryFont.font_id -ne 3 -or
+    (Get-FileHash -LiteralPath (Join-Path $FieldUiRoot 'font3/font3_ascii.png') -Algorithm SHA256).Hash.ToLowerInvariant() -ne $summaryFont.atlas_sha256) {
+    throw 'Summary font differs from its source publication'
 }
 if (-not (Test-Path -LiteralPath $portraitManifest -PathType Leaf)) {
     throw "Missing Colosseum battle portrait manifest: $portraitManifest"

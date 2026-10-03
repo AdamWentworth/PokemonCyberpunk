@@ -8,6 +8,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root", type=Path)
     p.add_argument("--null-output", action="store_true")
+    p.add_argument("--pda", action="store_true")
     a = p.parse_args(); rows = []
     for phase in ("playing", "focus-lost", "paused", "resumed"):
         for host in ("runtime", "editor"):
@@ -16,7 +17,11 @@ def main():
             audio = s["field_audio"]; menu = s["field_menu"]
             assert audio["peak"] > .01, (path, "silent PCM")
             assert audio["output_requested"] != a.null_output and audio["device_opened"] != a.null_output, (path, "device did not open")
-            if phase in ("playing", "focus-lost"):
+            if a.pda:
+                expected = dict(open=1, move=1, confirm=1)
+                if phase != "paused": expected["pda-open"] = 1
+                assert audio["counts"] == expected and menu["screen"] == "pda", (path,"device cue timing/count", audio)
+            elif phase in ("playing", "focus-lost"):
                 assert audio["counts"] == {"open": 1} and menu["screen"] == "root", (path, "held confirmation leaked")
             else:
                 assert audio["counts"] == dict(open=1, confirm=1) and menu["screen"] == "party", (path, "missing or duplicated fresh confirm")

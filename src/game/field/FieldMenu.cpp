@@ -27,6 +27,7 @@ void FieldMenu::reset() {
         require(p.at("side") == "player", "Invalid field party owner");
         p["hp"] = p.value("hp", p.at("max_hp").get<int>());
         p["held_item"] = "";
+        p["summary"] = profile_.at("pokemon").at(p.at("name").get<std::string>());
         require(p.at("max_hp").get<int>() > 0 && p.at("max_hp").get<int>() <= 999 &&
                 p.at("hp").get<int>() >= 0 && p.at("hp").get<int>() <= p.at("max_hp").get<int>(),
                 "Invalid field HP");
@@ -42,9 +43,11 @@ void FieldMenu::reset() {
     potionCount_ = initial_.at("potion_count").get<int>();
     require(potionCount_ >= 0 && potionCount_ <= 99, "Invalid field inventory");
     rootCursor_ = pdaCursor_ = pocket_ = pokemon_ = 0; givingTo_ = -1;
+    summaryPage_ = 0; moveSwap_ = -1; inspectingMove_ = false; modelStartedAt_ = 0;
     playTicks_ = 0; reverseMail_ = false;
     screen_.clear(); cursor_ = previousCursor_ = 0; focus_.reset();
     transitionFrom_ = nullptr; transitionAge_ = selectionAge_ = 1; menuSeconds_ = 0;
+    pdaStartedAt_ = 0;
     transitionKind_.clear(); pocketDirection_ = 0;
     sounds_.clear();
 }
@@ -55,6 +58,7 @@ void FieldMenu::enter(std::string screen, int cursor) {
         if (screen_ == "root" && screen == "pda") {
             transitionKind_ = "pda-open";
             transitionDuration_ = .25f + 29.0f/30 + .5f;
+            pdaStartedAt_ = menuSeconds_ + .25f + 29.0f/30;
         }
     }
     screen_ = std::move(screen); cursor_ = cursor; focus_.reset(); pocketNeutral_ = false;
@@ -103,7 +107,13 @@ std::vector<std::string> FieldMenu::labels() const {
     if (screen_ == "toss") return {"YES", "NO"};
     if (screen_ == "mail") return {"Sort", "Cancel"};
     if (screen_ == "mail-sort") return {"Newest Order", "Oldest Order", "Cancel"};
-    if (screen_ == "summary" || screen_ == "snag" || screen_ == "message") return {"Back"};
+    if (screen_ == "summary") {
+        if (!inspectingMove_) return {summaryPage_ == 1 ? "Info" : "Summary"};
+        std::vector<std::string> result;
+        for (const auto& move : party_[pokemon_]["moves"]) result.push_back(move.at("name"));
+        return result;
+    }
+    if (screen_ == "snag" || screen_ == "message") return {"Back"};
     return {};
 }
 std::vector<engine::ui::UiFocusItem> FieldMenu::controls() const {
@@ -121,6 +131,9 @@ void FieldMenu::update(const engine::ui::UiControls& input, float seconds, bool 
     if (active) {
         menuSeconds_ += seconds;
         selectionAge_ += seconds;
+        if (transitionKind_ == "pda-open" && transitionFrom_.is_object() &&
+            transitionAge_ < .25f && transitionAge_ + seconds >= .25f)
+            sound("pda-open");
         transitionAge_ += seconds;
         if (transitionAge_ + .00001f >= transitionDuration_) transitionFrom_ = nullptr;
     }
@@ -140,6 +153,29 @@ void FieldMenu::update(const engine::ui::UiControls& input, float seconds, bool 
     if (!active) pocketNeutral_ = false;
     if (active && std::abs(input.direction.x) < .3f && std::abs(input.direction.y) < .3f)
         pocketNeutral_ = true;
+    if (screen_ == "summary") {
+        if (active && pocketNeutral_ && !input.cancelPressed &&
+            (std::abs(input.direction.x) > .6f || std::abs(input.direction.y) > .6f)) {
+            const int oldPage = summaryPage_, oldPokemon = pokemon_, oldMove = cursor_;
+            if (inspectingMove_) {
+                if (std::abs(input.direction.y) > .6f)
+                    cursor_ = std::clamp(cursor_ + (input.direction.y > 0 ? 1 : -1), 0,
+                        static_cast<int>(party_[pokemon_]["moves"].size()) - 1);
+                std::string error;
+                require(focus_.setFocus(controls(), std::to_string(cursor_), &error), "Invalid move focus");
+            } else if (std::abs(input.direction.x) > .6f) {
+                summaryPage_ = std::clamp(summaryPage_ + (input.direction.x > 0 ? 1 : -1), 0, 2);
+            } else {
+                pokemon_ = std::clamp(pokemon_ + (input.direction.y > 0 ? 1 : -1), 0, static_cast<int>(party_.size()) - 1);
+                if (oldPokemon != pokemon_) modelStartedAt_ = menuSeconds_;
+            }
+            if (oldPage != summaryPage_ || oldPokemon != pokemon_ || oldMove != cursor_) {
+                selectionAge_ = 0; previousCursor_ = oldMove; sound("move");
+            }
+            pocketNeutral_ = false;
+        }
+        controlsInput.direction = {};
+    }
     if (active && visible() && (screen_ == "items" || screen_ == "toss") &&
         std::abs(input.direction.x) > .6f) {
         if (pocketNeutral_) {
@@ -190,6 +226,19 @@ void FieldMenu::activate(const std::string& id) {
     int selected = -1;
     for (int i = 0; i < static_cast<int>(list.size()); ++i) if (id == std::to_string(i)) selected = i;
     if (selected < 0) return;
+    if (screen_ == "summary") {
+        if (summaryPage_ != 1) return;
+        sound("confirm");
+        if (!inspectingMove_) { inspectingMove_ = true; enter("summary"); }
+        else if (moveSwap_ < 0) { cursor_ = selected; moveSwap_ = selected; }
+        else {
+            std::swap(party_[pokemon_]["moves"][moveSwap_], party_[pokemon_]["moves"][selected]);
+            moveSwap_ = -1; cursor_ = selected;
+        }
+        std::string error;
+        require(focus_.setFocus(controls(), std::to_string(cursor_), &error), "Invalid summary activation focus");
+        return;
+    }
     const bool cancel = list[selected] == "CANCEL" || list[selected] == "Cancel" ||
         list[selected] == "EXIT" || list[selected] == "Exit" || list[selected] == "Back" ||
         (screen_ == "toss" && selected == 1);
@@ -206,7 +255,11 @@ void FieldMenu::activate(const std::string& id) {
     } else if (screen_ == "party") {
         if (selected == 2) navigateBack(); else { pokemon_ = selected; enter("party-action"); }
     } else if (screen_ == "party-action") {
-        if (selected == 3) navigateBack(); else enter(selected == 0 ? "summary" : selected == 1 ? "switch" : "held-item");
+        if (selected == 3) navigateBack();
+        else {
+            if (selected == 0) { summaryPage_ = 0; inspectingMove_ = false; moveSwap_ = -1; modelStartedAt_ = menuSeconds_; }
+            enter(selected == 0 ? "summary" : selected == 1 ? "switch" : "held-item");
+        }
     } else if (screen_ == "switch") {
         if (selected < 2 && selected != pokemon_) std::swap(party_[pokemon_], party_[selected]);
         enter("party", selected < 2 ? selected : pokemon_);
@@ -243,7 +296,12 @@ void FieldMenu::navigateBack() {
     else if (screen_ == "party" || screen_ == "pda" || screen_ == "items") enter("root", rootCursor_);
     else if (screen_ == "snag" || screen_ == "mail") enter("pda", pdaCursor_);
     else if (screen_ == "mail-sort") enter("mail");
-    else if (screen_ == "summary" || screen_ == "held-item") enter("party-action");
+    else if (screen_ == "summary") {
+        if (moveSwap_ >= 0) moveSwap_ = -1;
+        else if (inspectingMove_) { inspectingMove_ = false; enter("summary"); }
+        else enter("party-action");
+    }
+    else if (screen_ == "held-item") enter("party-action");
     else if (screen_ == "party-action" || screen_ == "switch") enter("party", pokemon_);
     else if (screen_ == "message") enter(messageParent_);
     else if (screen_ == "use-target" || screen_ == "give-target") enter("item-action");
@@ -276,6 +334,7 @@ nlohmann::json FieldMenu::state() const {
     return {{"screen", screen_}, {"cursor", cursor_}, {"options", labels()}, {"party", party_},
             {"profile", profile_}, {"pocket", pocket_}, {"potion_count", potionCount_},
             {"pokemon", pokemon_}, {"message", message_}, {"message_parent", messageParent_},
+            {"summary_page", summaryPage_}, {"move_info", inspectingMove_}, {"move_swap", moveSwap_},
             {"toss_count", tossCount_}, {"play_seconds", playTicks_ / 60},
             {"mail_oldest_first", reverseMail_}, {"blocks_gameplay", visible()},
             {"presentation", {{"from", transitionFrom_},
@@ -283,6 +342,8 @@ nlohmann::json FieldMenu::state() const {
                 {"kind", transitionKind_}, {"age", transitionAge_},
                 {"pocket_direction", pocketDirection_},
                 {"seconds", menuSeconds_}, {"selection_age", selectionAge_},
+                {"model_seconds", std::max(0.0f, menuSeconds_ - modelStartedAt_)},
+                {"pda_seconds", std::max(0.0f, menuSeconds_ - pdaStartedAt_)},
                 {"previous_cursor", previousCursor_}}}};
 }
 } // namespace cyberpunk::field

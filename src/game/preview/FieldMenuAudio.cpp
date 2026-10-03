@@ -16,7 +16,7 @@ void FieldMenuAudio::load() {
     if (!(f >> manifest) || manifest.at("schema") != "cyberpunk-field-audio-v1" ||
         manifest.at("source_sha1") != "870e8b9693ca780782d80f22a6a4572d8ba9458f")
         throw std::runtime_error("Invalid recovered field-menu audio manifest");
-    for (const auto* name : {"open", "move", "confirm", "cancel", "close"}) {
+    for (const auto* name : {"open", "move", "confirm", "cancel", "close", "pda-open"}) {
         const auto filename = manifest.at("cues").at(name).at("file").get<std::string>();
         if (std::filesystem::path(filename).filename() != filename)
             throw std::runtime_error("Invalid field-menu audio filename");

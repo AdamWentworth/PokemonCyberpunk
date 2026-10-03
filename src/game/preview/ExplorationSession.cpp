@@ -392,7 +392,7 @@ nlohmann::json ExplorationSession::state() const {
         devices.push_back({{"name",d.name},{"selected",active}});
     }
     const auto move = action("move");
-    return {{"field_audio", fieldAudio_.state()}, {"field_menu", fieldMenu_ ? fieldMenu_->state() : nlohmann::json(nullptr)}, {"tick",ticks_},{"input_frame",inputFrames_},{"case",case_},{"player",vec(playerState_.center)},{"velocity",vec(playerState_.velocity)},
+    return {{"field_summary_model", fieldSummaryModel_.state()}, {"field_audio", fieldAudio_.state()}, {"field_menu", fieldMenu_ ? fieldMenu_->state() : nlohmann::json(nullptr)}, {"tick",ticks_},{"input_frame",inputFrames_},{"case",case_},{"player",vec(playerState_.center)},{"velocity",vec(playerState_.velocity)},
         {"ground",static_cast<int>(playerState_.groundState)},{"support",playerState_.support ? playerState_.support->userData : 0},
         {"npc",vec(npcState_.center)},{"npc_blocked",npcBlocked_},{"npc_retries",npcRetries_},
         {"sensor",sensorActive_},{"can_interact",canInteract()},{"encounter_requested",encounterRequested_},
@@ -424,6 +424,10 @@ bool ExplorationSession::takeEncounterRequest() {
 }
 void ExplorationSession::drawFieldMenu(IRenderBackend& renderer, int width, int height) const {
     if (fieldMenu_ && fieldMenu_->visible()) drawFieldMenuOverlay(renderer, fieldMenu_->state(), width, height);
+}
+void ExplorationSession::drawFieldMenuWorld(IRenderBackend& renderer, int width, int height) const {
+    if (fieldMenu_ && fieldMenu_->visible())
+        cyberpunk::preview::drawFieldMenuWorld(renderer, fieldMenu_->state(), width, height, fieldSummaryModel_);
 }
 void ExplorationSession::suspendInput() {
     fieldAudio_.suspend();

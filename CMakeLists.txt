@@ -44,6 +44,7 @@ set(CYBERPUNK_PREVIEW_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src/game/preview")
 add_library(cyberpunk_preview STATIC
     src/game/field/FieldMenu.cpp
     src/game/preview/FieldMenuOverlay.cpp
+    src/game/preview/FieldSummaryModel.cpp
     src/game/preview/FieldMenuAudio.cpp
     src/game/preview/BattleHudAtlas.cpp
     src/game/preview/BattleIdleCamera.cpp

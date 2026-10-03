@@ -5,15 +5,40 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageStat, ImageFilter
 
 
+def verify_cursor(image, menu, stem):
+    depot = Path("D:/ProjectData/Games/PokemonCyberpunk/FieldMenus/cursor")
+    manifest = json.loads((depot/"manifest.json").read_text())
+    expected = Image.new("RGBA", (48,48))
+    for ring in manifest["rings"]:
+        phase = (menu["presentation"]["pda_seconds"]/ring["period"]) % 1
+        frame = int(phase*720+.5) % 720
+        x,y = frame%36*48, frame//36*48
+        expected.alpha_composite(Image.open(depot/ring["file"]).crop((x,y,x+48,y+48)))
+    scale = min(image.width/640, image.height/480)
+    x,y = 13.5*scale, (132.5+56*menu["cursor"])*scale
+    observed = image.crop((round(x),round(y),round(x+48*scale),round(y+48*scale)))
+    expected = expected.resize(observed.size, Image.Resampling.BILINEAR)
+    mask = [g>100 and g>r*3 for r,g,b in observed.get_flattened_data()]
+    target = [g*a/255>100 for r,g,b,a in expected.get_flattened_data()]
+    intersection = sum(a and b for a,b in zip(mask,target))
+    union = sum(a or b for a,b in zip(mask,target))
+    assert union and intersection/union > .55, (stem,"cursor shape/phase",intersection,union)
+    pixels = [(i%observed.width,i//observed.width) for i,on in enumerate(mask) if on]
+    w = max(x for x,y in pixels)-min(x for x,y in pixels)+1
+    h = max(y for x,y in pixels)-min(y for x,y in pixels)+1
+    assert abs(w-h)<=2 and abs(w-33*scale)<3, (stem,"stretched/cropped cursor",w,h)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("root", type=Path)
-    p.add_argument("--screens", nargs="+", default=["opening", "open", "selecting", "pda-root-exit", "pda-entering", "pda-unfold", "pda-panels", "pda", "pocket-right", "pocket-left", "closing", "closed"])
+    p.add_argument("--screens", nargs="+", default=["opening", "open", "selecting", "pda-root-exit", "pda-entering", "pda-unfold", "pda-panels", "pda-cursor-first", "pda", "pda-cursor-last", "pocket-right", "pocket-left", "closing", "closed"])
     p.add_argument("--apis", nargs="+", default=["opengl", "vulkan", "d3d12"])
     p.add_argument("--aspects", nargs="+", default=["16x9", "21x9"])
     p.add_argument("--hosts", nargs="+", default=["runtime", "editor"])
     a = p.parse_args(); rows = []; parity = []
     expected = {"opening": "root", "open": "root", "selecting": "root", "pda-root-exit": "pda", "pda-entering": "pda", "pda-unfold": "pda", "pda-panels": "pda", "pda": "pda", "pocket-right": "items", "pocket-left": "items", "closing": "", "closed": ""}
+    expected.update({"pda-cursor-first":"pda", "pda-cursor-last":"pda"})
     for screen in a.screens:
         for aspect in a.aspects:
             images = []
@@ -35,11 +60,18 @@ def main():
                     audio = s["field_audio"]
                     assert audio["counts"]["open"] == 1 and 0.001 < audio["peak"] <= 1, (stem, "missing/clipped audio")
                     if screen in ("closing", "closed"):
-                        assert audio["counts"] == dict(open=1, move=4, confirm=2, cancel=2, close=1), (stem, audio)
+                        assert audio["counts"] == {"open":1, "move":6, "confirm":2, "cancel":2, "close":1, "pda-open":1}, (stem, audio)
+                    if screen in ("pda-entering", "pda-unfold", "pda-panels", "pda"):
+                        assert audio["counts"]["pda-open"] == 1, (stem, "missing device sound")
+                    if screen == "pda-root-exit":
+                        assert "pda-open" not in audio["counts"], (stem, "early device sound")
                     vx, vy, w, h = s["viewport"]
                     assert (w, h) == ((832, 468) if aspect == "16x9" else (840, 360)), (stem, "viewport resized")
                     im = Image.open(stem.with_suffix(".png")).convert("RGB").crop((vx, vy, vx+w, vy+h))
                     assert max(ImageStat.Stat(im).stddev) > 18, (stem, "empty capture")
+                    if screen in ("pda-cursor-first", "pda", "pda-cursor-last"):
+                        assert m["cursor"] == {"pda-cursor-first":0, "pda":1, "pda-cursor-last":2}[screen], stem
+                        verify_cursor(im, m, stem)
                     if screen in ("pda-entering", "pda-unfold"):
                         assert animation["kind"] == "pda-open" and .25 < animation["age"] < .25+29/30, stem
                         # Compare opaque device pixels to the recovered source-action frame.

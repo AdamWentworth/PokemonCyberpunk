@@ -43,11 +43,17 @@ void BattleSession::setPlayerState(const nlohmann::json& field) {
         require(hp >= 0 && hp <= p.at("max_hp").get<int>() &&
                 source.at("moves").size() == p.at("moves").size(), "Invalid field Pokemon state");
         p["hp"] = hp;
+        const auto originalMoves = p.at("moves");
+        std::vector<bool> usedMoves(originalMoves.size(), false);
         for (std::size_t m = 0; m < p.at("moves").size(); ++m) {
             const auto& move = source["moves"][m];
             const int pp = move.at("pp");
-            require(move.at("name") == p["moves"][m].at("name") && pp >= 0 &&
-                    pp <= p["moves"][m].at("pp").get<int>(), "Invalid field move state");
+            int match = -1;
+            for (std::size_t j = 0; j < originalMoves.size(); ++j)
+                if (!usedMoves[j] && move.at("name") == originalMoves[j].at("name")) match = static_cast<int>(j);
+            require(match >= 0 && pp >= 0 && pp <= originalMoves[match].at("pp").get<int>(), "Invalid field move state");
+            usedMoves[match] = true;
+            p["moves"][m] = originalMoves[match];
             p["moves"][m]["current_pp"] = pp;
         }
         next["pokemon"][i] = std::move(p);

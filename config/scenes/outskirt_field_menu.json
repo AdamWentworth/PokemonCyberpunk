@@ -3,5 +3,97 @@
   "name": "WES",
   "trainer_id": "00001",
   "money": 10000,
-  "coupons": 0
+  "coupons": 0,
+  "pokemon": {
+    "Umbreon": {
+      "species": "Umbreon",
+      "nature": "Hardy",
+      "ability": "Synchronize",
+      "ability_description": "Passes on status problems.",
+      "origin": "WES's old friend.",
+      "ribbons": []
+    },
+    "Espeon": {
+      "species": "Espeon",
+      "nature": "Lax",
+      "ability": "Synchronize",
+      "ability_description": "Passes on status problems.",
+      "origin": "WES's old friend.",
+      "ribbons": []
+    }
+  },
+  "move_details": {
+    "Bite": {
+      "description": "Bites with vicious fangs.\nMay cause flinching.",
+      "contest": {
+        "category": "TOUGH",
+        "appeal": 1,
+        "jam": 3,
+        "description": "Badly startles those that\nhave made appeals."
+      }
+    },
+    "Moonlight": {
+      "description": "Restores HP. The amount\nvaries with the weather.",
+      "contest": {
+        "category": "BEAUTY",
+        "appeal": 1,
+        "jam": 0,
+        "description": "Appeal quality depends on\nwhen the move is used."
+      }
+    },
+    "Helping Hand": {
+      "description": "Boosts the power of the\nrecipient's next attack.",
+      "contest": {
+        "category": "SMART",
+        "appeal": 2,
+        "jam": 0,
+        "description": "Makes the Pokemon after\nthe user nervous."
+      }
+    },
+    "Quick Attack": {
+      "description": "An extremely fast attack\nthat strikes first.",
+      "contest": {
+        "category": "COOL",
+        "appeal": 3,
+        "jam": 0,
+        "description": "The next appeal is made\nearlier than usual."
+      }
+    },
+    "Confusion": {
+      "description": "A psychic attack that may\ncause confusion.",
+      "contest": {
+        "category": "SMART",
+        "appeal": 2,
+        "jam": 3,
+        "description": "Startles the Pokemon that\nmade an appeal before it."
+      }
+    },
+    "Reflect": {
+      "description": "Raises the team's defense\nagainst physical attacks.",
+      "contest": {
+        "category": "SMART",
+        "appeal": 1,
+        "jam": 0,
+        "description": "Can avoid being startled\nby other Pokemon."
+      }
+    },
+    "Morning Sun": {
+      "description": "Restores HP. The amount\nvaries with the weather.",
+      "contest": {
+        "category": "BEAUTY",
+        "appeal": 1,
+        "jam": 0,
+        "description": "Appeal quality depends on\nwhen the move is used."
+      }
+    },
+    "Swift": {
+      "description": "Star-shaped rays that\nnever miss.",
+      "contest": {
+        "category": "COOL",
+        "appeal": 2,
+        "jam": 0,
+        "description": "The appeal works best if\nperformed first."
+      }
+    }
+  }
 }

@@ -49,6 +49,30 @@
       "down": false
     },
     {
+      "frame": 300,
+      "type": "key",
+      "key": "Down",
+      "down": true
+    },
+    {
+      "frame": 301,
+      "type": "key",
+      "key": "Down",
+      "down": false
+    },
+    {
+      "frame": 320,
+      "type": "key",
+      "key": "Down",
+      "down": true
+    },
+    {
+      "frame": 321,
+      "type": "key",
+      "key": "Down",
+      "down": false
+    },
+    {
       "frame": 340,
       "type": "key",
       "key": "Escape",

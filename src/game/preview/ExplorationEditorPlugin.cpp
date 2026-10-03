@@ -172,6 +172,7 @@ public:
         if(battle_)battle_->draw(*c.renderer,battleTicks_,c.surfaceWidth,c.surfaceHeight,true,
             c.fixedUpdateRemainderSeconds);
         else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight);
+        if(!battle_)session_->drawFieldMenuWorld(*c.renderer,c.surfaceWidth,c.surfaceHeight);
         c.renderer->endWorldSceneColorPass();
         if (traceBattleClock_ && battle_ && frames_ <= 120) {
             const auto state = battle_->state(battleTicks_, {0,0,c.surfaceWidth,c.surfaceHeight});
