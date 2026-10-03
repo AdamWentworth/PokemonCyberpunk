@@ -35,12 +35,42 @@ restarts from that encounter's entry snapshot. R/Back outdoors only resets
 Wes; editor Stop/Play resets the whole preview session. A wholly fainted party
 cannot initiate another encounter; there is no healing PC or disk save yet.
 
+## Battle Items and Pokemon menus
+
+The battle command grid's **ITEM** and **POKEMON** entries open these same
+restored screens, replacing the compact item list, party list and HP-only
+inspection. They retain the current viewport, pocket slides, party entry motion,
+summary pages/models and menu audio. The surrounding battle can continue its
+idle animation; menu input does not operate the free camera or underlying HUD.
+
+Battle Items offers **Use / Cancel**. A valid Potion target queues the acting
+Pokemon's item action; it does not heal immediately. HP and inventory change
+when that action executes. A queued Potion reserves one unit so the second
+Pokemon cannot spend the same last Potion. Fainted/full-health targets show a
+no-effect message. Empty pockets and fully reserved stock show Cancel.
+
+Battle party entries offer **Summary / Switch / Cancel**. This prototype has
+two active Pokemon and no reserves, so Switch explains why no replacement is
+available. It does not reorder the active party or spend a turn. Summaries show
+live HP/PP, stats and held items, including field party/move changes. Move details
+are read-only during battle; Give, Take, Toss and move rearrangement remain field
+operations. Back leaves inspection, summary and party in stages, then returns
+to the acting Pokemon's command grid after the closing transition.
+
+`BattleMenus` is a game-owned view/input adapter. It takes a disposable snapshot
+from `BattleSession`, uses `FieldMenu` in battle context and returns an item
+intent to the rules module. Both hosts route battle commands and modal input
+through the same engine SDL action adapter, including controller selection,
+focus/pause gates and fresh-press handling. Battle entry preserves the controller
+selected in the field. Start/Tab can select a different connected controller.
+Space also confirms in battle, preserving its previous control binding.
+
 ## Ownership and source fidelity
 
 `src/game/field/FieldMenu` owns menu semantics, party and inventory. The game
 preview draws recovered art through renderer-neutral Phlosion sprites/quads and
-routes focus through the engine's existing UI/input APIs. BattleRules ABI 3
-adds a validated field-to-battle transfer. No Pokemon/menu policy was added to
+routes focus through the engine's existing UI/input APIs. BattleRules ABI 4
+adds a validated battle Potion intent alongside the field-to-battle transfer. No Pokemon/menu policy was added to
 the engine or to another game.
 
 The source campaign, extraction instructions, exact hashes and observed versus
@@ -102,6 +132,26 @@ and scene inputs. A missing publication produces a setup error; it is not
 silently replaced with unrelated art.
 
 ## Verification
+
+`tools/Verify-Battle-Menus.ps1` covers party, both model summaries, paused move
+details, ribbons, unavailable switching, nested return, pockets, invalid and
+queued Potion targets, reserved stock, resolution and field return. It captures
+14 stages on both hosts, all three APIs and both aspects (168 cases). The oracle
+checks authoritative data and timing, menu state, model/art pixels, fixed viewport
+and image parity. Its replay holds confirm across opening, cancel across closing,
+and confirm across focus loss. Evidence is under `artifacts/battle-menus`.
+`-AudioOutput -OnlyScreen party -OnlyRenderer d3d12 -OnlyAspect 16x9`
+checks actual SDL output in both hosts with battle audio also enabled; it stores
+separate evidence under `artifacts/battle-menu-audio`. This verifies device
+opening and mixed PCM, not a listening test.
+The existing battle capture shortcut skips early 3D submissions while preserving
+all fixed input/rules/menu ticks; 40 warmup ticks also cover the replay's pause.
+
+CPU contracts additionally check battle-only options, immutable browsing,
+invalid/no-effect intents, stock reservation, actual healing on resolution,
+held-item/stat transfer, pointer hit regions at both aspects, focus/pause/cancel
+priority, inherited controller selection and held controls during pad reselection.
+
 
 `tools/Verify-Field-Summary.ps1` checks 14 party/summary phases across both hosts,
 three renderers and two aspects (168 cases). State checks cover navigation,

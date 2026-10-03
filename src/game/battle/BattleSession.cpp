@@ -43,6 +43,9 @@ void BattleSession::setPlayerState(const nlohmann::json& field) {
         require(hp >= 0 && hp <= p.at("max_hp").get<int>() &&
                 source.at("moves").size() == p.at("moves").size(), "Invalid field Pokemon state");
         p["hp"] = hp;
+        const auto held = source.value("held_item", std::string{});
+        require(held.empty() || held == "Potion", "Invalid held item");
+        p["held_item"] = held;
         const auto originalMoves = p.at("moves");
         std::vector<bool> usedMoves(originalMoves.size(), false);
         for (std::size_t m = 0; m < p.at("moves").size(); ++m) {
@@ -77,6 +80,7 @@ void BattleSession::reset() {
         p.side = source.at("side").get<std::string>();
         p.type = source.at("type").get<std::string>();
         p.gender = source.at("gender").get<std::string>();
+        p.heldItem = source.value("held_item", std::string{});
         require(!p.name.empty() && p.side == (index < 2 ? "player" : "opponent"),
                 "Battle party order or name is invalid");
         require(p.gender == "male" || p.gender == "female", "Invalid battle Pokemon gender");
@@ -239,6 +243,7 @@ void BattleSession::select(int index) {
             if (party_[candidate].hp <= 0) continue;
             if (index-- == 0) { selected = candidate; break; }
         }
+        if (selected >= 0 && targetKind_ == ActionKind::Potion) { queuePotion(selected); return; }
         if (selected >= 0) {
             const int priority = targetKind_ == ActionKind::Potion ? 6 :
                 chosenMove_ == -2 ? 0 : party_[actor_].moves[chosenMove_].priority;
@@ -247,6 +252,20 @@ void BattleSession::select(int index) {
     } else if (screen_ == "result") {
         complete_ = true;
     }
+}
+
+int BattleSession::availablePotions() const {
+    int count = potionCount_;
+    if (screen_ != "resolving" && screen_ != "result")
+        for (int i = 0; i < actor_; ++i)
+            if (party_[i].hp > 0 && planned_[i].kind == ActionKind::Potion) --count;
+    return std::max(0, count);
+}
+void BattleSession::queuePotion(int target) {
+    if ((screen_ != "item" && !(screen_ == "target" && targetKind_ == ActionKind::Potion)) ||
+        target < 0 || target >= 2 || availablePotions() == 0 ||
+        party_[target].hp <= 0 || party_[target].hp == party_[target].maxHp) return;
+    queue({ActionKind::Potion, actor_, target, -1, 6});
 }
 
 void BattleSession::queue(Action action) {
@@ -576,10 +595,11 @@ nlohmann::json BattleSession::options() const {
         for (int index = first; index < first + 2; ++index) {
             const auto& p = party_[index];
             if (p.hp > 0) list.push_back(option(p.name + " " + std::to_string(p.hp) +
-                "/" + std::to_string(p.maxHp)));
+                "/" + std::to_string(p.maxHp), targetKind_ != ActionKind::Potion ||
+                (availablePotions() > 0 && p.hp < p.maxHp)));
         }
     } else if (screen_ == "item") {
-        list.push_back(option("POTION X" + std::to_string(potionCount_), potionCount_ > 0));
+        list.push_back(option("POTION X" + std::to_string(availablePotions()), availablePotions() > 0));
         list.push_back(option("BACK"));
     } else if (screen_ == "pokemon") {
         for (int index = 0; index < 2; ++index) {
@@ -603,11 +623,13 @@ nlohmann::json BattleSession::state() const {
         nlohmann::json moves = nlohmann::json::array();
         for (const auto& move : p.moves)
             moves.push_back({{"id", move.id}, {"name", move.name}, {"pp", move.pp}, {"max_pp", move.maxPp},
-                {"type", move.type}, {"power", move.power}, {"priority", move.priority}});
+                {"type", move.type}, {"category", move.category}, {"accuracy", move.accuracy}, {"power", move.power}, {"priority", move.priority}});
         members.push_back({{"name", p.name}, {"portrait", p.portrait},
             {"side", p.side}, {"type", p.type}, {"gender", p.gender}, {"level", p.level},
             {"hp", p.hp}, {"max_hp", p.maxHp}, {"exp_percent", p.expPercent},
-            {"accuracy_stage", p.accuracyStage},
+            {"accuracy_stage", p.accuracyStage}, {"held_item", p.heldItem},
+            {"attack", p.attack}, {"defense", p.defense}, {"special_attack", p.specialAttack},
+            {"special_defense", p.specialDefense}, {"speed", p.speed},
             {"moves", std::move(moves)}});
     }
     const std::string title = screen_ == "command" ? party_[actor_].name + " - COMMAND" :
@@ -646,7 +668,7 @@ nlohmann::json BattleSession::state() const {
         {"outcome", outcome_}, {"complete", complete_}, {"turn", turn_},
         {"actor", actor_}, {"cursor", cursor_}, {"title", title},
         {"message", message_}, {"options", options()}, {"party", std::move(members)},
-        {"history", history_}, {"potion_count", potionCount_},
+        {"history", history_}, {"potion_count", potionCount_}, {"available_potions", availablePotions()},
         {"action_index", actionIndex_}, {"action_delay", actionDelay_},
         {"minimum_action_completion_tick", minimumActionCompletionTick_},
         {"pending_heal", pendingHeal_},

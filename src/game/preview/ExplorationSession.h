@@ -67,6 +67,7 @@ public:
     bool canInteract() const;
     bool takeEncounterRequest();
     void suspendInput();
+    std::optional<SDL_JoystickID> selectedControllerInstance() const;
     field::FieldMenu* fieldMenu() const { return fieldMenu_.get(); }
     void drawFieldMenu(IRenderBackend& renderer, int width, int height) const;
     void drawFieldMenuWorld(IRenderBackend& renderer, int width, int height) const;

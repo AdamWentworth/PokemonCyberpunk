@@ -651,7 +651,7 @@ BattlePreview::BattlePreview(bool audioOutput)
                 rulesApi_.destroy && rulesApi_.reset && rulesApi_.navigate &&
                 rulesApi_.confirm && rulesApi_.back && rulesApi_.select &&
                 rulesApi_.step && rulesApi_.abort && rulesApi_.complete &&
-                rulesApi_.stateJson && rulesApi_.lastError && rulesApi_.deferActionCompletion && rulesApi_.setPlayerState,
+                rulesApi_.stateJson && rulesApi_.lastError && rulesApi_.deferActionCompletion && rulesApi_.setPlayerState && rulesApi_.queuePotion,
                 "Battle rules plugin could not initialize");
         portraitRoot_ = env::get("PHLOSION_BATTLE_PORTRAIT_DIR").value_or("");
         require(!portraitRoot_.empty(), "Battle rules need PHLOSION_BATTLE_PORTRAIT_DIR");
@@ -738,6 +738,7 @@ BattlePreview::~BattlePreview() {
 }
 
 void BattlePreview::release() {
+    menus_.reset();
     if (scopes_ && scope_) {
         if (!scopes_->requestWorldResourceScopeRelease(scope_)) std::terminate();
         scope_ = 0;
@@ -839,14 +840,12 @@ void BattlePreview::setFieldState(const nlohmann::json& state) {
 }
 
 void BattlePreview::reset() {
+    menus_.reset();
     if (usesRules()) { rulesApi_.reset(rulesApi_.context); rulesTick_ = 0; }
     damageReactions_ = {};
     healingDisplay_ = {};
     cameraGroupFollow_.reset();
     cameraGroupTurn_ = cameraGroupAction_ = -1;
-    menuStickController_ = -1;
-    menuStickAxes_.fill(0.0f);
-    menuStickDirection_ = 0;
     sequence_.reset();
     audioOutput_.stopAll();
     scheduledMoveAudio_.clear();
@@ -885,9 +884,6 @@ void BattlePreview::reset() {
 void BattlePreview::setNavigationEnabled(bool enabled) {
     navigationEnabled_ = enabled;
     if (!enabled) {
-        menuStickController_ = -1;
-        menuStickAxes_.fill(0.0f);
-        menuStickDirection_ = 0;
         navigationKeys_.fill(false);
         rightMouseDown_ = false;
         pendingLook_ = {};
@@ -898,7 +894,7 @@ void BattlePreview::setNavigationEnabled(bool enabled) {
 
 void BattlePreview::navigationEvent(const SDL_Event& event, Uint32 windowId,
                                     bool pointerInside) {
-    if (!navigationEnabled_) return;
+    if (!navigationEnabled_ || menus_.visible()) return;
     if ((event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) &&
         event.key.windowID == windowId) {
         const bool down = event.type == SDL_KEYDOWN;
@@ -936,6 +932,7 @@ void BattlePreview::navigationFrame(float deltaSeconds) {
 }
 
 void BattlePreview::cancel() {
+    menus_.reset();
     if (usesRules()) {
         healingDisplay_ = {};
         cameraGroupFollow_.reset();
@@ -956,51 +953,27 @@ void BattlePreview::skip() {
 }
 
 void BattlePreview::menuNavigate(int delta) {
-    if (usesRules()) rulesApi_.navigate(rulesApi_.context, delta);
+    if (usesRules() && !menus_.visible()) rulesApi_.navigate(rulesApi_.context, delta);
 }
 void BattlePreview::menuConfirm() {
-    if (usesRules()) rulesApi_.confirm(rulesApi_.context);
+    if (usesRules() && !menus_.visible()) { rulesApi_.confirm(rulesApi_.context); openBattleMenu(); }
 }
 void BattlePreview::menuBack() {
-    if (usesRules() && !rulesApi_.back(rulesApi_.context)) cancel();
+    if (usesRules() && !menus_.visible() && !rulesApi_.back(rulesApi_.context)) cancel();
 }
 void BattlePreview::menuSelect(int index) {
-    if (usesRules()) rulesApi_.select(rulesApi_.context, index);
+    if (usesRules() && !menus_.visible()) { rulesApi_.select(rulesApi_.context, index); openBattleMenu(); }
 }
 void BattlePreview::menuClick(int x, int y, int width, int height) {
-    if (!usesRules() || width <= 0 || height <= 0) return;
+    if (!usesRules() || menus_.visible() || width <= 0 || height <= 0) return;
     const int option = battleRulesOptionAt(rulesState(), x, y, width, height);
     if (option >= 0) menuSelect(option);
 }
-void BattlePreview::menuStickEvent(const SDL_Event& event) {
-    if (!usesRules() || !navigationEnabled_) return;
-    if (event.type == SDL_CONTROLLERDEVICEREMOVED) {
-        if (event.cdevice.which == menuStickController_) {
-            menuStickController_ = -1;
-            menuStickAxes_.fill(0.0f);
-            menuStickDirection_ = 0;
-        }
-        return;
-    }
-    if (event.type != SDL_CONTROLLERAXISMOTION ||
-        (event.caxis.axis != SDL_CONTROLLER_AXIS_LEFTX &&
-         event.caxis.axis != SDL_CONTROLLER_AXIS_LEFTY)) return;
-    if (menuStickController_ != event.caxis.which) {
-        if (menuStickDirection_ != 0) return;
-        menuStickController_ = event.caxis.which;
-        menuStickAxes_.fill(0.0f);
-    }
-    menuStickAxes_[event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY ? 1 : 0] =
-        std::clamp(static_cast<float>(event.caxis.value) / 32767.0f, -1.0f, 1.0f);
-    const float x = menuStickAxes_[0], y = menuStickAxes_[1];
-    const float magnitude = std::max(std::abs(x), std::abs(y));
-    if (magnitude < .35f) { menuStickDirection_ = 0; return; }
-    if (magnitude < .55f) return;
-    const int direction = std::abs(y) >= std::abs(x) ?
-        (y < 0.0f ? -1 : 1) : (x < 0.0f ? -2 : 2);
-    if (direction != menuStickDirection_) {
-        menuStickDirection_ = direction;
-        menuNavigate(direction);
+void BattlePreview::openBattleMenu() {
+    menus_.open(rulesState());
+    if (menus_.visible()) {
+        navigationKeys_.fill(false); rightMouseDown_ = false;
+        pendingLook_ = {}; pendingDolly_ = navigationSeconds_ = 0;
     }
 }
 nlohmann::json BattlePreview::rulesState() const {
@@ -1689,6 +1662,21 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
     std::string error;
     require(mixer_.setListener(cameraPose_.position, cameraPose_.right, &error), error);
     while (usesRules() && rulesTick_ < tick) {
+        const auto intent = menus_.tick();
+        using Command = BattleMenus::Command;
+        switch (intent.command) {
+        case Command::Navigate: menuNavigate(intent.value); break;
+        case Command::Confirm: menuConfirm(); break;
+        case Command::Back: menuBack(); break;
+        case Command::Click: menuClick(intent.x, intent.y, width, height); break;
+        case Command::Closed:
+            if (intent.value >= 0) rulesApi_.queuePotion(rulesApi_.context, intent.value);
+            else rulesApi_.back(rulesApi_.context);
+            break;
+        default: break;
+        }
+        const char* menuIssue = rulesApi_.lastError(rulesApi_.context);
+        require(!menuIssue || !*menuIssue, std::string("Battle menu failed: ") + (menuIssue ? menuIssue : ""));
         const auto before = rulesState();
         rulesApi_.step(rulesApi_.context);
         ++rulesTick_;
@@ -2139,6 +2127,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
     effectFrame.height = height;
     effectFrame.presentationRemainderSeconds = presentationRemainderSeconds;
     vfxPlugin_.render(effectFrame);
+    menus_.drawWorld(renderer, width, height);
 }
 
 nlohmann::json BattlePreview::displayedRulesState() const {
@@ -2154,6 +2143,7 @@ nlohmann::json BattlePreview::displayedRulesState() const {
 }
 
 void BattlePreview::drawOverlay(IRenderBackend& renderer, int width, int height) const {
+    if (menus_.visible()) { menus_.drawOverlay(renderer, width, height); return; }
     if (usesRules()) {
         drawBattleRulesOverlay(renderer, displayedRulesState(), width, height,
                                portraitRoot_, battleFontAtlas_,
@@ -2256,6 +2246,8 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
     const bool cameraActive = sourceMoveCamera || camera_.pose(rigPose);
     nlohmann::json result = {{"tick", tick}, {"phase", phase_}, {"viewport", viewport},
             {"rules", rules}, {"interactive", usesRules()},
+            {"battle_menu", menus_.state()}, {"battle_menu_audio", menus_.audioState()},
+            {"battle_summary_model", menus_.modelState()},
             {"camera_mode", freeCamera_.active() ? "free" : "scripted"},
             {"encounter", {{"tick", encounter.tick}, {"active", encounter.active},
                            {"camera_active", cameraActive},

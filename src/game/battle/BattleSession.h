@@ -18,7 +18,7 @@ struct Move {
 };
 
 struct Pokemon {
-    std::string name, portrait, side, type, gender;
+    std::string name, portrait, side, type, gender, heldItem;
     int level = 1, hp = 1, maxHp = 1, expPercent = 0, attack = 1, defense = 1;
     int specialAttack = 1, specialDefense = 1, speed = 1, accuracyStage = 0;
     std::vector<Move> moves;
@@ -40,6 +40,7 @@ public:
     void confirm();
     bool back();
     void select(int index);
+    void queuePotion(int target);
     void step();
     void deferActionCompletion(int minimumActionTick);
     void abort();
@@ -47,6 +48,7 @@ public:
     nlohmann::json state() const;
 
 private:
+    int availablePotions() const;
     void queue(Action action);
     void startResolution();
     void announce(const Action& action);

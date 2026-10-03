@@ -262,6 +262,11 @@ ExplorationSession::ExplorationSession(std::string name, bool automation, camera
 void ExplorationSession::setTrace(const std::string& path) {
     if (!path.empty()) { trace_.open(path); if (!trace_) throw std::runtime_error("Cannot write exploration trace"); record("open"); }
 }
+std::optional<SDL_JoystickID> ExplorationSession::selectedControllerInstance() const {
+    if (input_) for (const auto& device : input_->devices())
+        if (actions_.selectedController() == device.id) return device.instanceId;
+    return std::nullopt;
+}
 void ExplorationSession::begin(const editor::EditorSdlGameInputContext& c) {
     ++inputFrames_;
     if (!input_) input_ = std::make_unique<input::SdlGameInput>(actions_,c.windowId,!automation_&&!c.synthetic);

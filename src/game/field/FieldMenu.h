@@ -14,6 +14,8 @@ public:
     FieldMenu(const nlohmann::json& battleConfig, const nlohmann::json& profile);
     void reset();
     void open();
+    void openBattle(const std::string& screen);
+    int takeBattlePotion();
     void close();
     bool visible() const { return !screen_.empty() || transitionFrom_.is_object(); }
     void update(const engine::ui::UiControls&, float seconds, bool active);
@@ -40,7 +42,8 @@ private:
     int cursor_ = 0, rootCursor_ = 0, pdaCursor_ = 0, pokemon_ = 0;
     int pocket_ = 0, potionCount_ = 0, tossCount_ = 1, givingTo_ = -1;
     int summaryPage_ = 0, moveSwap_ = -1;
-    bool inspectingMove_ = false;
+    bool inspectingMove_ = false, battle_ = false;
+    int battlePotion_ = -1;
     float modelStartedAt_ = 0;
     bool reverseMail_ = false, pocketNeutral_ = true;
     std::uint64_t playTicks_ = 0;

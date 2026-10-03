@@ -8,6 +8,7 @@
 #include "BattleVfxPlugin.h"
 #include "BattleRulesPlugin.h"
 #include "BattlePresentation.h"
+#include "BattleMenus.h"
 #include "../battle/MovePresentation.h"
 #include "engine/render/ModelRenderPlugin.h"
 #include "engine/audio/AudioMixer.h"
@@ -50,7 +51,10 @@ public:
     void menuBack();
     void menuSelect(int index);
     void menuClick(int x, int y, int width, int height);
-    void menuStickEvent(const SDL_Event& event);
+    void inheritMenuController(std::optional<SDL_JoystickID> instance) { menus_.inheritController(instance); }
+    void beginMenuInput(const editor::EditorSdlGameInputContext& c) { if (usesRules()) menus_.begin(c); }
+    void menuInputEvent(const editor::EditorSdlGameInputContext& c, const SDL_Event& e) { if (usesRules()) menus_.event(c,e); }
+    void endMenuInput(const editor::EditorSdlGameInputContext& c) { if (usesRules()) menus_.end(c); }
     void release();
     void setNavigationEnabled(bool enabled);
     void navigationEvent(const SDL_Event& event, Uint32 windowId, bool pointerInside);
@@ -170,6 +174,7 @@ private:
     void loadMoveAudio(const char* id, int phase);
     void startMoveAudio(const char* id, int phase, const glm::vec3& position);
     void tickMoveAudio();
+    void openBattleMenu();
     nlohmann::json rulesState() const;
     nlohmann::json displayedRulesState() const;
 
@@ -203,9 +208,7 @@ private:
     float pendingDolly_ = 0.0f;
     float navigationSeconds_ = 0.0f;
     bool navigationEnabled_ = false;
-    SDL_JoystickID menuStickController_ = -1;
-    std::array<float, 2> menuStickAxes_{};
-    int menuStickDirection_ = 0;
+    BattleMenus menus_;
     bool rightMouseDown_ = false;
     bool cameraProbe_ = false;
     bool cameraProbeApplied_ = false;

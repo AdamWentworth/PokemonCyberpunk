@@ -2,6 +2,8 @@
 #include "ExplorationPresentation.h"
 #include "OutskirtLocomotion.h"
 #include "BattleRulesOverlay.h"
+#include "BattleMenus.h"
+#include "FieldMenuOverlay.h"
 #include "engine/editor/EditorProjectPlugin.h"
 #include "engine/input/SdlInputReplay.h"
 #include <algorithm>
@@ -25,6 +27,88 @@ void extension() {
     CHECK(editor::kEditorProjectPluginAbiVersion==35);
 }
 editor::EditorSdlGameInputContext context() {return {42,true,true,true,false,true,true,false,true,{20,30,640,360}};}
+void restoredMenuInput() {
+    using cyberpunk::preview::BattleMenus;
+    using Command=BattleMenus::Command;
+    BattleMenus menus;auto c=context();
+    const auto key=[&](SDL_Keycode code,bool down,Uint32 window=42){
+        SDL_Event e{};e.type=down?SDL_KEYDOWN:SDL_KEYUP;e.key.windowID=window;e.key.keysym.sym=code;
+        menus.event(c,e);
+    };
+    const auto tick=[&](){menus.end(c);const auto intent=menus.tick();menus.begin(c);return intent;};
+    menus.begin(c);key(SDLK_RETURN,true);CHECK(tick().command==Command::Confirm);
+    CHECK(tick().command==Command::None);key(SDLK_RETURN,false);tick();
+    c.paused=true;menus.begin(c);key(SDLK_RETURN,true);CHECK(tick().command==Command::None);
+    c.paused=false;menus.begin(c);CHECK(tick().command==Command::None);
+    key(SDLK_RETURN,false);tick();key(SDLK_RETURN,true);CHECK(tick().command==Command::Confirm);
+    key(SDLK_RETURN,false);tick();
+    c.windowFocused=false;menus.begin(c);key(SDLK_ESCAPE,true);CHECK(tick().command==Command::None);
+    c.windowFocused=true;menus.begin(c);CHECK(tick().command==Command::None);
+    key(SDLK_ESCAPE,false);tick();key(SDLK_ESCAPE,true);CHECK(tick().command==Command::Back);
+    key(SDLK_ESCAPE,false);tick();
+    key(SDLK_RIGHT,true);auto next=tick();CHECK(next.command==Command::Navigate && next.value==2);
+    CHECK(tick().command==Command::None);key(SDLK_RIGHT,false);tick();
+    key(SDLK_DOWN,true);next=tick();CHECK(next.command==Command::Navigate && next.value==1);
+    key(SDLK_DOWN,false);tick();
+    key(SDLK_RETURN,true,99);CHECK(tick().command==Command::None);
+    key(SDLK_RETURN,false,99);tick();key(SDLK_RETURN,true);key(SDLK_ESCAPE,true);
+    CHECK(tick().command==Command::Back);
+    key(SDLK_RETURN,false);key(SDLK_ESCAPE,false);tick();
+    SDL_Event click{};click.type=SDL_MOUSEBUTTONDOWN;click.button.windowID=c.windowId;
+    click.button.button=SDL_BUTTON_LEFT;click.button.x=c.viewport.x+100;click.button.y=c.viewport.y+70;
+    menus.event(c,click);next=tick();CHECK(next.command==Command::Click && next.x==100 && next.y==70);
+    menus.reset();CHECK(tick().command==Command::None);
+}
+void restoredMenuControllers() {
+    using cyberpunk::preview::BattleMenus;
+    using Command=BattleMenus::Command;
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,"1");
+    const int first=SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,6,15,0);
+    const int second=SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,6,15,0);
+    CHECK(first>=0 && second>=0);
+    auto* a=SDL_JoystickOpen(first);auto* b=SDL_JoystickOpen(second);CHECK(a&&b);
+    {
+        BattleMenus menus;menus.inheritController(SDL_JoystickInstanceID(b));auto c=context();
+        menus.begin(c);
+        const auto tick=[&](){menus.end(c);const auto intent=menus.tick();menus.begin(c);return intent;};
+        tick();
+        CHECK(SDL_JoystickSetVirtualButton(a,0,1)==0);CHECK(tick().command==Command::None);
+        CHECK(SDL_JoystickSetVirtualButton(b,0,1)==0);CHECK(tick().command==Command::Confirm);
+        CHECK(SDL_JoystickSetVirtualButton(a,0,0)==0);CHECK(SDL_JoystickSetVirtualButton(b,0,0)==0);tick();
+        CHECK(SDL_JoystickSetVirtualAxis(b,0,26000)==0);auto move=tick();
+        CHECK(move.command==Command::Navigate && move.value==2);CHECK(tick().command==Command::None);
+        CHECK(SDL_JoystickDetachVirtual(second)==0);CHECK(tick().command==Command::None);
+        // Select the remaining pad while A is held: selection must wait for a fresh press.
+        CHECK(SDL_JoystickSetVirtualButton(a,0,1)==0);SDL_GameControllerUpdate();
+        SDL_Event select{};select.type=SDL_CONTROLLERBUTTONDOWN;select.cbutton.which=SDL_JoystickInstanceID(a);
+        select.cbutton.button=SDL_CONTROLLER_BUTTON_START;menus.event(c,select);
+        CHECK(tick().command==Command::None);
+        CHECK(SDL_JoystickSetVirtualButton(a,0,0)==0);tick();
+        CHECK(SDL_JoystickSetVirtualButton(a,0,1)==0);CHECK(tick().command==Command::Confirm);
+    }
+    SDL_JoystickClose(b);SDL_JoystickClose(a);CHECK(SDL_JoystickDetachVirtual(first)==0);
+}
+void restoredMenuHitboxes() {
+    using cyberpunk::preview::fieldMenuOptionAt;
+    nlohmann::json state={{"screen","party"},{"options",{"Umbreon","Espeon","Exit"}},
+        {"presentation",{{"progress",1}}}};
+    for(const auto [width,height]:{std::pair{832,468},std::pair{840,360}}) {
+        const float scale=std::min(width/640.0f,height/480.0f);
+        const auto hit=[&](int x,int y){return fieldMenuOptionAt(state,
+            static_cast<int>((width-640*scale)/2+x*scale),static_cast<int>((height-480*scale)/2+y*scale),width,height);};
+        CHECK(hit(100,120)==0 && hit(100,250)==1 && hit(500,410)==2 && hit(600,100)==-1);
+        state["screen"]="party-action";state["options"]={"SUMMARY","SWITCH","CANCEL"};
+        CHECK(hit(470,361)==0 && hit(470,390)==1 && hit(470,420)==2 && hit(100,120)==-1);
+        state["screen"]="items";state["options"]={"POTION","CANCEL"};
+        CHECK(hit(350,155)==0 && hit(350,187)==1);
+        state["screen"]="item-action";CHECK(hit(100,155)==0 && hit(100,188)==1 && hit(350,155)==-1);
+        state["screen"]="summary";state["summary_page"]=1;state["move_info"]=false;
+        CHECK(hit(560,50)==-2 && hit(440,50)==0);
+        state["move_info"]=true;CHECK(hit(440,50)==-1);
+        state["presentation"]["progress"]=.5;CHECK(hit(560,50)==-1);
+        state["presentation"]["progress"]=1;state["screen"]="party";state["options"]={"Umbreon","Espeon","Exit"};
+    }
+}
 void battleHudHitboxes() {
     nlohmann::json state={{"screen","command"},{"options",nlohmann::json::array({
         {{"label","FIGHT"}},{{"label","POKEMON"}},{{"label","ITEM"}},{{"label","CALL"}}
@@ -223,9 +307,9 @@ void reconnectSelection(const std::filesystem::path& dir) {
 }
 int main(int argc,char** argv) {
     try {
-        battleHudHitboxes();
+        battleHudHitboxes();restoredMenuHitboxes();
         CHECK(SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER|SDL_INIT_EVENTS)==0);
-        const int ambientDevices=SDL_NumJoysticks();
+        const int ambientDevices=SDL_NumJoysticks();restoredMenuInput();restoredMenuControllers();
         const auto dir=argc>1?std::filesystem::path(argv[1]):std::filesystem::temp_directory_path()/("phlosion-exploration-"+std::to_string(SDL_GetPerformanceCounter()));
         std::filesystem::create_directories(dir);extension();policy();outskirtLocomotion();malformed(dir);reconnectSelection(dir);
         nlohmann::json states;

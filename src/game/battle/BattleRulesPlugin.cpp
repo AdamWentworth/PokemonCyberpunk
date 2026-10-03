@@ -56,7 +56,8 @@ extern "C" __declspec(dllexport) bool phlosionBattleRulesPluginCreate(
             },
             [](void* p, const char* json) noexcept {
                 invoke(p, [json](auto& s) { s.setPlayerState(nlohmann::json::parse(json)); });
-            }};
+            },
+            [](void* p, int target) noexcept { invoke(p, [target](auto& s) { s.queuePotion(target); }); }};
         context.release();
         return true;
     } catch (...) { return false; }

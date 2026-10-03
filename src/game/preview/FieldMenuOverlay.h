@@ -3,6 +3,8 @@
 #include <nlohmann/json.hpp>
 namespace cyberpunk::preview {
 class FieldSummaryModel;
+// -1: no control, -2: Back; otherwise an option index in the current view.
+int fieldMenuOptionAt(const nlohmann::json&, int x, int y, int width, int height);
 void drawFieldMenuWorld(IRenderBackend&, const nlohmann::json&, int width, int height, FieldSummaryModel&);
 void drawFieldMenuOverlay(IRenderBackend&, const nlohmann::json&, int width, int height);
 }

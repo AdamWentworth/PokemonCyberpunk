@@ -184,7 +184,7 @@ void party(Canvas& c,const json& state) {
     const std::string portraits=engine::env::get("PHLOSION_BATTLE_PORTRAIT_DIR").value_or("");
     float incoming=0;
     if(state.contains("presentation") && state["presentation"]["from"].is_object() &&
-        state["presentation"]["from"]["screen"]=="root")
+        (state["presentation"]["from"]["screen"]=="root" || state["presentation"].value("kind","")=="battle-open"))
         incoming=1-std::sqrt(state["presentation"]["progress"].get<float>());
     const float origin=c.ox;
     c.ox=origin+403*incoming*c.scale;
@@ -252,7 +252,7 @@ void summary(Canvas& c,const json& state) {
         const int id=e.at("id");
         if((id>=0xda && id<=0xe6) || id==0x113) continue;
         if((id==0xf3 && page!=0) || (id==0xf5 && page!=1) || (id==0xf4 && page!=2)) continue;
-        if(id==0x106 && page!=1) continue;
+        if(id==0x106 && (page!=1 || (info && state.value("battle",false)))) continue;
         if(id>=0x107 && id<=0x10a) continue;
         if((id==0x110 && page!=0) || (id==0x112 && page!=1) || (id==0x111 && page!=2)) continue;
         c.record(83,id,0,0,e.value("tinted",false)?colors[page]:white);
@@ -272,7 +272,7 @@ void summary(Canvas& c,const json& state) {
     c.text(upper(p.at("held_item")),36,392,white,.9f,true);
     c.art("summary_header",0,0,640,58,0,0,9,58);
     c.text("Exit",555,47);
-    if(page==1)c.text(info?"SWITCH":"INFO",430,47,white,.95f);
+    if(page==1 && !(info && state.value("battle",false)))c.text(info?"SWITCH":"INFO",430,47,white,.95f);
     if(page==0) {
         c.text("OT/",253,111,yellow);c.text(state["profile"]["name"],292,111);
         c.text("ID No.",440,111,yellow);c.text(state["profile"]["trainer_id"],504,111);
@@ -363,7 +363,7 @@ void items(Canvas& c,const json& state) {
         page(p["from"],-travel*progress); page(state,travel*(1-progress));
     } else page(state,0);
     if(potion && cursor==0) {c.text("Restores the HP of",27,341);c.text("a Pok\xc3\xa9mon by",27,365);c.text("20 points.",27,389);}
-    else c.text("Return to the field.",27,341,white,.9f);
+    else c.text(state.value("battle",false)?"Return to battle.":"Return to the field.",27,341,white,.9f);
     c.text("Left / Right: pockets",29,460,white,.65f);
 }
 float pdaOffset(float start,float seconds) {
@@ -495,7 +495,7 @@ void drawFieldMenuLayer(IRenderBackend& renderer,const json& state,int width,int
         }
     } else if(screen=="items" || screen=="item-action" || screen=="toss") {
         items(c,state);
-        if(screen=="item-action") {c.panel(51,142,184,137);c.options(state,86,153);}
+        if(screen=="item-action") {c.panel(51,142,184,state.value("battle",false)?79.0f:137.0f);c.options(state,86,153);}
         if(screen=="toss") {
             c.panel(50,151,527,137);c.text("Toss "+number(state,"toss_count")+" Potion(s)?",74,166);
             c.text("Left / Right: amount",74,200,white,.75f);c.options(state,444,216);
@@ -508,10 +508,11 @@ void drawFieldMenuLayer(IRenderBackend& renderer,const json& state,int width,int
     } else {
         party(c,state);
         if(screen=="party-action" || screen=="held-item") {
-            c.menu(screen=="party-action"?107:108);
+            const bool four=state.at("options").size()==4;
+            c.menu(four?107:108);
             int row=0;
             for(const auto& label:state.at("options")) {
-                const float y=(screen=="party-action"?332.0f:356.0f)+27*row;
+                const float y=(four?332.0f:356.0f)+27*row;
                 c.text(label,449,y);
                 if(row==cursor)c.text(">",428,y,{1,.08f,.04f,1});
                 ++row;
@@ -519,6 +520,31 @@ void drawFieldMenuLayer(IRenderBackend& renderer,const json& state,int width,int
         }
     }
     c.flush();
+}
+int fieldMenuOptionAt(const json& state,int x,int y,int width,int height) {
+    if(width<=0 || height<=0 || x<0 || y<0 || x>=width || y>=height) return -1;
+    if(state.at("presentation").value("progress",1.0f)<1) return -1;
+    const float scale=std::min(width/640.0f,height/480.0f);
+    const float px=(x-(width-640*scale)/2)/scale, py=(y-(height-480*scale)/2)/scale;
+    const auto hit=[&](float left,float top,float w,float h){return px>=left&&px<left+w&&py>=top&&py<top+h;};
+    const auto screen=state.at("screen").get<std::string>();
+    const int count=static_cast<int>(state.at("options").size());
+    if(screen=="message") return hit(28,346,584,103)?0:-1;
+    if(screen=="party-action" || screen=="held-item") {
+        const float top=count==4?329.0f:353.0f;
+        for(int i=0;i<count;++i)if(hit(420,top+27*i,190,27))return i;
+    } else if(screen=="party" || screen=="use-target" || screen=="give-target" || screen=="switch") {
+        for(int i=0;i<2;++i)if(hit(41,82+136.0f*i,240,100))return i;
+        if(hit(458,389,150,48))return 2;
+    } else if(screen=="items") {
+        for(int i=0;i<count;++i)if(hit(280,145+32.0f*i,330,32))return i;
+    } else if(screen=="item-action") {
+        for(int i=0;i<count;++i)if(hit(60,148+29.0f*i,168,29))return i;
+    } else if(screen=="summary") {
+        if(hit(530,36,93,38))return -2;
+        if(state.at("summary_page")==1 && !state.at("move_info").get<bool>() && hit(388,36,123,38))return 0;
+    }
+    return -1;
 }
 Assets& fieldAssets() {
     const auto root=engine::env::get("PHLOSION_FIELD_UI_ROOT");

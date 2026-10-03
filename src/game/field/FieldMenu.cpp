@@ -26,7 +26,7 @@ void FieldMenu::reset() {
         auto p = initial_.at("pokemon").at(i);
         require(p.at("side") == "player", "Invalid field party owner");
         p["hp"] = p.value("hp", p.at("max_hp").get<int>());
-        p["held_item"] = "";
+        p["held_item"] = p.value("held_item", std::string{});
         p["summary"] = profile_.at("pokemon").at(p.at("name").get<std::string>());
         require(p.at("max_hp").get<int>() > 0 && p.at("max_hp").get<int>() <= 999 &&
                 p.at("hp").get<int>() >= 0 && p.at("hp").get<int>() <= p.at("max_hp").get<int>(),
@@ -44,7 +44,7 @@ void FieldMenu::reset() {
     require(potionCount_ >= 0 && potionCount_ <= 99, "Invalid field inventory");
     rootCursor_ = pdaCursor_ = pocket_ = pokemon_ = 0; givingTo_ = -1;
     summaryPage_ = 0; moveSwap_ = -1; inspectingMove_ = false; modelStartedAt_ = 0;
-    playTicks_ = 0; reverseMail_ = false;
+    playTicks_ = 0; reverseMail_ = false; battle_ = false; battlePotion_ = -1;
     screen_.clear(); cursor_ = previousCursor_ = 0; focus_.reset();
     transitionFrom_ = nullptr; transitionAge_ = selectionAge_ = 1; menuSeconds_ = 0;
     pdaStartedAt_ = 0;
@@ -86,6 +86,14 @@ std::vector<std::string> FieldMenu::takeSounds() {
 void FieldMenu::open() {
     if (!visible()) { enter("root", rootCursor_); sound("open"); }
 }
+void FieldMenu::openBattle(const std::string& screen) {
+    require(!visible() && (screen == "items" || screen == "party"), "Invalid battle menu entry");
+    battle_ = true; battlePotion_ = -1;
+    enter(screen); transitionKind_ = "battle-open"; transitionDuration_ = .25f; sound("open");
+}
+int FieldMenu::takeBattlePotion() {
+    const int target = battlePotion_; battlePotion_ = -1; return target;
+}
 void FieldMenu::close() {
     if (screen_.empty()) return;
     startTransition(); transitionDuration_ = .25f;
@@ -99,11 +107,13 @@ std::vector<std::string> FieldMenu::labels() const {
     if (screen_ == "pda") return {"Snag List", profile_.at("name").get<std::string>() + "'s e-mail", "Cancel"};
     if (screen_ == "party" || screen_ == "switch" || screen_ == "use-target" || screen_ == "give-target")
         return {party_[0].at("name"), party_[1].at("name"), "Exit"};
-    if (screen_ == "party-action") return {"SUMMARY", "SWITCH", "ITEMS", "CANCEL"};
+    if (screen_ == "party-action") return battle_ ? std::vector<std::string>{"SUMMARY", "SWITCH", "CANCEL"}
+        : std::vector<std::string>{"SUMMARY", "SWITCH", "ITEMS", "CANCEL"};
     if (screen_ == "held-item") return {"GIVE", "TAKE", "CANCEL"};
     if (screen_ == "items") return pocket_ == 0 && potionCount_ > 0
         ? std::vector<std::string>{"POTION", "CANCEL"} : std::vector<std::string>{"CANCEL"};
-    if (screen_ == "item-action") return {"USE", "GIVE", "TOSS", "CANCEL"};
+    if (screen_ == "item-action") return battle_ ? std::vector<std::string>{"USE", "CANCEL"}
+        : std::vector<std::string>{"USE", "GIVE", "TOSS", "CANCEL"};
     if (screen_ == "toss") return {"YES", "NO"};
     if (screen_ == "mail") return {"Sort", "Cancel"};
     if (screen_ == "mail-sort") return {"Newest Order", "Oldest Order", "Cancel"};
@@ -208,6 +218,7 @@ void FieldMenu::usePotion(int index) {
     if (hp == 0 || hp == maximum || potionCount_ == 0) {
         message("It won't have any effect.", "use-target"); return;
     }
+    if (battle_) { battlePotion_ = index; close(); return; }
     p["hp"] = std::min(maximum, hp + 20); --potionCount_;
     message(p.at("name").get<std::string>() + " recovered " +
         std::to_string(p.at("hp").get<int>() - hp) + " HP.", "items");
@@ -227,7 +238,7 @@ void FieldMenu::activate(const std::string& id) {
     for (int i = 0; i < static_cast<int>(list.size()); ++i) if (id == std::to_string(i)) selected = i;
     if (selected < 0) return;
     if (screen_ == "summary") {
-        if (summaryPage_ != 1) return;
+        if (summaryPage_ != 1 || (battle_ && inspectingMove_)) return;
         sound("confirm");
         if (!inspectingMove_) { inspectingMove_ = true; enter("summary"); }
         else if (moveSwap_ < 0) { cursor_ = selected; moveSwap_ = selected; }
@@ -255,7 +266,10 @@ void FieldMenu::activate(const std::string& id) {
     } else if (screen_ == "party") {
         if (selected == 2) navigateBack(); else { pokemon_ = selected; enter("party-action"); }
     } else if (screen_ == "party-action") {
-        if (selected == 3) navigateBack();
+        if (cancel) navigateBack();
+        else if (battle_ && selected == 1)
+            message(party_[pokemon_].at("hp").get<int>() == 0 ? "This POK\xc3\xa9MON has fainted."
+                : "Already in battle. No reserves.", "party-action");
         else {
             if (selected == 0) { summaryPage_ = 0; inspectingMove_ = false; moveSwap_ = -1; modelStartedAt_ = menuSeconds_; }
             enter(selected == 0 ? "summary" : selected == 1 ? "switch" : "held-item");
@@ -274,7 +288,7 @@ void FieldMenu::activate(const std::string& id) {
         else if (givingTo_ >= 0) { const int target = givingTo_; givingTo_ = -1; givePotion(target); }
         else enter("item-action");
     } else if (screen_ == "item-action") {
-        if (selected == 3) navigateBack();
+        if (cancel) navigateBack();
         else if (selected == 2) { tossCount_ = 1; enter("toss", 1); }
         else enter(selected == 0 ? "use-target" : "give-target");
     } else if (screen_ == "use-target" || screen_ == "give-target") {
@@ -292,6 +306,7 @@ void FieldMenu::back() {
 }
 void FieldMenu::navigateBack() {
     if (screen_ == "root") close();
+    else if (battle_ && (screen_ == "party" || screen_ == "items")) close();
     else if (screen_ == "items" && givingTo_ >= 0) { givingTo_ = -1; enter("held-item"); }
     else if (screen_ == "party" || screen_ == "pda" || screen_ == "items") enter("root", rootCursor_);
     else if (screen_ == "snag" || screen_ == "mail") enter("pda", pdaCursor_);
@@ -331,7 +346,7 @@ void FieldMenu::acceptBattle(const nlohmann::json& rules) {
     party_ = std::move(next); potionCount_ = count;
 }
 nlohmann::json FieldMenu::state() const {
-    return {{"screen", screen_}, {"cursor", cursor_}, {"options", labels()}, {"party", party_},
+    return {{"screen", screen_}, {"battle", battle_}, {"cursor", cursor_}, {"options", labels()}, {"party", party_},
             {"profile", profile_}, {"pocket", pocket_}, {"potion_count", potionCount_},
             {"pokemon", pokemon_}, {"message", message_}, {"message_parent", messageParent_},
             {"summary_page", summaryPage_}, {"move_info", inspectingMove_}, {"move_swap", moveSwap_},

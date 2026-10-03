@@ -150,6 +150,54 @@ int main(int argc,char** argv){
     menu.back();check(!menu.state()["move_info"].get<bool>() && menu.state()["screen"]=="summary","inspection back exited summary");
     direction(1,0);direction(1,0);check(menu.state()["summary_page"]==2,"summary right edge wrapped");
     direction(0,1);menu.back();menu.back();check(menu.state()["screen"]=="party" && menu.state()["cursor"]==1,"summary lost selected Pokemon on return");
+    auto battleConfig=rules;
+    battleConfig["pokemon"][0]["hp"]=30; battleConfig["potion_count"]=1;
+    battleConfig["pokemon"][0]["held_item"]="Potion";
+    battleConfig["pokemon"][0]["moves"][0]["current_pp"]=2;
+    cyberpunk::field::FieldMenu battleMenu(battleConfig,profile);
+    battleMenu.openBattle("party");battleMenu.activate("0");
+    check(battleMenu.state()["options"]==nlohmann::json::array({"SUMMARY","SWITCH","CANCEL"}),"battle party exposed field item actions");
+    const auto snapshot=battleMenu.battleState();
+    battleMenu.activate("1");check(battleMenu.state()["screen"]=="message","active Pokemon switch lacked explanation");
+    battleMenu.back();battleMenu.activate("0");
+    check(battleMenu.state()["party"][0]["held_item"]=="Potion" && battleMenu.state()["party"][0]["moves"][0]["pp"]==2,"battle summary lost held item or remaining PP");
+    battleMenu.update({},.02f,true);battleMenu.update({{1,0}},.02f,true);battleMenu.activate("0");
+    battleMenu.activate("0");battleMenu.activate("1");
+    check(battleMenu.state()["move_info"] && battleMenu.state()["move_swap"]==-1 &&
+        battleMenu.battleState()==snapshot,"battle summary reordered moves");
+    battleMenu.back();battleMenu.back();battleMenu.back();battleMenu.back();
+    check(battleMenu.state()["screen"]=="" && battleMenu.visible(),"battle party cancel escaped closing transition");
+    battleMenu.update({},.25f,true);check(!battleMenu.visible() && battleMenu.takeBattlePotion()==-1,"party browsing queued an item");
+    battleMenu.openBattle("items");battleMenu.activate("0");
+    check(battleMenu.state()["options"]==nlohmann::json::array({"USE","CANCEL"}),"battle items exposed Give/Toss");
+    battleMenu.activate("0");battleMenu.activate("1");
+    check(battleMenu.state()["screen"]=="message" && battleMenu.battleState()==snapshot,"full HP used a battle Potion");
+    battleMenu.back();battleMenu.activate("0");
+    check(battleMenu.battleState()==snapshot && battleMenu.state()["screen"]=="","battle menu applied healing before resolution");
+    battleMenu.update({},.25f,true);check(battleMenu.takeBattlePotion()==0 && battleMenu.takeBattlePotion()==-1,"Potion intent was lost or repeated");
+    cyberpunk::battle::BattleSession itemBattle(battleConfig);
+    itemBattle.setPlayerState(snapshot);
+    check(itemBattle.state()["party"][0]["held_item"]=="Potion" &&
+        itemBattle.state()["party"][0]["attack"]==rules["pokemon"][0]["attack"] &&
+        itemBattle.state()["party"][0]["moves"][0]["accuracy"]==rules["pokemon"][0]["moves"][0]["accuracy"],"battle summary metadata missing");
+    const auto commandBefore=itemBattle.state();itemBattle.queuePotion(0);
+    check(itemBattle.state()==commandBefore,"Potion intent accepted outside Items");
+    itemBattle.select(2);const auto itemBefore=itemBattle.state();
+    for(int target:{-1,1,2,4})itemBattle.queuePotion(target);
+    check(itemBattle.state()==itemBefore,"invalid Potion target mutated battle");
+    itemBattle.queuePotion(0);
+    check(itemBattle.state()["actor"]==1 && itemBattle.state()["potion_count"]==1 &&
+        itemBattle.state()["available_potions"]==0 && itemBattle.state()["party"][0]["hp"]==30,"queued Potion consumed stock or healed early");
+    itemBattle.select(2);const auto reserved=itemBattle.state();itemBattle.queuePotion(0);
+    check(itemBattle.state()==reserved && !itemBattle.state()["options"][0]["enabled"].get<bool>(),"second actor spent reserved Potion");
+    itemBattle.back();itemBattle.select(3);
+    for(int i=0;i<24;++i)itemBattle.step();
+    check(itemBattle.state()["party"][0]["hp"]==50 && itemBattle.state()["potion_count"]==0,"Potion was not applied once on its battle action");
+    itemBattle.reset();check(itemBattle.state()["available_potions"]==1,"reset retained reserved stock");
+    battleConfig["pokemon"][0]["hp"]=0;
+    cyberpunk::battle::BattleSession faintedTarget(battleConfig);faintedTarget.select(2);
+    const auto faintedBefore=faintedTarget.state();faintedTarget.queuePotion(0);
+    check(faintedTarget.state()==faintedBefore,"Potion revived a fainted Pokemon");
     std::cout<<"PASS field navigation, modal focus, pockets, party/items and transactional battle handoff\n";
     return 0;
  } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

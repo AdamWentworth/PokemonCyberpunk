@@ -152,6 +152,7 @@ public:
                     presentation_->release();
                     battle_=std::make_unique<cyberpunk::preview::BattlePreview>(
                         env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1");
+                    battle_->inheritMenuController(session_->selectedControllerInstance());
                     if (session_->fieldMenu()) battle_->setFieldState(session_->fieldMenu()->battleState());
                     ++encounterCount_;battleTicks_=0;cameraUpdateTime_={};
                     gameTimeReset_ = true;
@@ -196,6 +197,7 @@ public:
     }
     void begin(const editor::EditorSdlGameInputContext& c){
         if(battle_){
+            battle_->beginMenuInput(c);
             battleViewport_={c.viewport.x,c.viewport.y,c.viewport.width,c.viewport.height};
             battle_->setNavigationEnabled(battleNavigationEnabled(c) &&
                 (!battle_->usesRules() || editor::gameInputEnabled(c)));
@@ -205,6 +207,7 @@ public:
     void event(const editor::EditorSdlGameInputContext& c,const SDL_Event& e){
         if(session_ && !battle_){session_->event(c,e);return;}
         if(!battle_)return;
+        battle_->menuInputEvent(c,e);
         battle_->setNavigationEnabled(battleNavigationEnabled(c) &&
             (!battle_->usesRules() || editor::gameInputEnabled(c)));
         const bool inside = e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP
@@ -222,29 +225,7 @@ public:
             return;
         }
         if(!editor::gameInputEnabled(c))return;
-        if(battle_->usesRules()) {
-            battle_->menuStickEvent(e);
-            if(e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_LEFT&&inside)
-                battle_->menuClick(e.button.x-c.viewport.x,e.button.y-c.viewport.y,
-                                   c.viewport.width,c.viewport.height);
-            if(e.type==SDL_KEYDOWN&&e.key.repeat==0) {
-                if(e.key.keysym.sym==SDLK_UP)battle_->menuNavigate(-1);
-                if(e.key.keysym.sym==SDLK_DOWN)battle_->menuNavigate(1);
-                if(e.key.keysym.sym==SDLK_LEFT)battle_->menuNavigate(-2);
-                if(e.key.keysym.sym==SDLK_RIGHT)battle_->menuNavigate(2);
-                if(e.key.keysym.sym==SDLK_RETURN||e.key.keysym.sym==SDLK_SPACE)battle_->menuConfirm();
-                if(e.key.keysym.sym==SDLK_ESCAPE)battle_->menuBack();
-            }
-            if(e.type==SDL_CONTROLLERBUTTONDOWN) {
-                if(e.cbutton.button==SDL_CONTROLLER_BUTTON_DPAD_UP)battle_->menuNavigate(-1);
-                if(e.cbutton.button==SDL_CONTROLLER_BUTTON_DPAD_DOWN)battle_->menuNavigate(1);
-                if(e.cbutton.button==SDL_CONTROLLER_BUTTON_DPAD_LEFT)battle_->menuNavigate(-2);
-                if(e.cbutton.button==SDL_CONTROLLER_BUTTON_DPAD_RIGHT)battle_->menuNavigate(2);
-                if(e.cbutton.button==SDL_CONTROLLER_BUTTON_A)battle_->menuConfirm();
-                if(e.cbutton.button==SDL_CONTROLLER_BUTTON_B)battle_->menuBack();
-            }
-            return;
-        }
+        if(battle_->usesRules()) return;
         if(e.type==SDL_KEYDOWN&&e.key.repeat==0){
             if(e.key.keysym.sym==SDLK_ESCAPE)battle_->cancel();
             if(e.key.keysym.sym==SDLK_SPACE)battle_->skip();
@@ -256,6 +237,7 @@ public:
     }
     void end(const editor::EditorSdlGameInputContext& c){
         if(session_ && !battle_)session_->end(c);
+        if(battle_)battle_->endMenuInput(c);
         if(battle_)battle_->setNavigationEnabled(battleNavigationEnabled(c) &&
             (!battle_->usesRules() || editor::gameInputEnabled(c)));
     }

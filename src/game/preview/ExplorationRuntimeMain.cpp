@@ -140,6 +140,7 @@ int main(int argc,char** argv) {
                 if (worldChanged && !replay && !a.hidden) delta = 0;
                 previous=now;
                 context.viewport={0,0,width,height}; if(replay)replay->frame(context);if(session&&!battle)session->begin(context);
+                if(battle)battle->beginMenuInput(context);
                 if(battle)battle->setNavigationEnabled(context.windowFocused&&
                     (!battle->usesRules()||!context.paused));
                 SDL_Event e{};while(SDL_PollEvent(&e)) {
@@ -150,19 +151,13 @@ int main(int argc,char** argv) {
                         if(e.window.event==SDL_WINDOWEVENT_FOCUS_GAINED)context.windowFocused=true;
                         if(e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED) {graphics.window->getDrawableSize(width,height);width=std::max(1,width);height=std::max(1,height);renderer.onResize(width,height);}
                     }
+                    if(battle)battle->menuInputEvent(context,e);
                     if(e.type==SDL_KEYDOWN && !e.key.repeat && e.key.windowID==context.windowId) {
                         if(e.key.keysym.sym==SDLK_ESCAPE) {
-                            if(battle){if(context.windowFocused&&(!battle->usesRules()||!context.paused))
-                                (battle->usesRules()?battle->menuBack():battle->cancel());}else if (!session || !session->fieldMenu()) running=false;
+                            if(battle){if(!battle->usesRules()&&context.windowFocused)battle->cancel();}else if (!session || !session->fieldMenu()) running=false;
                         }
-                        if(battle&&context.windowFocused&&!context.paused&&
+                        if(battle&&!battle->usesRules()&&context.windowFocused&&!context.paused&&
                            (e.key.keysym.sym==SDLK_SPACE||e.key.keysym.sym==SDLK_RETURN))battle->skip();
-                        if(battle&&battle->usesRules()&&context.windowFocused&&!context.paused) {
-                            if(e.key.keysym.sym==SDLK_UP)battle->menuNavigate(-1);
-                            if(e.key.keysym.sym==SDLK_DOWN)battle->menuNavigate(1);
-                            if(e.key.keysym.sym==SDLK_LEFT)battle->menuNavigate(-2);
-                            if(e.key.keysym.sym==SDLK_RIGHT)battle->menuNavigate(2);
-                        }
                         if(battle&&context.windowFocused&&(!battle->usesRules()||!context.paused)&&
                            e.key.repeat==0&&e.key.keysym.sym==SDLK_r){
                             battle->reset();battleTicks=0;accumulator=0;delta=0;
@@ -170,18 +165,10 @@ int main(int argc,char** argv) {
                         }
                         if(!replay&&e.key.keysym.sym==SDLK_p)context.paused=!context.paused;
                     }
-                    if(battle&&context.windowFocused&&!context.paused&&e.type==SDL_CONTROLLERBUTTONDOWN) {
-                        if(e.cbutton.button==SDL_CONTROLLER_BUTTON_B)(battle->usesRules()?battle->menuBack():battle->cancel());
+                    if(battle&&!battle->usesRules()&&context.windowFocused&&!context.paused&&e.type==SDL_CONTROLLERBUTTONDOWN) {
+                        if(e.cbutton.button==SDL_CONTROLLER_BUTTON_B)battle->cancel();
                         if(e.cbutton.button==SDL_CONTROLLER_BUTTON_A)battle->skip();
-                        if(battle->usesRules()&&e.cbutton.button==SDL_CONTROLLER_BUTTON_DPAD_UP)battle->menuNavigate(-1);
-                        if(battle->usesRules()&&e.cbutton.button==SDL_CONTROLLER_BUTTON_DPAD_DOWN)battle->menuNavigate(1);
-                        if(battle->usesRules()&&e.cbutton.button==SDL_CONTROLLER_BUTTON_DPAD_LEFT)battle->menuNavigate(-2);
-                        if(battle->usesRules()&&e.cbutton.button==SDL_CONTROLLER_BUTTON_DPAD_RIGHT)battle->menuNavigate(2);
                     }
-                    if(battle&&battle->usesRules())battle->menuStickEvent(e);
-                    if(battle&&battle->usesRules()&&context.windowFocused&&!context.paused&&
-                       e.type==SDL_MOUSEBUTTONDOWN&&e.button.button==SDL_BUTTON_LEFT)
-                        battle->menuClick(e.button.x,e.button.y,width,height);
                     if(battle) {
                         battle->setNavigationEnabled(context.windowFocused&&
                             (!battle->usesRules()||!context.paused));
@@ -195,6 +182,7 @@ int main(int argc,char** argv) {
                     if(session&&!battle)session->event(context,e);
                 }
                 if(session&&!battle)session->end(context);
+                if(battle)battle->endMenuInput(context);
                 if(battle)battle->navigationFrame(static_cast<float>(std::min(.05, delta)));
                 if(context.playing&&!context.paused) {
                     accumulator+=delta;int ticks=0;
@@ -218,6 +206,7 @@ int main(int argc,char** argv) {
                                     presentation->release();
                                     battle=std::make_unique<cyberpunk::preview::BattlePreview>(
                                         !a.hidden || engine::env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("0")=="1");
+                                    battle->inheritMenuController(session->selectedControllerInstance());
                                     if (session->fieldMenu()) battle->setFieldState(session->fieldMenu()->battleState());
                                     ++encounterCount;battleTicks=0;session->suspendInput();
                                     worldChanged=true;accumulator=0;break;

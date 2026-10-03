@@ -96,7 +96,8 @@ void firstTurn() {
           "Move priority must outrank Espeon's higher speed");
 }
 void utilityCommands() {
-    BattleSession battle(config());
+    auto injured = config(); injured["pokemon"][0]["hp"] = 50;
+    BattleSession battle(injured);
     battle.select(3); // Call Umbreon.
     battle.select(2); // Item for Espeon.
     battle.select(0); // Potion.
