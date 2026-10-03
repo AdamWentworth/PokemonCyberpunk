@@ -42,6 +42,9 @@ configure_file("${POKEMON_MODEL_SUPPORT_SOURCE_DIR}/config/character_materials.j
 
 set(CYBERPUNK_PREVIEW_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src/game/preview")
 add_library(cyberpunk_preview STATIC
+    src/game/field/FieldMenu.cpp
+    src/game/preview/FieldMenuOverlay.cpp
+    src/game/preview/FieldMenuAudio.cpp
     src/game/preview/BattleHudAtlas.cpp
     src/game/preview/BattleIdleCamera.cpp
     src/game/preview/BattleWazaCamera.cpp
@@ -52,7 +55,7 @@ add_library(cyberpunk_preview STATIC
     src/game/preview/ExplorationSession.cpp
     src/game/preview/ExplorationPresentation.cpp)
 target_include_directories(cyberpunk_preview PUBLIC "${CYBERPUNK_PREVIEW_ROOT}")
-target_link_libraries(cyberpunk_preview PUBLIC Engine Phlosion::Camera Phlosion::AudioSdl Phlosion::VfxLibraryBridge engine_sdl_replay)
+target_link_libraries(cyberpunk_preview PUBLIC Engine Phlosion::UI Phlosion::Camera Phlosion::AudioSdl Phlosion::VfxLibraryBridge engine_sdl_replay)
 add_executable(CyberpunkPreviewRuntime src/game/preview/ExplorationRuntimeMain.cpp)
 target_link_libraries(CyberpunkPreviewRuntime PRIVATE cyberpunk_preview)
 add_library(CyberpunkEditorPlugin MODULE src/game/preview/ExplorationEditorPlugin.cpp
@@ -87,6 +90,11 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(CyberpunkFieldMenuTests tests/FieldMenuTests.cpp src/game/field/FieldMenu.cpp src/game/battle/BattleSession.cpp)
+    target_link_libraries(CyberpunkFieldMenuTests PRIVATE Phlosion::UI nlohmann_json::nlohmann_json)
+    add_test(NAME CyberpunkFieldMenus COMMAND CyberpunkFieldMenuTests
+        "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_willie_battle_rules.json"
+        "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_field_menu.json")
     add_executable(CyberpunkBattlePresentationTests tests/preview/TestBattlePresentation.cpp)
     target_include_directories(CyberpunkBattlePresentationTests PRIVATE "${CYBERPUNK_PREVIEW_ROOT}")
     add_test(NAME CyberpunkBattlePresentation COMMAND CyberpunkBattlePresentationTests)

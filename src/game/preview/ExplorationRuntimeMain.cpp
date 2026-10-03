@@ -153,7 +153,7 @@ int main(int argc,char** argv) {
                     if(e.type==SDL_KEYDOWN && !e.key.repeat && e.key.windowID==context.windowId) {
                         if(e.key.keysym.sym==SDLK_ESCAPE) {
                             if(battle){if(context.windowFocused&&(!battle->usesRules()||!context.paused))
-                                (battle->usesRules()?battle->menuBack():battle->cancel());}else running=false;
+                                (battle->usesRules()?battle->menuBack():battle->cancel());}else if (!session || !session->fieldMenu()) running=false;
                         }
                         if(battle&&context.windowFocused&&!context.paused&&
                            (e.key.keysym.sym==SDLK_SPACE||e.key.keysym.sym==SDLK_RETURN))battle->skip();
@@ -202,11 +202,13 @@ int main(int argc,char** argv) {
                     while(accumulator+1e-12>=1.0/60.0&&ticks<catchupLimit) {
                         if (encounterMode) {
                             if (battle) {
+                                if (session->fieldMenu()) session->fieldMenu()->advancePlayTime();
                                 if (battle->complete()) {
                                     const auto state=battle->state(battleTicks,{0,0,width,height});
                                     lastOutcome=battle->usesRules() ? state["rules"]["outcome"].get<std::string>() :
                                         state["encounter"]["cancelled"].get<bool>() ? "cancelled" :
                                         state["encounter"]["skipped"].get<bool>() ? "skipped" : "completed";
+                                    if (battle->usesRules() && session->fieldMenu()) session->fieldMenu()->acceptBattle(state.at("rules"));
                                     battle->release();battle.reset();battleTicks=0;session->suspendInput();
                                     worldChanged=true;accumulator=0;break;
                                 } else ++battleTicks;
@@ -216,6 +218,7 @@ int main(int argc,char** argv) {
                                     presentation->release();
                                     battle=std::make_unique<cyberpunk::preview::BattlePreview>(
                                         !a.hidden || engine::env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("0")=="1");
+                                    if (session->fieldMenu()) battle->setFieldState(session->fieldMenu()->battleState());
                                     ++encounterCount;battleTicks=0;session->suspendInput();
                                     worldChanged=true;accumulator=0;break;
                                 }
@@ -231,6 +234,7 @@ int main(int argc,char** argv) {
                 else presentation->draw(renderer,*session,width,height);
                 renderer.endWorldSceneColorPass();
                 if(battle)battle->drawOverlay(renderer,width,height);
+                else session->drawFieldMenu(renderer,width,height);
                 renderer.endFrame();
                 if(frame==capture) {
                     if(encounterMode)cyberpunk::preview::writeEncounterHandshake(a.handshake,"runtime",a.api,
@@ -245,7 +249,7 @@ int main(int argc,char** argv) {
                 if (worldChanged) previous=std::chrono::steady_clock::now();
                 if(!replay&&!battle&&!battleMode&&frame%30==0) {
                     const std::string title=encounterMode
-                        ? "Outskirt Stand | WASD / left stick move | Shift / L3 run | E / A talk to Willie | P pause"
+                        ? "Outskirt Stand | WASD / left stick move | Shift / L3 run | E / A talk to Willie | Escape / Start menu | P pause"
                         : "Exploration | WASD / left stick | Shift / L3 run | RMB / right stick orbit | wheel / bumpers zoom | R / Back reset | Tab / Start select pad | P pause";
                     graphics.window->setTitle(title+(encounterMode ? (session->canInteract()?" | Talk: E / A":"") :
                         (session->sensorActive()?" | Sensor active":"")));

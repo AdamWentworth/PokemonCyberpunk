@@ -7,6 +7,7 @@ param(
     [ValidateSet('16:9', '21:9')]
     [string]$GameAspect = '16:9',
     [string]$DepotRoot = 'D:/ProjectData/Research/PokemonColosseum',
+    [string]$FieldUiRoot = 'D:/ProjectData/Games/PokemonCyberpunk/FieldMenus',
     [string]$ModelCatalogRoot = $(if ($env:PHLOSION_POKEMON_CATALOG_ROOT) { $env:PHLOSION_POKEMON_CATALOG_ROOT } else { 'D:/ProjectData/Phlosion/PokemonModels/cooked' }),
     [switch]$Probe,
     [switch]$SkipBuild,
@@ -74,6 +75,49 @@ foreach ($path in @($project, $field, $outdoor, $wes, $hud, $portraitFrame, $sta
         (Join-Path $vfxLibraryRoot 'effects/colosseum/confusion/attack-3d.vfx.json'),
         (Join-Path $vfxLibraryRoot 'effects/colosseum/confusion/damage.vfx.json'))) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing project input: $path" }
+}
+$fieldManifestPath = Join-Path $FieldUiRoot 'field_ui.json'
+if (-not (Test-Path -LiteralPath $fieldManifestPath -PathType Leaf)) {
+    throw "Missing restored field-menu package: $fieldManifestPath. See docs/FIELD_MENUS.md."
+}
+$fieldManifest = Get-Content -LiteralPath $fieldManifestPath -Raw | ConvertFrom-Json
+if ($fieldManifest.schema -ne 'cyberpunk-field-ui-v1' -or
+    $fieldManifest.source_sha1 -ne '870e8b9693ca780782d80f22a6a4572d8ba9458f') {
+    throw 'Unexpected field-menu source package'
+}
+foreach ($entry in $fieldManifest.textures.PSObject.Properties.Value) {
+    if ([IO.Path]::GetFileName([string]$entry.file) -ne [string]$entry.file -or
+        (Get-FileHash -LiteralPath (Join-Path $FieldUiRoot $entry.file) -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.sha256) {
+        throw "Field-menu texture differs from its publication: $($entry.file)"
+    }
+}
+$fieldAudio = Get-Content -LiteralPath (Join-Path $FieldUiRoot 'audio/manifest.json') -Raw | ConvertFrom-Json
+if ($fieldAudio.schema -ne 'cyberpunk-field-audio-v1' -or $fieldAudio.source_sha1 -ne $fieldManifest.source_sha1) {
+    throw 'Field-menu audio differs from its source publication'
+}
+foreach ($cue in @('open','move','confirm','cancel','close')) {
+    $entry = $fieldAudio.cues.$cue
+    if (-not $entry -or [IO.Path]::GetFileName([string]$entry.file) -ne [string]$entry.file -or
+        (Get-FileHash -LiteralPath (Join-Path $FieldUiRoot "audio/$($entry.file)") -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.sha256) {
+        throw "Invalid recovered field-menu sound: $cue"
+    }
+}
+$fieldDevice = Get-Content -LiteralPath (Join-Path $FieldUiRoot 'device/manifest.json') -Raw | ConvertFrom-Json
+if ($fieldDevice.schema -ne 'cyberpunk-pda-device-v1' -or $fieldDevice.fps -ne 30 -or
+    $fieldDevice.source_sha256 -ne 'f8e50ad88a0e20d7bdb3a7d67eb5adc4cda3f8fed745234922e9d8d6c5ae366b' -or
+    @($fieldDevice.frames).Count -ne 30 -or @($fieldDevice.atlases).Count -ne 3) {
+    throw 'Unexpected recovered PDA device animation'
+}
+foreach ($entry in $fieldDevice.atlases) {
+    if ([IO.Path]::GetFileName([string]$entry.file) -ne [string]$entry.file -or
+        (Get-FileHash -LiteralPath (Join-Path $FieldUiRoot "device/$($entry.file)") -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.sha256) {
+        throw 'PDA device atlas provenance differs'
+    }
+}
+$fieldFont = Get-Content -LiteralPath (Join-Path $FieldUiRoot 'font/manifest.json') -Raw | ConvertFrom-Json
+if ($fieldFont.source_sha1 -ne $fieldManifest.source_sha1 -or $fieldFont.font_id -ne 1 -or
+    (Get-FileHash -LiteralPath (Join-Path $FieldUiRoot 'font/font1_ascii.png') -Algorithm SHA256).Hash.ToLowerInvariant() -ne $fieldFont.atlas_sha256) {
+    throw 'Field-menu font differs from its source publication'
 }
 if (-not (Test-Path -LiteralPath $portraitManifest -PathType Leaf)) {
     throw "Missing Colosseum battle portrait manifest: $portraitManifest"
@@ -264,7 +308,7 @@ $names = @('PHLOSION_OUTSKIRT_BATTLE_GLB', 'PHLOSION_OUTSKIRT_ENVIRONMENT_GLB',
     'PHLOSION_BATTLE_POKEMON_ROOT', 'PHLOSION_BATTLE_POKEMON_PLUGIN', 'PHLOSION_MODEL_PROBE_ROOT',
     'PHLOSION_BATTLE_HUD_PNG', 'PHLOSION_BATTLE_PORTRAIT_DIR', 'PHLOSION_BATTLE_PORTRAIT_FRAME_PNG', 'PHLOSION_BATTLE_STATUS_DETAILS_PNG', 'PHLOSION_BATTLE_FONT_PNG', 'PHLOSION_BATTLE_COMMAND_FRAME_PNG', 'PHLOSION_BATTLE_COMMAND_FONT_PNG', 'PHLOSION_BATTLE_MOVE_FONT_PNG', 'PHLOSION_BATTLE_MESSAGE_FONT_PNG', 'PHLOSION_BATTLE_MOVE_TYPE_PNG', 'PHLOSION_BATTLE_VFX_PLUGIN',
     'PHLOSION_BATTLE_RULES_PLUGIN', 'PHLOSION_BATTLE_RULES_JSON',
-    'PHLOSION_VFX_LIBRARY_ROOT',
+    'PHLOSION_VFX_LIBRARY_ROOT', 'PHLOSION_FIELD_PROFILE_JSON', 'PHLOSION_FIELD_UI_ROOT',
     'PHLOSION_EXPLORATION_CASE', 'PHLOSION_EXPLORATION_API',
     'PHLOSION_EXPLORATION_AUTOMATION', 'PHLOSION_EXPLORATION_HANDSHAKE',
     'PHLOSION_BACKEND_SCREENSHOT_PATH', 'PHLOSION_BACKEND_SCREENSHOT_FRAME',
@@ -296,6 +340,8 @@ try {
     [Environment]::SetEnvironmentVariable('PHLOSION_VFX_LIBRARY_ROOT', $vfxLibraryRoot.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_RULES_PLUGIN', $rulesPlugin.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_RULES_JSON', $rulesConfig.Replace('\', '/'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_FIELD_PROFILE_JSON', (Join-Path $projectRoot 'config/scenes/outskirt_field_menu.json'), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_FIELD_UI_ROOT', $FieldUiRoot, 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_CASE', 'outskirt-encounter', 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_API', $Renderer, 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_PORTRAIT_DIR', $portraits.Replace('\', '/'), 'Process')

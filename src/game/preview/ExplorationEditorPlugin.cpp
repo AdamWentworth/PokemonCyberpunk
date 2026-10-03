@@ -80,7 +80,7 @@ public:
         return {.sceneCount=1,.materialCount=10,.drawClassCount=14,.visibleTriangleCount=168};
     }
     const char* status() const noexcept override {
-        if (encounterMode_) return "Outskirt: WASD / left stick move; Shift / L3 run; E / A talk to Willie nearby. "
+        if (encounterMode_) return "Outskirt: WASD / left stick move; Shift / L3 run; E / A talk to Willie nearby; Escape / Start opens the field menu. "
             "Battle: arrows / D-pad / left stick choose, Enter / A confirm, Escape / B back; WASD / RMB camera; R reset.";
         if (battleMode_ && battle_ && battle_->usesAuthoredCast())
             return "Battle camera: WASD move, Q/E down/up, RMB look, Shift fast, "
@@ -126,7 +126,7 @@ public:
         gameTimeReset_ = true;
         if (encounterMode_) {
             if (battle_) { battle_->release(); battle_.reset(); }
-            session_->reset(); battleTicks_=0;cameraUpdateTime_={};lastOutcome_="reset";
+            session_->reset(); if (session_->fieldMenu()) session_->fieldMenu()->reset(); battleTicks_=0;cameraUpdateTime_={};lastOutcome_="reset";
         } else if(battle_){battle_->reset();battleTicks_=0;cameraUpdateTime_={};}
         else session_->reset();
     }
@@ -134,11 +134,13 @@ public:
         if(std::abs(dt-cyberpunk::preview::fixedDelta)>.00001f)throw std::runtime_error("Fixture requires 60 Hz ticks");
         if (encounterMode_) {
             if (battle_) {
+                if (session_->fieldMenu()) session_->fieldMenu()->advancePlayTime();
                 if (battle_->complete()) {
                     const auto state = battle_->state(battleTicks_, battleViewport_);
                     lastOutcome_ = battle_->usesRules() ? state["rules"]["outcome"].get<std::string>() :
                         state["encounter"]["cancelled"].get<bool>() ? "cancelled" :
                         state["encounter"]["skipped"].get<bool>() ? "skipped" : "completed";
+                    if (battle_->usesRules() && session_->fieldMenu()) session_->fieldMenu()->acceptBattle(state.at("rules"));
                     battle_->release();battle_.reset();battleTicks_=0;cameraUpdateTime_={};
                     gameTimeReset_ = true;
                     session_->suspendInput();
@@ -150,6 +152,7 @@ public:
                     presentation_->release();
                     battle_=std::make_unique<cyberpunk::preview::BattlePreview>(
                         env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1");
+                    if (session_->fieldMenu()) battle_->setFieldState(session_->fieldMenu()->battleState());
                     ++encounterCount_;battleTicks_=0;cameraUpdateTime_={};
                     gameTimeReset_ = true;
                     battleLoadMilliseconds_ = std::chrono::duration<double, std::milli>(
@@ -178,6 +181,7 @@ public:
                 {"random",state["move_camera_random"]}, {"load_ms",battleLoadMilliseconds_}}.dump() << '\n';
         }
         if(battle_)battle_->drawOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
+        else session_->drawFieldMenu(*c.renderer,c.surfaceWidth,c.surfaceHeight);
         const int capture=std::stoi(env::get("PHLOSION_BACKEND_SCREENSHOT_FRAME").value_or("160"));
         if(frames_==capture) {
             if(encounterMode_)cyberpunk::preview::writeEncounterHandshake(env::get("PHLOSION_EXPLORATION_HANDSHAKE").value_or(""),"editor",

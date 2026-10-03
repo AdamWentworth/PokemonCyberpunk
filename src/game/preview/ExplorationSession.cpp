@@ -1,5 +1,6 @@
 #include "ExplorationSession.h"
 #include "OutskirtLocomotion.h"
+#include "FieldMenuOverlay.h"
 #include "engine/core/Environment.h"
 #include "engine/render/gltf/GltfSceneAsset.h"
 #include <glm/gtc/quaternion.hpp>
@@ -212,6 +213,26 @@ ExplorationSession::ExplorationSession(std::string name, bool automation, camera
     require(actions_.define({"interact", ActionKind::Button,{KeyBinding{InputEvent::Key::E},ButtonBinding{GamepadButton::South}}},&error),error);
     require(actions_.define({"look", ActionKind::Axis2D,{StickBinding{GamepadStick::Right}}},&error),error);
     require(actions_.define({"zoom", ActionKind::Axis1D,{ButtonBinding{GamepadButton::LeftShoulder,{-1,0}},ButtonBinding{GamepadButton::RightShoulder,{1,0}}}},&error),error);
+    require(actions_.define({"ui.move", ActionKind::Axis2D, {
+        KeyBinding{InputEvent::Key::Up,{0,-1}}, KeyBinding{InputEvent::Key::Down,{0,1}},
+        KeyBinding{InputEvent::Key::Left,{-1,0}}, KeyBinding{InputEvent::Key::Right,{1,0}},
+        ButtonBinding{GamepadButton::DpadUp,{0,-1}}, ButtonBinding{GamepadButton::DpadDown,{0,1}},
+        ButtonBinding{GamepadButton::DpadLeft,{-1,0}}, ButtonBinding{GamepadButton::DpadRight,{1,0}},
+        ButtonBinding{GamepadButton::LeftShoulder,{-1,0}}, ButtonBinding{GamepadButton::RightShoulder,{1,0}},
+        StickBinding{GamepadStick::Left}}}, &error),error);
+    require(actions_.define({"ui.accept", ActionKind::Button, {
+        KeyBinding{InputEvent::Key::Enter}, ButtonBinding{GamepadButton::South}}}, &error),error);
+    require(actions_.define({"ui.cancel", ActionKind::Button, {
+        KeyBinding{InputEvent::Key::Escape}, ButtonBinding{GamepadButton::East}}}, &error),error);
+    if (encounterScene_) {
+        const auto profile = env::get("PHLOSION_FIELD_PROFILE_JSON");
+        const auto rules = env::get("PHLOSION_BATTLE_RULES_JSON");
+        if (profile && rules) {
+            std::ifstream p(*profile), r(*rules);
+            require(bool(p) && bool(r), "Cannot read field session configuration");
+            fieldMenu_ = std::make_unique<field::FieldMenu>(nlohmann::json::parse(r), nlohmann::json::parse(p));
+        }
+    }
     actions_.setEnabled(false);
     const bool outskirt = case_ == "outskirt" || encounterScene_.has_value();
     if (outskirt) {
@@ -247,11 +268,30 @@ void ExplorationSession::begin(const editor::EditorSdlGameInputContext& c) {
     context_ = c;
     if (c.viewport.width > 0 && c.viewport.height > 0) aspect_ = static_cast<float>(c.viewport.width) / static_cast<float>(c.viewport.height);
     input_->begin(c);
+    if (fieldMenu_ && !editor::gameInputEnabled(c)) {
+        fieldMenu_->update({}, 0.0f, false); fieldMenu_->takeSounds(); fieldAudio_.suspend();
+    }
 }
-void ExplorationSession::event(const editor::EditorSdlGameInputContext& c, const SDL_Event& e) { context_ = c; if (input_) input_->event(c,e); }
+void ExplorationSession::event(const editor::EditorSdlGameInputContext& c, const SDL_Event& e) {
+    context_ = c;
+    if (input_) input_->event(c,e);
+    if (!fieldMenu_ || !editor::gameInputEnabled(c)) return;
+    const bool keyboard = e.type == SDL_KEYDOWN && e.key.windowID == c.windowId && !e.key.repeat &&
+                          e.key.keysym.sym == SDLK_ESCAPE;
+    bool start = false;
+    if (input_ && e.type == SDL_CONTROLLERBUTTONDOWN && e.cbutton.button == SDL_CONTROLLER_BUTTON_START)
+        for (const auto& device : input_->devices())
+            start |= device.instanceId == e.cbutton.which && actions_.selectedController() == device.id;
+    if (!fieldMenu_->visible() && (keyboard || start)) {
+        fieldMenu_->open();
+        requestedMotionAmount_ = 0; appliedMove_ = {}; appliedRun_ = false;
+        input_->takeLookDelta(); input_->takeZoomDelta();
+    }
+}
 void ExplorationSession::end(const editor::EditorSdlGameInputContext& c) { context_ = c; if (input_) input_->end(c); record("input-frame"); }
 input::ActionState ExplorationSession::action(const char* name) const { input::ActionState s; std::string e; require(actions_.state(name,s,&e),e); return s; }
 void ExplorationSession::reset(bool safe) {
+    fieldAudio_.suspend();
     std::string error;
     actions_.setEnabled(false);
     if (input_) { input_->takeLookDelta(); input_->takeZoomDelta(); }
@@ -291,7 +331,22 @@ void ExplorationSession::npcTick() {
 void ExplorationSession::tick() {
     if (!input_) return;
     if (automation_ && !encounterScene_ && ticks_ >= targetTick) return;
-    actions_.advanceFrame(); ++ticks_;
+    actions_.advanceFrame();
+    if (fieldMenu_) {
+        fieldMenu_->advancePlayTime();
+        if (fieldMenu_->visible()) {
+            const auto accept = action("ui.accept"), cancel = action("ui.cancel");
+            fieldMenu_->update({action("ui.move").value, accept.down, accept.pressed,
+                               cancel.down, cancel.pressed}, fixedDelta, editor::gameInputEnabled(context_));
+            if (editor::gameInputEnabled(context_)) fieldAudio_.tick(fieldMenu_->takeSounds());
+            else { fieldMenu_->takeSounds(); fieldAudio_.suspend(); }
+            input_->takeLookDelta(); input_->takeZoomDelta();
+            if (!fieldMenu_->visible()) suspendInput();
+            record("menu-tick"); return;
+        }
+    }
+    if (editor::gameInputEnabled(context_)) fieldAudio_.tick({});
+    ++ticks_;
     if (action("reset").pressed) { reset(); record("tick"); return; }
     glm::vec2 movement; std::string error;
     glm::vec2 inputMove = action("move").value;
@@ -337,7 +392,7 @@ nlohmann::json ExplorationSession::state() const {
         devices.push_back({{"name",d.name},{"selected",active}});
     }
     const auto move = action("move");
-    return {{"tick",ticks_},{"input_frame",inputFrames_},{"case",case_},{"player",vec(playerState_.center)},{"velocity",vec(playerState_.velocity)},
+    return {{"field_audio", fieldAudio_.state()}, {"field_menu", fieldMenu_ ? fieldMenu_->state() : nlohmann::json(nullptr)}, {"tick",ticks_},{"input_frame",inputFrames_},{"case",case_},{"player",vec(playerState_.center)},{"velocity",vec(playerState_.velocity)},
         {"ground",static_cast<int>(playerState_.groundState)},{"support",playerState_.support ? playerState_.support->userData : 0},
         {"npc",vec(npcState_.center)},{"npc_blocked",npcBlocked_},{"npc_retries",npcRetries_},
         {"sensor",sensorActive_},{"can_interact",canInteract()},{"encounter_requested",encounterRequested_},
@@ -353,7 +408,11 @@ nlohmann::json ExplorationSession::state() const {
             {"selected",selected},{"devices",devices}}}};
 }
 bool ExplorationSession::canInteract() const {
-    if (!encounterScene_) return false;
+    if (!encounterScene_ || (fieldMenu_ && fieldMenu_->visible())) return false;
+    if (fieldMenu_) {
+        const auto party = fieldMenu_->battleState().at("party");
+        if (party[0].at("hp") == 0 && party[1].at("hp") == 0) return false;
+    }
     const glm::vec2 delta(playerState_.center.x - npcState_.center.x,
                           playerState_.center.z - npcState_.center.z);
     return glm::dot(delta, delta) <= encounterScene_->interactionRadius * encounterScene_->interactionRadius;
@@ -363,7 +422,18 @@ bool ExplorationSession::takeEncounterRequest() {
     encounterRequested_ = false;
     return requested;
 }
-void ExplorationSession::suspendInput() { actions_.setEnabled(false); }
+void ExplorationSession::drawFieldMenu(IRenderBackend& renderer, int width, int height) const {
+    if (fieldMenu_ && fieldMenu_->visible()) drawFieldMenuOverlay(renderer, fieldMenu_->state(), width, height);
+}
+void ExplorationSession::suspendInput() {
+    fieldAudio_.suspend();
+    actions_.setEnabled(false);
+    if (input_) {
+        auto inactive = context_;
+        inactive.activeGameViewport = false;
+        input_->begin(inactive); // Also release a mouse drag held across a modal screen.
+    }
+}
 void ExplorationSession::record(const char* kind) { if (trace_) { auto s = state(); s["kind"] = kind; trace_ << s.dump() << '\n'; trace_.flush(); } }
 
 nlohmann::json replayScript(const std::string& name) {

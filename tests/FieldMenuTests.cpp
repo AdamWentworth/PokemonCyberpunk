@@ -1,0 +1,110 @@
+#include "../src/game/field/FieldMenu.h"
+#include "../src/game/battle/BattleSession.h"
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+using json=nlohmann::json;
+void check(bool value,const char* why){if(!value)throw std::runtime_error(why);}
+template<class F> void rejects(F f){bool failed=false;try{f();}catch(const std::exception&){failed=true;}check(failed,"invalid state accepted");}
+int main(int argc,char** argv){
+ try {
+    check(argc==3,"supply rules and profile");std::ifstream r(argv[1]),p(argv[2]);json rules,profile;r>>rules;p>>profile;
+    auto badRules=rules;badRules["pokemon"][0]["max_hp"]=0;
+    rejects([&]{cyberpunk::field::FieldMenu invalidMenu(badRules,profile);});
+    cyberpunk::field::FieldMenu menu(rules,profile);
+    menu.open();menu.update({},.016f,true);
+    menu.update({{0,1}},.016f,true);check(menu.state()["cursor"]==1,"root direction");
+    menu.update({},.016f,true);menu.update({{},true,true},.016f,true);
+    check(menu.state()["screen"]=="pda","PDA activation");
+    menu.update({{},true,true},.2f,true);check(menu.state()["screen"]=="pda","held confirm leaked");
+    check(menu.state()["presentation"]["kind"]=="pda-open","missing device opening");
+    const auto deviceOpening=menu.state()["presentation"];
+    menu.update({},.25f,false);check(menu.state()["presentation"]==deviceOpening,"paused device advanced");
+    for(int i=0;i<9;++i)menu.update({{},true,true},.25f,true);
+    check(menu.state()["screen"]=="pda" && menu.state()["presentation"]["progress"]==1,
+          "held confirm activated hidden PDA page");
+    menu.update({},.016f,true);menu.update({{},true,true,true,true},.016f,true);
+    check(menu.state()["screen"]=="root"&&menu.state()["cursor"]==1,"cancel priority/parent focus");
+    menu.update({},.016f,false);menu.update({{0,1}},.2f,true);
+    check(menu.state()["cursor"]==1,"focus-loss held direction");
+    menu.activate("2");menu.update({},.016f,true);menu.update({{1,0}},.016f,true);
+    check(menu.state()["pocket"]==1 && menu.state()["options"].size()==1,"empty balls pocket");
+    check(menu.state()["presentation"]["kind"]=="pocket" &&
+          menu.state()["presentation"]["from"]["pocket"]==0 &&
+          menu.state()["presentation"]["pocket_direction"]==1,"pocket lost outgoing page/direction");
+    menu.update({{1,0}},.2f,true);check(menu.state()["pocket"]==1,"held pocket repeat");
+    menu.update({{},true,true},.04f,true);check(menu.state()["screen"]=="items","moving page activated");
+    menu.update({{1,0}},.1f,true);check(menu.state()["pocket"]==1,"held pocket crossed animation end");
+    menu.update({},.016f,true);menu.update({{-1,0}},.016f,true);
+    check(menu.state()["pocket"]==0 && menu.state()["presentation"]["pocket_direction"]==-1,"reverse pocket slide");
+    for(int i=0;i<3;++i)menu.update({},.25f,true);
+    menu.update({{-1,0}},.016f,true);check(menu.state()["pocket"]==4,"pocket wrap");
+    for(int i=0;i<2;++i)menu.update({},.25f,true);
+    menu.update({},.016f,false);menu.update({{1,0}},.016f,true);
+    check(menu.state()["pocket"]==4,"focus loss rearmed a held pocket direction");
+    menu.reset(); menu.open();menu.activate("2");menu.activate("0");menu.activate("0");
+    auto state=menu.battleState();state["party"][0]["hp"]=rules["pokemon"][0]["max_hp"].get<int>()-27;
+    state["party"][0]["moves"][0]["pp"]=0;
+    cyberpunk::battle::BattleSession battle(rules);battle.setPlayerState(state);menu.acceptBattle(battle.state());
+    check(battle.state()["party"][0]["moves"][0]["max_pp"]==rules["pokemon"][0]["moves"][0]["pp"],"PP maximum changed");
+    menu.activate("0");check(menu.battleState()["potion_count"]==state["potion_count"].get<int>()-1,"Potion not consumed");
+    check(menu.battleState()["party"][0]["hp"]==state["party"][0]["hp"].get<int>()+20,"Potion healing");
+    menu.back();menu.back();menu.activate("0");menu.activate("0");menu.activate("1");menu.activate("1");
+    check(menu.battleState()["party"][0]["name"]==rules["pokemon"][1]["name"],"party switch");
+    battle.setPlayerState(menu.battleState());check(battle.state()["party"][0]["name"]==rules["pokemon"][1]["name"],"battle ordering");
+    battle.reset();check(battle.state()["party"][1]["moves"][0]["pp"]==0,"reset lost field snapshot");
+    const auto before=battle.state();auto invalid=menu.battleState();invalid["party"][0]["hp"]=-1;
+    rejects([&]{battle.setPlayerState(invalid);});check(before==battle.state(),"invalid handoff partially mutated battle");
+    invalid=menu.battleState();invalid["party"][1]["name"]=invalid["party"][0]["name"];
+    rejects([&]{battle.setPlayerState(invalid);});
+    const auto fieldBefore=menu.battleState();invalid=battle.state();invalid["party"][1]["moves"][0]["pp"]=999;
+    rejects([&]{menu.acceptBattle(invalid);});check(fieldBefore==menu.battleState(),"invalid return partially mutated party");
+    menu.reset();menu.open();menu.activate("2");menu.activate("0");menu.activate("1");menu.activate("0");
+    check(menu.battleState()["party"][0]["held_item"]=="Potion","held item give");
+    check(menu.battleState()["potion_count"]==rules["potion_count"].get<int>()-1,"held item duplicated");
+    menu.back();menu.back();menu.activate("0");menu.activate("0");menu.activate("2");menu.activate("1");
+    check(menu.battleState()["party"][0]["held_item"]=="" && menu.battleState()["potion_count"]==rules["potion_count"],"held item take");
+    menu.back();menu.back();menu.activate("2");menu.activate("0");menu.activate("2");
+    check(menu.state()["cursor"]==1,"toss must default No");menu.activate("1");
+    check(menu.battleState()["potion_count"]==rules["potion_count"],"cancelled toss changed count");
+    menu.activate("0");menu.activate("2");menu.activate("0");
+    check(menu.battleState()["potion_count"]==rules["potion_count"].get<int>()-1,"confirmed toss not applied");
+    menu.reset();state=menu.battleState();state["party"][0]["hp"]=0;state["party"][1]["hp"]=0;
+    rejects([&]{battle.setPlayerState(state);});
+    menu.open();menu.activate("2");menu.activate("0");menu.activate("0");menu.activate("0");
+    check(menu.battleState()["potion_count"]==rules["potion_count"],"full HP consumed item");
+    menu.reset();menu.open();menu.activate("0");menu.activate("1");menu.activate("2");menu.activate("0");menu.activate("0");
+    check(menu.battleState()["party"][1]["held_item"]=="Potion" && menu.battleState()["party"][0]["held_item"]=="", "party Give lost selected recipient");
+    menu.reset();battle.setPlayerState(menu.battleState());
+    battle.select(0);battle.select(0);battle.select(0);
+    battle.select(0);battle.select(0);battle.select(0);
+    for(int i=0;i<2000 && battle.state()["screen"]=="resolving";++i)battle.step();
+    check(battle.state()["screen"]!="resolving", "battle turn failed to complete");
+    menu.acceptBattle(battle.state());
+    check(menu.battleState()["party"][0]["moves"][0]["pp"].get<int>()==rules["pokemon"][0]["moves"][0]["pp"].get<int>()-1,
+          "spent PP did not return to field");
+    battle.setPlayerState(menu.battleState());
+    check(battle.state()["party"][0]["moves"][0]["pp"]==menu.battleState()["party"][0]["moves"][0]["pp"], "spent PP did not enter next battle");
+    menu.reset(); check(menu.takeSounds().empty(), "reset emitted audio");
+    menu.open();check(menu.takeSounds()==std::vector<std::string>{"open"},"opening cue");
+    menu.open();check(menu.takeSounds().empty(),"repeated open cue");
+    check(menu.visible() && menu.state()["presentation"]["progress"]==0,"opening transition");
+    menu.update({},.1f,true);const auto opening=menu.state()["presentation"];
+    menu.update({},.1f,false);check(menu.state()["presentation"]==opening,"inactive animation advanced");
+    menu.update({},.2f,true);check(menu.state()["presentation"]["progress"]==1,"transition did not settle");
+    menu.update({{0,1}},.016f,true);check(menu.takeSounds()==std::vector<std::string>{"move"},"cursor cue");
+    menu.update({{0,1}},.016f,true);check(menu.takeSounds().empty(),"held cursor duplicated sound");
+    menu.activate("1");check(menu.takeSounds()==std::vector<std::string>{"confirm"},"confirm cue");
+    menu.activate("2");check(menu.takeSounds()==std::vector<std::string>{"cancel"},"Cancel emitted duplicate cues");
+    menu.back();check(menu.takeSounds()==std::vector<std::string>{"close"},"closing cue");
+    check(menu.visible() && menu.state()["screen"]=="", "closing released modal capture early");
+    menu.open();check(menu.state()["screen"]=="", "opening interrupted modal close");
+    menu.update({},.1f,true);check(menu.visible(),"close ended early");
+    menu.update({},.15f,true);check(!menu.visible(),"close did not release modal capture");
+    menu.open();check(menu.state()["cursor"]==1,"reopening lost focus");
+    rejects([&]{menu.update({},-.1f,true);});
+    menu.reset();check(!menu.visible() && menu.takeSounds().empty(),"reset retained presentation");
+    std::cout<<"PASS field navigation, modal focus, pockets, party/items and transactional battle handoff\n";
+    return 0;
+ } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+}

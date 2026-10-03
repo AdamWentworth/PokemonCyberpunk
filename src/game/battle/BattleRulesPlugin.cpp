@@ -53,6 +53,9 @@ extern "C" __declspec(dllexport) bool phlosionBattleRulesPluginCreate(
             [](void* p) noexcept { return static_cast<Context*>(p)->error.c_str(); },
             [](void* p, int tick) noexcept {
                 invoke(p, [tick](auto& s) { s.deferActionCompletion(tick); });
+            },
+            [](void* p, const char* json) noexcept {
+                invoke(p, [json](auto& s) { s.setPlayerState(nlohmann::json::parse(json)); });
             }};
         context.release();
         return true;

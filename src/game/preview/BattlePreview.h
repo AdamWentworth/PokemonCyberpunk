@@ -41,6 +41,7 @@ public:
               double presentationRemainderSeconds = 0.0);
     void drawOverlay(IRenderBackend& renderer, int width, int height) const;
     void reset();
+    void setFieldState(const nlohmann::json& state);
     void cancel();
     void skip();
     bool usesRules() const noexcept { return rulesApi_.context != nullptr; }

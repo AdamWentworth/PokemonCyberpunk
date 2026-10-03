@@ -651,7 +651,7 @@ BattlePreview::BattlePreview(bool audioOutput)
                 rulesApi_.destroy && rulesApi_.reset && rulesApi_.navigate &&
                 rulesApi_.confirm && rulesApi_.back && rulesApi_.select &&
                 rulesApi_.step && rulesApi_.abort && rulesApi_.complete &&
-                rulesApi_.stateJson && rulesApi_.lastError && rulesApi_.deferActionCompletion,
+                rulesApi_.stateJson && rulesApi_.lastError && rulesApi_.deferActionCompletion && rulesApi_.setPlayerState,
                 "Battle rules plugin could not initialize");
         portraitRoot_ = env::get("PHLOSION_BATTLE_PORTRAIT_DIR").value_or("");
         require(!portraitRoot_.empty(), "Battle rules need PHLOSION_BATTLE_PORTRAIT_DIR");
@@ -816,6 +816,26 @@ void BattlePreview::tickMoveAudio() {
     }
     std::erase_if(scheduledMoveAudio_,
         [](const ScheduledMoveAudio& cue) { return cue.ticks < 0; });
+}
+
+void BattlePreview::setFieldState(const nlohmann::json& state) {
+    if (!usesRules()) return;
+    require(rulesTick_ == 0, "Field state must be applied before battle playback");
+    const auto before = rulesState();
+    const auto encoded = state.dump();
+    rulesApi_.setPlayerState(rulesApi_.context, encoded.c_str());
+    const char* error = rulesApi_.lastError(rulesApi_.context);
+    require(!error || !*error, error ? error : "Field state failed");
+    if (castEnabled_ && before["party"][0]["name"] != state["party"][0]["name"]) {
+        std::swap(castActors_[0], castActors_[1]);
+        // Slot transforms belong to the field; model and camera anatomy follow the Pokemon.
+        std::swap(castActors_[0].position, castActors_[1].position);
+        std::swap(castActors_[0].yawRadians, castActors_[1].yawRadians);
+        std::swap(castActors_[0].slot, castActors_[1].slot);
+        std::swap(castModels_[0], castModels_[1]);
+        std::swap(castPoses_[0], castPoses_[1]);
+        std::swap(castIdleClips_[0], castIdleClips_[1]);
+    }
 }
 
 void BattlePreview::reset() {

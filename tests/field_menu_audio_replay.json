@@ -1,0 +1,61 @@
+{
+  "schema": "phlosion-sdl-replay-v1",
+  "events": [
+    {
+      "frame": 90,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 91,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 93,
+      "type": "state",
+      "focus": false
+    },
+    {
+      "frame": 94,
+      "type": "key",
+      "key": "Return",
+      "down": true
+    },
+    {
+      "frame": 103,
+      "type": "state",
+      "focus": true
+    },
+    {
+      "frame": 109,
+      "type": "key",
+      "key": "Return",
+      "down": false
+    },
+    {
+      "frame": 115,
+      "type": "key",
+      "key": "Return",
+      "down": true
+    },
+    {
+      "frame": 116,
+      "type": "key",
+      "key": "Return",
+      "down": false
+    },
+    {
+      "frame": 121,
+      "type": "state",
+      "paused": true
+    },
+    {
+      "frame": 131,
+      "type": "state",
+      "paused": false
+    }
+  ]
+}

@@ -1,9 +1,13 @@
 #pragma once
 #include "engine/camera/ExplorationCamera.h"
+#include "../field/FieldMenu.h"
+#include "FieldMenuAudio.h"
 #include "engine/input/SdlGameInput.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
 #include <optional>
+
+class IRenderBackend;
 
 namespace cyberpunk::preview {
 using namespace engine;
@@ -62,6 +66,8 @@ public:
     bool canInteract() const;
     bool takeEncounterRequest();
     void suspendInput();
+    field::FieldMenu* fieldMenu() const { return fieldMenu_.get(); }
+    void drawFieldMenu(IRenderBackend& renderer, int width, int height) const;
 private:
     void record(const char* kind);
     void npcTick();
@@ -69,6 +75,8 @@ private:
     std::string case_;
     bool automation_;
     std::optional<OutskirtEncounterScene> encounterScene_;
+    std::unique_ptr<field::FieldMenu> fieldMenu_;
+    FieldMenuAudio fieldAudio_;
     input::InputActions actions_{{128, 32, 32}};
     std::unique_ptr<input::SdlGameInput> input_;
     collision::CollisionWorld world_;

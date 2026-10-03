@@ -23,6 +23,42 @@ BattleSession::BattleSession(const nlohmann::json& config) : config_(config) {
     reset();
 }
 
+void BattleSession::setPlayerState(const nlohmann::json& field) {
+    require(field.at("party").is_array() && field.at("party").size() == 2,
+            "Field state needs two player Pokemon");
+    auto next = config_;
+    const int count = field.at("potion_count");
+    require(count >= 0 && count <= 99, "Invalid field Potion count");
+    next["potion_count"] = count;
+    std::array<bool, 2> used{};
+    for (int i = 0; i < 2; ++i) {
+        const auto& source = field.at("party").at(i);
+        int original = -1;
+        for (int j = 0; j < 2; ++j)
+            if (!used[j] && source.at("name") == config_["pokemon"][j].at("name")) original = j;
+        require(original >= 0, "Field party identities changed");
+        used[original] = true;
+        auto p = config_["pokemon"][original];
+        const int hp = source.at("hp");
+        require(hp >= 0 && hp <= p.at("max_hp").get<int>() &&
+                source.at("moves").size() == p.at("moves").size(), "Invalid field Pokemon state");
+        p["hp"] = hp;
+        for (std::size_t m = 0; m < p.at("moves").size(); ++m) {
+            const auto& move = source["moves"][m];
+            const int pp = move.at("pp");
+            require(move.at("name") == p["moves"][m].at("name") && pp >= 0 &&
+                    pp <= p["moves"][m].at("pp").get<int>(), "Invalid field move state");
+            p["moves"][m]["current_pp"] = pp;
+        }
+        next["pokemon"][i] = std::move(p);
+    }
+    require(next["pokemon"][0]["hp"].get<int>() > 0 || next["pokemon"][1]["hp"].get<int>() > 0,
+            "Cannot battle with a fainted party");
+    // Validate the complete replacement before changing the running session.
+    BattleSession validated(next);
+    *this = std::move(validated);
+}
+
 void BattleSession::reset() {
     for (int index = 0; index < 4; ++index) {
         const auto& source = config_.at("pokemon").at(index);
@@ -60,7 +96,9 @@ void BattleSession::reset() {
             if (const auto* cue = findMovePresentation(move.id)) move.id = cue->id;
             move.power = entry.at("power").get<int>();
             move.accuracy = stat(entry, "accuracy");
-            move.pp = move.maxPp = stat(entry, "pp");
+            move.maxPp = stat(entry, "pp");
+            move.pp = entry.value("current_pp", move.maxPp);
+            require(move.pp >= 0 && move.pp <= move.maxPp, "Invalid initial PP");
             move.priority = entry.at("priority").get<int>();
             require((move.category == "physical" || move.category == "special" ||
                      move.category == "status") && move.power >= 0 && move.power <= 999 &&

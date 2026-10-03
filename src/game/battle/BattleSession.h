@@ -35,6 +35,7 @@ class BattleSession {
 public:
     explicit BattleSession(const nlohmann::json& config);
     void reset();
+    void setPlayerState(const nlohmann::json& field);
     void navigate(int delta);
     void confirm();
     bool back();

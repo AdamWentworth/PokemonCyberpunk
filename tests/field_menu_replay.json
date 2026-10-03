@@ -1,0 +1,303 @@
+{
+  "schema": "phlosion-sdl-replay-v1",
+  "events": [
+    {
+      "frame": 10,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 11,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 20,
+      "type": "key",
+      "key": "W",
+      "down": true
+    },
+    {
+      "frame": 30,
+      "type": "mouse",
+      "down": true
+    },
+    {
+      "frame": 31,
+      "type": "motion",
+      "x": 40,
+      "y": 20
+    },
+    {
+      "frame": 90,
+      "type": "key",
+      "key": "Down",
+      "down": true
+    },
+    {
+      "frame": 91,
+      "type": "key",
+      "key": "Down",
+      "down": false
+    },
+    {
+      "frame": 100,
+      "type": "key",
+      "key": "Return",
+      "down": true
+    },
+    {
+      "frame": 101,
+      "type": "key",
+      "key": "Return",
+      "down": false
+    },
+    {
+      "frame": 260,
+      "type": "key",
+      "key": "Return",
+      "down": true
+    },
+    {
+      "frame": 261,
+      "type": "key",
+      "key": "Return",
+      "down": false
+    },
+    {
+      "frame": 280,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 281,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 290,
+      "type": "key",
+      "key": "Down",
+      "down": true
+    },
+    {
+      "frame": 291,
+      "type": "key",
+      "key": "Down",
+      "down": false
+    },
+    {
+      "frame": 300,
+      "type": "key",
+      "key": "Return",
+      "down": true
+    },
+    {
+      "frame": 301,
+      "type": "key",
+      "key": "Return",
+      "down": false
+    },
+    {
+      "frame": 320,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 321,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 330,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 331,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 340,
+      "type": "key",
+      "key": "Down",
+      "down": true
+    },
+    {
+      "frame": 341,
+      "type": "key",
+      "key": "Down",
+      "down": false
+    },
+    {
+      "frame": 350,
+      "type": "key",
+      "key": "Return",
+      "down": true
+    },
+    {
+      "frame": 351,
+      "type": "key",
+      "key": "Return",
+      "down": false
+    },
+    {
+      "frame": 380,
+      "type": "key",
+      "key": "Right",
+      "down": true
+    },
+    {
+      "frame": 381,
+      "type": "key",
+      "key": "Right",
+      "down": false
+    },
+    {
+      "frame": 430,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 431,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 440,
+      "type": "key",
+      "key": "Up",
+      "down": true
+    },
+    {
+      "frame": 441,
+      "type": "key",
+      "key": "Up",
+      "down": false
+    },
+    {
+      "frame": 450,
+      "type": "key",
+      "key": "Up",
+      "down": true
+    },
+    {
+      "frame": 451,
+      "type": "key",
+      "key": "Up",
+      "down": false
+    },
+    {
+      "frame": 460,
+      "type": "key",
+      "key": "Return",
+      "down": true
+    },
+    {
+      "frame": 461,
+      "type": "key",
+      "key": "Return",
+      "down": false
+    },
+    {
+      "frame": 490,
+      "type": "key",
+      "key": "Return",
+      "down": true
+    },
+    {
+      "frame": 491,
+      "type": "key",
+      "key": "Return",
+      "down": false
+    },
+    {
+      "frame": 500,
+      "type": "key",
+      "key": "Return",
+      "down": true
+    },
+    {
+      "frame": 501,
+      "type": "key",
+      "key": "Return",
+      "down": false
+    },
+    {
+      "frame": 520,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 521,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 530,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 531,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 540,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 541,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 550,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 551,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 560,
+      "type": "key",
+      "key": "W",
+      "down": false
+    },
+    {
+      "frame": 565,
+      "type": "motion",
+      "x": 40,
+      "y": 20
+    },
+    {
+      "frame": 566,
+      "type": "mouse",
+      "down": false
+    }
+  ]
+}
