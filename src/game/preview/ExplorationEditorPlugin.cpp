@@ -149,9 +149,9 @@ public:
                 session_->tick();
                 if (session_->takeEncounterRequest()) {
                     const auto loadStart = std::chrono::steady_clock::now();
-                    presentation_->release();
                     battle_=std::make_unique<cyberpunk::preview::BattlePreview>(
                         env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1");
+                    if(!battle_->needsSceneSnapshot())presentation_->release();
                     battle_->inheritMenuController(session_->selectedControllerInstance());
                     if (session_->fieldMenu()) battle_->setFieldState(session_->fieldMenu()->battleState());
                     ++encounterCount_;battleTicks_=0;cameraUpdateTime_={};
@@ -170,11 +170,18 @@ public:
     }
     void renderGamePreview(const editor::EditorProjectRenderContext& c) override {
         if(!c.renderer)return;++frames_;c.renderer->beginWorldSceneColorPass(c.surfaceWidth,c.surfaceHeight);
+        if(battle_ && presentation_ && battle_->needsSceneSnapshot()) {
+            presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight);
+            battle_->seedSceneSnapshot(*c.renderer);
+            presentation_->release();
+            c.renderer->beginWorldSceneColorPass(c.surfaceWidth,c.surfaceHeight);
+        }
         if(battle_)battle_->draw(*c.renderer,battleTicks_,c.surfaceWidth,c.surfaceHeight,true,
             c.fixedUpdateRemainderSeconds);
         else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight);
         if(!battle_)session_->drawFieldMenuWorld(*c.renderer,c.surfaceWidth,c.surfaceHeight);
-        c.renderer->endWorldSceneColorPass();
+        if(battle_)battle_->finishScenePass(*c.renderer,battleTicks_);
+        else c.renderer->endWorldSceneColorPass();
         if (traceBattleClock_ && battle_ && frames_ <= 120) {
             const auto state = battle_->state(battleTicks_, {0,0,c.surfaceWidth,c.surfaceHeight});
             std::cout << "[BattleStartup] " << nlohmann::json{

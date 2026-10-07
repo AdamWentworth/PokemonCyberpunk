@@ -1,6 +1,7 @@
 #pragma once
 
 #include "BattleSequence.h"
+#include "BattleArrival.h"
 #include "BattleIdleCamera.h"
 #include "BattleHudAtlas.h"
 #include "BattlePreviewFreeCamera.h"
@@ -44,7 +45,15 @@ public:
     void reset();
     void setFieldState(const nlohmann::json& state);
     void cancel();
+    void requestExit();
     void skip();
+    bool needsSceneSnapshot() const { return arrival_ && arrival_->needsSnapshot(); }
+    void seedSceneSnapshot(IRenderBackend& renderer) { arrival_->seed(renderer); }
+    void finishScenePass(IRenderBackend& renderer, int tick) {
+        if (arrival_) arrival_->finish(renderer,tick); else renderer.endWorldSceneColorPass();
+    }
+    bool arriving() const noexcept { return arrival_ && arrivalTick_ < arrival_->duration(); }
+    bool departing() const noexcept { return arrival_ && !cancelled_ && usesRules() && rulesApi_.complete(rulesApi_.context); }
     bool usesRules() const noexcept { return rulesApi_.context != nullptr; }
     void menuNavigate(int delta);
     void menuConfirm();
@@ -52,15 +61,16 @@ public:
     void menuSelect(int index);
     void menuClick(int x, int y, int width, int height);
     void inheritMenuController(std::optional<SDL_JoystickID> instance) { menus_.inheritController(instance); }
-    void beginMenuInput(const editor::EditorSdlGameInputContext& c) { if (usesRules()) menus_.begin(c); }
-    void menuInputEvent(const editor::EditorSdlGameInputContext& c, const SDL_Event& e) { if (usesRules()) menus_.event(c,e); }
-    void endMenuInput(const editor::EditorSdlGameInputContext& c) { if (usesRules()) menus_.end(c); }
+    void beginMenuInput(const editor::EditorSdlGameInputContext& c) { if (usesRules() && !arriving() && !departing()) menus_.begin(c); }
+    void menuInputEvent(const editor::EditorSdlGameInputContext& c, const SDL_Event& e) { if (usesRules() && !arriving() && !departing()) menus_.event(c,e); }
+    void endMenuInput(const editor::EditorSdlGameInputContext& c) { if (usesRules() && !arriving() && !departing()) menus_.end(c); }
     void release();
     void setNavigationEnabled(bool enabled);
     void navigationEvent(const SDL_Event& event, Uint32 windowId, bool pointerInside);
     void navigationFrame(float deltaSeconds);
     bool usesAuthoredCast() const noexcept { return castEnabled_; }
-    bool complete() const noexcept { return usesRules() ? rulesApi_.complete(rulesApi_.context)
+    bool complete() const noexcept { return usesRules() ? rulesApi_.complete(rulesApi_.context) &&
+        (!arrival_ || cancelled_ || recallTick_ >= arrival_->recallDuration())
                                                          : !sequence_.state().active; }
     nlohmann::json imports() const;
     nlohmann::json state(int tick, std::array<int, 4> viewport) const;
@@ -140,6 +150,8 @@ private:
     int attackCameraCut(std::size_t index, const battle::MovePresentation& cue, int requested) const;
     CastMotion castMotion(std::size_t index, const nlohmann::json& rules,
                           int tick, double extraSeconds = 0.0) const;
+    CastMotion presentedMotion(std::size_t index, const nlohmann::json& rules,
+                               int hostTick, double extraSeconds = 0.0) const;
     std::optional<glm::vec3> sampleAnimatedPart(int index,
         const nlohmann::json& rules, int tick, double extraSeconds = 0.0) const;
     void frameCamera(int tick, float aspect, double extraSeconds = 0.0);
@@ -248,6 +260,11 @@ private:
     void* rulesLibrary_ = nullptr;
     BattleRulesPluginApi rulesApi_{};
     int rulesTick_ = 0;
+    std::unique_ptr<BattleArrival> arrival_;
+    int arrivalTick_ = -1;
+    std::array<int, 2> heldBallNodes_{-1, -1};
+    int recallStart_ = -1, recallTick_ = -1;
+    bool cancelled_ = false;
     audio::AudioMixer mixer_;
     audio::SdlAudioOutput audioOutput_;
     bool audioOutputRequested_ = false;

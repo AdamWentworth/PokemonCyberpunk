@@ -6,6 +6,7 @@ param(
     [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-wes-start', 'move-idle-wes-zoom', 'move-idle-orbit', 'move-idle-return', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage', 'next-turn', 'result', 'battle-returned', 'bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery', 'confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery', 'confusion-return', 'confusion-reaction-last', 'confusion-reaction-end', 'confusion-handoff', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
     [switch]$Controls,
     [switch]$BattleRules,
+    [switch]$Arrival,
     [switch]$Confusion,
     [switch]$PacedBattle,
     [switch]$BattleStartup,
@@ -25,6 +26,9 @@ param(
     [string]$OutputOverride = ''
 )
 $ErrorActionPreference = 'Stop'
+if ($Arrival -and (-not $BattleRules -or -not $FrameOverride -or -not $SkipReport)) {
+    throw 'Use Verify-Battle-Arrival.ps1 for opening captures, or provide custom frame/rules/replay/output and SkipReport.'
+}
 if ($BattleStartup -and (-not $BattleRules -or $PacedBattle -or $Confusion -or $Controls -or
     $Gamepad -or $M2Scene -or $StatusViewport -or $RuntimeOnly -or $OnlyPhase -or $AudioOutput -or
     $RulesOverride -or $ReplayOverride -or $SceneOverride -or $FrameOverride -or $OutputOverride)) {
@@ -90,6 +94,7 @@ $inputs = @{
     PHLOSION_VFX_LIBRARY_ROOT = "$projectRoot/../../VFX/VFXLibrary"
     PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
     PHLOSION_EXPLORATION_AUTOMATION = '1'
+    PHLOSION_BATTLE_SKIP_ARRIVAL = $(if ($Arrival) { '0' } else { '1' })
     PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
     SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = '1'
 }

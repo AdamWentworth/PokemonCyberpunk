@@ -1,0 +1,53 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('Debug','RelWithDebInfo','Release')][string]$Configuration='RelWithDebInfo',
+    [switch]$Probe,
+    [string[]]$Cases=@(),
+    [string]$Output='artifacts/battle-arrival/acceptance'
+)
+$ErrorActionPreference='Stop'
+$root=(Resolve-Path "$PSScriptRoot/..").Path
+Push-Location $root
+try {
+    $out=[IO.Path]::GetFullPath($Output)
+    New-Item -ItemType Directory -Path $out -Force | Out-Null
+    $definitions=Get-Content tests/fixtures/battle_arrival_cases.json -Raw | ConvertFrom-Json
+    $replay=Get-Content tests/outskirt_encounter_replay.json -Raw | ConvertFrom-Json
+    $replay.events+=@(
+        @{frame=1500;type='key';key='Escape';down=$true},
+        @{frame=1501;type='key';key='Escape';down=$false}
+    )
+    $exitReplay=Join-Path $out 'exit-replay.json'
+    $replay | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 $exitReplay
+    $resetReplay=Join-Path $out 'reset-replay.json'
+    $reset=Get-Content tests/outskirt_encounter_replay.json -Raw | ConvertFrom-Json
+    $reset.events+=@(@{frame=700;type='key';key='R';down=$true},@{frame=701;type='key';key='R';down=$false})
+    $reset | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 $resetReplay
+    foreach($case in $definitions.PSObject.Properties) {
+        if($Cases.Count -and $case.Name -notin $Cases){continue}
+        $caseOutput=Join-Path $out $case.Name
+        New-Item -ItemType Directory -Path $caseOutput -Force | Out-Null
+        $binaries=@{}
+        foreach($binary in @("build/$Configuration/CyberpunkPreviewRuntime.exe",
+            ".phlosion/editor/$Configuration/CyberpunkEditorPlugin.dll",
+            ".phlosion/editor/$Configuration/PokemonModelRuntime.dll",
+            "build/$Configuration/CyberpunkBattleRules.dll","build/$Configuration/CyberpunkBattleVfx.dll",
+            "../../Phlosion/PhlosionEngine/build-presentation/$Configuration/PhlosionEditor.exe")) {
+            $binaries[$binary]=(Get-FileHash -Algorithm SHA256 -LiteralPath $binary).Hash.ToLowerInvariant()
+        }
+        @{captured_utc=[DateTime]::UtcNow.ToString('o');configuration=$Configuration;case=$case.Name;
+          binaries=$binaries;camera_recipe=(Get-FileHash config/scenes/outskirt_battle_opening.json).Hash;
+          dependencies=(Get-Content build/dependency-revisions.txt -Raw)} |
+            ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $caseOutput 'manifest.json')
+        $captureOptions=@{
+            Configuration=$Configuration;BattleRules=$true;Arrival=$true;SkipReport=$true
+            OnlyPhase='resolving';RulesOverride='config/scenes/outskirt_willie_battle_rules.json'
+            ReplayOverride=$(if($case.Value.exit){$exitReplay}elseif($case.Value.reset){$resetReplay}else{'tests/outskirt_encounter_replay.json'})
+            FrameOverride=$(if($case.Value.frame){$case.Value.frame}else{45+$case.Value.tick});OutputOverride=$caseOutput
+        }
+        if($Probe -or -not $case.Value.matrix){$captureOptions.OnlyRenderer='opengl';$captureOptions.OnlyAspect='16x9';$captureOptions.RuntimeOnly=$true}
+        & "$PSScriptRoot/Verify-Outskirt-Encounter.ps1" @captureOptions
+        & py -3.13 "$PSScriptRoot/verify_battle_arrival.py" $out --cases $case.Name $(if($Probe){'--probe'})
+        if($LASTEXITCODE -ne 0){throw "Arrival oracle failed: $($case.Name)"}
+    }
+} finally {Pop-Location}

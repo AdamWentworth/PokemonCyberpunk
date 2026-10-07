@@ -696,6 +696,22 @@ BattlePreview::BattlePreview(bool audioOutput)
                         if (move->packages[phase]) loadMoveAudio(move->id.data(), phase);
                 }
     }
+    const bool skipArrival = env::get("PHLOSION_EXPLORATION_AUTOMATION").value_or("0") == "1" &&
+        env::get("PHLOSION_BATTLE_SKIP_ARRIVAL").value_or("0") == "1";
+    if (usesRules() && castEnabled_ && !skipArrival) {
+        const auto library = env::get("PHLOSION_VFX_LIBRARY_ROOT");
+        require(library.has_value(), "Battle opening requires VFXLibrary");
+        arrival_ = std::make_unique<BattleArrival>(
+            fs::path(*castScene).parent_path() / "outskirt_battle_opening.json", *library);
+        for (std::size_t i=0;i<2;++i) {
+            const auto& model=*castModels_[i+4];
+            const std::string node=i==0?"Bone_44":"Bone_20";
+            const auto found=std::find(model.nodeNames.begin(),model.nodeNames.end(),node);
+            require(found!=model.nodeNames.end(), "Missing trainer held-ball attachment: " + node);
+            require(model.animations.size()>2, "Missing trainer throw clip");
+            heldBallNodes_[i]=static_cast<int>(found-model.nodeNames.begin());
+        }
+    }
     if (env::get("PHLOSION_EXPLORATION_AUTOMATION").value_or("0") == "1") {
         cameraProbe_ = env::get("PHLOSION_BATTLE_CAMERA_PROBE").value_or("0") == "1";
         if (cameraProbe_) {
@@ -840,6 +856,9 @@ void BattlePreview::setFieldState(const nlohmann::json& state) {
 }
 
 void BattlePreview::reset() {
+    arrivalTick_ = -1;
+    recallStart_ = recallTick_ = -1; cancelled_ = false;
+    if (arrival_) arrival_->reset();
     menus_.reset();
     if (usesRules()) { rulesApi_.reset(rulesApi_.context); rulesTick_ = 0; }
     damageReactions_ = {};
@@ -882,6 +901,7 @@ void BattlePreview::reset() {
 }
 
 void BattlePreview::setNavigationEnabled(bool enabled) {
+    enabled = enabled && !arriving() && !departing();
     navigationEnabled_ = enabled;
     if (!enabled) {
         navigationKeys_.fill(false);
@@ -932,6 +952,8 @@ void BattlePreview::navigationFrame(float deltaSeconds) {
 }
 
 void BattlePreview::cancel() {
+    cancelled_ = true;
+    if (arrival_) arrivalTick_ = arrival_->duration();
     menus_.reset();
     if (usesRules()) {
         healingDisplay_ = {};
@@ -947,24 +969,37 @@ void BattlePreview::cancel() {
     for (const auto cue : sequence_.cancel()) dispatch(cue);
 }
 
+void BattlePreview::requestExit() {
+    if (!arrival_ || arriving()) { cancel(); return; }
+    menus_.reset();
+    rulesApi_.abort(rulesApi_.context);
+    vfxPlugin_.stopAll();
+    audioOutput_.stopAll(); scheduledMoveAudio_.clear(); mixer_.reset();
+}
+
 void BattlePreview::skip() {
     if (usesRules()) { menuConfirm(); return; }
     for (const auto cue : sequence_.skip()) dispatch(cue);
 }
 
 void BattlePreview::menuNavigate(int delta) {
+    if (arriving() || departing()) return;
     if (usesRules() && !menus_.visible()) rulesApi_.navigate(rulesApi_.context, delta);
 }
 void BattlePreview::menuConfirm() {
+    if (arriving() || departing()) return;
     if (usesRules() && !menus_.visible()) { rulesApi_.confirm(rulesApi_.context); openBattleMenu(); }
 }
 void BattlePreview::menuBack() {
-    if (usesRules() && !menus_.visible() && !rulesApi_.back(rulesApi_.context)) cancel();
+    if (arriving() || departing()) return;
+    if (usesRules() && !menus_.visible() && !rulesApi_.back(rulesApi_.context)) requestExit();
 }
 void BattlePreview::menuSelect(int index) {
+    if (arriving() || departing()) return;
     if (usesRules() && !menus_.visible()) { rulesApi_.select(rulesApi_.context, index); openBattleMenu(); }
 }
 void BattlePreview::menuClick(int x, int y, int width, int height) {
+    if (arriving() || departing()) return;
     if (!usesRules() || menus_.visible() || width <= 0 || height <= 0) return;
     const int option = battleRulesOptionAt(rulesState(), x, y, width, height);
     if (option >= 0) menuSelect(option);
@@ -1585,6 +1620,8 @@ BattlePreview::CastMotion BattlePreview::castMotion(
     CastMotion motion{&actor.idleAnimation, castIdleClips_[index],
                       static_cast<float>(tick * battleFixedDelta + extraSeconds) +
                           static_cast<float>(index) * .17f};
+    if (arrival_ && !arriving() && index < 4)
+        motion.time=arrival_->idleSeconds(index,arrival_->duration()+tick+extraSeconds*60.0);
     if (!usesRules() || index >= damageReactions_.size()) return motion;
 
     const auto& action = rules.at("current_action");
@@ -1614,6 +1651,24 @@ BattlePreview::CastMotion BattlePreview::castMotion(
     return motion;
 }
 
+BattlePreview::CastMotion BattlePreview::presentedMotion(std::size_t index,
+    const nlohmann::json& rules,int hostTick,double extraSeconds) const {
+    const int tick=arrival_ ? std::max(0,hostTick-arrival_->duration()) : hostTick;
+    auto motion=castMotion(index,rules,tick,extraSeconds);
+    if (!arriving()) return motion;
+    const double time=hostTick+extraSeconds*60.0;
+    if(index<4) motion.time=arrival_->idleSeconds(index,time);
+    else {
+        const double age=time-arrival_->throwTick(index);
+        if(age>=0 && age<70) {
+            motion.clip=2;
+            motion.time=static_cast<float>(std::min(age/60.0,
+                double(castModels_[index]->animations[2].durationSec)));
+        }
+    }
+    return motion;
+}
+
 void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int height,
                          bool cameraProbeAllowed,
                          double presentationRemainderSeconds) {
@@ -1622,6 +1677,22 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         presentationRemainderSeconds < 0.0 ||
         presentationRemainderSeconds > battleFixedDelta)
         throw std::runtime_error("Invalid battle preview frame");
+    const int hostTick = tick;
+    if (arrival_) {
+        std::string issue;
+        while (arrivalTick_ < std::min(hostTick, arrival_->duration()-1)) {
+            ++arrivalTick_;
+            arrival_->audioAt(arrivalTick_, mixer_);
+            if (!audioOutput_.pump(800u, &issue) && !issue.starts_with("SDL audio queue failed:"))
+                throw std::runtime_error(issue);
+        }
+        lastAudioPeak_ = audioOutput_.lastPeak();
+        if (hostTick >= arrival_->duration() && arriving()) {
+            arrivalTick_ = arrival_->duration();
+            menus_.reset();
+        }
+        tick = std::max(0,hostTick-arrival_->duration());
+    }
     cameraPresentationRemainderSeconds_ = presentationRemainderSeconds;
     if (!scope_) {
         scopes_ = dynamic_cast<IWorldResourceScope*>(&renderer);
@@ -1661,7 +1732,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         cameraPose_ = freeCamera_.pose(static_cast<float>(width) / height);
     std::string error;
     require(mixer_.setListener(cameraPose_.position, cameraPose_.right, &error), error);
-    while (usesRules() && rulesTick_ < tick) {
+    while (usesRules() && !arriving() && !departing() && rulesTick_ < tick) {
         const auto intent = menus_.tick();
         using Command = BattleMenus::Command;
         switch (intent.command) {
@@ -1675,6 +1746,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             break;
         default: break;
         }
+        if (departing()) break;
         const char* menuIssue = rulesApi_.lastError(rulesApi_.context);
         require(!menuIssue || !*menuIssue, std::string("Battle menu failed: ") + (menuIssue ? menuIssue : ""));
         const auto before = rulesState();
@@ -1861,12 +1933,32 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         lastAudioPeak_ = audioOutput_.lastPeak();
         vfxPlugin_.step(battleFixedDelta);
     }
+    if (departing()) {
+        if(recallStart_<0) {
+            recallStart_=hostTick;
+            menus_.reset(); vfxPlugin_.stopAll();
+            audioOutput_.stopAll(); mixer_.reset(); scheduledMoveAudio_.clear();
+        }
+        while(recallTick_<std::min(hostTick-recallStart_,arrival_->recallDuration())) {
+            ++recallTick_;
+            const auto party=rulesState().at("party");
+            if(party[0].at("hp").get<int>()>0 || party[1].at("hp").get<int>()>0)
+                arrival_->recallAudioAt(recallTick_,mixer_);
+            if(!audioOutput_.pump(800u,&error) && !error.starts_with("SDL audio queue failed:"))
+                throw std::runtime_error(error);
+        }
+        lastAudioPeak_=audioOutput_.lastPeak();
+    }
     if (usesRules()) {
         // Fixed-tick updates above own all shot/RNG/follow changes. The final
         // sample can be repeated at any render cadence without advancing them.
-        frameCamera(tick, static_cast<float>(width) / height,
-                    presentationRemainderSeconds);
-        if (freeCamera_.active())
+        if (arriving()) cameraPose_ = arrival_->camera(hostTick + presentationRemainderSeconds*60.0,
+                                                       static_cast<float>(width)/height);
+        else if(departing()) cameraPose_=arrival_->camera(arrival_->duration()-1,
+                                                        static_cast<float>(width)/height);
+        else frameCamera(tick, static_cast<float>(width) / height,
+                         presentationRemainderSeconds);
+        if (freeCamera_.active() && !departing())
             cameraPose_ = freeCamera_.pose(static_cast<float>(width) / height);
         require(mixer_.setListener(cameraPose_.position, cameraPose_.right, &error), error);
     }
@@ -1877,13 +1969,19 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         const auto value = env::get("PHLOSION_BATTLE_CAPTURE_FAST_FORWARD_UNTIL");
         return value ? std::stoi(*value) : -1;
     }();
-    if (tick < captureFastForwardUntil) return;
+    if (hostTick < captureFastForwardUntil &&
+        (!arrival_ || hostTick > arrival_->transitionEnd())) return;
     const auto rulesFrame = usesRules() ? rulesState() : nlohmann::json();
+    const double arrivalTime = hostTick + presentationRemainderSeconds*60.0;
+    const auto arrivalScale = [&](std::size_t index) {
+        if(arriving())return arrival_->scale(index,arrivalTime);
+        if(departing() && index<2)return BattleArrival::recallScale(recallTick_+presentationRemainderSeconds*60.0);
+        return 1.0f;
+    };
     std::array<CastMotion, 6> castMotions{};
     if (castEnabled_)
         for (std::size_t index = 0; index < castMotions.size(); ++index)
-            castMotions[index] = castMotion(
-                index, rulesFrame, tick, presentationRemainderSeconds);
+            castMotions[index] = presentedMotion(index,rulesFrame,hostTick,presentationRemainderSeconds);
     Camera3D camera(cameraPose_.verticalFovDegrees,
                     static_cast<float>(width) / height,
                     cameraPose_.nearPlane, cameraPose_.farPlane);
@@ -1922,10 +2020,15 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             forward(actor) * battle::quickAttackTravel(trailSeconds) : glm::vec3(0));
     };
     GltfSceneDrawStats stats;
+    if (arriving()) {
+        const auto tint=arrival_->arenaTint(arrivalTime);
+        options.tint={tint.r,tint.g,tint.b,1};
+    }
     const bool drewField = drawGltfSceneAsset(renderer, *field_, fieldPose_,
                                                options, stats, &error);
     require(drewField, error);
-    if (vfxPlugin_.activeCount() > 0) {
+    options.tint={1,1,1,1};
+    if (vfxPlugin_.activeCount() > 0 || arriving()) {
         // Compose actors and effects over the arena color. Actors then write
         // fresh depth, so their bodies still occlude depth-tested particles.
         auto* depth = dynamic_cast<IWorldDepthControl*>(&renderer);
@@ -1935,7 +2038,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         // Backends may read skin palettes after this call returns.
         auto& actorPoses = castPoses_;
         for (std::size_t index = 0; index < castActors_.size(); ++index) {
-            if (!castActors_[index].nativeObject.empty()) continue;
+            if (!castActors_[index].nativeObject.empty() || arrivalScale(index)<=0) continue;
             const auto& model = castModels_[index];
             const int idleClip = castIdleClips_[index];
             const float sampleTime = std::fmod(
@@ -1943,8 +2046,10 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                                    presentationRemainderSeconds) + index * .17f,
                                                 model->animations[idleClip].durationSec);
             bool sampled = false;
-            if (usesRules() && castMotions[index].clip != idleClip) {
-                sampled = sampleGltfScenePose(model, castMotions[index].time,
+            if (usesRules() && (castMotions[index].clip != idleClip || arriving())) {
+                const float time = castMotions[index].clip == idleClip ?
+                    std::fmod(castMotions[index].time,model->animations[idleClip].durationSec) : castMotions[index].time;
+                sampled = sampleGltfScenePose(model, time,
                                               castMotions[index].clip,
                                               actorPoses[index], &error);
             } else if (!usesRules() && index == 4u && sequence_.state().active && tick >= 110 && tick < 119) {
@@ -1968,13 +2073,15 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                 gesture.crossfadeWeight = std::min(1.0f, (tick - 59) / 9.0f);
                 sampled = sampleGltfSceneBlendedPose(model, gesture, actorPoses[index], &error);
             } else {
-                sampled = sampleGltfScenePose(model, sampleTime, idleClip,
+                const float idleTime = arrival_ && index<4 ? std::fmod(castMotions[index].time,
+                    model->animations[idleClip].durationSec) : sampleTime;
+                sampled = sampleGltfScenePose(model, idleTime, idleClip,
                                               actorPoses[index], &error);
             }
             require(sampled, error);
         }
         for (std::size_t index = 0; index < castActors_.size(); ++index) {
-            if (!castActors_[index].nativeObject.empty()) continue;
+            if (!castActors_[index].nativeObject.empty() || arrivalScale(index)<=0) continue;
             if (usesRules() && index < 4 && rulesFrame["party"][index]["hp"].get<int>() == 0 &&
                 !castMotions[index].reacting && damageReactions_[index].startTick < rulesTick_) continue;
             const auto& actor = castActors_[index];
@@ -1989,11 +2096,18 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             const glm::mat4 placement = glm::translate(glm::mat4(1.0f), actorPosition(index)) *
                 glm::rotate(glm::mat4(1.0f), actor.yawRadians,
                             glm::vec3(0.0f, 1.0f, 0.0f)) *
-                glm::scale(glm::mat4(1.0f), glm::vec3(actor.scale)) *
+                glm::scale(glm::mat4(1.0f), glm::vec3(actor.scale * arrivalScale(index))) *
                 glm::translate(glm::mat4(1.0f), modelOffset);
             std::copy_n(glm::value_ptr(placement), 16, options.instanceTransform.begin());
             require(drawGltfSceneAsset(renderer, *castModels_[index], actorPoses[index],
                                        options, stats, &error), error);
+            if (arriving() && index>=4) {
+                // Willie retains his skeletal throw. Bone_20 is the terminal
+                // right-hand attachment; its ball orientation is a host binding.
+                const auto hand=placement * actorPoses[index].global[heldBallNodes_[index-4]];
+                arrival_->renderHeldBall(renderer,index,arrivalTime,hand,cameraPose_,
+                    glm::value_ptr(viewProjection),width,height);
+            }
             if (static_cast<int>(index) == trailActor) {
                 for (std::size_t i = 0; i < trail.size(); ++i) {
                     if (trail[i].alpha <= 0) continue;
@@ -2017,7 +2131,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         }
         for (std::size_t index = 0; index < castActors_.size(); ++index) {
             const auto& actor = castActors_[index];
-            if (actor.nativeObject.empty()) continue;
+            if (actor.nativeObject.empty() || arrivalScale(index)<=0) continue;
             if (usesRules() && index < 4 && rulesFrame["party"][index]["hp"].get<int>() == 0 &&
                 !castMotions[index].reacting && damageReactions_[index].startTick < rulesTick_) continue;
             render::ModelRenderFrame frame;
@@ -2033,7 +2147,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             const auto placedPosition = actorPosition(index);
             std::copy_n(glm::value_ptr(placedPosition), 3, frame.position);
             frame.yawRadians = actor.yawRadians;
-            frame.scale = actor.scale;
+            frame.scale = actor.scale * arrivalScale(index);
             std::copy_n(glm::value_ptr(cameraPose_.position), 3, frame.cameraPosition);
             std::copy_n(glm::value_ptr(cameraPose_.lookTarget), 3, frame.cameraTarget);
             std::copy_n(glm::value_ptr(cameraPose_.up), 3, frame.cameraUp);
@@ -2127,6 +2241,11 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
     effectFrame.height = height;
     effectFrame.presentationRemainderSeconds = presentationRemainderSeconds;
     vfxPlugin_.render(effectFrame);
+    if (arriving()) arrival_->render(renderer,arrivalTime,cameraPose_,glm::value_ptr(viewProjection),width,height);
+    if(departing()) arrival_->renderRecall(renderer,recallTick_+presentationRemainderSeconds*60.0,
+        {castActors_[0].position,castActors_[1].position},
+        {rulesFrame["party"][0]["hp"].get<int>()>0,rulesFrame["party"][1]["hp"].get<int>()>0},
+        cameraPose_,glm::value_ptr(viewProjection),width,height);
     menus_.drawWorld(renderer, width, height);
 }
 
@@ -2143,6 +2262,29 @@ nlohmann::json BattlePreview::displayedRulesState() const {
 }
 
 void BattlePreview::drawOverlay(IRenderBackend& renderer, int width, int height) const {
+    if(departing()) return;
+    if (arriving()) {
+        if (arrivalTick_ < arrival_->transitionEnd()) return;
+        BattleOpeningOverlay opening;
+        const auto party = rulesState().at("party");
+        auto name = [&](int index) {
+            std::string text=party[index].at("name");
+            std::transform(text.begin(),text.end(),text.begin(),[](unsigned char c){return static_cast<char>(std::toupper(c));});
+            return text;
+        };
+        if (arrivalTick_ < arrival_->throwTick(5))
+            opening.lines={"RIDER WILLIE", "would like to battle!"};
+        else if (arrivalTick_ < arrival_->throwTick(4))
+            opening.lines={"RIDER WILLIE", "sent out " + name(2) + " and", name(3) + "!"};
+        else opening.lines={"Go! " + name(0) + " and", name(1) + "!"};
+        for (int index : {2,3,0,1}) if (arrivalTick_ >= arrival_->flightTick(index)) {
+            opening.visible.fill(false);opening.visible[static_cast<std::size_t>(index)]=true;
+        }
+        drawBattleRulesOverlay(renderer,displayedRulesState(),width,height,portraitRoot_,battleFontAtlas_,
+            portraitFrameAtlas_,statusDetailAtlas_,commandFrameAtlas_,commandFontAtlas_,moveFontAtlas_,
+            messageFontAtlas_,moveTypeAtlas_,&opening);
+        return;
+    }
     if (menus_.visible()) { menus_.drawOverlay(renderer, width, height); return; }
     if (usesRules()) {
         drawBattleRulesOverlay(renderer, displayedRulesState(), width, height,
@@ -2219,9 +2361,13 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
                               {"yaw_radians", actor.yawRadians},
                               {"scale", actor.scale}, {"model_offset", vec(actor.modelOffset)},
                               {"focus_height", actor.focusHeight}};
+            entry["arrival_scale"] = arriving() ? arrival_->scale(index,tick) :
+                departing() && index<2 ? BattleArrival::recallScale(recallTick_) : 1.0f;
+            entry["visible"] = entry["arrival_scale"].get<float>() > 0;
             if (usesRules()) {
-                const auto motion = castMotion(index, rules, tick);
-                entry["animation"] = *motion.animation;
+                const auto motion = presentedMotion(index, rules, tick);
+                entry["animation"] = index>=4 && motion.clip==2 ? "trainer-throw" : *motion.animation;
+                entry["animation_clip"] = motion.clip;
                 entry["animation_time"] = motion.time;
                 entry["damage_reaction"] = motion.reacting;
                 if (index < damageReactions_.size()) {
@@ -2356,7 +2502,7 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
         status["active"] = !activeRules["complete"].get<bool>();
         status["cancelled"] = activeRules["outcome"] == "aborted";
         status["skipped"] = false;
-        status["hud_visible"] = true;
+        status["hud_visible"] = !arriving();
         status["effect_visible"] = vfxPlugin_.activeCount() > 0;
         status["vfx_active"] = vfxPlugin_.activeCount() > 0;
         status["gesture_clip"] = 0;
@@ -2369,6 +2515,9 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
                                         member["max_hp"].get<int>());
         }
     }
+    if (arrival_) result["arrival"] = arrival_->state(tick);
+    result["recall"]={{"active",departing()},{"tick",recallTick_},{"start_tick",recallStart_},
+        {"scale",BattleArrival::recallScale(recallTick_)},{"duration_ticks",arrival_?arrival_->recallDuration():0}};
     return result;
 }
 

@@ -57,6 +57,7 @@ $inputs = @{
     PHLOSION_BATTLE_RULES_JSON = "$projectRoot/tests/fixtures/legacy_battle_rules.json"
     PHLOSION_EXPLORATION_CASE = 'outskirt-battle'
     PHLOSION_EXPLORATION_AUTOMATION = '1'
+    PHLOSION_BATTLE_SKIP_ARRIVAL = '1'
     PHLOSION_EXPLORATION_API = $Renderer
     PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
     # This probe checks native simulation/sampling. The visual matrix separately

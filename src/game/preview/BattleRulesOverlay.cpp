@@ -529,7 +529,8 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
                             const std::string& commandFontAtlasPath,
                             const std::string& moveFontAtlasPath,
                             const std::string& messageFontAtlasPath,
-                            const std::string& moveTypeAtlasPath) {
+                            const std::string& moveTypeAtlasPath,
+                            const BattleOpeningOverlay* opening) {
     if (width <= 0 || height <= 0) return;
     const Layout layout(width, height);
     const auto s = layout.s;
@@ -545,8 +546,8 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
     underlay.reserve(48);
     std::vector<Quad> messagePanel;
     const auto& party = state.at("party");
-    const std::string screen = state.at("screen").get<std::string>();
-    const auto narration = screen == "resolving" ? battleMessageLines(state) :
+    const std::string screen = opening ? "resolving" : state.at("screen").get<std::string>();
+    const auto narration = opening ? opening->lines : screen == "resolving" ? battleMessageLines(state) :
         std::vector<std::string>{};
     float messageScale = 0.0f, messageLinePitch = 0.0f, messageTextY = 0.0f;
     const int highlighted = state.at("actor").get<int>();
@@ -555,6 +556,7 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
     std::vector<IRenderBackend::DebugSprite> sprites;
     sprites.reserve(48);
     for (int i = 0; i < 4; ++i) {
+        if (opening && !opening->visible[static_cast<std::size_t>(i)]) continue;
         const auto origin = layout.statusOrigin(i);
         const auto bar = layout.status(i);
         const auto portrait = layout.portrait(i);
@@ -704,9 +706,9 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
         commandPanel(underlay, title, s);
         commandPanel(underlay, menu, s);
     }
-    partyBalls(underlay, layout.statusOrigin(0).x, 34*layout.statusScale,
+    if (!opening) partyBalls(underlay, layout.statusOrigin(0).x, 34*layout.statusScale,
                layout.statusScale);
-    partyBalls(underlay, width - 114*layout.statusScale,
+    if (!opening) partyBalls(underlay, width - 114*layout.statusScale,
                34*layout.statusScale, layout.statusScale);
     for (std::size_t first = 0; first < underlay.size(); first += 3500)
         renderer.drawDebugQuads(underlay.data() + first,
@@ -721,6 +723,7 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
     std::vector<Quad> quads;
     quads.reserve(16000);
     for (int i = 0; i < 4; ++i) {
+        if (opening && !opening->visible[static_cast<std::size_t>(i)]) continue;
         const auto origin = layout.statusOrigin(i);
         const float t = layout.statusScale;
         const auto& p = party[i];
@@ -789,7 +792,7 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
                       ink, messageScale, static_cast<int>(narration[line].size()));
     }
     const auto& options = state.at("options");
-    for (int i = 0; screen != "target" && i < static_cast<int>(options.size()) &&
+    for (int i = 0; !opening && screen != "target" && i < static_cast<int>(options.size()) &&
                     i < (screen == "move" ? 4 : 5); ++i) {
         const auto slot = layout.option(screen, i);
         const bool enabled = options[i].at("enabled").get<bool>();

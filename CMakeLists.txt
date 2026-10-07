@@ -50,6 +50,7 @@ add_library(cyberpunk_preview STATIC
     src/game/preview/BattleHudAtlas.cpp
     src/game/preview/BattleIdleCamera.cpp
     src/game/preview/BattleWazaCamera.cpp
+    src/game/preview/BattleArrival.cpp
     src/game/preview/BattlePreview.cpp
     src/game/preview/BattleRulesOverlay.cpp
     src/game/preview/BattleSequence.cpp
@@ -92,6 +93,11 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(CyberpunkBattleArrivalTests tests/preview/TestBattleArrival.cpp)
+    target_link_libraries(CyberpunkBattleArrivalTests PRIVATE cyberpunk_preview)
+    add_test(NAME CyberpunkBattleArrival COMMAND CyberpunkBattleArrivalTests
+        "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_battle_opening.json"
+        "${PHLOSION_VFX_LIBRARY_SOURCE_DIR}")
     add_executable(CyberpunkFieldMenuTests tests/FieldMenuTests.cpp src/game/field/FieldMenu.cpp src/game/battle/BattleSession.cpp)
     target_link_libraries(CyberpunkFieldMenuTests PRIVATE Phlosion::UI nlohmann_json::nlohmann_json)
     add_test(NAME CyberpunkFieldMenus COMMAND CyberpunkFieldMenuTests

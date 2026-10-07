@@ -203,9 +203,9 @@ int main(int argc,char** argv) {
                             } else {
                                 session->tick();
                                 if (session->takeEncounterRequest()) {
-                                    presentation->release();
                                     battle=std::make_unique<cyberpunk::preview::BattlePreview>(
                                         !a.hidden || engine::env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("0")=="1");
+                                    if(!battle->needsSceneSnapshot())presentation->release();
                                     battle->inheritMenuController(session->selectedControllerInstance());
                                     if (session->fieldMenu()) battle->setFieldState(session->fieldMenu()->battleState());
                                     ++encounterCount;battleTicks=0;session->suspendInput();
@@ -218,11 +218,18 @@ int main(int argc,char** argv) {
                     if(ticks==4&&!battle)accumulator=0;
                 }
                 renderer.beginFrame(.035f,.05f,.085f,1);renderer.beginWorldSceneColorPass(width,height);
+                if(battle && presentation && battle->needsSceneSnapshot()) {
+                    presentation->draw(renderer,*session,width,height);
+                    battle->seedSceneSnapshot(renderer);
+                    presentation->release();
+                    renderer.beginWorldSceneColorPass(width,height);
+                }
                 if(battle)battle->draw(renderer,battleTicks,width,height,true,
                     (replay || a.hidden) ? 0.0 : std::clamp(accumulator,0.0,1.0/60.0));
                 else presentation->draw(renderer,*session,width,height);
                 if(!battle)session->drawFieldMenuWorld(renderer,width,height);
-                renderer.endWorldSceneColorPass();
+                if(battle)battle->finishScenePass(renderer,battleTicks);
+                else renderer.endWorldSceneColorPass();
                 if(battle)battle->drawOverlay(renderer,width,height);
                 else session->drawFieldMenu(renderer,width,height);
                 renderer.endFrame();
