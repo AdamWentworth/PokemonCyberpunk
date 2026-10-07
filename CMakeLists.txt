@@ -51,6 +51,7 @@ add_library(cyberpunk_preview STATIC
     src/game/preview/BattleIdleCamera.cpp
     src/game/preview/BattleWazaCamera.cpp
     src/game/preview/BattleArrival.cpp
+    src/game/preview/BattlePokeBall.cpp
     src/game/preview/BattlePreview.cpp
     src/game/preview/BattleRulesOverlay.cpp
     src/game/preview/BattleSequence.cpp

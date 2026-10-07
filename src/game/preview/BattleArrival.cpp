@@ -1,4 +1,5 @@
 #include "BattleArrival.h"
+#include "BattlePerformance.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
@@ -6,12 +7,21 @@
 #include <stdexcept>
 
 namespace cyberpunk::preview {
+namespace {
+vfxlibrary::Effect timedLoad(const std::filesystem::path& path) {
+    const auto name=path.filename().string();
+    BattlePerformance trace(name);
+    return vfxlibrary::load(path);
+}
+}
+
 BattleArrival::BattleArrival(const std::filesystem::path& evidence,
                              const std::filesystem::path& library)
-    : enemy_(library / "effects/colosseum/pokemon-sendout/poke-ball/double-enemy-native.vfx.json"),
-      player_(library / "effects/colosseum/pokemon-sendout/poke-ball/double-player-native.vfx.json"),
+    : balls_(evidence.parent_path().parent_path()/"assets/battle_pokeball.json"),
+      enemy_(balls_.replace(timedLoad(library / "effects/colosseum/pokemon-sendout/poke-ball/double-enemy-native.vfx.json"),1)),
+      player_(balls_.replace(timedLoad(library / "effects/colosseum/pokemon-sendout/poke-ball/double-player-native.vfx.json"),0)),
       recall_(library / "effects/colosseum/pokemon-recall/poke-ball/recall.vfx.json"),
-      recallAudio_(vfx::portable::loadAudio(library / "effects/colosseum/pokemon-recall/poke-ball/recall.vfx.json")) {
+      recallAudio_(vfx::portable::loadAudio(recall_.effect())) {
     std::ifstream stream(evidence);
     const auto data = nlohmann::json::parse(stream);
     if (data.at("schema") != "cyberpunk.battle-opening/v1" || data.at("cameraTicksPerSecond") != 60)
@@ -40,33 +50,27 @@ BattleArrival::BattleArrival(const std::filesystem::path& evidence,
         if (sample[6] <= 0 || sample[6] >= 179)
             throw std::runtime_error("Invalid battle opening lens");
     }
-    auto addAudio = [&](const std::filesystem::path& manifest, int start, bool firstOnly=false) {
-        const auto audio = vfx::portable::loadAudio(manifest);
+    auto addAudio = [&](const vfxlibrary::Effect& effect, int start, bool firstOnly=false) {
+        const auto audio = vfx::portable::loadAudio(effect);
         for (const auto& cue : audio) {
             if (firstOnly && cue.startMs != 0) continue;
             cues_.push_back({start + static_cast<int>(std::lround(cue.startMs * .06)), cue});
         }
     };
     const auto root = library / "effects/colosseum/pokemon-sendout";
-    addAudio(root / "poke-ball/double-enemy-native.vfx.json", flight_[2]);
-    addAudio(root / "poke-ball/double-player-native.vfx.json", flight_[0]);
-    addAudio(root / "trainer-throw/player-sendout.vfx.json", throw_[0], true);
-    auto held=vfxlibrary::load(root / "trainer-throw/trainer.vfx.json");
-    std::erase_if(held.meshes,[](const auto& mesh){return !mesh.id.starts_with("trainer/trainer-04/");});
-    if(held.meshes.size()!=2)throw std::runtime_error("Missing recovered held-ball passes");
-    held.materials.clear();held.frames.clear();held.cardSpans.clear();held.cardStyles.clear();held.bursts.clear();held.audio.clear();
-    heldPlayer_=std::make_unique<vfx::portable::PortableEffect>(held);
-    glm::vec3 low(1000),high(-1000);
-    for(const auto& v:held.meshes.front().vertices){const glm::vec3 p(v[0],v[1],v[2]);low=glm::min(low,p);high=glm::max(high,p);}
-    const auto center=(low+high)*.5f;
-    for(auto& mesh:held.meshes) {
-        for(auto& vertex:mesh.vertices) for(std::size_t i=0;i<3;++i)vertex[i]-=center[static_cast<int>(i)];
-        mesh.vertexFrames.clear();mesh.visibilityFrames.clear();
-    }
-    heldProp_=std::make_unique<vfx::portable::PortableEffect>(std::move(held));
+    addAudio(enemy_.effect(), flight_[2]);
+    addAudio(player_.effect(), flight_[0]);
+    addAudio(vfxlibrary::load(root / "trainer-throw/player-sendout.vfx.json"), throw_[0], true);
+    balls_.replace(timedLoad(root / "trainer-throw/trainer.vfx.json"),2);
+}
+
+void BattleArrival::prewarm(IRenderBackend& renderer) const {
+    enemy_.prewarm(renderer); player_.prewarm(renderer); recall_.prewarm(renderer);
+    balls_.prewarm(renderer);
 }
 
 void BattleArrival::finish(IRenderBackend& renderer,int tick) {
+    BattlePerformance trace("screen-feedback", tick);
     if(!screen_->seeded()) {screen_->seed(renderer);return;}
     if(tick<=transitionEnd_)screen_->compose(renderer,tick);
     else renderer.endWorldSceneColorPass();
@@ -112,22 +116,24 @@ void BattleArrival::audioAt(int tick, engine::audio::AudioMixer& mixer) const {
 
 void BattleArrival::render(IRenderBackend& renderer, double tick,
     const engine::camera::BattleCameraPose& camera, const float* vp, int width, int height) const {
-    const auto draw = [&](const vfx::portable::PortableEffect& effect,int start,float x) {
+    const auto draw = [&](const vfx::portable::PortableEffect& effect,int start,float x,std::size_t group) {
         const auto ms=static_cast<std::int64_t>(std::llround((tick-start)*1000.0/60.0));
         if (ms < 0 || ms >= effect.effect().durationMs) return;
-        effect.render(renderer,ms,glm::translate(glm::mat4(1),glm::vec3(x,0,0)),
+        const auto world=glm::translate(glm::mat4(1),glm::vec3(x,0,0));
+        balls_.render(renderer,group,ms,world,camera,vp,width,height);
+        effect.render(renderer,ms,world,
             camera.right,camera.up,vp,width,height);
     };
-    draw(enemy_,flight_[2],3.5f); draw(player_,flight_[0],-3.5f);
+    draw(enemy_,flight_[2],3.5f,1); draw(player_,flight_[0],-3.5f,0);
 }
 
 void BattleArrival::renderHeldBall(IRenderBackend& renderer,std::size_t trainer,double tick,
     const glm::mat4& hand,const engine::camera::BattleCameraPose& camera,const float* vp,int width,int height) const {
     const double age=tick-throwTick(trainer);
     if(age<0 || tick>=flight_[trainer==4?0:2])return;
-    if(trainer==4) heldPlayer_->render(renderer,static_cast<std::int64_t>(std::llround(age*1000.0/60.0)),
-        glm::translate(glm::mat4(1),glm::vec3(-5.6875f,0,0)),camera.right,camera.up,vp,width,height);
-    else heldProp_->render(renderer,0,hand,camera.right,camera.up,vp,width,height);
+    if(trainer==4) balls_.render(renderer,2,static_cast<std::int64_t>(std::llround(age*1000.0/60.0)),
+        glm::translate(glm::mat4(1),glm::vec3(-5.6875f,0,0)),camera,vp,width,height);
+    else balls_.render(renderer,2,0,hand,camera,vp,width,height,true);
 }
 
 glm::vec3 BattleArrival::arenaTint(double tick) const {
@@ -155,6 +161,9 @@ nlohmann::json BattleArrival::state(double tick) const {
         {"transition_end",transitionEnd_},{"camera_start",cameraStart_},{"actors",actors},
         {"arena_tint",{arenaTint(tick).x,arenaTint(tick).y,arenaTint(tick).z}},
         {"held_balls",{tick>=throw_[0] && tick<flight_[0],tick>=throw_[1] && tick<flight_[2]}},
+        {"ball_model",{{"source","scarlet-violet"},{"identity",balls_.model().sourceIdentity},
+            {"vertices",balls_.model().stats.vertexCount},{"triangles",balls_.model().stats.indexCount/3},
+            {"surface_maps",4}}},
         {"evidence","accepted-opening/2026-10-07"}};
 }
 

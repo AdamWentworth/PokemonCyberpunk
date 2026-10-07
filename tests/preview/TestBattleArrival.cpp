@@ -5,6 +5,13 @@
 namespace {
 void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
 struct Recorder final : IRenderBackend {
+    int textures=0;
+    std::size_t preparedIndices=0,drawnIndices=0;
+    void prewarmWorldTextureData(const WorldTextureData*) override {++textures;}
+    void prewarmWorldIndexedMeshCached(const char*,const WorldMeshVertex*,std::size_t,
+        const std::uint32_t*,std::size_t count) override {preparedIndices+=count;}
+    void drawWorldIndexedMeshTextured(const WorldMeshVertex*,std::size_t,
+        const std::uint32_t*,std::size_t count,const WorldTextureData*,const float*,int,int) override {drawnIndices+=count;}
     int updates=0,seeds=0; std::uint64_t sequence=0;
     const char* backendId() const override{return "recorder";}
     void beginFrame(float,float,float,float) override{} void endFrame() override{}
@@ -44,6 +51,10 @@ int main(int argc,char** argv) {
         check(glm::length(pose.position-glm::vec3(-1.1480194f,.8995311f,-.5114346f))<1e-5f,"Umbreon emergence camera differs from live RAM");
         check(std::abs(pose.verticalFovDegrees-43.1517677f)<1e-5f,"Measured emergence FOV changed");
         Recorder renderer;
+        const auto before=arrival.state(0);
+        arrival.prewarm(renderer);
+        check(renderer.textures>0 && renderer.seeds==0 && arrival.needsSnapshot() && arrival.state(0)==before,
+            "Preparation drew or advanced the opening");
         arrival.seed(renderer);
         arrival.finish(renderer,80);const int first=renderer.updates;
         arrival.finish(renderer,80);check(renderer.updates==first,"Paused render advanced feedback");
@@ -52,6 +63,68 @@ int main(int argc,char** argv) {
         arrival.seed(renderer);arrival.finish(renderer,161);
         check(renderer.seeds==2 && renderer.updates==119,"Reset did not replay the full transition");
         const std::filesystem::path library(argv[2]);
+        cyberpunk::preview::BattlePokeBall balls(std::filesystem::path(argv[1]).parent_path().parent_path()/"assets/battle_pokeball.json");
+        Recorder ballRecorder;
+        balls.prewarm(ballRecorder);
+        check(ballRecorder.preparedIndices==3078 && ballRecorder.drawnIndices==0,"SV ball must prepare its full model without drawing");
+        for(std::size_t group=0;group<3;++group) {
+            const auto path=library/"effects/colosseum/pokemon-sendout"/(group==2 ?
+                "trainer-throw/trainer.vfx.json" : group==0 ? "poke-ball/double-player-native.vfx.json" :
+                "poke-ball/double-enemy-native.vfx.json");
+            const auto original=vfxlibrary::load(path);
+            const auto stripped=balls.replace(original,group);
+            check(original.meshes.size()-stripped.meshes.size()==(group==2 ? 2u : 4u),"Old ball surface/highlight passes survived replacement");
+            check(original.audio.size()==stripped.audio.size() && original.cardSpans.size()==stripped.cardSpans.size(),"Replacement changed release cues");
+            if(group<2)for(std::size_t slot=0;slot<2;++slot)for(int age=28;age<50;++age) {
+                const auto tick=arrival.flightTick(group==0 ? slot : slot+2)+age;
+                const int time=static_cast<int>(std::llround((tick-arrival.flightTick(group==0 ? 0 : 2))*1000.0/60));
+                const auto positions=balls.placements(group,time);
+                check(positions.size()==1,"Opening lost its ball");
+                const glm::vec3 offset(group==0 ? -3.5f : 3.5f,0,0);
+                const auto center=glm::vec3(positions[0][3])+offset;
+                const auto towardCamera=glm::normalize(arrival.camera(tick,16.f/9).position-center);
+                int cores=0;
+                for(const auto& card:original.sampleCardStream(time).cards) {
+                    if(original.cardStyles.at(card.style).texture.filename()!="ingredient-03.png")continue;
+                    const auto& p=card.values;
+                    const glm::vec3 flash=glm::vec3(p[4],p[5],p[6])+offset;
+                    check(glm::dot(flash-center,towardCamera)>.03375f,
+                        "Opening flash is behind the ball surface for this battle side");
+                    ++cores;
+                }
+                check(cores==1,"Opening lost its central flash");
+            }
+            for(int ms=0;ms<original.durationMs;ms+=17) {
+                std::size_t visible=0;
+                std::vector<glm::vec3> centers;
+                for(const auto& mesh:original.meshes) {
+                    if(!(mesh.id.ends_with("/optional-poke-ball") || mesh.id=="trainer/trainer-04/ef44789f/0"))continue;
+                    const auto sample=original.sampleMesh(mesh,ms,false);
+                    if(!sample.vertices.empty()) {
+                        ++visible;
+                        glm::vec3 low(1000),high(-1000);
+                        for(const auto& v:sample.vertices) {
+                            const glm::vec3 p(v[0],v[1],v[2]);low=glm::min(low,p);high=glm::max(high,p);
+                        }
+                        centers.push_back((low+high)*.5f);
+                    }
+                }
+                const auto placements=balls.placements(group,ms);
+                check(placements.size()==visible,"SV ball visibility differs from the native timeline");
+                if(group<2)for(std::size_t i=0;i<placements.size();++i)
+                    check(glm::length(glm::vec3(placements[i][3])-centers[i])<2e-6f,
+                        "Replacement deviated from the captured flight path");
+                for(const auto& transform:placements) {
+                    const float radius=glm::length(glm::vec3(transform[0]));
+                    check(std::abs(radius-(group==2 ? .045f : .03375f))<1e-5f,"Ball size changed during its captured motion");
+                    check(std::abs(glm::determinant(glm::mat3(transform))/(radius*radius*radius)-1)<.001f,"Ball registration reflected or distorted the model");
+                }
+            }
+        }
+        check(balls.placements(0,-1).empty() && balls.placements(0,10000).empty(),"Ball visible outside its effect");
+        float identity[16]{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+        balls.render(ballRecorder,0,333,glm::mat4(1),pose,identity,832,468);
+        check(ballRecorder.drawnIndices==3078,"Rendered ball is not the complete SV model");
         for(const char* side:{"double-player-native.vfx.json","double-enemy-native.vfx.json"}) {
             vfx::portable::PortableEffect effect(library/"effects/colosseum/pokemon-sendout/poke-ball"/side);
             for(int ms:{0,333,467,600,833,1033,3267,3733,4100,4500}) {

@@ -66,6 +66,18 @@ The separate [Umbreon Colosseum motion](UMBREON_RETARGET.md) prefab has 83 clips
 and shiny derivatives, bringing the Pokemon catalog to 582. They preserve the eight canonical variants and are
 available for animation review. Their battle roles use the recovered body clips.
 
+The battle's held and launched balls use the Scarlet/Violet standard ball selected
+by `config/assets/battle_pokeball.json`: 733 vertices, 1,026 triangles, 512x512
+color/normal maps and 256x256 roughness/occlusion maps. Its private, self-contained
+GLB is published under `runtime/assets/models/SV_PokeBall` and restored by the
+same depot restoration command above. `PokemonSwitchAssetResearch` owns
+`tools/assets/export_sv_pokeball.py` and the source/provenance documentation.
+`BattlePokeBall` registers the closed model to the captured ball center, radius,
+spin and visibility, including the held-ball topology changes. The release flash,
+particles, audio and camera remain the original packages. This is a standard PBR
+material adaptation, not a claim of retail SV lighting. The original rigid
+Colosseum prop has no hinged opening motion in these captures.
+
 The engine owns the ordinary model inspector and runtime instance. The optional
 `PokemonModelSupport` adapter provides source-specific pose/material interpretation.
 Cyberpunk builds `PokemonModelPreviewPlugin.dll` for inspection and

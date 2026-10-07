@@ -38,6 +38,7 @@ public:
     BattlePreview(const BattlePreview&) = delete;
     BattlePreview& operator=(const BattlePreview&) = delete;
 
+    void prewarm(IRenderBackend& renderer);
     void draw(IRenderBackend& renderer, int tick, int width, int height,
               bool cameraProbeAllowed = true,
               double presentationRemainderSeconds = 0.0);
@@ -76,6 +77,10 @@ public:
     nlohmann::json state(int tick, std::array<int, 4> viewport) const;
 
 private:
+    void ensureScope(IRenderBackend& renderer);
+    void drawScene(IRenderBackend& renderer, int hostTick, int tick, int width, int height,
+                   double presentationRemainderSeconds, bool prewarming = false);
+    bool prewarmed_ = false;
     struct MoveAnimation {
         std::string animation;
         int startTick = 0;

@@ -1,5 +1,6 @@
 #define SDL_MAIN_HANDLED
 #include "BattlePreview.h"
+#include "BattlePerformance.h"
 #include "ExplorationPresentation.h"
 #include "engine/input/SdlInputReplay.h"
 #include "engine/core/Environment.h"
@@ -124,6 +125,11 @@ int main(int argc,char** argv) {
                 presentation = std::make_unique<cyberpunk::preview::ExplorationPresentation>(
                     a.caseName == "outskirt" || encounterMode, session->encounterScene());
             }
+            std::unique_ptr<cyberpunk::preview::BattlePreview> preparedBattle;
+            if(encounterMode) preparedBattle=std::make_unique<cyberpunk::preview::BattlePreview>(
+                !a.hidden || engine::env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("0")=="1");
+            if(preparedBattle)preparedBattle->prewarm(renderer);
+            if(battle)battle->prewarm(renderer);
             engine::editor::EditorSdlGameInputContext context;context.windowId=SDL_GetWindowID(graphics.window->getSDLWindow());
             context.windowFocused=(SDL_GetWindowFlags(graphics.window->getSDLWindow())&SDL_WINDOW_INPUT_FOCUS)!=0;
             context.activeGameViewport=true;context.viewportFocused=true;context.viewportHovered=true;context.playing=true;
@@ -133,6 +139,7 @@ int main(int argc,char** argv) {
                 graphics.window->setTitle("Outskirt Battle | WASD move | Q/E down/up | RMB look | Shift fast | wheel dolly | R reset | P pause");
             const int capture=std::stoi(engine::env::get("PHLOSION_BACKEND_SCREENSHOT_FRAME").value_or("160"));
             while(running && (a.frames==0||frame<a.frames)) {
+                cyberpunk::preview::BattlePerformance frameTrace("host-frame", frame+1);
                 ++frame; const auto now=std::chrono::steady_clock::now();
                 const double elapsed=std::chrono::duration<double>(now-previous).count();
                 double delta=(replay || (battle && a.hidden)) ? 1.0 / 60.0 : elapsed;
@@ -197,15 +204,14 @@ int main(int argc,char** argv) {
                                         state["encounter"]["cancelled"].get<bool>() ? "cancelled" :
                                         state["encounter"]["skipped"].get<bool>() ? "skipped" : "completed";
                                     if (battle->usesRules() && session->fieldMenu()) session->fieldMenu()->acceptBattle(state.at("rules"));
-                                    battle->release();battle.reset();battleTicks=0;session->suspendInput();
+                                    battle->reset();preparedBattle=std::move(battle);battleTicks=0;session->suspendInput();
                                     worldChanged=true;accumulator=0;break;
                                 } else ++battleTicks;
                             } else {
                                 session->tick();
                                 if (session->takeEncounterRequest()) {
-                                    battle=std::make_unique<cyberpunk::preview::BattlePreview>(
-                                        !a.hidden || engine::env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("0")=="1");
-                                    if(!battle->needsSceneSnapshot())presentation->release();
+                                    cyberpunk::preview::BattlePerformance enterTrace("activate-battle");
+                                    battle=std::move(preparedBattle);
                                     battle->inheritMenuController(session->selectedControllerInstance());
                                     if (session->fieldMenu()) battle->setFieldState(session->fieldMenu()->battleState());
                                     ++encounterCount;battleTicks=0;session->suspendInput();
@@ -221,7 +227,6 @@ int main(int argc,char** argv) {
                 if(battle && presentation && battle->needsSceneSnapshot()) {
                     presentation->draw(renderer,*session,width,height);
                     battle->seedSceneSnapshot(renderer);
-                    presentation->release();
                     renderer.beginWorldSceneColorPass(width,height);
                 }
                 if(battle)battle->draw(renderer,battleTicks,width,height,true,

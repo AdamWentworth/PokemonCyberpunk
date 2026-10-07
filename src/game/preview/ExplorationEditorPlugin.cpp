@@ -1,4 +1,5 @@
 #include "BattlePreview.h"
+#include "BattlePerformance.h"
 #include "BattleAssetPreview.h"
 #include "ExplorationPresentation.h"
 #include "engine/core/Environment.h"
@@ -38,17 +39,23 @@ public:
             presentation_=std::make_unique<cyberpunk::preview::ExplorationPresentation>(
                 session_->caseName()=="outskirt" || encounterMode_, session_->encounterScene());
         }
+        if(encounterMode_) preparedBattle_=std::make_unique<cyberpunk::preview::BattlePreview>(
+            env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1");
         if(outError)outError->clear();
         return true;
         } catch(const std::exception& exception) {
             if(outError)*outError=exception.what();
-            battle_.reset();
+            battle_.reset(); preparedBattle_.reset();
             session_.reset();
             presentation_.reset();
             return false;
         }
     }
-    void prewarm(IRenderBackend& renderer,const editor::EditorProjectCameraContext&) override {renderer.prewarmWorldRenderAssets();}
+    void prewarm(IRenderBackend& renderer,const editor::EditorProjectCameraContext&) override {
+        renderer.prewarmWorldRenderAssets();
+        if(preparedBattle_)preparedBattle_->prewarm(renderer);
+        if(battle_)battle_->prewarm(renderer);
+    }
     void update(float) override {
         if (!battle_) return;
         const auto now = std::chrono::steady_clock::now();
@@ -125,7 +132,7 @@ public:
     void resetGamePreview() override {
         gameTimeReset_ = true;
         if (encounterMode_) {
-            if (battle_) { battle_->release(); battle_.reset(); }
+            if (battle_) { battle_->reset(); preparedBattle_=std::move(battle_); }
             session_->reset(); if (session_->fieldMenu()) session_->fieldMenu()->reset(); battleTicks_=0;cameraUpdateTime_={};lastOutcome_="reset";
         } else if(battle_){battle_->reset();battleTicks_=0;cameraUpdateTime_={};}
         else session_->reset();
@@ -141,7 +148,7 @@ public:
                         state["encounter"]["cancelled"].get<bool>() ? "cancelled" :
                         state["encounter"]["skipped"].get<bool>() ? "skipped" : "completed";
                     if (battle_->usesRules() && session_->fieldMenu()) session_->fieldMenu()->acceptBattle(state.at("rules"));
-                    battle_->release();battle_.reset();battleTicks_=0;cameraUpdateTime_={};
+                    battle_->reset();preparedBattle_=std::move(battle_);battleTicks_=0;cameraUpdateTime_={};
                     gameTimeReset_ = true;
                     session_->suspendInput();
                 } else ++battleTicks_;
@@ -149,9 +156,8 @@ public:
                 session_->tick();
                 if (session_->takeEncounterRequest()) {
                     const auto loadStart = std::chrono::steady_clock::now();
-                    battle_=std::make_unique<cyberpunk::preview::BattlePreview>(
-                        env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1");
-                    if(!battle_->needsSceneSnapshot())presentation_->release();
+                    cyberpunk::preview::BattlePerformance enterTrace("activate-battle");
+                    battle_=std::move(preparedBattle_);
                     battle_->inheritMenuController(session_->selectedControllerInstance());
                     if (session_->fieldMenu()) battle_->setFieldState(session_->fieldMenu()->battleState());
                     ++encounterCount_;battleTicks_=0;cameraUpdateTime_={};
@@ -169,11 +175,11 @@ public:
         return reset;
     }
     void renderGamePreview(const editor::EditorProjectRenderContext& c) override {
+        cyberpunk::preview::BattlePerformance frameTrace("host-render", frames_+1);
         if(!c.renderer)return;++frames_;c.renderer->beginWorldSceneColorPass(c.surfaceWidth,c.surfaceHeight);
         if(battle_ && presentation_ && battle_->needsSceneSnapshot()) {
             presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight);
             battle_->seedSceneSnapshot(*c.renderer);
-            presentation_->release();
             c.renderer->beginWorldSceneColorPass(c.surfaceWidth,c.surfaceHeight);
         }
         if(battle_)battle_->draw(*c.renderer,battleTicks_,c.surfaceWidth,c.surfaceHeight,true,
@@ -254,7 +260,7 @@ private:
     double battleLoadMilliseconds_=0;
     std::unique_ptr<cyberpunk::preview::ExplorationSession> session_;
     std::unique_ptr<cyberpunk::preview::ExplorationPresentation> presentation_;
-    std::unique_ptr<cyberpunk::preview::BattlePreview> battle_;
+    std::unique_ptr<cyberpunk::preview::BattlePreview> battle_,preparedBattle_;
     std::array<int,4> battleViewport_{0,0,0,0};
     bool automation_=false,ready_=false,selected_=false,battleMode_=false,encounterMode_=false;
     int frames_=0,battleTicks_=0,encounterCount_=0;

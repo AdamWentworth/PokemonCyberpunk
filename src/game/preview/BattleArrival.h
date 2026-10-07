@@ -5,6 +5,7 @@
 #include "engine/vfx/portable/PortableEffect.h"
 #include "engine/vfx/portable/PortableAudio.h"
 #include "engine/vfx/portable/PortableScreen.h"
+#include "BattlePokeBall.h"
 #include <nlohmann/json.hpp>
 #include <array>
 #include <filesystem>
@@ -15,6 +16,7 @@ namespace cyberpunk::preview {
 class BattleArrival {
 public:
     BattleArrival(const std::filesystem::path& evidence, const std::filesystem::path& library);
+    void prewarm(IRenderBackend& renderer) const;
     bool needsSnapshot() const { return !screen_->seeded(); }
     void seed(IRenderBackend& renderer) { screen_->seed(renderer); }
     void finish(IRenderBackend& renderer, int tick);
@@ -49,11 +51,11 @@ private:
     std::array<int,2> throw_{};
     int cameraStart_ = 0, transitionEnd_ = 0;
     nlohmann::json transition_;
+    BattlePokeBall balls_;
     vfx::portable::PortableEffect enemy_, player_, recall_;
     std::vector<vfx::portable::AudioCue> recallAudio_;
     struct Cue { int tick; vfx::portable::AudioCue audio; };
     std::vector<Cue> cues_;
     std::unique_ptr<vfx::portable::PortableScreen> screen_;
-    std::unique_ptr<vfx::portable::PortableEffect> heldPlayer_, heldProp_;
 };
 }

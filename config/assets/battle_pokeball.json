@@ -1,0 +1,9 @@
+{
+  "schema": "cyberpunk.battle-pokeball/v1",
+  "model": "../../assets/models/SV_PokeBall/pokeball.glb",
+  "identity": "bcf7ffc5c075f6e6",
+  "sha256": "384f17404daaeb0c51b613cf8bc09df31235cef1c44075b48b4284ca790a9f8b",
+  "source_game": "Pokemon Scarlet 3.0.1",
+  "source_resource": "chara/model_ob/ob0204_monsterball/ob0204_00.trmdl",
+  "exporter": "PokemonSwitchAssetResearch/tools/assets/export_sv_pokeball.py"
+}

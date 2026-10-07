@@ -2,6 +2,7 @@
 param(
     [ValidateSet('Debug','RelWithDebInfo','Release')][string]$Configuration='RelWithDebInfo',
     [switch]$Probe,
+    [ValidateSet('16x9','21x9')][string]$OnlyAspect='',
     [string[]]$Cases=@(),
     [string]$Output='artifacts/battle-arrival/acceptance'
 )
@@ -12,6 +13,14 @@ try {
     $out=[IO.Path]::GetFullPath($Output)
     New-Item -ItemType Directory -Path $out -Force | Out-Null
     $definitions=Get-Content tests/fixtures/battle_arrival_cases.json -Raw | ConvertFrom-Json
+    $ball=Get-Content config/assets/battle_pokeball.json -Raw | ConvertFrom-Json
+    $ballPath=Join-Path "$root/config/assets" $ball.model
+    if((Get-FileHash -LiteralPath $ballPath -Algorithm SHA256).Hash.ToLowerInvariant() -ne $ball.sha256) {
+        throw 'Battle ball model differs from the pinned private publication'
+    }
+    foreach($selected in $Cases) {
+        if($selected -notin $definitions.PSObject.Properties.Name){throw "Unknown arrival case: $selected"}
+    }
     $replay=Get-Content tests/outskirt_encounter_replay.json -Raw | ConvertFrom-Json
     $replay.events+=@(
         @{frame=1500;type='key';key='Escape';down=$true},
@@ -37,6 +46,11 @@ try {
         }
         @{captured_utc=[DateTime]::UtcNow.ToString('o');configuration=$Configuration;case=$case.Name;
           binaries=$binaries;camera_recipe=(Get-FileHash config/scenes/outskirt_battle_opening.json).Hash;
+          release_effects=@{
+            player=(Get-FileHash "$root/../../VFX/VFXLibrary/effects/colosseum/pokemon-sendout/poke-ball/double-player-native.vfx.json").Hash;
+            enemy=(Get-FileHash "$root/../../VFX/VFXLibrary/effects/colosseum/pokemon-sendout/poke-ball/double-enemy-native.vfx.json").Hash
+          };
+          ball_model=$ball;
           dependencies=(Get-Content build/dependency-revisions.txt -Raw)} |
             ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $caseOutput 'manifest.json')
         $captureOptions=@{
@@ -46,8 +60,9 @@ try {
             FrameOverride=$(if($case.Value.frame){$case.Value.frame}else{45+$case.Value.tick});OutputOverride=$caseOutput
         }
         if($Probe -or -not $case.Value.matrix){$captureOptions.OnlyRenderer='opengl';$captureOptions.OnlyAspect='16x9';$captureOptions.RuntimeOnly=$true}
+        if($OnlyAspect){$captureOptions.OnlyAspect=$OnlyAspect}
         & "$PSScriptRoot/Verify-Outskirt-Encounter.ps1" @captureOptions
-        & py -3.13 "$PSScriptRoot/verify_battle_arrival.py" $out --cases $case.Name $(if($Probe){'--probe'})
+        & py -3.13 "$PSScriptRoot/verify_battle_arrival.py" $out --cases $case.Name $(if($Probe){'--probe'}) $(if($OnlyAspect){'--aspect';$OnlyAspect})
         if($LASTEXITCODE -ne 0){throw "Arrival oracle failed: $($case.Name)"}
     }
 } finally {Pop-Location}

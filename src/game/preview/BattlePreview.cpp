@@ -1,5 +1,6 @@
 #include "../battle/QuickAttackTrail.h"
 #include "BattlePreview.h"
+#include "BattlePerformance.h"
 #include "engine/render/IWorldDepthControl.h"
 #include "../battle/MovePresentation.h"
 
@@ -217,6 +218,7 @@ BattlePreview::BattlePreview(bool audioOutput)
       vfxPlugin_(env::get("PHLOSION_BATTLE_VFX_PLUGIN").value_or("")),
       audioOutput_(mixer_),
       audioOutputRequested_(audioOutput) {
+    BattlePerformance loadTrace("load-battle");
     const auto fieldPath = env::get("PHLOSION_OUTSKIRT_BATTLE_GLB");
     const auto wesPath = env::get("PHLOSION_OUTSKIRT_WES_GLB");
     const auto castScene = env::get("PHLOSION_BATTLE_SCENE_JSON");
@@ -227,11 +229,12 @@ BattlePreview::BattlePreview(bool audioOutput)
     require(static_cast<bool>(castScene) == static_cast<bool>(castRoot),
             "Battle cast needs both PHLOSION_BATTLE_SCENE_JSON and PHLOSION_BATTLE_CAST_ROOT");
     std::string error;
+    { BattlePerformance trace("load-field");
     const bool loadedField = loadGltfSceneAsset(*fieldPath, field_, &error);
     require(loadedField, error);
     const bool posedField = sampleGltfScenePose(field_, 0.0f, kBindPoseClip,
                                                 fieldPose_, &error);
-    require(posedField, error);
+    require(posedField, error); }
     if (castScene) {
         std::ifstream input(*castScene);
         require(static_cast<bool>(input), "Cannot open battle cast scene: " + *castScene);
@@ -439,6 +442,7 @@ BattlePreview::BattlePreview(bool audioOutput)
                     std::isfinite(actor.cameraTargetOffset.y) &&
                     std::isfinite(actor.cameraTargetOffset.z),
                     "Invalid battle cast placement");
+            BattlePerformance actorTrace("load-actor", -1, static_cast<int>(index));
             if (actor.nativeObject.empty()) {
                 const fs::path relative(actor.model);
                 require(!relative.empty() && !relative.is_absolute() &&
@@ -685,6 +689,7 @@ BattlePreview::BattlePreview(bool audioOutput)
                 member.at("portrait").get<std::string>();
             require(fs::is_regular_file(path), "Missing Colosseum battle portrait: " + path.string());
         }
+        BattlePerformance moveTrace("load-moves");
         // Prewarm only moves participating in this encounter. Shared IDs cache
         // repeated users, including the opponent, without render-time loading.
         for (const auto& member : initialRules.at("party"))
@@ -701,6 +706,7 @@ BattlePreview::BattlePreview(bool audioOutput)
     if (usesRules() && castEnabled_ && !skipArrival) {
         const auto library = env::get("PHLOSION_VFX_LIBRARY_ROOT");
         require(library.has_value(), "Battle opening requires VFXLibrary");
+        BattlePerformance arrivalTrace("load-arrival");
         arrival_ = std::make_unique<BattleArrival>(
             fs::path(*castScene).parent_path() / "outskirt_battle_opening.json", *library);
         for (std::size_t i=0;i<2;++i) {
@@ -754,6 +760,7 @@ BattlePreview::~BattlePreview() {
 }
 
 void BattlePreview::release() {
+    prewarmed_=false;
     menus_.reset();
     if (scopes_ && scope_) {
         if (!scopes_->requestWorldResourceScopeRelease(scope_)) std::terminate();
@@ -1655,6 +1662,11 @@ BattlePreview::CastMotion BattlePreview::presentedMotion(std::size_t index,
     const nlohmann::json& rules,int hostTick,double extraSeconds) const {
     const int tick=arrival_ ? std::max(0,hostTick-arrival_->duration()) : hostTick;
     auto motion=castMotion(index,rules,tick,extraSeconds);
+    // Trainer idles follow the presentation through the opening and handoff;
+    // the rules clock remains stopped until all four Pokemon have arrived.
+    if (arrival_ && index >= 4)
+        motion.time=static_cast<float>(hostTick*battleFixedDelta+extraSeconds)+
+            static_cast<float>(index)*.17f;
     if (!arriving()) return motion;
     const double time=hostTick+extraSeconds*60.0;
     if(index<4) motion.time=arrival_->idleSeconds(index,time);
@@ -1677,6 +1689,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         presentationRemainderSeconds < 0.0 ||
         presentationRemainderSeconds > battleFixedDelta)
         throw std::runtime_error("Invalid battle preview frame");
+    BattlePerformance drawTrace("draw-battle", tick);
     const int hostTick = tick;
     if (arrival_) {
         std::string issue;
@@ -1694,14 +1707,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         tick = std::max(0,hostTick-arrival_->duration());
     }
     cameraPresentationRemainderSeconds_ = presentationRemainderSeconds;
-    if (!scope_) {
-        scopes_ = dynamic_cast<IWorldResourceScope*>(&renderer);
-        require(scopes_ != nullptr, "Managed battle resources required");
-        scope_ = scopes_->createWorldResourceScope(256u * 1024u * 1024u);
-        require(scope_ != 0, "Could not create battle GPU scope");
-    }
-    require(dynamic_cast<IWorldResourceScope*>(&renderer) == scopes_,
-            "Battle renderer changed without release");
+    ensureScope(renderer);
     if (!usesRules() && sequence_.state().active)
         frameCamera(tick, static_cast<float>(width) / height);
     if (cameraProbe_ && cameraProbeAllowed && !cameraProbeApplied_ &&
@@ -1971,9 +1977,38 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
     }();
     if (hostTick < captureFastForwardUntil &&
         (!arrival_ || hostTick > arrival_->transitionEnd())) return;
+    drawScene(renderer,hostTick,tick,width,height,presentationRemainderSeconds);
+}
+
+void BattlePreview::ensureScope(IRenderBackend& renderer) {
+    if (!scope_) {
+        scopes_ = dynamic_cast<IWorldResourceScope*>(&renderer);
+        require(scopes_ != nullptr, "Managed battle resources required");
+        scope_ = scopes_->createWorldResourceScope(256u * 1024u * 1024u);
+        require(scope_ != 0, "Could not create battle GPU scope");
+    }
+    require(dynamic_cast<IWorldResourceScope*>(&renderer) == scopes_,
+            "Battle renderer changed without release");
+}
+
+void BattlePreview::prewarm(IRenderBackend& renderer) {
+    if (prewarmed_) return;
+    BattlePerformance trace("prewarm-battle");
+    ensureScope(renderer);
+    const auto previousCamera=cameraPose_;
+    cameraPose_=arrival_ ? arrival_->camera(0,16.0f/9.0f) : colosseumFloorPose(0,16.0f/9.0f,glm::vec3(0));
+    drawScene(renderer,0,0,640,360,0,true);
+    cameraPose_=previousCamera;
+    prewarmed_=true;
+}
+
+void BattlePreview::drawScene(IRenderBackend& renderer,int hostTick,int tick,int width,int height,
+                              double presentationRemainderSeconds,bool prewarming) {
+    std::string error;
     const auto rulesFrame = usesRules() ? rulesState() : nlohmann::json();
     const double arrivalTime = hostTick + presentationRemainderSeconds*60.0;
     const auto arrivalScale = [&](std::size_t index) {
+        if(prewarming)return 1.0f;
         if(arriving())return arrival_->scale(index,arrivalTime);
         if(departing() && index<2)return BattleArrival::recallScale(recallTick_+presentationRemainderSeconds*60.0);
         return 1.0f;
@@ -1999,6 +2034,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
     options.cameraForward = {cameraPose_.forward.x, cameraPose_.forward.y,
                              cameraPose_.forward.z};
     options.resourceScope = scope_;
+    options.prewarmOnly = prewarming;
     options.materialMode = 2;
     int trailActor = -1;
     double trailSeconds = 0.0;
@@ -2024,11 +2060,12 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         const auto tint=arrival_->arenaTint(arrivalTime);
         options.tint={tint.r,tint.g,tint.b,1};
     }
+    { BattlePerformance fieldTrace(prewarming ? "prepare-field" : "draw-field", hostTick);
     const bool drewField = drawGltfSceneAsset(renderer, *field_, fieldPose_,
                                                options, stats, &error);
-    require(drewField, error);
+    require(drewField, error); }
     options.tint={1,1,1,1};
-    if (vfxPlugin_.activeCount() > 0 || arriving()) {
+    if (!prewarming && (vfxPlugin_.activeCount() > 0 || arriving())) {
         // Compose actors and effects over the arena color. Actors then write
         // fresh depth, so their bodies still occlude depth-tested particles.
         auto* depth = dynamic_cast<IWorldDepthControl*>(&renderer);
@@ -2039,6 +2076,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         auto& actorPoses = castPoses_;
         for (std::size_t index = 0; index < castActors_.size(); ++index) {
             if (!castActors_[index].nativeObject.empty() || arrivalScale(index)<=0) continue;
+            BattlePerformance poseTrace(prewarming ? "prepare-actor" : "pose-actor", hostTick, static_cast<int>(index));
             const auto& model = castModels_[index];
             const int idleClip = castIdleClips_[index];
             const float sampleTime = std::fmod(
@@ -2073,7 +2111,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                 gesture.crossfadeWeight = std::min(1.0f, (tick - 59) / 9.0f);
                 sampled = sampleGltfSceneBlendedPose(model, gesture, actorPoses[index], &error);
             } else {
-                const float idleTime = arrival_ && index<4 ? std::fmod(castMotions[index].time,
+                const float idleTime = arrival_ ? std::fmod(castMotions[index].time,
                     model->animations[idleClip].durationSec) : sampleTime;
                 sampled = sampleGltfScenePose(model, idleTime, idleClip,
                                               actorPoses[index], &error);
@@ -2085,6 +2123,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             if (usesRules() && index < 4 && rulesFrame["party"][index]["hp"].get<int>() == 0 &&
                 !castMotions[index].reacting && damageReactions_[index].startTick < rulesTick_) continue;
             const auto& actor = castActors_[index];
+            BattlePerformance actorTrace(prewarming ? "prepare-actor" : "draw-actor", hostTick, static_cast<int>(index));
             const bool confusionDamagePose = actor.confusionDamageCameraRootNode >= 0 &&
                 castMotions[index].animation == &actor.damageAnimation &&
                 index < damageReactions_.size() && damageReactions_[index].unscaledRootTravel;
@@ -2101,7 +2140,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             std::copy_n(glm::value_ptr(placement), 16, options.instanceTransform.begin());
             require(drawGltfSceneAsset(renderer, *castModels_[index], actorPoses[index],
                                        options, stats, &error), error);
-            if (arriving() && index>=4) {
+            if (!prewarming && arriving() && index>=4) {
                 // Willie retains his skeletal throw. Bone_20 is the terminal
                 // right-hand attachment; its ball orientation is a host binding.
                 const auto hand=placement * actorPoses[index].global[heldBallNodes_[index-4]];
@@ -2134,7 +2173,9 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             if (actor.nativeObject.empty() || arrivalScale(index)<=0) continue;
             if (usesRules() && index < 4 && rulesFrame["party"][index]["hp"].get<int>() == 0 &&
                 !castMotions[index].reacting && damageReactions_[index].startTick < rulesTick_) continue;
+            BattlePerformance nativeTrace(prewarming ? "prepare-native" : "draw-native", hostTick, static_cast<int>(index));
             render::ModelRenderFrame frame;
+            frame.prewarmOnly = prewarming;
             frame.groundPlaneEnabled = true;
             frame.groundClearance = 0.0025f;
             frame.lightingPreset = 1;
@@ -2222,6 +2263,10 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                                        options, stats, &error), error);
         }
     }
+    if(prewarming) {
+        if(arrival_)arrival_->prewarm(renderer);
+        return;
+    }
     BattleVfxFrame effectFrame;
     effectFrame.renderer = &renderer;
     effectFrame.viewProjection = glm::value_ptr(viewProjection);
@@ -2240,6 +2285,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
     effectFrame.width = width;
     effectFrame.height = height;
     effectFrame.presentationRemainderSeconds = presentationRemainderSeconds;
+    BattlePerformance effectTrace("draw-effects", hostTick);
     vfxPlugin_.render(effectFrame);
     if (arriving()) arrival_->render(renderer,arrivalTime,cameraPose_,glm::value_ptr(viewProjection),width,height);
     if(departing()) arrival_->renderRecall(renderer,recallTick_+presentationRemainderSeconds*60.0,
