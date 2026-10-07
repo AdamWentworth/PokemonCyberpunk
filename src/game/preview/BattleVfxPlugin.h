@@ -3,13 +3,19 @@
 #include "engine/render/IRenderBackend.h"
 
 #include <cstddef>
+#include <array>
 #include <cstdint>
 #include <string>
 
 namespace cyberpunk::preview {
 using namespace engine;
 
-inline constexpr std::uint32_t battleVfxPluginAbi = 8;
+inline constexpr std::uint32_t battleVfxPluginAbi = 10;
+
+struct BattleEnvironmentColor {
+    bool active = false;
+    std::array<float, 3> multiplier{1, 1, 1};
+};
 
 struct BattleVfxFrame {
     IRenderBackend* renderer = nullptr;
@@ -22,6 +28,9 @@ struct BattleVfxFrame {
     int height = 0;
     // Sample after the last fixed step without advancing effect lifecycles.
     double presentationRemainderSeconds = 0.0;
+    // Optional posed origin for the current caster's attached attack effect.
+    const char* casterMoveId = nullptr;
+    float casterPosition[3]{};
 };
 
 struct BattleVfxPluginApi {
@@ -46,6 +55,8 @@ struct BattleVfxPluginApi {
     bool (*prewarmMove)(void*, const char*) noexcept = nullptr;
     bool (*stopMove)(void*, const char*, int) noexcept = nullptr;
     std::size_t (*activeMoveCount)(void*, const char*, int) noexcept = nullptr;
+    // Stateless, optional environment request. Only reads prewarmed packages.
+    bool (*sampleMoveEnvironment)(void*, const char*, int, double, bool, BattleEnvironmentColor*) noexcept = nullptr;
 };
 
 using CreateBattleVfxPlugin = bool (*)(std::uint32_t, BattleVfxPluginApi*) noexcept;
@@ -75,6 +86,8 @@ public:
     bool prewarmMove(const char* id);
     bool stopMove(const char* id, int phase);
     std::size_t activeMoveCount(const char* id, int phase) const noexcept;
+    BattleEnvironmentColor sampleMoveEnvironment(const char* id, int phase,
+        double timeMs, bool enabled = false) const noexcept;
 
 private:
     void* library_ = nullptr;

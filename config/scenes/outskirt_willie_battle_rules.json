@@ -25,7 +25,9 @@
       "special_defense": 31, "speed": 45,
       "moves": [
         {"name": "Headbutt", "type": "normal", "category": "physical", "power": 70, "accuracy": 100, "pp": 15, "priority": 0},
-        {"name": "Tackle", "type": "normal", "category": "physical", "power": 40, "accuracy": 100, "pp": 35, "priority": 0}
+        {"name": "Tackle", "type": "normal", "category": "physical", "power": 40, "accuracy": 100, "pp": 35, "priority": 0},
+        {"name": "Growl", "type": "normal", "category": "status", "power": 0, "accuracy": 100, "pp": 40, "priority": 0},
+        {"name": "Tail Whip", "type": "normal", "category": "status", "power": 0, "accuracy": 100, "pp": 30, "priority": 0}
       ]},
     {"name": "Poochyena", "portrait": "poochyena.png", "side": "opponent", "type": "dark", "gender": "female", "level": 17,
       "max_hp": 55, "attack": 40, "defense": 34, "special_attack": 25,

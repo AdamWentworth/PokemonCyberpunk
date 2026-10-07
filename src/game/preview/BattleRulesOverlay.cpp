@@ -805,8 +805,10 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
             if (i == 1) value = "PKMN";
             if (i == 2) value = "ITEMS";
         } else if (screen == "move") {
-            const auto& move = party[state.at("actor").get<int>()].at("moves").at(i);
-            value = move.at("name").get<std::string>();
+            const auto& moves = party[state.at("actor").get<int>()].at("moves");
+            // BACK/STRUGGLE can occupy a visible slot for a short move list.
+            if (i < static_cast<int>(moves.size()))
+                value = moves.at(i).at("name").get<std::string>();
         }
         const auto display = upperAscii(value);
         if (screen == "command" || screen == "move") {

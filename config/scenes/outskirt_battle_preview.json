@@ -1,8 +1,19 @@
 {
   "schema": "pokemon-cyberpunk-outskirt-battle-preview-v1",
+  "move_environment_color": true,
   "confusion_camera": "outskirt_confusion_camera.json",
   "camera_profile_evidence": "docs/colosseum/CAMERA_GENERALIZATION.md",
   "move_camera_sequences": {
+    "growl": [
+      {"start_tick": 32, "flags": 2120, "template_index": 1, "subject": "actor"}
+    ],
+    "tail-whip": [
+      {"start_tick": 32, "flags": 2120, "template_index": 1, "subject": "actor"}
+    ],
+    "tackle": [
+      {"start_tick": 32, "flags": 2120, "template_index": 2, "subject": "actor"},
+      {"start_tick": 96, "flags": 2120, "template_index": 8, "subject": "recipient", "requires_hit": true}
+    ],
     "bite": [
       {"start_tick": 56, "flags": 2101320, "template_index": 2, "subject": "actor"},
       {"start_tick": 161, "flags": 2099272, "template_index": 8, "subject": "recipient", "requires_hit": true}

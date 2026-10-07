@@ -7,11 +7,24 @@ import sys
 root, output = map(Path, sys.argv[1:])
 output.mkdir(parents=True, exist_ok=True)
 shipped = json.loads((root / 'config/scenes/outskirt_willie_battle_rules.json').read_text())
-moves = {m['name']: m for p in shipped['pokemon'][:2] for m in p['moves']}
+moves = {m['name']: m for p in shipped['pokemon'] for m in p['moves']}
 entry = json.loads((root / 'tests/outskirt_battle_rules_replay.json').read_text())['events'][:6]
 cases = []
 # (case, definition, caster, action tick, expected phase, recipients)
 for name, move, actor, delay, phase, count in [
+    ('zigzagoon-growl','Growl',2,94,0,1),
+    ('zigzagoon-growl-resolve','Growl',2,133,0,1),
+    ('zigzagoon-growl-expired','Growl',2,180,0,0),
+    ('zigzagoon-growl-miss','Growl',2,133,0,1),
+    ('zigzagoon-tail-whip','Tail Whip',2,104,0,1),
+    ('zigzagoon-tail-whip-resolve','Tail Whip',2,153,0,1),
+    ('zigzagoon-tail-whip-expired','Tail Whip',2,239,0,0),
+    ('player-growl','Growl',0,94,0,1),
+    ('player-tail-whip','Tail Whip',1,104,0,1),
+    ('zigzagoon-tackle-windup','Tackle',2,63,0,0),
+    ('zigzagoon-tackle-hit','Tackle',2,104,1,1),
+    ('poochyena-tackle-hit','Tackle',3,104,1,1),
+    ('poochyena-tackle-miss','Tackle',3,104,1,0),
     ('moonlight-before','Moonlight',0,176,1,1),
     ('moonlight','Moonlight',0,177,1,1),
     ('moonlight-after','Moonlight',0,197,1,1),
@@ -42,23 +55,29 @@ for name, move, actor, delay, phase, count in [
         p.update(max_hp=999, hp=400, speed=1)
         p['moves'] = [dict(name='Wait', type='normal', category='physical',
                           power=1, accuracy=100, pp=99, priority=-6)]
-    config['pokemon'][actor]['moves'] = [moves[move]]
+    config['pokemon'][actor]['moves'] = [copy.deepcopy(moves[move])]
+    if name.endswith('-miss'):
+        config['pokemon'][actor]['moves'][0]['accuracy'] = 1
     config['pokemon'][actor]['speed'] = 999
     rules = output / f'{name}-rules.json'
     rules.write_text(json.dumps(config, indent=2))
-    # Both commands occur in one input burst; exact-time native captures follow.
+    # Confirm edges occupy separate frames for the battle action-map controller.
     keys = []
     for player in range(2):
         keys += ['Return', 'Return']
-        if player != actor or move in ['Quick Attack','Bite','Confusion']:
+        if player != actor or move in ['Quick Attack','Bite','Confusion','Tackle']:
             keys += ['Return']
     events = copy.deepcopy(entry)
-    for key in keys:
-        events += [dict(frame=55,type='key',key=key,down=True),
-                   dict(frame=55,type='key',key=key,down=False)]
+    for i,key in enumerate(keys):
+        # Hidden native windows can receive late OS focus events during setup.
+        # Declare the intended replay focus before each command edge.
+        events += [dict(frame=55+3*i,type='state',focus=True),
+                   dict(frame=55+3*i,type='key',key=key,down=True),
+                   dict(frame=56+3*i,type='key',key=key,down=False)]
+    confirmation_frame = 55+3*(len(keys)-1)
     replay = output / f'{name}-replay.json'
     replay.write_text(json.dumps(dict(schema='phlosion-sdl-replay-v1',events=events)))
     cases.append(dict(name=name, move=move.lower().replace(' ','-'), actor=actor,
-                      delay=delay, phase=phase, count=count, frame=55+delay,
+                      delay=delay, phase=phase, count=count, frame=confirmation_frame+delay,
                       rules=str(rules), replay=str(replay)))
 (output / 'cases.json').write_text(json.dumps(cases, indent=2))

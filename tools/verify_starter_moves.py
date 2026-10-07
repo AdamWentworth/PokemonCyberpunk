@@ -34,6 +34,38 @@ for case in cases:
         assert state['api'].lower() == api and state['mode'] == 'battle', (path, state['api'])
         assert action['vfx_cue'] == case['move'] and action['actor'] == case['actor'], (path, action)
         assert rules['action_delay'] == case['delay'] + 1, (path, rules['action_delay'])
+        missed = case['name'].endswith('-miss')
+        stat_move = case['move'] in ('growl','tail-whip')
+        if stat_move:
+            attack = case['move'] == 'growl'
+            resolve_tick = 134 if attack else 154
+            stage = 'attack_stage' if attack else 'defense_stage'
+            first = 2 if case['actor'] < 2 else 0
+            assert action['targets'] == [first,first+1], (path,'status targets')
+            resolved = rules['action_delay'] >= resolve_tick
+            for i,p in enumerate(rules['party']):
+                expected = -1 if resolved and not missed and i in action['targets'] else 0
+                assert p[stage] == expected and p['hp'] == 400, (path,'incorrect stat change or damage',i,p)
+            assert not any(a['damage_reaction'] for a in battle['actors']), (path,'status recoil')
+            assert battle['move_effects'][case['move']][1] == 0, (path,'invented target VFX')
+            assert battle['camera_subject'] == case['actor'], (path,'caster-only camera')
+            assert rules['last_move_succeeded'] == (resolved and not missed), (path,'status success')
+            assert rules['party'][case['actor']]['moves'][0]['pp'] == (40 if attack else 30)-int(resolved), (path,'status PP')
+            assert (battle['encounter']['audio_voices'] > 0) == (case['count'] > 0), (path,'status audio lifetime')
+            if not resolved:
+                assert battle['encounter']['audio_peak'] > 0, (path,'silent status effect')
+            else:
+                assert rules['result_message'], (path,'missing status result')
+        if case['move'] == 'tackle':
+            assert battle['move_effects']['tackle'][0] == 0, (path,'invented Tackle attack effect')
+            target = action['target']
+            assert target == 1 and action['targets'] == [1], (path,'Tackle hit wrong recipient')
+            assert (rules['party'][target]['hp'] < 400) == (case['phase'] == 1 and not missed), path
+            if case['phase'] == 1 and not missed:
+                assert battle['encounter']['audio_voices'] > 0 and battle['encounter']['audio_peak'] > 0, (path,'silent Tackle')
+                assert battle['actors'][target]['damage_reaction'], (path,'missing Tackle recoil')
+            else:
+                assert not battle['actors'][target]['damage_reaction'], (path,'premature Tackle recoil')
         if case['move'] in ('moonlight', 'morning-sun'):
             heal_tick = 178 if case['move'] == 'moonlight' else 264
             expected_hp = 899 if rules['action_delay'] >= heal_tick else 400
@@ -64,12 +96,16 @@ for case in cases:
         # Rendering must use the recovered per-sequence template, not the
         # actor's previous single descriptor or the authored fallback camera.
         group_camera = case['move'] in ('reflect', 'swift') and case['phase'] == 1
-        if not group_camera and rules['action_delay'] >= 64:
-            recipient = case['move'] in ('helping-hand', 'quick-attack') and rules['action_delay'] >= (
-                205 if case['move'] == 'helping-hand' else quick_cut)
+        if missed and not stat_move:
+            # Failed hits keep the existing fallback shot on the unharmed target.
+            assert battle['camera_subject'] == action['target'], (path,'miss camera lost target')
+            assert not any(p['phase'] == 1 for p in battle['move_camera_phases']), (path,'miss initialized hit camera')
+        elif not group_camera and rules['action_delay'] >= 64:
+            recipient = case['move'] in ('helping-hand', 'quick-attack', 'tackle') and rules['action_delay'] >= (
+                205 if case['move'] == 'helping-hand' else 96 if case['move'] == 'tackle' else quick_cut)
             template = (0 if case['move'] in ('moonlight', 'morning-sun') else
                         (0 if recipient else 1) if case['move'] == 'helping-hand' else
-                        (8 if recipient else 2) if case['move'] == 'quick-attack' else 1)
+                        (8 if recipient else 2) if case['move'] in ('quick-attack','tackle') else 1)
             phases = battle['move_camera_phases']
             active = next((p for p in phases if p['phase'] == int(recipient)), None)
             assert active and active['cue'] == case['move'] and active['template_index'] == template, (
@@ -88,7 +124,7 @@ for case in cases:
         else:
             assert battle['move_effects'][case['move']][case['phase']] == case['count'], path
             if case['phase'] == 1:
-                assert rules['last_move_succeeded'], path
+                assert rules['last_move_succeeded'] == (not missed), path
         width, height = ASPECTS[aspect]
         viewport = state['exploration']['viewport'] if host == 'editor' else [0,0,width,height]
         data = pixels(path.with_suffix('.png'), viewport)
@@ -105,6 +141,11 @@ for case in cases:
             # can lie above an otherwise fully visible SV model (Swift caster).
             if actor['animation'].startswith(('GC_Umbreon_', 'GC_Espeon_')):
                 center = native_chest(actor['animation'],actor['animation_time'],actor)
+            elif stat_move:
+                # Zigzagoon's special clip backs away from its standing root.
+                # The recovered camera follow records the posed chest offset.
+                follow = battle['move_camera_phases'][0]['follow']['current']
+                center = [actor['position'][k]+follow[k] for k in range(3)]
             x,y = projected_point(width,height,battle['camera'],center)
             assert 20 < x < width-20 and 20 < y < height-70, (path,subject,x,y)
             radius = round(height * .30)
@@ -115,7 +156,22 @@ for case in cases:
                 # recovered close lens. Keep the independent actor projection
                 # check above and inspect the world band, excluding the HUD.
                 region = image.crop((0, 155*height/468, width, height*.80))
-            if case['name'] in ('swift-recoil-start', 'swift-recovery'):
+            if stat_move and rules['action_delay'] >= resolve_tick:
+                visible = sum(max(rgb)<180 for rgb in region.get_flattened_data())
+                assert visible > 40, (path,'missing status caster',visible)
+            elif case['move'] == 'growl':
+                # Additive pink waves blend with the bright Outskirt ground;
+                # require both the pink and warm lobes of the native burst.
+                visible = sum(r > 200 and b > 160 and r > g+10 and b > g+8 for r,g,b in region.get_flattened_data())
+                warm = sum(r > 225 and g > 180 and b < g-25 for r,g,b in region.get_flattened_data())
+                assert visible > 40 and warm > 40, (path,'missing Growl wave colors',visible,warm)
+            elif case['move'] == 'tail-whip':
+                visible = sum(b > 150 and b > r+35 and b > g+15 for r,g,b in region.get_flattened_data())
+                assert visible > 40, (path,'missing blue Tail Whip ribbons',visible)
+            elif case['move'] == 'tackle' and case['count'] == 0:
+                visible = sum(max(rgb)<180 for rgb in region.get_flattened_data())
+                assert visible > 40, (path,'missing Tackle subject',visible)
+            elif case['name'] in ('swift-recoil-start', 'swift-recovery'):
                 # The recovered damage stream's first card span starts at
                 # 200 ms. This 83 ms pose probe deliberately precedes the flash.
                 if case['name'] == 'swift-recoil-start' or actor['damage_duration_seconds'] > 1:
@@ -131,7 +187,7 @@ for case in cases:
                 # Each barrier is half the old linear size and the pair is
                 # framed together, so its saturated pixel area is smaller.
                 assert visible > 20, (path,'missing cyan barrier',visible)
-            elif case['move'] in ('swift','quick-attack','helping-hand'):
+            elif case['move'] in ('swift','quick-attack','helping-hand','tackle'):
                 visible = sum(r > 225 and g > 180 and b < g-25 for r,g,b in region.get_flattened_data())
                 assert visible > 40, (path,'missing golden effect',visible)
             else:

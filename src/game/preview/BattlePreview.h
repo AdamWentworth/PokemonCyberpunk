@@ -194,6 +194,7 @@ private:
     void openBattleMenu();
     nlohmann::json rulesState() const;
     nlohmann::json displayedRulesState() const;
+    BattleEnvironmentColor moveEnvironmentColor(const nlohmann::json& rules, double remainder) const;
 
     std::shared_ptr<const render::gltf::scene::GltfSceneAsset> field_, wes_;
     std::array<CastActor, 6> castActors_{};
@@ -262,6 +263,7 @@ private:
     std::string messageFontAtlas_;
     std::string moveTypeAtlas_;
     BattleVfxPlugin vfxPlugin_;
+    bool moveEnvironmentEnabled_ = false;
     void* rulesLibrary_ = nullptr;
     BattleRulesPluginApi rulesApi_{};
     int rulesTick_ = 0;

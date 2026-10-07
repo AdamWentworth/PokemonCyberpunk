@@ -14,6 +14,9 @@ int stat(const nlohmann::json& item, const char* name) {
     require(value > 0 && value <= 999, "Invalid battle stat");
     return value;
 }
+float stageMultiplier(int stage) {
+    return stage >= 0 ? (2.0f + stage) / 2.0f : 2.0f / (2.0f - stage);
+}
 } // namespace
 
 BattleSession::BattleSession(const nlohmann::json& config) : config_(config) {
@@ -118,7 +121,8 @@ void BattleSession::reset() {
             const auto* cue = findMovePresentation(move.id);
             require(move.category != "status" || (cue &&
                 (cue->behavior == MoveBehavior::Heal || cue->behavior == MoveBehavior::AllyBoost ||
-                 cue->behavior == MoveBehavior::SideBarrier)), "Unsupported status move");
+                 cue->behavior == MoveBehavior::SideBarrier || lowersOpponentStat(cue->behavior))),
+                    "Unsupported status move");
             p.moves.push_back(std::move(move));
         }
         party_[index] = std::move(p);
@@ -341,8 +345,10 @@ float BattleSession::effectiveness(const Move& move, const Pokemon& target) cons
 
 int BattleSession::damage(const Pokemon& attacker, const Pokemon& target, const Move& move) const {
     const bool special = move.category == "special";
-    const float offense = static_cast<float>(special ? attacker.specialAttack : attacker.attack);
-    const float defense = static_cast<float>(special ? target.specialDefense : target.defense);
+    const float offense = special ? static_cast<float>(attacker.specialAttack) :
+        std::max(1.0f, std::floor(attacker.attack * stageMultiplier(attacker.attackStage)));
+    const float defense = special ? static_cast<float>(target.specialDefense) :
+        std::max(1.0f, std::floor(target.defense * stageMultiplier(target.defenseStage)));
     const float base = ((2.0f * attacker.level / 5.0f + 2.0f) * move.power *
         offense / defense / 50.0f + 2.0f);
     const float multiplier = (attacker.type == move.type ? 1.5f : 1.0f) *
@@ -406,6 +412,39 @@ void BattleSession::execute(const Action& action) {
         lastMoveSucceeded_ = true;
         resultMessage_ = "Reflect raised the team's Defense!";
         log(user.name + " USED " + move.name);
+        return;
+    }
+    if (lowersOpponentStat(behavior)) {
+        const bool attack = behavior == MoveBehavior::LowerAttack;
+        const std::string statName = attack ? "Attack" : "Defense";
+        std::vector<int> changed;
+        bool capped = false;
+        for (int slot : action.targets) {
+            auto& recipient = party_[slot];
+            if (recipient.hp <= 0) continue;
+            randomState_ = randomState_ * 1664525u + 1013904223u;
+            const int roll = static_cast<int>((randomState_ >> 16) % 100u);
+            const int chance = std::min(100, move.accuracy + user.accuracyStage * 10);
+            if (roll >= chance) {
+                log(user.name + " USED " + move.name + " ON " + recipient.name + " - MISSED");
+                continue;
+            }
+            int& stage = attack ? recipient.attackStage : recipient.defenseStage;
+            if (stage == -6) {
+                capped = true;
+                log(recipient.name + "'s " + statName + " won't go any lower!");
+                continue;
+            }
+            --stage;
+            changed.push_back(slot);
+            log(recipient.name + "'s " + statName + " fell!");
+        }
+        lastMoveSucceeded_ = !changed.empty();
+        if (changed.size() == 2) resultMessage_ = "Both opponents' " + statName + " fell!";
+        else if (changed.size() == 1)
+            resultMessage_ = party_[changed.front()].name + "'s " + statName + " fell!";
+        else resultMessage_ = capped ? "Their " + statName + " won't go any lower!" :
+            user.name + "'s attack missed!";
         return;
     }
     const float boost = helpingHand_[action.actor] ? 1.5f : 1.0f;
@@ -472,7 +511,7 @@ void BattleSession::resolveTargets(Action& action) {
     } else if (behavior == MoveBehavior::AllyBoost) {
         const int ally = action.actor ^ 1;
         action.target = party_[ally].hp > 0 ? ally : -1;
-    } else if (behavior == MoveBehavior::Spread) {
+    } else if (behavior == MoveBehavior::Spread || lowersOpponentStat(behavior)) {
         const int first = action.actor < 2 ? 2 : 0;
         for (int slot = first; slot < first + 2; ++slot)
             if (party_[slot].hp > 0) action.targets.push_back(slot);
@@ -628,6 +667,7 @@ nlohmann::json BattleSession::state() const {
             {"side", p.side}, {"type", p.type}, {"gender", p.gender}, {"level", p.level},
             {"hp", p.hp}, {"max_hp", p.maxHp}, {"exp_percent", p.expPercent},
             {"accuracy_stage", p.accuracyStage}, {"held_item", p.heldItem},
+            {"attack_stage", p.attackStage}, {"defense_stage", p.defenseStage},
             {"attack", p.attack}, {"defense", p.defense}, {"special_attack", p.specialAttack},
             {"special_defense", p.specialDefense}, {"speed", p.speed},
             {"moves", std::move(moves)}});

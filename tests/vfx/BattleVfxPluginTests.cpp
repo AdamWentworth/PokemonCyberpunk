@@ -1,5 +1,6 @@
 #include "BattleVfxPlugin.h"
 #include "../../src/game/battle/MovePresentation.h"
+#include "../../src/game/battle/MoveEnvironment.h"
 
 #include <cstdint>
 #include <chrono>
@@ -55,6 +56,35 @@ int main() try {
     require(!api.spawnMove(api.context, "bite", 2, 0, 0, 0, 0, 1));
     require(api.prewarmMove(api.context, "bite"));
     require(api.prewarmMove(api.context, "confusion"));
+    require(api.sampleMoveEnvironment != nullptr);
+    BattleEnvironmentColor environment;
+    const auto environmentAt = [&](double tick, bool enabled = true, bool hit = true,
+                                    const char* moveId = "bite") {
+        const auto phase = cyberpunk::battle::moveEnvironmentPhase(
+            cyberpunk::battle::findMovePresentation(moveId), tick, hit, enabled);
+        environment = {};
+        if (phase) require(api.sampleMoveEnvironment(api.context, moveId, phase->phase,
+                                                    phase->timeMs, enabled, &environment));
+        return environment;
+    };
+    require(!environmentAt(55).active);
+    require(environmentAt(56).multiplier == std::array<float,3>{1,1,1});
+    require(environmentAt(86).multiplier == std::array<float,3>{93/128.f,93/128.f,93/128.f});
+    require(environmentAt(160.999).multiplier == environmentAt(161).multiplier);
+    require(environmentAt(221).multiplier == std::array<float,3>{58/128.f,58/128.f,58/128.f});
+    require(environmentAt(280).active); // Damage particles already expired.
+    require(!environmentAt(321).active && environment.multiplier == std::array<float,3>{1,1,1});
+    require(!environmentAt(180, false).active && !environmentAt(180, true, false).active);
+    require(!environmentAt(180, true, true, "confusion").active);
+    require(!environmentAt(0).active); // Reset returns to no request.
+    require(!cyberpunk::battle::moveEnvironmentPhase(nullptr,180,true,true));
+    require(api.sampleMoveEnvironment(api.context,"bite",0,1000,false,&environment) && !environment.active);
+    require(api.sampleMoveEnvironment(api.context,"missing",0,1000,true,&environment) && !environment.active);
+    require(api.sampleMoveEnvironment(api.context,"bite",-1,1000,true,&environment) && !environment.active);
+    require(!api.sampleMoveEnvironment(api.context,"bite",0,std::numeric_limits<double>::quiet_NaN(),true,&environment));
+    require(!environment.active && environment.multiplier == std::array<float,3>{1,1,1});
+    require(!api.sampleMoveEnvironment(api.context,"bite",0,1000,true,nullptr));
+    require(api.activeCount(api.context) == 0); // Sampling never spawns or mutates a lifetime.
     require(api.spawnMove(api.context, "bite", 0, -3.5f, .45f, -2.625f, 1.57f, .4f));
     require(api.spawnMove(api.context, "bite", 0, 3.5f, .45f, -2.625f, -1.57f, .4f));
     require(api.spawnMove(api.context, "confusion", 0, 3.5f, .45f, 2.625f, -1.57f, 1.05f));
@@ -163,6 +193,30 @@ int main() try {
             frame.presentationRemainderSeconds = 0;
             require(api.render(api.context, &frame));
             require(renderer.vertices.empty() == (move.id == "quick-attack" && phase == 0));
+            if (cyberpunk::battle::lowersOpponentStat(move.behavior) || move.id == "tackle") {
+                const auto original = renderer.vertices;
+                frame.casterMoveId = move.id.data();
+                frame.casterPosition[0] = 4; frame.casterPosition[1] = 2; frame.casterPosition[2] = 1;
+                renderer.vertices.clear(); require(api.render(api.context, &frame));
+                require(renderer.vertices.size() == original.size());
+                for (std::size_t i = 0; i < original.size(); ++i) {
+                    const auto& v = renderer.vertices[i]; const auto& o = original[i];
+                    require(std::abs(v.x-o.x-(phase == 0 ? 3.0f : 0.0f)) < 1e-4f &&
+                            std::abs(v.y-o.y-(phase == 0 ? 2.0f : 0.0f)) < 1e-4f &&
+                            std::abs(v.z-o.z-(phase == 0 ? -1.0f : 0.0f)) < 1e-4f);
+                }
+                frame.casterMoveId = "unrelated-move";
+                renderer.vertices.clear(); require(api.render(api.context, &frame));
+                require(renderer.vertices.size() == original.size());
+                for (std::size_t i = 0; i < original.size(); ++i)
+                    require(renderer.vertices[i].x == original[i].x &&
+                            renderer.vertices[i].y == original[i].y &&
+                            renderer.vertices[i].z == original[i].z);
+                frame.casterPosition[0] = std::numeric_limits<float>::quiet_NaN();
+                require(!api.render(api.context, &frame));
+                frame.casterMoveId = nullptr;
+                require(api.activeMoveCount(api.context, move.id.data(), phase) == 1);
+            }
             for (int i = steps; i < 600; ++i) require(api.step(api.context, 1.0f/60));
             require(api.activeMoveCount(api.context, move.id.data(), phase) == 0);
             api.stopAll(api.context);

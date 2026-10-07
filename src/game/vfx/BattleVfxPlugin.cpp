@@ -246,9 +246,13 @@ public:
             frame.height, frame.cameraPosition, frame.cameraForward);
         for (const auto& state : portableStates_) {
             if (!state->active) continue;
+            auto world = state->world;
+            if (frame.casterMoveId && state->moveId == frame.casterMoveId && state->phase == 0)
+                world[3] = glm::vec4(frame.casterPosition[0], frame.casterPosition[1],
+                                     frame.casterPosition[2], 1.0f);
             state->effect->render(*frame.renderer,
                 static_cast<std::int64_t>(state->age * 1000.0f +
-                    frame.presentationRemainderSeconds * 1000.0), state->world,
+                    frame.presentationRemainderSeconds * 1000.0), world,
                 right, up, frame.viewProjection, frame.width, frame.height);
         }
     }
@@ -282,6 +286,19 @@ public:
         for (int phase = 0; phase < 2; ++phase)
             if (move->packages[phase] && !loadMoveEffect(id, phase)) return false;
         return true;
+    }
+
+    cyberpunk::preview::BattleEnvironmentColor sampleMoveEnvironment(
+        const char* id, int phase, double timeMs, bool enabled) const {
+        cyberpunk::preview::BattleEnvironmentColor result;
+        if (!enabled || !id || phase < 0 || phase > 1) return result;
+        const auto found = effects_.find(id);
+        if (found == effects_.end() || !found->second[phase]) return result;
+        if (const auto color = found->second[phase]->effect().sampleEnvironmentColor(timeMs, true)) {
+            result.active = true;
+            result.multiplier = *color;
+        }
+        return result;
     }
 
 private:
@@ -352,6 +369,9 @@ bool render(void* context, const BattleVfxFrame* frame) noexcept {
     if (!context || !frame || !std::isfinite(frame->presentationRemainderSeconds) ||
         frame->presentationRemainderSeconds < 0.0 ||
         frame->presentationRemainderSeconds > 1.0 / 60.0) return false;
+    if (frame->casterMoveId)
+        for (float component : frame->casterPosition)
+            if (!std::isfinite(component)) return false;
     try { static_cast<BattleVfxAdapter*>(context)->render(*frame); return true; }
     catch (...) { return false; }
 }
@@ -394,6 +414,17 @@ std::size_t activeMoveCount(void* context, const char* id, int phase) noexcept {
 
 void destroy(void* context) noexcept { delete static_cast<BattleVfxAdapter*>(context); }
 
+bool sampleMoveEnvironment(void* context, const char* id, int phase, double timeMs,
+    bool enabled, cyberpunk::preview::BattleEnvironmentColor* out) noexcept {
+    if (!out) return false;
+    *out = {};
+    if (!context || !std::isfinite(timeMs)) return false;
+    try {
+        *out = static_cast<BattleVfxAdapter*>(context)->sampleMoveEnvironment(id, phase, timeMs, enabled);
+        return true;
+    } catch (...) { return false; }
+}
+
 } // namespace
 
 #if defined(_WIN32)
@@ -430,6 +461,7 @@ BATTLE_VFX_EXPORT bool phlosionBattleVfxPluginCreate(
         &prewarmMove,
         &stopMove,
         &activeMoveCount,
+        &sampleMoveEnvironment,
     };
     return true;
 }

@@ -51,9 +51,12 @@ int main() try {
     const auto config = shipped();
     check(config["pokemon"][0]["moves"][1]["name"] == "Moonlight");
     check(config["pokemon"][1]["moves"][3]["name"] == "Swift");
+    check(config["pokemon"][2]["moves"].size() == 4 &&
+          config["pokemon"][2]["moves"][2]["name"] == "Growl" &&
+          config["pokemon"][2]["moves"][3]["name"] == "Tail Whip");
     // Every new definition works for either player or opponent, independently
     // of species/display name, and resolves to the appropriate recipient(s).
-    for (const char* name : {"Moonlight","Morning Sun","Reflect","Helping Hand","Swift","Quick Attack"}) {
+    for (const char* name : {"Moonlight","Morning Sun","Reflect","Helping Hand","Swift","Quick Attack","Tackle","Growl","Tail Whip"}) {
         const auto* cue = findMovePresentation(name); check(cue);
         for (int actor = 0; actor < 4; ++actor) {
             auto c = quiet(); c["pokemon"][actor]["moves"][0] = definition(name);
@@ -82,6 +85,15 @@ int main() try {
                 check(s["reflect_turns"][actor / 2] == 5);
                 check(s["last_move_hit"] == false);
                 check(s["current_action"]["targets"] == json::array({actor / 2 * 2, actor / 2 * 2 + 1}));
+            } else if (lowersOpponentStat(cue->behavior)) {
+                const char* stage = cue->behavior == MoveBehavior::LowerAttack ? "attack_stage" : "defense_stage";
+                const int first = actor < 2 ? 2 : 0;
+                check(s["current_action"]["targets"] == json::array({first,first+1}));
+                for (int i = 0; i < 4; ++i) {
+                    check(s["party"][i]["hp"] == 400);
+                    check(s["party"][i][stage] == (i/2 != actor/2 ? -1 : 0));
+                }
+                check(!s["last_move_hit"].get<bool>() && s["effectiveness_message"] == "");
             } else {
                 check(s["last_move_hit"] == true);
                 if (cue->behavior == MoveBehavior::Spread) {
@@ -95,7 +107,81 @@ int main() try {
             for (bool active : after["helping_hand"]) check(!active);
             b.reset(); check(b.state()["reflect_turns"] == json::array({0,0}));
             check(b.state()["party"][actor]["hp"] == 400);
+            const auto reset = b.state();
+            for (const auto& p : reset["party"])
+                check(p["attack_stage"] == 0 && p["defense_stage"] == 0);
         }
+    }
+    for (const char* name : {"Growl", "Tail Whip"}) {
+        const auto* cue = findMovePresentation(name);
+        const char* stage = name == std::string_view("Growl") ? "attack_stage" : "defense_stage";
+        check(cue->packages[0] && !cue->packages[1]);
+        check(cue->completionTick-cue->attackTick >= (name == std::string_view("Growl") ? 114 : 174));
+        auto c = quiet(); c["pokemon"][2]["moves"][0] = definition(name);
+        c["pokemon"][2]["speed"] = 999;
+        BattleSession b(c); commands(b); until(b,2,cue->damageTick-1);
+        check(b.state()["party"][0][stage] == 0 && b.state()["party"][1][stage] == 0);
+        b.step(); check(b.state()["party"][0][stage] == -1);
+        b.step(); check(b.state()["party"][0][stage] == -1);
+        finish(b);
+        // Stages persist, cap at -6, and failed uses still spend one PP.
+        for (int turn = 2; turn <= 7; ++turn) {
+            commands(b); until(b,2,cue->damageTick);
+            for (int target : {0,1}) check(b.state()["party"][target][stage] == -std::min(turn,6));
+            check(b.state()["last_move_succeeded"] == (turn <= 6));
+            check(b.state()["party"][2]["moves"][0]["pp"] == definition(name)["pp"].get<int>()-turn);
+            finish(b);
+        }
+        b.reset(); check(b.state()["party"][0][stage] == 0);
+        c["pokemon"][0]["hp"] = 0;
+        BattleSession solo(c); commands(solo); until(solo,2,cue->damageTick);
+        check(solo.state()["current_action"]["targets"] == json::array({1}));
+        check(solo.state()["party"][0][stage] == 0 && solo.state()["party"][1][stage] == -1);
+        c["pokemon"][0]["hp"] = 400;
+        c["pokemon"][2]["moves"][0]["accuracy"] = 1;
+        BattleSession missed(c); commands(missed); until(missed,2,cue->damageTick);
+        check(!missed.state()["last_move_succeeded"].get<bool>());
+        check(missed.state()["party"][0][stage] == 0 && missed.state()["party"][1][stage] == 0);
+        // The deterministic first two rolls are 11/42: each recipient rolls independently.
+        c["pokemon"][2]["moves"][0]["accuracy"] = 30;
+        BattleSession partial(c); commands(partial); until(partial,2,cue->damageTick);
+        check(partial.state()["last_move_succeeded"].get<bool>());
+        check(partial.state()["party"][0][stage] != partial.state()["party"][1][stage]);
+    }
+    // Status stages change subsequent physical damage, never special damage.
+    auto afterStat = [](const char* status, bool useStatus, bool special) {
+        auto c = quiet(); c["pokemon"][0]["moves"][0] = definition(status);
+        c["pokemon"][0]["moves"][0]["priority"] = 5;
+        c["pokemon"][0]["speed"] = 999;
+        const int damageActor = std::string_view(status) == "Growl" ? 2 : 1;
+        c["pokemon"][damageActor]["moves"][0] = definition("Tackle");
+        c["pokemon"][damageActor]["moves"][0]["category"] = special ? "special" : "physical";
+        const int target = damageActor == 2 ? 1 : 2;
+        BattleSession b(c); commands(b,!useStatus); until(b,damageActor,96);
+        return 400-b.state()["party"][target]["hp"].get<int>();
+    };
+    check(afterStat("Growl",true,false) < afterStat("Growl",false,false));
+    check(afterStat("Tail Whip",true,false) > afterStat("Tail Whip",false,false));
+    for (const char* status : {"Growl","Tail Whip"})
+        check(afterStat(status,true,true) == afterStat(status,false,true));
+    const auto* tackle = findMovePresentation("tackle");
+    check(tackle && !tackle->packages[0] && tackle->packages[1] &&
+          tackle->completionTick-tackle->damageTick >= 130);
+    for (int actor : {2,3}) for (bool miss : {false,true}) {
+        auto c = quiet(); c["pokemon"][actor]["moves"][0] = definition("Tackle");
+        c["pokemon"][actor]["speed"] = 999;
+        if (miss) c["pokemon"][actor]["moves"][0]["accuracy"] = 1;
+        BattleSession b(c); commands(b); until(b,actor,tackle->damageTick-1);
+        check(b.state()["party"][1]["hp"] == 400);
+        b.step();
+        const auto hit = b.state();
+        check(hit["current_action"]["target"] == 1 &&
+              hit["current_action"]["vfx_cue"] == "tackle" &&
+              hit["last_move_succeeded"] == !miss &&
+              (hit["party"][1]["hp"].get<int>() < 400) == !miss);
+        until(b,actor,tackle->completionTick-1);
+        check(b.state()["party"][1]["hp"] == hit["party"][1]["hp"]);
+        b.step(); check(b.state()["current_action"]["actor"] != actor);
     }
     // Full-HP healing fails, spends PP, and never spawns a success phase.
     auto c = quiet(); c["pokemon"][0]["moves"][0] = definition("Moonlight");

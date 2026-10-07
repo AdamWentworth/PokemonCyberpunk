@@ -18,6 +18,9 @@ int main(int argc, char** argv) {
         const glm::mat4 identity(1);
         struct Case { const char* path; int time; int mode; };
         for (const auto& item : {
+            Case{"tackle/damage.vfx.json", 500, 250},
+            Case{"growl/attack.vfx.json", 500, 250},
+            Case{"tail-whip/attack.vfx.json", 700, 255},
             Case{"swift/attack.vfx.json", 1000, 252},
             Case{"swift/damage.vfx.json", 500, 252},
             Case{"moonlight/special.vfx.json", 1917, 253},
@@ -49,7 +52,7 @@ int main(int argc, char** argv) {
                           "An effect primitive lost its recipient placement");
                 }
             }
-            check(material, "Required intensity material disappeared");
+            check(material, "Required effect material disappeared");
             std::cout << item.path << " " << draws.size() << " draws PASS\n";
         }
         const vfx::portable::PortableEffect moon(root / "moonlight/special.vfx.json");

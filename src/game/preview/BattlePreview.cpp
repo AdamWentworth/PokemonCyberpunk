@@ -3,6 +3,7 @@
 #include "BattlePerformance.h"
 #include "engine/render/IWorldDepthControl.h"
 #include "../battle/MovePresentation.h"
+#include "../battle/MoveEnvironment.h"
 
 #include "engine/core/Environment.h"
 #include "engine/assets/phlosion/PhlosionCookedModelPackage.h"
@@ -243,6 +244,7 @@ BattlePreview::BattlePreview(bool audioOutput)
         require(document.at("schema") == "pokemon-cyberpunk-outskirt-battle-preview-v1" &&
                 document.at("actors").is_array() && document.at("actors").size() == 6u,
                 "Battle cast scene must contain six ordered actors");
+        moveEnvironmentEnabled_ = document.value("move_environment_color", false);
         const fs::path cameraRelative(document.at("confusion_camera").get<std::string>());
         require(!cameraRelative.empty() && !cameraRelative.is_absolute() &&
                 std::find(cameraRelative.begin(), cameraRelative.end(), fs::path("..")) ==
@@ -794,6 +796,20 @@ void BattlePreview::dispatch(BattleCue cue) {
         activeEffect_ = false;
         phase_ = "complete";
     }
+}
+
+BattleEnvironmentColor BattlePreview::moveEnvironmentColor(
+    const nlohmann::json& rules, double remainder) const {
+    if (!moveEnvironmentEnabled_ || !usesRules() || cancelled_ || arriving() || departing() ||
+        rules.value("screen", "") != "resolving") return {};
+    const auto& action = rules.at("current_action");
+    if (!action.is_object()) return {};
+    const auto* move = battle::findMovePresentation(action.value("vfx_cue", ""));
+    const auto phase = battle::moveEnvironmentPhase(move,
+        rules.at("action_delay").get<int>() + remainder * 60.0,
+        rules.value("last_move_succeeded", false), moveEnvironmentEnabled_);
+    if (!phase) return {};
+    return vfxPlugin_.sampleMoveEnvironment(move->id.data(), phase->phase, phase->timeMs, true);
 }
 
 void BattlePreview::loadMoveAudio(const char* id, int phase) {
@@ -1816,7 +1832,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             const int delay = actionFrame.at("action_delay").get<int>();
             const int attackTick = presentation->attackTick;
             const int damageTick = presentation->damageTick;
-            if (delay == damageTick) {
+            if (delay == damageTick && presentation->packages[1]) {
                 if (confusionAction) {
                     // The attack package ends at this cut. Clear its queued
                     // audio so the hit cue starts with the target effect.
@@ -1847,6 +1863,14 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                 if (!biteAction && !confusionAction)
                     yaw = std::atan2(cameraPose_.position.x - position.x,
                                      cameraPose_.position.z - position.z);
+                if (battle::lowersOpponentStat(presentation->behavior) && castEnabled_) {
+                    // Spawn/audio use the posed caster; rendering follows that
+                    // attachment as the replacement actor continues its motion.
+                    position = sampleAnimatedPart(slot, actionFrame, rulesTick_).value_or(
+                        position + glm::vec3(0, castActors_[slot].focusHeight, 0));
+                    position.y -= .45f;
+                    scale = .5f;
+                }
                 if (presentation->behavior == battle::MoveBehavior::SideBarrier) {
                     scale = .5f;
                     // Center the source shield's 2.54-unit vertical envelope
@@ -2056,6 +2080,8 @@ void BattlePreview::drawScene(IRenderBackend& renderer,int hostTick,int tick,int
             forward(actor) * battle::quickAttackTravel(trailSeconds) : glm::vec3(0));
     };
     GltfSceneDrawStats stats;
+    const auto environment = moveEnvironmentColor(rulesFrame, presentationRemainderSeconds);
+    options.tint = {environment.multiplier[0], environment.multiplier[1], environment.multiplier[2], 1};
     if (arriving()) {
         const auto tint=arrival_->arenaTint(arrivalTime);
         options.tint={tint.r,tint.g,tint.b,1};
@@ -2285,6 +2311,20 @@ void BattlePreview::drawScene(IRenderBackend& renderer,int hostTick,int tick,int
     effectFrame.width = width;
     effectFrame.height = height;
     effectFrame.presentationRemainderSeconds = presentationRemainderSeconds;
+    if (castEnabled_ && usesRules() && rulesFrame["current_action"].is_object()) {
+        const auto& action = rulesFrame["current_action"];
+        const auto* move = battle::findMovePresentation(action.value("vfx_cue", ""));
+        if (move && battle::lowersOpponentStat(move->behavior)) {
+            const int caster = action.at("actor").get<int>();
+            const auto position = sampleAnimatedPart(caster, rulesFrame, tick,
+                presentationRemainderSeconds).value_or(castActors_[caster].position +
+                    glm::vec3(0, castActors_[caster].focusHeight, 0));
+            effectFrame.casterMoveId = move->id.data();
+            effectFrame.casterPosition[0] = position.x;
+            effectFrame.casterPosition[1] = position.y;
+            effectFrame.casterPosition[2] = position.z;
+        }
+    }
     BattlePerformance effectTrace("draw-effects", hostTick);
     vfxPlugin_.render(effectFrame);
     if (arriving()) arrival_->render(renderer,arrivalTime,cameraPose_,glm::value_ptr(viewProjection),width,height);
@@ -2436,8 +2476,11 @@ nlohmann::json BattlePreview::state(int tick, std::array<int, 4> viewport) const
     const bool sourceMoveCamera = action.is_object() && castEnabled_ &&
         moveCameraSequences_.contains(action.value("vfx_cue", std::string{}));
     const bool cameraActive = sourceMoveCamera || camera_.pose(rigPose);
+    const auto environment = moveEnvironmentColor(rules, 0);
     nlohmann::json result = {{"tick", tick}, {"phase", phase_}, {"viewport", viewport},
             {"rules", rules}, {"interactive", usesRules()},
+            {"move_environment", {{"enabled", moveEnvironmentEnabled_},
+                {"active", environment.active}, {"multiplier", environment.multiplier}}},
             {"battle_menu", menus_.state()}, {"battle_menu_audio", menus_.audioState()},
             {"battle_summary_model", menus_.modelState()},
             {"camera_mode", freeCamera_.active() ? "free" : "scripted"},

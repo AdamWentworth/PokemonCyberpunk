@@ -82,7 +82,9 @@ int main(int argc, char** argv) {
                 check(info.boneCount > 0 && info.vertexCount > 0, "Original rig/geometry missing");
             }
         }
-        check(effects == 13 && models == 10, "Incomplete starter moves or Colosseum cast/shinies");
+        check(effects == 16 && models == 10 && ids.contains("vfx/tackle-damage") &&
+            ids.contains("vfx/growl-attack") && ids.contains("vfx/tail-whip-attack"),
+            "Incomplete move effects or Colosseum cast/shinies");
         check(std::string_view(preview.asset(0).path) == "vfxlibrary://bite/attack", "Existing VFX path changed");
         check(preview.asset(999).id == nullptr, "Invalid catalog index");
         check(!preview.select("colosseum/../../private", &error) && !preview.info().ready,

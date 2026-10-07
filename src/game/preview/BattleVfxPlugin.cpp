@@ -23,7 +23,7 @@ BattleVfxPlugin::BattleVfxPlugin(const std::string& path) {
         !api_.activeCount || !api_.activeBiteCount || !api_.destroy ||
         !api_.spawnConfusion || !api_.prewarmConfusion || !api_.stopConfusion ||
         !api_.activeConfusionCount || !api_.spawnMove || !api_.prewarmMove ||
-        !api_.stopMove || !api_.activeMoveCount) {
+        !api_.stopMove || !api_.activeMoveCount || !api_.sampleMoveEnvironment) {
         if (api_.context && api_.destroy) api_.destroy(api_.context);
         SDL_UnloadObject(library_);
         library_ = nullptr;
@@ -109,6 +109,13 @@ bool BattleVfxPlugin::stopMove(const char* id, int phase) {
 }
 std::size_t BattleVfxPlugin::activeMoveCount(const char* id, int phase) const noexcept {
     return library_ ? api_.activeMoveCount(api_.context, id, phase) : 0u;
+}
+
+BattleEnvironmentColor BattleVfxPlugin::sampleMoveEnvironment(const char* id,
+    int phase, double timeMs, bool enabled) const noexcept {
+    BattleEnvironmentColor result;
+    if (library_) api_.sampleMoveEnvironment(api_.context, id, phase, timeMs, enabled, &result);
+    return result;
 }
 
 } // namespace cyberpunk::preview

@@ -19,7 +19,7 @@
       "name": "VFXLibrary",
       "path": "VFX/VFXLibrary",
       "cmake_variable": "PHLOSION_VFX_LIBRARY_SOURCE_DIR",
-      "revision": "85ca026c60b022dbfdb47fd681be80ad213b226d",
+      "revision": "4ddbb6270dac6e57113a33d3770d02980bd345dc",
       "repository": "https://github.com/AdamWentworth/VFXLibrary.git"
     }
   ]
