@@ -214,6 +214,8 @@ BattlePreview::BattlePreview(bool audioOutput)
       audioOutput_(mixer_),
       audioOutputRequested_(audioOutput) {
     BattlePerformance loadTrace("load-battle");
+    captureWithoutOverlay_ = env::get("PHLOSION_EXPLORATION_AUTOMATION").value_or("0") == "1" &&
+        env::get("PHLOSION_BATTLE_CAPTURE_WITHOUT_OVERLAY").value_or("0") == "1";
     const auto fieldPath = env::get("PHLOSION_OUTSKIRT_BATTLE_GLB");
     const auto wesPath = env::get("PHLOSION_OUTSKIRT_WES_GLB");
     const auto castScene = env::get("PHLOSION_BATTLE_SCENE_JSON");
@@ -2252,6 +2254,7 @@ nlohmann::json BattlePreview::displayedRulesState() const {
 }
 
 void BattlePreview::drawOverlay(IRenderBackend& renderer, int width, int height) const {
+    if (captureWithoutOverlay_) return;
     if(departing()) return;
     if (arriving()) {
         if (arrivalTick_ < arrival_->transitionEnd()) return;

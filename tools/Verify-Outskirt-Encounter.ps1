@@ -96,6 +96,7 @@ $inputs = @{
     PHLOSION_EXPLORATION_AUTOMATION = '1'
     PHLOSION_BATTLE_SKIP_ARRIVAL = $(if ($Arrival) { '0' } else { '1' })
     PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
+    PHLOSION_BATTLE_CAPTURE_WITHOUT_OVERLAY = '0'
     SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = '1'
 }
 if ($AudioOutput) { $inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '1' }
@@ -273,55 +274,65 @@ try {
                     foreach ($hostName in $hosts) {
                         $frame = $frameByPhase[$phase] + [int]($hostName -eq 'editor' -and -not ($PacedBattle -or $BattleStartup))
                         if ($FrameOverride) { $frame = $FrameOverride + [int]($hostName -eq 'editor') }
-                        $label = "$aspect-$phase-$api-$hostName"
-                        $png = Join-Path $output "$label.png"
-                        $handshake = Join-Path $output "$label.json"
-                        $log = Join-Path $output "$label.log"
-                        [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_API', $api, 'Process')
-                        [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_HANDSHAKE', $handshake.Replace('\', '/'), 'Process')
-                        [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_PATH', $png.Replace('\', '/'), 'Process')
-                        [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_FRAME', "$frame", 'Process')
-                        $fastForward = if (-not $NoFastForward -and $BattleRules -and ($Confusion -or $PacedBattle -or $phase -in @('resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage', 'next-turn', 'result', 'battle-returned') -or $phase -eq 'command-idle' -or
-                            $phase -like 'move-orbit-*' -or $phase -like 'move-idle-*')) {
-                            # Encounter replays enter battle at runtime frame 45;
-                            # the editor has one startup render before replay.
-                            $battleTick = $frame - 45 - [int]($hostName -eq 'editor')
-                            if ($PacedBattle) { [Math]::Max(0, $frame - 65) }
-                            else { [Math]::Max(0, $battleTick - $CaptureWarmupTicks) }
-                        } else { 0 }
-                        [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_CAPTURE_FAST_FORWARD_UNTIL',
-                            "$fastForward", 'Process')
-                        $started = [DateTime]::UtcNow
-                        $ErrorActionPreference = 'Continue'
-                        try {
-                            if ($hostName -eq 'runtime') {
-                                & "$gameBin/CyberpunkPreviewRuntime.exe" "--api=$api" '--case=outskirt-encounter' '--hidden' `
-                                    "--frames=$($frame+1)" "--width=$width" "--height=$height" `
-                                    "--input-replay=$replayPath" "--handshake=$handshake" *> $log
-                            } else {
-                                & "$engineBin/PhlosionEditor.exe" "--project=$projectRoot/phlosion.project.json" "--renderer=$api" '--hidden' `
-                                    "--state-directory=$output/editor-state-$api-$aspect" $(if ($PacedBattle) { '--fixed-delta=0.05' } elseif (-not $BattleStartup) { '--fixed-delta=0.016666667' }) `
-                                    "--frames=$($frame+1)" $(if ($PacedBattle -or ($BattleStartup -and $phase -ne 'startup-transition')) { '--game-preview=battle' } else { '--game-preview=exploration' }) '--play-game-preview' `
-                                    "--game-aspect=$($aspect.Replace('x', ':'))" `
-                                    "--input-replay=$replayPath" *> $log
+                        # Pair resolving frames with their identical scene before the HUD.
+                        # This isolates panel opacity from lighting and particles underneath it.
+                        $variants = if ($BattleRules -and -not $FrameOverride -and $phase -in @(
+                            'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage',
+                            'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage')) {
+                            @('', '-background')
+                        } else { @('') }
+                        foreach ($suffix in $variants) {
+                            $label = "$aspect-$phase-$api-$hostName$suffix"
+                            $env:PHLOSION_BATTLE_CAPTURE_WITHOUT_OVERLAY = if ($suffix) { '1' } else { '0' }
+                            $png = Join-Path $output "$label.png"
+                            $handshake = Join-Path $output "$label.json"
+                            $log = Join-Path $output "$label.log"
+                            [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_API', $api, 'Process')
+                            [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_HANDSHAKE', $handshake.Replace('\', '/'), 'Process')
+                            [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_PATH', $png.Replace('\', '/'), 'Process')
+                            [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_FRAME', "$frame", 'Process')
+                            $fastForward = if (-not $NoFastForward -and $BattleRules -and ($Confusion -or $PacedBattle -or $phase -in @('resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage', 'next-turn', 'result', 'battle-returned') -or $phase -eq 'command-idle' -or
+                                $phase -like 'move-orbit-*' -or $phase -like 'move-idle-*')) {
+                                # Encounter replays enter battle at runtime frame 45;
+                                # the editor has one startup render before replay.
+                                $battleTick = $frame - 45 - [int]($hostName -eq 'editor')
+                                if ($PacedBattle) { [Math]::Max(0, $frame - 65) }
+                                else { [Math]::Max(0, $battleTick - $CaptureWarmupTicks) }
+                            } else { 0 }
+                            [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_CAPTURE_FAST_FORWARD_UNTIL',
+                                "$fastForward", 'Process')
+                            $started = [DateTime]::UtcNow
+                            $ErrorActionPreference = 'Continue'
+                            try {
+                                if ($hostName -eq 'runtime') {
+                                    & "$gameBin/CyberpunkPreviewRuntime.exe" "--api=$api" '--case=outskirt-encounter' '--hidden' `
+                                        "--frames=$($frame+1)" "--width=$width" "--height=$height" `
+                                        "--input-replay=$replayPath" "--handshake=$handshake" *> $log
+                                } else {
+                                    & "$engineBin/PhlosionEditor.exe" "--project=$projectRoot/phlosion.project.json" "--renderer=$api" '--hidden' `
+                                        "--state-directory=$output/editor-state-$api-$aspect" $(if ($PacedBattle) { '--fixed-delta=0.05' } elseif (-not $BattleStartup) { '--fixed-delta=0.016666667' }) `
+                                        "--frames=$($frame+1)" $(if ($PacedBattle -or ($BattleStartup -and $phase -ne 'startup-transition')) { '--game-preview=battle' } else { '--game-preview=exploration' }) '--play-game-preview' `
+                                        "--game-aspect=$($aspect.Replace('x', ':'))" `
+                                        "--input-replay=$replayPath" *> $log
+                                }
+                                $nativeExitCode = $LASTEXITCODE
+                            } finally { $ErrorActionPreference = 'Stop' }
+                            if ($nativeExitCode -ne 0) { throw "$label exited $nativeExitCode; see $log" }
+                            foreach ($path in @($png, $handshake)) {
+                                if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or
+                                    (Get-Item -LiteralPath $path).LastWriteTimeUtc -lt $started) {
+                                    throw "Missing or stale $label output: $path"
+                                }
                             }
-                            $nativeExitCode = $LASTEXITCODE
-                        } finally { $ErrorActionPreference = 'Stop' }
-                        if ($nativeExitCode -ne 0) { throw "$label exited $nativeExitCode; see $log" }
-                        foreach ($path in @($png, $handshake)) {
-                            if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or
-                                (Get-Item -LiteralPath $path).LastWriteTimeUtc -lt $started) {
-                                throw "Missing or stale $label output: $path"
+                            if ($AudioOutput) {
+                                $audioState = Get-Content -LiteralPath $handshake -Raw | ConvertFrom-Json
+                                if (-not $audioState.battle.encounter.audio_output_requested -or
+                                    -not $audioState.battle.encounter.audio_device_ready) {
+                                    throw "$label did not open an SDL audio output device"
+                                }
                             }
+                            Write-Host "PASS $label"
                         }
-                        if ($AudioOutput) {
-                            $audioState = Get-Content -LiteralPath $handshake -Raw | ConvertFrom-Json
-                            if (-not $audioState.battle.encounter.audio_output_requested -or
-                                -not $audioState.battle.encounter.audio_device_ready) {
-                                throw "$label did not open an SDL audio output device"
-                            }
-                        }
-                        Write-Host "PASS $label"
                     }
                 }
             }

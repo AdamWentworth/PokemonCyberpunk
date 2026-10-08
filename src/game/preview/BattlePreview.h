@@ -77,6 +77,7 @@ public:
     nlohmann::json state(int tick, std::array<int, 4> viewport) const;
 
 private:
+    bool captureWithoutOverlay_ = false;
     void ensureScope(IRenderBackend& renderer);
     void drawScene(IRenderBackend& renderer, int hostTick, int tick, int width, int height,
                    double presentationRemainderSeconds, bool prewarming = false);

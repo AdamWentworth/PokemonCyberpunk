@@ -69,6 +69,7 @@ add_library(cyberpunk_preview STATIC
     src/game/preview/BattleArrival.cpp
     src/game/preview/BattlePokeBall.cpp
     src/game/preview/BattlePluginResources.cpp
+    src/game/preview/BattleEncounter.cpp
     src/game/preview/BattlePreview.cpp
     src/game/preview/BattleRulesOverlay.cpp
     src/game/preview/BattleSequence.cpp
@@ -114,6 +115,14 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(CyberpunkBattleEncounterTests tests/preview/TestBattleEncounter.cpp)
+    target_link_libraries(CyberpunkBattleEncounterTests PRIVATE cyberpunk_preview)
+    if(EXISTS "D:/ProjectData/Research/PokemonColosseum/OutskirtStand/output/outskirt_outdoor_engine.glb")
+        add_test(NAME CyberpunkBattleEncounter COMMAND CyberpunkBattleEncounterTests
+            "D:/ProjectData/Research/PokemonColosseum" "${CMAKE_CURRENT_SOURCE_DIR}"
+            "${CMAKE_CURRENT_BINARY_DIR}/encounter-tests" "D:/ProjectData/Games/PokemonCyberpunk/BattlePreview")
+        set_tests_properties(CyberpunkBattleEncounter PROPERTIES TIMEOUT 120)
+    endif()
     foreach(_fixture IN ITEMS BattlePluginFixture BattlePluginMissingEntryFixture)
         add_library(${_fixture} MODULE tests/preview/BattlePluginFixture.cpp)
         target_include_directories(${_fixture} PRIVATE "${CYBERPUNK_PREVIEW_ROOT}" "${PHLOSION_ENGINE_ROOT}/src")

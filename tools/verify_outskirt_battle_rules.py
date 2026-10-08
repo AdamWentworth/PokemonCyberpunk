@@ -10,6 +10,7 @@ from pathlib import Path
 from PIL import Image
 
 from battle_hud_visual_baseline import BASELINE, PHASES as VISUAL_PHASES, check_visual_baseline
+from battle_message_visual import check_message_panel
 from verify_outskirt_encounter import APIS, ASPECTS, BATTLE_IMPORTS, DISPLAY, HOSTS, compare, pixels
 
 PHASES = {"command": 52, "move": 57, "move-second": 60, "target": 72,
@@ -372,7 +373,8 @@ def content(data: bytes, width: int, height: int,
             selected_move_type: str = "",
             selected_move_pp: tuple[int, int] | None = None,
             cursor_index: int = 0,
-            message_words: tuple[str, ...] = ("ESPEON used", "SWIFT!")) -> dict:
+            message_words: tuple[str, ...] = ("ESPEON used", "SWIFT!"),
+            background: bytes | None = None) -> dict:
     scale = min(1, height / 400, width / 640)
     status_scale = min(1, height / 480, width / 640)
 
@@ -636,17 +638,8 @@ def content(data: bytes, width: int, height: int,
                                   panel_mid) <= 2 * status_scale, (
             width, height, "message text block vertically off-center",
             (min(glyph_rows), max(glyph_rows)) if glyph_rows else None, panel_mid)
-        panel = region(85 * status_scale, height - 65 * status_scale,
-                       65 * status_scale, 4 * status_scale)
-        fade = region(27 * status_scale, height - 65 * status_scale,
-                      10 * status_scale, 4 * status_scale)
-        outside = region(7 * status_scale, height - 65 * status_scale,
-                         10 * status_scale, 4 * status_scale)
-        brightness = lambda sample: sum(sum(color) / 3 for color in sample) / len(sample)
-        assert brightness(panel) + 25 < brightness(fade) and \
-            brightness(fade) + 5 < brightness(outside), (
-                width, height, "source-radius battle message fade missing",
-                brightness(panel), brightness(fade), brightness(outside))
+        assert background is not None, "Resolving captures require the paired background frame"
+        panel_metrics = check_message_panel(data, background, width, height, len(message_words))
         old_command_edge = region(283 * scale, height - 105 * scale,
                                   60 * scale, 76 * scale)
         assert sum(max(color) < 80 for color in old_command_edge) < len(old_command_edge) * .07, (
@@ -664,7 +657,8 @@ def content(data: bytes, width: int, height: int,
         for color in strip)
     assert saturated < len(strip) * .025, (
         width, height, "old controller strip", saturated)
-    return {"portrait_detail": portraits, "portrait_mae": portrait_errors,
+    return {"message_panel": panel_metrics if screen == "resolving" else None,
+            "portrait_detail": portraits, "portrait_mae": portrait_errors,
             "portrait_frame_metal": frame_metal, "exp_blue_pixels": exp_fill,
             "gender_ink_pixels": gender_ink,
             "menu_dark": dark,
@@ -977,6 +971,13 @@ def main(root: Path, phases: dict[str, int] = PHASES,
         viewport = state["exploration"]["viewport"] if host == "editor" else [0, 0, *ASPECTS[aspect]]
         assert viewport[2:] == list(ASPECTS[aspect]), label
         data = pixels(root / f"{label}.png", viewport)
+        background = None
+        if SCREENS[phase] == "resolving":
+            paired = json.loads((root / f"{label}-background.json").read_text(encoding="utf-8"))
+            assert paired["battle"] == battle, (label, "background battle state differs")
+            paired_viewport = paired["exploration"]["viewport"] if host == "editor" else viewport
+            assert paired_viewport == viewport, (label, "background viewport differs")
+            background = pixels(root / f"{label}-background.png", paired_viewport)
         check_visual_baseline(data, *ASPECTS[aspect], aspect, phase, label, baseline)
         if phase in ("bite-attack", "bite-damage", "opponent-bite-attack", "opponent-bite-damage"):
             width, height = ASPECTS[aspect]
@@ -1005,7 +1006,7 @@ def main(root: Path, phases: dict[str, int] = PHASES,
                           ("resolving", "bite-attack", "bite-damage-start", "bite-damage")
                           else ("It's super effective!",) if phase == "opponent-bite-damage"
                           else ("POOCHYENA used", "BITE!") if phase.startswith("opponent-bite")
-                          else ("ESPEON used", "SWIFT!"))
+                          else ("ESPEON used", "SWIFT!"), background=background)
         captured[(aspect, phase, api, host)] = data
         states[(aspect, phase, api, host)] = state
         report["captures"].append({"label": label, "screen": rules["screen"],

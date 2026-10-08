@@ -1,4 +1,4 @@
-#include "BattlePreview.h"
+#include "BattleEncounter.h"
 #include "BattlePerformance.h"
 #include "BattleAssetPreview.h"
 #include "ExplorationPresentation.h"
@@ -31,21 +31,20 @@ public:
         const auto caseName=env::get("PHLOSION_EXPLORATION_CASE").value_or("walk");
         battleMode_=caseName=="outskirt-battle";
         encounterMode_=caseName=="outskirt-encounter";
-        if(battleMode_) battle_=std::make_unique<cyberpunk::preview::BattlePreview>(
-            env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1");
-        else {
+        if(!battleMode_) {
             session_=std::make_unique<cyberpunk::preview::ExplorationSession>(caseName,automation_,cyberpunk::preview::configuredCameraSettings());
             session_->setTrace(env::get("PHLOSION_EXPLORATION_TRACE").value_or(""));
             presentation_=std::make_unique<cyberpunk::preview::ExplorationPresentation>(
                 session_->caseName()=="outskirt" || encounterMode_, session_->encounterScene());
         }
-        if(encounterMode_) preparedBattle_=std::make_unique<cyberpunk::preview::BattlePreview>(
-            env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1");
+        if(battleMode_ || encounterMode_)
+            encounter_=std::make_unique<cyberpunk::preview::BattleEncounter>(session_.get(),
+                env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1");
         if(outError)outError->clear();
         return true;
         } catch(const std::exception& exception) {
             if(outError)*outError=exception.what();
-            battle_.reset(); preparedBattle_.reset();
+            encounter_.reset();
             session_.reset();
             presentation_.reset();
             return false;
@@ -53,31 +52,30 @@ public:
     }
     void prewarm(IRenderBackend& renderer,const editor::EditorProjectCameraContext&) override {
         renderer.prewarmWorldRenderAssets();
-        if(preparedBattle_)preparedBattle_->prewarm(renderer);
-        if(battle_)battle_->prewarm(renderer);
+        if(encounter_)encounter_->prewarm(renderer);
     }
     void update(float) override {
-        if (!battle_) return;
+        if (!battle()) return;
         const auto now = std::chrono::steady_clock::now();
         const float delta = cameraUpdateTime_ == std::chrono::steady_clock::time_point{}
             ? 0.0f : std::chrono::duration<float>(now - cameraUpdateTime_).count();
         cameraUpdateTime_ = now;
-        battle_->navigationFrame(delta);
+        battle()->navigationFrame(delta);
     }
     void render(const editor::EditorProjectRenderContext& c) override {
         if(!c.renderer)return;
-        if(battle_)battle_->draw(*c.renderer,battleTicks_,c.surfaceWidth,c.surfaceHeight,false,
+        if(battle())battle()->draw(*c.renderer,encounter_->ticks(),c.surfaceWidth,c.surfaceHeight,false,
             c.fixedUpdateRemainderSeconds);
         else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight);
     }
     editor::EditorProjectStats stats() const override {
-        if(battle_ || (session_ && (session_->caseName()=="outskirt" || encounterMode_))) {
+        if(battle() || (session_ && (session_->caseName()=="outskirt" || encounterMode_))) {
             editor::EditorProjectStats result{.sceneCount=1};
             std::size_t assetIndex=0;
-            for(const auto& item : battle_ ? battle_->imports() : presentation_->imports()) {
+            for(const auto& item : battle() ? battle()->imports() : presentation_->imports()) {
                 result.materialCount += item.at("materials").get<std::uint32_t>();
                 const std::uint32_t instances =
-                    battle_ && !battle_->usesAuthoredCast() && assetIndex == 1 ? 4u : 1u;
+                    battle() && !battle()->usesAuthoredCast() && assetIndex == 1 ? 4u : 1u;
                 result.drawClassCount += item.at("primitives").get<std::uint32_t>()*instances;
                 result.visibleTriangleCount += item.at("indices").get<std::uint64_t>()/3*instances;
                 ++assetIndex;
@@ -95,7 +93,7 @@ public:
                 "F6 resets the approach; F7 skips. Enter the stand to talk to its residents; E / A talks to Willie outside.";
         if (encounterMode_) return "Outskirt: WASD / left stick move; Shift / L3 run; E / A talk to Willie nearby; Escape / Start opens the field menu. "
             "Battle: arrows / D-pad / left stick choose, Enter / A confirm, Escape / B back; WASD / RMB camera; R reset.";
-        if (battleMode_ && battle_ && battle_->usesAuthoredCast())
+        if (battleMode_ && battle() && battle()->usesAuthoredCast())
             return "Battle camera: WASD move, Q/E down/up, RMB look, Shift fast, "
                    "wheel dolly, R reset.";
         if (battleMode_)
@@ -108,7 +106,7 @@ public:
         if (encounterMode_) return {"exploration","Outskirt Stand (temporary)",
             "Prototypes",status(),"fixture/scene"};
         if (battleMode_) {
-            const bool cast = battle_ && battle_->usesAuthoredCast();
+            const bool cast = battle() && battle()->usesAuthoredCast();
             return {"battle", cast ? "Wes vs Rider Willie (temporary)" :
                     "Outskirt battle (provisional)",
                     cast ? "Prototypes" : "Samples", status(), "fixture/scene"};
@@ -137,43 +135,19 @@ public:
     void renderAssetPreview(const editor::EditorProjectRenderContext& context) override { assetPreview_.render(context); }
     void resetGamePreview() override {
         gameTimeReset_ = true;
-        if (encounterMode_) {
-            if (battle_) { battle_->reset(); preparedBattle_=std::move(battle_); }
-            session_->resetOpening(); if (session_->fieldMenu()) session_->fieldMenu()->reset(); battleTicks_=0;cameraUpdateTime_={};lastOutcome_="reset";
-        } else if(battle_){battle_->reset();battleTicks_=0;cameraUpdateTime_={};}
-        else session_->reset();
+        if (encounter_) {
+            encounter_->resetPreview();
+            cameraUpdateTime_={};
+        } else session_->reset();
     }
     void fixedUpdateGamePreview(float dt) override {
         if(std::abs(dt-cyberpunk::preview::fixedDelta)>.00001f)throw std::runtime_error("Fixture requires 60 Hz ticks");
-        if (encounterMode_) {
-            if (battle_) {
-                if (session_->fieldMenu()) session_->fieldMenu()->advancePlayTime();
-                if (battle_->complete()) {
-                    const auto state = battle_->state(battleTicks_, battleViewport_);
-                    lastOutcome_ = battle_->usesRules() ? state["rules"]["outcome"].get<std::string>() :
-                        state["encounter"]["cancelled"].get<bool>() ? "cancelled" :
-                        state["encounter"]["skipped"].get<bool>() ? "skipped" : "completed";
-                    if (battle_->usesRules() && session_->fieldMenu()) session_->fieldMenu()->acceptBattle(state.at("rules"));
-                    battle_->reset();preparedBattle_=std::move(battle_);battleTicks_=0;cameraUpdateTime_={};
-                    gameTimeReset_ = true;
-                    session_->suspendInput();
-                } else ++battleTicks_;
-            } else {
-                session_->tick();
-                if (session_->takeEncounterRequest()) {
-                    const auto loadStart = std::chrono::steady_clock::now();
-                    cyberpunk::preview::BattlePerformance enterTrace("activate-battle");
-                    battle_=std::move(preparedBattle_);
-                    battle_->inheritMenuController(session_->selectedControllerInstance());
-                    if (session_->fieldMenu()) battle_->setFieldState(session_->fieldMenu()->battleState());
-                    ++encounterCount_;battleTicks_=0;cameraUpdateTime_={};
-                    gameTimeReset_ = true;
-                    battleLoadMilliseconds_ = std::chrono::duration<double, std::milli>(
-                        std::chrono::steady_clock::now() - loadStart).count();
-                    session_->suspendInput();
-                }
+        if (encounter_) {
+            if (encounter_->tick(battleViewport_)) {
+                cameraUpdateTime_={};
+                gameTimeReset_=true;
             }
-        } else if(battle_)++battleTicks_;else session_->tick();
+        } else session_->tick();
     }
     bool consumeGamePreviewTimeReset() override {
         const bool reset = gameTimeReset_;
@@ -183,97 +157,98 @@ public:
     void renderGamePreview(const editor::EditorProjectRenderContext& c) override {
         cyberpunk::preview::BattlePerformance frameTrace("host-render", frames_+1);
         if(!c.renderer)return;++frames_;c.renderer->beginWorldSceneColorPass(c.surfaceWidth,c.surfaceHeight);
-        if (automation_ && !battle_ && frames_ < std::stoi(env::get("PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM").value_or("0"))) {
+        if (automation_ && !battle() && frames_ < std::stoi(env::get("PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM").value_or("0"))) {
             c.renderer->endWorldSceneColorPass(); return;
         }
-        if(battle_ && presentation_ && battle_->needsSceneSnapshot()) {
+        if(battle() && presentation_ && battle()->needsSceneSnapshot()) {
             presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight);
-            battle_->seedSceneSnapshot(*c.renderer);
+            battle()->seedSceneSnapshot(*c.renderer);
             c.renderer->beginWorldSceneColorPass(c.surfaceWidth,c.surfaceHeight);
         }
-        if(battle_)battle_->draw(*c.renderer,battleTicks_,c.surfaceWidth,c.surfaceHeight,true,
+        if(battle())battle()->draw(*c.renderer,encounter_->ticks(),c.surfaceWidth,c.surfaceHeight,true,
             c.fixedUpdateRemainderSeconds);
         else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight);
-        if(!battle_)session_->drawFieldMenuWorld(*c.renderer,c.surfaceWidth,c.surfaceHeight);
-        if(battle_)battle_->finishScenePass(*c.renderer,battleTicks_);
+        if(!battle())session_->drawFieldMenuWorld(*c.renderer,c.surfaceWidth,c.surfaceHeight);
+        if(battle())battle()->finishScenePass(*c.renderer,encounter_->ticks());
         else c.renderer->endWorldSceneColorPass();
-        if (traceBattleClock_ && battle_ && frames_ <= 120) {
-            const auto state = battle_->state(battleTicks_, {0,0,c.surfaceWidth,c.surfaceHeight});
+        if (traceBattleClock_ && battle() && frames_ <= 120) {
+            const auto state = battle()->state(encounter_->ticks(), {0,0,c.surfaceWidth,c.surfaceHeight});
             std::cout << "[BattleStartup] " << nlohmann::json{
-                {"frame",frames_}, {"tick",battleTicks_}, {"encounters",encounterCount_},
+                {"frame",frames_}, {"tick",encounter_->ticks()}, {"encounters",encounter_->count()},
                 {"mode",state["camera_mode"]}, {"subject",state["camera_subject"]},
-                {"random",state["move_camera_random"]}, {"load_ms",battleLoadMilliseconds_}}.dump() << '\n';
+                {"random",state["move_camera_random"]}, {"load_ms",encounter_->activationMilliseconds()}}.dump() << '\n';
         }
-        if(battle_)battle_->drawOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
+        if(battle())battle()->drawOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
         else session_->drawFieldMenu(*c.renderer,c.surfaceWidth,c.surfaceHeight);
         const int capture=std::stoi(env::get("PHLOSION_BACKEND_SCREENSHOT_FRAME").value_or("160"));
         if(frames_==capture) {
             if(encounterMode_)cyberpunk::preview::writeEncounterHandshake(env::get("PHLOSION_EXPLORATION_HANDSHAKE").value_or(""),"editor",
                 env::get("PHLOSION_EXPLORATION_API").value_or(c.renderer->backendId()),*session_,*presentation_,
-                battle_.get(),battleTicks_,encounterCount_,lastOutcome_,*c.renderer,c.surfaceWidth,c.surfaceHeight,frames_,battleViewport_);
-            else if(battle_)cyberpunk::preview::writeBattleHandshake(env::get("PHLOSION_EXPLORATION_HANDSHAKE").value_or(""),"editor",
-                env::get("PHLOSION_EXPLORATION_API").value_or(c.renderer->backendId()),*battle_,*c.renderer,battleTicks_,c.surfaceWidth,c.surfaceHeight,frames_,battleViewport_);
+                battle(),encounter_->ticks(),encounter_->count(),encounter_->lastOutcome(),*c.renderer,c.surfaceWidth,c.surfaceHeight,frames_,battleViewport_);
+            else if(battle())cyberpunk::preview::writeBattleHandshake(env::get("PHLOSION_EXPLORATION_HANDSHAKE").value_or(""),"editor",
+                env::get("PHLOSION_EXPLORATION_API").value_or(c.renderer->backendId()),*battle(),*c.renderer,encounter_->ticks(),c.surfaceWidth,c.surfaceHeight,frames_,battleViewport_);
             else cyberpunk::preview::writeHandshake(env::get("PHLOSION_EXPLORATION_HANDSHAKE").value_or(""),"editor",
                 env::get("PHLOSION_EXPLORATION_API").value_or(c.renderer->backendId()),*session_,*presentation_,*c.renderer,c.surfaceWidth,c.surfaceHeight,frames_);
         }
     }
     void begin(const editor::EditorSdlGameInputContext& c){
-        if(battle_){
-            battle_->beginMenuInput(c);
+        if(battle()){
+            battle()->beginMenuInput(c);
             battleViewport_={c.viewport.x,c.viewport.y,c.viewport.width,c.viewport.height};
-            battle_->setNavigationEnabled(battleNavigationEnabled(c) &&
-                (!battle_->usesRules() || editor::gameInputEnabled(c)));
+            battle()->setNavigationEnabled(battleNavigationEnabled(c) &&
+                (!battle()->usesRules() || editor::gameInputEnabled(c)));
         }
         else session_->begin(c);
     }
     void event(const editor::EditorSdlGameInputContext& c,const SDL_Event& e){
-        if(session_ && !battle_){session_->event(c,e);return;}
-        if(!battle_)return;
-        battle_->menuInputEvent(c,e);
-        battle_->setNavigationEnabled(battleNavigationEnabled(c) &&
-            (!battle_->usesRules() || editor::gameInputEnabled(c)));
+        if(session_ && !battle()){session_->event(c,e);return;}
+        if(!battle())return;
+        battle()->menuInputEvent(c,e);
+        battle()->setNavigationEnabled(battleNavigationEnabled(c) &&
+            (!battle()->usesRules() || editor::gameInputEnabled(c)));
         const bool inside = e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEBUTTONUP
             ? editor::gamePointerInside(c,e.button.x,e.button.y)
             : e.type == SDL_MOUSEMOTION
                 ? editor::gamePointerInside(c,e.motion.x,e.motion.y)
                 : c.viewportHovered;
-        battle_->navigationEvent(e,c.windowId,inside);
-        if(battleNavigationEnabled(c)&&(!battle_->usesRules()||editor::gameInputEnabled(c))&&
+        battle()->navigationEvent(e,c.windowId,inside);
+        if(battleNavigationEnabled(c)&&(!battle()->usesRules()||editor::gameInputEnabled(c))&&
            e.type==SDL_KEYDOWN&&e.key.repeat==0&&
            e.key.keysym.sym==SDLK_r){
             gameTimeReset_=true;
-            if(battle_->usesRules()){battle_->reset();battleTicks_=0;cameraUpdateTime_={};}
+            if(battle()->usesRules()){encounter_->restartBattle();cameraUpdateTime_={};}
             else resetGamePreview();
             return;
         }
         if(!editor::gameInputEnabled(c))return;
-        if(battle_->usesRules()) return;
+        if(battle()->usesRules()) return;
         if(e.type==SDL_KEYDOWN&&e.key.repeat==0){
-            if(e.key.keysym.sym==SDLK_ESCAPE)battle_->cancel();
-            if(e.key.keysym.sym==SDLK_SPACE)battle_->skip();
+            if(e.key.keysym.sym==SDLK_ESCAPE)battle()->cancel();
+            if(e.key.keysym.sym==SDLK_SPACE)battle()->skip();
         }
         if(e.type==SDL_CONTROLLERBUTTONDOWN){
-            if(e.cbutton.button==SDL_CONTROLLER_BUTTON_B)battle_->cancel();
-            if(e.cbutton.button==SDL_CONTROLLER_BUTTON_A)battle_->skip();
+            if(e.cbutton.button==SDL_CONTROLLER_BUTTON_B)battle()->cancel();
+            if(e.cbutton.button==SDL_CONTROLLER_BUTTON_A)battle()->skip();
         }
     }
     void end(const editor::EditorSdlGameInputContext& c){
-        if(session_ && !battle_)session_->end(c);
-        if(battle_)battle_->endMenuInput(c);
-        if(battle_)battle_->setNavigationEnabled(battleNavigationEnabled(c) &&
-            (!battle_->usesRules() || editor::gameInputEnabled(c)));
+        if(session_ && !battle())session_->end(c);
+        if(battle())battle()->endMenuInput(c);
+        if(battle())battle()->setNavigationEnabled(battleNavigationEnabled(c) &&
+            (!battle()->usesRules() || editor::gameInputEnabled(c)));
     }
 private:
     bool gameTimeReset_=false;
     bool traceBattleClock_=false;
-    double battleLoadMilliseconds_=0;
     std::unique_ptr<cyberpunk::preview::ExplorationSession> session_;
     std::unique_ptr<cyberpunk::preview::ExplorationPresentation> presentation_;
-    std::unique_ptr<cyberpunk::preview::BattlePreview> battle_,preparedBattle_;
+    std::unique_ptr<cyberpunk::preview::BattleEncounter> encounter_;
+    cyberpunk::preview::BattlePreview* battle() const noexcept {
+        return encounter_ ? encounter_->activeBattle() : nullptr;
+    }
     std::array<int,4> battleViewport_{0,0,0,0};
     bool automation_=false,ready_=false,selected_=false,battleMode_=false,encounterMode_=false;
-    int frames_=0,battleTicks_=0,encounterCount_=0;
-    std::string lastOutcome_="none";
+    int frames_=0;
     std::chrono::steady_clock::time_point cameraUpdateTime_{};
     cyberpunk::preview::BattleAssetPreview assetPreview_;
 };

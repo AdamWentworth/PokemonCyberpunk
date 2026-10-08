@@ -736,86 +736,86 @@
         "16x9-bite-damage-vulkan-runtime",
         "16x9-bite-damage-d3d12-runtime"
       ],
-      "viewport_sha256": "233b1674426f792419a2f227a5e0af73f9c8f9eb8241cc43299649b09f916809",
+      "viewport_sha256": "f8e2dc223cc5a6dceaf03eb4c608a203719fe7f827bbc810a75e331dd0f7f62f",
       "signature": {
         "frame": {
-          "dhash": "8f8e8f8d8d1f9f8f",
+          "dhash": "8f8e8f070f1f1f8f",
           "mean_rgb": [
-            188.83,
-            170.99,
-            187.87
+            180.3,
+            156.88,
+            181.75
           ]
         },
         "field": {
-          "dhash": "8d8d8d8d9d8f8d1d",
+          "dhash": "87870f0f1f0f0f0f",
           "mean_rgb": [
-            223.72,
-            189.61,
-            211.27
+            210.37,
+            172.06,
+            200.03
           ]
         },
         "lower": {
-          "dhash": "1f0e1f9f9f8f8f8e",
+          "dhash": "1f0f1f1f1f8f8f8f",
           "mean_rgb": [
-            213.89,
-            188.88,
-            207.9
+            198.09,
+            163.16,
+            196.36
           ]
         },
         "field_0": {
-          "dhash": "7060686868686848",
+          "dhash": "2020206860606040",
           "mean_rgb": [
-            218.57,
-            170.69,
-            206.65
+            204.81,
+            150.33,
+            196.01
           ]
         },
         "field_1": {
-          "dhash": "17131f19190f0f0f",
+          "dhash": "03131319191f0f0f",
           "mean_rgb": [
-            246.92,
-            219.93,
-            227.16
+            247.94,
+            220.53,
+            227.24
           ]
         },
         "field_2": {
-          "dhash": "06973624240c1818",
+          "dhash": "ce9fb6766cec9c18",
           "mean_rgb": [
-            205.59,
-            178.11,
-            199.94
+            178.24,
+            145.14,
+            176.74
           ]
         },
         "status_0": {
-          "dhash": "e26262222a2aaab8",
+          "dhash": "d26262222a2aaab8",
           "mean_rgb": [
-            76.63,
-            89.74,
-            87.92
+            77.05,
+            90.31,
+            88.23
           ]
         },
         "status_1": {
           "dhash": "f06061212828a8b0",
           "mean_rgb": [
-            84.41,
-            92.56,
-            92.72
+            84.73,
+            92.8,
+            92.74
           ]
         },
         "status_2": {
           "dhash": "a04c0c2ca8202000",
           "mean_rgb": [
-            88.22,
-            94.06,
-            90.94
+            88.47,
+            94.32,
+            90.97
           ]
         },
         "status_3": {
-          "dhash": "801c4cacaca0b282",
+          "dhash": "a01c4cacaca0b286",
           "mean_rgb": [
-            89.65,
-            93.99,
-            90.8
+            85.97,
+            89.88,
+            87.8
           ]
         }
       }
@@ -2192,86 +2192,86 @@
         "21x9-bite-damage-vulkan-runtime",
         "21x9-bite-damage-d3d12-runtime"
       ],
-      "viewport_sha256": "38f31525a4a2bdb58e3b4e43a79d7f2cfa728b50c33ee75706fb8b5fbcc102a3",
+      "viewport_sha256": "c1b6892f24fe972a2444bdafdd0aff7488aa6785e3e75f4c9225a2d118b0eab0",
       "signature": {
         "frame": {
-          "dhash": "078a0b8b0e0e1e0e",
+          "dhash": "0b8e0b0f0f0e0e0f",
           "mean_rgb": [
-            188.13,
-            173.38,
-            185.63
+            174.75,
+            155.45,
+            174.23
           ]
         },
         "field": {
-          "dhash": "cbcb8f8e8e0e0e0a",
+          "dhash": "0f0f0f0f0f0f0f0e",
           "mean_rgb": [
-            215.45,
-            188.45,
-            199.84
+            193.91,
+            163.36,
+            180.23
           ]
         },
         "lower": {
-          "dhash": "0e0e1e1e0e0e0e0e",
+          "dhash": "0e0e1e1e0e0e0f0f",
           "mean_rgb": [
-            210.38,
-            190.08,
-            201.26
+            187.45,
+            159.01,
+            181.98
           ]
         },
         "field_0": {
-          "dhash": "0c0c08080a0a4a0a",
+          "dhash": "0c0c080808080808",
           "mean_rgb": [
-            205.15,
-            171.62,
-            193.32
+            178.25,
+            139.52,
+            169.81
           ]
         },
         "field_1": {
-          "dhash": "97961f1b1b0f0f0f",
+          "dhash": "8393131b1b1f0f0f",
           "mean_rgb": [
-            242.28,
-            211.21,
-            223.09
+            243.56,
+            211.9,
+            222.97
           ]
         },
         "field_2": {
-          "dhash": "387f77d0b0606060",
+          "dhash": "387ffff0f0f0e060",
           "mean_rgb": [
-            198.91,
-            182.52,
-            183.1
+            159.93,
+            138.67,
+            147.91
           ]
         },
         "status_0": {
-          "dhash": "836262222a2aa899",
+          "dhash": "826262222a2aa899",
           "mean_rgb": [
-            71.84,
-            86.13,
-            85.01
+            72.19,
+            86.68,
+            85.28
           ]
         },
         "status_1": {
           "dhash": "826060212828a9b1",
           "mean_rgb": [
-            79.33,
-            90.15,
-            89.56
+            79.17,
+            90.12,
+            89.44
           ]
         },
         "status_2": {
           "dhash": "a06c0c2c28202080",
           "mean_rgb": [
-            86.55,
-            93.4,
-            90.03
+            86.52,
+            93.35,
+            89.91
           ]
         },
         "status_3": {
-          "dhash": "a01c5c2caca0b090",
+          "dhash": "a01c5c2caca0a088",
           "mean_rgb": [
-            82.95,
-            88.51,
-            79.98
+            79.78,
+            85.26,
+            76.87
           ]
         }
       }

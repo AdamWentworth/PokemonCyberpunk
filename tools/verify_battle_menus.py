@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from PIL import Image, ImageChops, ImageStat
 from verify_field_summary import canvas, dhash
+from verify_outskirt_encounter import content as field_content, pixels
 
 PHASES = ['party', 'info', 'paused', 'ribbons', 'espeon', 'switch', 'closed',
           'items', 'balls', 'invalid', 'queued', 'reserved', 'healed', 'returned']
@@ -33,7 +34,13 @@ def main():
                 m = d['exploration']['field_menu']
                 assert not m['blocks_gameplay'] and m['potion_count'] == 0, stem
                 assert m['party'][0]['hp'] == 50 and m['party'][0]['held_item'] == 'Potion', stem
-                rows.append(dict(phase=phase, aspect=aspect, api=api, host=host))
+                assert [member['name'] for member in m['party']] == ['Umbreon', 'Espeon'], stem
+                assert m['party'][0]['moves'][0]['pp'] == 2, (stem, 'field PP reset')
+                viewport = d['exploration']['viewport'] if host == 'editor' else [0, 0, d['width'], d['height']]
+                data = pixels(stem.with_suffix('.png'), viewport)
+                metrics = field_content(data, *viewport[2:], 'returned')
+                images.append((stem, Image.frombytes('RGB', tuple(viewport[2:]), data)))
+                rows.append(dict(phase=phase, aspect=aspect, api=api, host=host, content=metrics))
                 continue
             assert d['mode'] == 'battle', (stem, d['mode'])
             s = d['battle']; m = s['battle_menu']; r = s['rules']

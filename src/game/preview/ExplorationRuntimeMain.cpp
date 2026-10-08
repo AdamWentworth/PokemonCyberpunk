@@ -1,5 +1,5 @@
 #define SDL_MAIN_HANDLED
-#include "BattlePreview.h"
+#include "BattleEncounter.h"
 #include "BattlePerformance.h"
 #include "ExplorationPresentation.h"
 #include "engine/input/SdlInputReplay.h"
@@ -116,24 +116,23 @@ int main(int argc,char** argv) {
             if (battleMode && replay) throw std::runtime_error("Battle preview does not accept an input replay");
             std::unique_ptr<cyberpunk::preview::ExplorationSession> session;
             std::unique_ptr<cyberpunk::preview::ExplorationPresentation> presentation;
-            std::unique_ptr<cyberpunk::preview::BattlePreview> battle;
-            if (battleMode) battle = std::make_unique<cyberpunk::preview::BattlePreview>(
-                !a.hidden || engine::env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("0") == "1");
-            else {
+            if (!battleMode) {
                 session = std::make_unique<cyberpunk::preview::ExplorationSession>(a.caseName,replay!=nullptr,cyberpunk::preview::configuredCameraSettings());
                 session->setTrace(a.trace);
                 presentation = std::make_unique<cyberpunk::preview::ExplorationPresentation>(
                     a.caseName == "outskirt" || encounterMode, session->encounterScene());
             }
-            std::unique_ptr<cyberpunk::preview::BattlePreview> preparedBattle;
-            if(encounterMode) preparedBattle=std::make_unique<cyberpunk::preview::BattlePreview>(
-                !a.hidden || engine::env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("0")=="1");
-            if(preparedBattle)preparedBattle->prewarm(renderer);
-            if(battle)battle->prewarm(renderer);
+            std::unique_ptr<cyberpunk::preview::BattleEncounter> encounter;
+            if (battleMode || encounterMode) {
+                encounter = std::make_unique<cyberpunk::preview::BattleEncounter>(session.get(),
+                    !a.hidden || engine::env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("0") == "1");
+                encounter->prewarm(renderer);
+            }
+            auto* battle = encounter ? encounter->activeBattle() : nullptr;
             engine::editor::EditorSdlGameInputContext context;context.windowId=SDL_GetWindowID(graphics.window->getSDLWindow());
             context.windowFocused=(SDL_GetWindowFlags(graphics.window->getSDLWindow())&SDL_WINDOW_INPUT_FOCUS)!=0;
             context.activeGameViewport=true;context.viewportFocused=true;context.viewportHovered=true;context.playing=true;
-            bool running=true;int frame=0,battleTicks=0,encounterCount=0;std::string lastOutcome="none";
+            bool running=true;int frame=0;
             double accumulator=0;auto previous=std::chrono::steady_clock::now();
             if (battle && !a.hidden)
                 graphics.window->setTitle("Outskirt Battle | WASD move | Q/E down/up | RMB look | Shift fast | wheel dolly | R reset | P pause");
@@ -168,7 +167,7 @@ int main(int argc,char** argv) {
                            (e.key.keysym.sym==SDLK_SPACE||e.key.keysym.sym==SDLK_RETURN))battle->skip();
                         if(battle&&context.windowFocused&&(!battle->usesRules()||!context.paused)&&
                            e.key.repeat==0&&e.key.keysym.sym==SDLK_r){
-                            battle->reset();battleTicks=0;accumulator=0;delta=0;
+                            encounter->restartBattle();accumulator=0;delta=0;
                             worldChanged=true;
                         }
                         if(!replay&&e.key.keysym.sym==SDLK_p)context.paused=!context.paused;
@@ -196,30 +195,13 @@ int main(int argc,char** argv) {
                     accumulator+=delta;int ticks=0;
                     const int catchupLimit=battle?120:4;
                     while(accumulator+1e-12>=1.0/60.0&&ticks<catchupLimit) {
-                        if (encounterMode) {
-                            if (battle) {
-                                if (session->fieldMenu()) session->fieldMenu()->advancePlayTime();
-                                if (battle->complete()) {
-                                    const auto state=battle->state(battleTicks,{0,0,width,height});
-                                    lastOutcome=battle->usesRules() ? state["rules"]["outcome"].get<std::string>() :
-                                        state["encounter"]["cancelled"].get<bool>() ? "cancelled" :
-                                        state["encounter"]["skipped"].get<bool>() ? "skipped" : "completed";
-                                    if (battle->usesRules() && session->fieldMenu()) session->fieldMenu()->acceptBattle(state.at("rules"));
-                                    battle->reset();preparedBattle=std::move(battle);battleTicks=0;session->suspendInput();
-                                    worldChanged=true;accumulator=0;break;
-                                } else ++battleTicks;
-                            } else {
-                                session->tick();
-                                if (session->takeEncounterRequest()) {
-                                    cyberpunk::preview::BattlePerformance enterTrace("activate-battle");
-                                    battle=std::move(preparedBattle);
-                                    battle->inheritMenuController(session->selectedControllerInstance());
-                                    if (session->fieldMenu()) battle->setFieldState(session->fieldMenu()->battleState());
-                                    ++encounterCount;battleTicks=0;session->suspendInput();
-                                    worldChanged=true;accumulator=0;break;
-                                }
+                        if (encounter) {
+                            const bool changed = encounter->tick({0,0,width,height});
+                            battle = encounter->activeBattle();
+                            if (changed) {
+                                worldChanged=true;accumulator=0;break;
                             }
-                        } else if(battle)++battleTicks;else session->tick();
+                        } else session->tick();
                         accumulator=std::max(0.0,accumulator-1.0/60.0);++ticks;
                     }
                     if(ticks==4&&!battle)accumulator=0;
@@ -232,20 +214,20 @@ int main(int argc,char** argv) {
                     battle->seedSceneSnapshot(renderer);
                     renderer.beginWorldSceneColorPass(width,height);
                 }
-                if(battle)battle->draw(renderer,battleTicks,width,height,true,
+                if(battle)battle->draw(renderer,encounter->ticks(),width,height,true,
                     (replay || a.hidden) ? 0.0 : std::clamp(accumulator,0.0,1.0/60.0));
                 else presentation->draw(renderer,*session,width,height);
                 if(!battle)session->drawFieldMenuWorld(renderer,width,height);
-                if(battle)battle->finishScenePass(renderer,battleTicks);
+                if(battle)battle->finishScenePass(renderer,encounter->ticks());
                 else renderer.endWorldSceneColorPass();
                 if(battle)battle->drawOverlay(renderer,width,height);
                 else session->drawFieldMenu(renderer,width,height);
                 renderer.endFrame();
                 if(frame==capture) {
                     if(encounterMode)cyberpunk::preview::writeEncounterHandshake(a.handshake,"runtime",a.api,
-                        *session,*presentation,battle.get(),battleTicks,encounterCount,lastOutcome,
+                        *session,*presentation,battle,encounter->ticks(),encounter->count(),encounter->lastOutcome(),
                         renderer,width,height,frame,{0,0,width,height});
-                    else if(battle)cyberpunk::preview::writeBattleHandshake(a.handshake,"runtime",a.api,*battle,renderer,battleTicks,width,height,frame,{0,0,width,height});
+                    else if(battle)cyberpunk::preview::writeBattleHandshake(a.handshake,"runtime",a.api,*battle,renderer,encounter->ticks(),width,height,frame,{0,0,width,height});
                     else cyberpunk::preview::writeHandshake(a.handshake,"runtime",a.api,*session,*presentation,renderer,width,height,frame);
                 }
                 if(!renderer.handlesPresentation())graphics.window->swapBuffers();
