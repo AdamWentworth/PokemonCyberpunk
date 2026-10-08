@@ -25,6 +25,7 @@ struct Assets {
     mutable json messageFont;
     mutable std::string messageFontPath;
     mutable json worldMap;
+    mutable std::string choicePath;
     explicit Assets(const std::string& path) : root(path) {
         std::ifstream f(root / "field_ui.json"), g(root / "font/manifest.json");
         if (!(f >> data) || !(g >> font) || data.at("schema") != "cyberpunk-field-ui-v1" ||
@@ -65,6 +66,18 @@ struct Assets {
                 ring.at("period")!=periods[i] || ring.at("size")!=json::array({1728,960}))
                 throw std::runtime_error("Invalid PDA cursor atlas");
         }
+    }
+    void loadChoice() const {
+        if (!choicePath.empty()) return;
+        json manifest;
+        std::ifstream source(root / "choice/manifest.json");
+        if (!(source >> manifest) || manifest.at("schema") != "cyberpunk-field-choice-v1" ||
+            manifest.at("source_sha1") != data.at("source_sha1") ||
+            manifest.at("texture_sha256") != "a6b3f6ca5360367c8ffede8e14a97c549485b451f5e89ecf47926e867f3e7906" ||
+            manifest.at("file") != "choice.png" || manifest.at("size") != json{186,87} ||
+            !std::filesystem::is_regular_file(root / "choice/choice.png"))
+            throw std::runtime_error("Missing recovered field choice UI; see docs/OUTSKIRT_INTERIOR.md");
+        choicePath = (root / "choice/choice.png").generic_string();
     }
     void loadMessageFont() const {
         if (!messageFontPath.empty()) return;
@@ -709,6 +722,27 @@ void drawStoryDialogue(IRenderBackend& renderer, const std::string& text, bool w
     canvas.text(text, 53, 303, white, 1.0f, false, true);
     if (waiting) for (int row=0;row<6;++row)
         canvas.box(53+panelWidth-14+row, 415.0f+row, 12.0f-2*row, 1, white);
+    canvas.flush();
+}
+void drawInteriorOverlay(IRenderBackend& renderer, const std::string& text, bool waiting,
+    int choice, float fade, int width, int height) {
+    drawStoryDialogue(renderer,text,waiting && choice < 0,width,height);
+    Canvas canvas(renderer,fieldAssets(),width,height,false);
+    if (choice >= 0) {
+        canvas.a.loadChoice();
+        // Retail menu 0x12, anchored beside the full-width dialogue margin.
+        canvas.ox = 0;
+        const auto& atlas = canvas.a.choicePath;
+        canvas.sprite(atlas,186,87,68,210,121,66,155,28,29,29,{1,1,1,179.0f/255});
+        canvas.sprite(atlas,186,87,52,202,151,83,2,2,151,83);
+        canvas.text("YES",113,217);
+        canvas.text("NO",113,246);
+        canvas.sprite(atlas,186,87,78,217.0f+choice*29,30,23,155,1,30,23);
+    }
+    if (fade > 0) {
+        canvas.ox=0; canvas.oy=0;
+        canvas.box(0,0,width/canvas.scale,height/canvas.scale,{0,0,0,fade});
+    }
     canvas.flush();
 }
 } // namespace cyberpunk::preview

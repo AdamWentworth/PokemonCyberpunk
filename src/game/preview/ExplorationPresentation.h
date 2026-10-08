@@ -21,6 +21,10 @@ private:
     std::array<render::gltf::scene::GltfScenePose,10> poses_;
     std::shared_ptr<const render::gltf::scene::GltfSceneAsset> outskirt_, wes_, willie_;
     render::gltf::scene::GltfScenePose outskirtPose_;
+    std::shared_ptr<const render::gltf::scene::GltfSceneAsset> interiorAsset_;
+    render::gltf::scene::GltfScenePose interiorPose_;
+    std::vector<std::shared_ptr<const render::gltf::scene::GltfSceneAsset>> residents_;
+    nlohmann::json residentFrame_ = nlohmann::json::array();
     std::unordered_map<std::string, std::shared_ptr<const render::gltf::scene::GltfSceneAsset>> storyAssets_;
     int truckMotionNode_ = -1;
     glm::mat4 truckBindInverse_{1};
@@ -35,6 +39,7 @@ private:
     float wesCyclePhase_ = 0.0f;
     bool faceMovement_ = false;
     bool outskirtMode_ = false;
+    bool interiorPrepared_ = false;
     IWorldResourceScope* scopes_ = nullptr;
     render::WorldResourceScopeId scope_ = 0;
 };

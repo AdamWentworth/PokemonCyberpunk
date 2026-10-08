@@ -32,7 +32,22 @@ set(POKEMON_MODELS_BUILD_PLUGINS ON CACHE BOOL "Model providers" FORCE)
 add_subdirectory("${POKEMON_MODEL_SUPPORT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/pokemon-model-support")
 pokemon_compose_material_profile(TARGET CyberpunkModelMaterialShaders
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/materials/world"
+    FIELD_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field"
     ENGINE_ROOT "${PHLOSION_ENGINE_ROOT}")
+# FXC needs the room color override at the composed shader's final output;
+# another texture-sampling early return corrupts unrelated character pixels.
+# Fail on a changed upstream output contract instead of silently losing it.
+set(_field_d3d12_path "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/materials/world/d3d12_evaluation.hlsl")
+file(READ "${_field_d3d12_path}" _field_d3d12)
+set(_field_d3d12_return "  return float4(outSrgb, outA);")
+string(FIND "${_field_d3d12}" "${_field_d3d12_return}" _field_d3d12_first)
+string(FIND "${_field_d3d12}" "${_field_d3d12_return}" _field_d3d12_last REVERSE)
+if(_field_d3d12_first LESS 0 OR NOT _field_d3d12_first EQUAL _field_d3d12_last)
+    message(FATAL_ERROR "Game field material requires the qualified D3D12 final-output contract")
+endif()
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/field_d3d12_output.hlsl" _field_d3d12_output)
+string(REPLACE "${_field_d3d12_return}" "${_field_d3d12_output}\n${_field_d3d12_return}" _field_d3d12 "${_field_d3d12}")
+file(CONFIGURE OUTPUT "${_field_d3d12_path}" CONTENT "${_field_d3d12}" @ONLY)
 add_dependencies(PokemonModelPreviewPlugin CyberpunkModelMaterialShaders)
 add_dependencies(PokemonModelRuntime CyberpunkModelMaterialShaders)
 set_target_properties(PokemonModelRuntime PokemonModelPreviewPlugin PokemonModelCook PROPERTIES
@@ -59,6 +74,7 @@ add_library(cyberpunk_preview STATIC
     src/game/preview/BattleVfxPlugin.cpp
     src/game/preview/ExplorationSession.cpp
     src/game/preview/OutskirtStory.cpp
+    src/game/preview/OutskirtInterior.cpp
     src/game/preview/ExplorationPresentation.cpp)
 target_include_directories(cyberpunk_preview PUBLIC "${CYBERPUNK_PREVIEW_ROOT}")
 target_link_libraries(cyberpunk_preview PUBLIC Engine Phlosion::UI Phlosion::Camera Phlosion::AudioSdl Phlosion::VfxLibraryBridge engine_sdl_replay)
@@ -101,6 +117,15 @@ if(BUILD_TESTING)
     target_link_libraries(CyberpunkNarrativeTests PRIVATE Phlosion::Narrative)
     add_test(NAME CyberpunkNarrativeContracts COMMAND CyberpunkNarrativeTests)
     add_executable(CyberpunkOutskirtStoryTests tests/preview/TestOutskirtStory.cpp)
+    add_executable(CyberpunkOutskirtInteriorTests tests/preview/TestOutskirtInterior.cpp)
+    target_link_libraries(CyberpunkOutskirtInteriorTests PRIVATE cyberpunk_preview)
+    add_test(NAME CyberpunkOutskirtInterior COMMAND CyberpunkOutskirtInteriorTests
+        "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_interior.json")
+    if(EXISTS "D:/ProjectData/Research/PokemonColosseum/OutskirtInterior/interior.json")
+        add_test(NAME CyberpunkOutskirtInteriorAssets COMMAND CyberpunkOutskirtInteriorTests
+            "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_interior.json"
+            "D:/ProjectData/Research/PokemonColosseum/OutskirtInterior")
+    endif()
     add_executable(CyberpunkWorldMapTests tests/WorldMapTravelTests.cpp)
     target_link_libraries(CyberpunkWorldMapTests PRIVATE cyberpunk_preview)
     add_test(NAME CyberpunkWorldMapContracts COMMAND CyberpunkWorldMapTests

@@ -1,0 +1,54 @@
+{
+  "entry": {
+    "frame": 640,
+    "replay": "outskirt_interior_replay.json"
+  },
+  "patron": {
+    "frame": 720,
+    "replay": "outskirt_interior_replay.json"
+  },
+  "choice": {
+    "frame": 760,
+    "replay": "outskirt_interior_replay.json"
+  },
+  "choice-yes": {
+    "frame": 748,
+    "replay": "outskirt_interior_replay.json"
+  },
+  "answer": {
+    "frame": 820,
+    "replay": "outskirt_interior_replay.json"
+  },
+  "shopkeeper": {
+    "frame": 1020,
+    "replay": "outskirt_interior_replay.json"
+  },
+  "visitor": {
+    "frame": 1210,
+    "replay": "outskirt_interior_replay.json"
+  },
+  "visitor-woman": {
+    "frame": 1370,
+    "replay": "outskirt_interior_replay.json"
+  },
+  "rider": {
+    "frame": 1560,
+    "replay": "outskirt_interior_replay.json"
+  },
+  "returned": {
+    "frame": 1900,
+    "replay": "outskirt_interior_replay.json"
+  },
+  "outside-menu": {
+    "frame": 1950,
+    "replay": "outskirt_interior_replay.json"
+  },
+  "reentry": {
+    "frame": 2120,
+    "replay": "outskirt_interior_replay.json"
+  },
+  "inside-menu": {
+    "frame": 2170,
+    "replay": "outskirt_interior_replay.json"
+  }
+}

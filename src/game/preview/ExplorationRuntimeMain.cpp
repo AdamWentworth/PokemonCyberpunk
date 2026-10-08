@@ -254,7 +254,7 @@ int main(int argc,char** argv) {
                 if (worldChanged) previous=std::chrono::steady_clock::now();
                 if(!replay&&!battle&&!battleMode&&frame%30==0) {
                     const std::string title=encounterMode
-                        ? "Outskirt Stand | WASD / left stick move | Shift / L3 run | E / A talk to Willie | Escape / Start menu | P pause"
+                        ? "Outskirt Stand | WASD / left stick move | Shift / L3 run | E / A talk | Escape / Start menu | P pause"
                         : "Exploration | WASD / left stick | Shift / L3 run | RMB / right stick orbit | wheel / bumpers zoom | R / Back reset | Tab / Start select pad | P pause";
                     graphics.window->setTitle(title+(encounterMode ? (session->canInteract()?" | Talk: E / A":"") :
                         (session->sensorActive()?" | Sensor active":"")));

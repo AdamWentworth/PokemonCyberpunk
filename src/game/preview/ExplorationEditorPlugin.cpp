@@ -87,9 +87,12 @@ public:
         return {.sceneCount=1,.materialCount=10,.drawClassCount=14,.visibleTriangleCount=168};
     }
     const char* status() const noexcept override {
+        if (session_ && session_->indoors())
+            return "Outskirt interior: WASD / left stick move; face a resident and press E / A to talk. "
+                "Enter / E / A advances; arrows / D-pad choose; Escape / B cancels. Walk through the doorway to leave.";
         if (session_ && session_->story())
             return "Outskirt opening: walk toward the stand to trigger it. Enter / E / A advances dialogue; "
-                "F6 resets the approach; F7 skips. E / A talks to Willie afterward.";
+                "F6 resets the approach; F7 skips. Enter the stand to talk to its residents; E / A talks to Willie outside.";
         if (encounterMode_) return "Outskirt: WASD / left stick move; Shift / L3 run; E / A talk to Willie nearby; Escape / Start opens the field menu. "
             "Battle: arrows / D-pad / left stick choose, Enter / A confirm, Escape / B back; WASD / RMB camera; R reset.";
         if (battleMode_ && battle_ && battle_->usesAuthoredCast())
@@ -102,7 +105,7 @@ public:
     }
     std::size_t gamePreviewCount() const noexcept override {return 1;}
     editor::EditorProjectGamePreview gamePreview(std::size_t) const noexcept override {
-        if (encounterMode_) return {"exploration","Outskirt Stand: Wes and Rider Willie (temporary)",
+        if (encounterMode_) return {"exploration","Outskirt Stand (temporary)",
             "Prototypes",status(),"fixture/scene"};
         if (battleMode_) {
             const bool cast = battle_ && battle_->usesAuthoredCast();

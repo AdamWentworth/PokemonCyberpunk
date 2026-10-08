@@ -47,6 +47,19 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const OutskirtEn
         require(sampleGltfScenePose(outskirt_, 0, kBindPoseClip, outskirtPose_, &error), error);
         require(loadGltfSceneAsset(*character, wes_, &error), error);
         if (encounter) {
+            if (encounter->interior) {
+                require(loadGltfSceneAsset(encounter->interior->environment,interiorAsset_,&error),error);
+                require(sampleGltfScenePose(interiorAsset_,0,kBindPoseClip,interiorPose_,&error),error);
+                for (const auto& actor : encounter->interior->residents) {
+                    std::shared_ptr<const GltfSceneAsset> asset;
+                    require(loadGltfSceneAsset(actor.model,asset,&error),error);
+                    require(actor.clip < static_cast<int>(asset->animations.size()) &&
+                            asset->animations[actor.clip].name == actor.animation &&
+                            asset->animations[actor.clip].durationSec > 0,
+                            actor.id + ": missing or changed interior animation");
+                    residents_.push_back(std::move(asset));
+                }
+            }
             require(loadGltfSceneAsset(encounter->willieModel, willie_, &error), error);
             for (std::size_t i = 0; i < willie_->animations.size(); ++i)
                 if (willie_->animations[i].name == encounter->willieIdleAnimation)
@@ -125,11 +138,14 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const OutskirtEn
 ExplorationPresentation::~ExplorationPresentation() { release(); }
 void ExplorationPresentation::release() {
     if (scopes_ && scope_) { if (!scopes_->requestWorldResourceScopeRelease(scope_)) std::terminate(); scope_=0; scopes_=nullptr; }
+    interiorPrepared_ = false;
 }
 nlohmann::json ExplorationPresentation::imports() const {
     nlohmann::json j=nlohmann::json::array();
     if (outskirtMode_) {
-        for (const auto& a : {outskirt_, wes_, willie_}) {
+        auto environments = residents_;
+        environments.insert(environments.end(),{outskirt_,wes_,willie_,interiorAsset_});
+        for (const auto& a : environments) {
             if (!a) continue;
             j.push_back({{"identity", a->sourceIdentity}, {"primitives", a->stats.primitiveCount},
                          {"vertices", a->stats.vertexCount}, {"indices", a->stats.indexCount},
@@ -149,7 +165,7 @@ nlohmann::json ExplorationPresentation::imports() const {
 }
 nlohmann::json ExplorationPresentation::animationState() const {
     if (!outskirtMode_) return {};
-    return {{"story_actors", storyFrame_}, {"state", wesFrame_.state}, {"transitioning", wesFrame_.transitioning},
+    return {{"interior_residents",residentFrame_},{"story_actors", storyFrame_}, {"state", wesFrame_.state}, {"transitioning", wesFrame_.transitioning},
             {"base_clip", wesFrame_.pose.baseClipIndex},
             {"target_clip", wesFrame_.pose.targetClipIndex},
             {"weight", wesFrame_.pose.crossfadeWeight}, {"tick", wesLastTick_},
@@ -157,6 +173,7 @@ nlohmann::json ExplorationPresentation::animationState() const {
 }
 void ExplorationPresentation::draw(IRenderBackend& renderer,const ExplorationSession& s,int width,int height) {
     storyFrame_ = nlohmann::json::array();
+    residentFrame_ = nlohmann::json::array();
     if(!scope_) { scopes_=dynamic_cast<IWorldResourceScope*>(&renderer); require(scopes_!=nullptr,"Managed world resources required"); scope_=scopes_->createWorldResourceScope(outskirtMode_ ? 256u*1024u*1024u : 16u*1024u*1024u); require(scope_!=0,"Could not create exploration GPU scope"); }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
     // Opaque sky covers the whole offscreen surface, also on reset/resize.
@@ -164,6 +181,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const ExplorationSes
     for(std::size_t i=0;i<4;++i) {
         auto& v=sky[i];v.x=(i==0||i==3)?-1.0f:1.0f;v.y=i<2?-1.0f:1.0f;v.z=1;
         v.r=.035f;v.g=.05f;v.b=.085f;v.a=1;v.nz=1;v.tx=1;
+        if (s.indoors()) v.r=v.g=v.b=0;
     }
     static const std::array<std::uint32_t,6> indices{0,1,2,0,2,3};
     static const std::array<unsigned char,4> white{255,255,255,255};
@@ -179,10 +197,25 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const ExplorationSes
     // Public color-coded course, using the existing unlit material mode.
     options.materialMode=0;
     if (outskirtMode_) {
-        options.materialMode = 2;
         GltfSceneDrawStats stats;
         std::string error;
-        require(drawGltfSceneAsset(renderer, *outskirt_, outskirtPose_, options, stats, &error), error);
+        if (interiorAsset_ && !interiorPrepared_) {
+            auto prepare = options;
+            prepare.prewarmOnly = true;
+            prepare.materialMode = 240;
+            require(drawGltfSceneAsset(renderer,*interiorAsset_,interiorPose_,prepare,stats,&error),error);
+            prepare.materialMode = 2;
+            for (const auto& resident : residents_) {
+                GltfScenePose bind;
+                require(sampleGltfScenePose(resident,0,kBindPoseClip,bind,&error),error);
+                require(drawGltfSceneAsset(renderer,*resident,bind,prepare,stats,&error),error);
+            }
+            interiorPrepared_ = true;
+        }
+        options.materialMode = s.indoors() ? 240 : 2;
+        require(drawGltfSceneAsset(renderer, s.indoors() ? *interiorAsset_ : *outskirt_,
+            s.indoors() ? interiorPose_ : outskirtPose_, options, stats, &error), error);
+        options.materialMode = 2;
         const glm::vec3 center = s.player().center;
         const glm::vec3 velocity = s.player().velocity;
         const float speed = glm::length(glm::vec2(velocity.x, velocity.z));
@@ -222,15 +255,29 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const ExplorationSes
         }
         GltfScenePose pose;
         require(sampleGltfSceneBlendedPose(wes_, wesFrame_.pose, pose, &error), error);
-        if (faceMovement_ && speed > .1f)
-            wesFacingRadians_ = std::atan2(velocity.x, velocity.z);
+        if (faceMovement_) wesFacingRadians_ = s.playerFacing();
         const glm::mat4 placement = glm::translate(glm::mat4(1),
             glm::vec3(center.x, center.y - .9f, center.z)) *
             glm::rotate(glm::mat4(1), faceMovement_ ? wesFacingRadians_ : 0.0f,
                         glm::vec3(0, 1, 0));
         std::copy_n(glm::value_ptr(placement), 16, options.instanceTransform.begin());
         require(drawGltfSceneAsset(renderer, *wes_, pose, options, stats, &error), error);
-        if (willie_) {
+        if (s.indoors()) {
+            const auto& residents = s.interior()->definition().residents;
+            for (std::size_t i=0; i<residents.size(); ++i) {
+                const auto& actor = residents[i];
+                GltfScenePose actorPose;
+                const float seconds = s.ticks()*fixedDelta;
+                require(sampleGltfScenePose(residents_[i],seconds,actor.clip,actorPose,&error),error);
+                const auto transform = glm::translate(glm::mat4(1),actor.position) *
+                    glm::rotate(glm::mat4(1),actor.yaw,glm::vec3(0,1,0));
+                std::copy_n(glm::value_ptr(transform),16,options.instanceTransform.begin());
+                require(drawGltfSceneAsset(renderer,*residents_[i],actorPose,options,stats,&error),error);
+                residentFrame_.push_back({{"id",actor.id},{"clip",actor.clip},{"animation",actor.animation},
+                    {"sample_seconds",seconds},{"position",{actor.position.x,actor.position.y,actor.position.z}}});
+            }
+        }
+        if (willie_ && !s.indoors()) {
             GltfScenePose williePose;
             require(sampleGltfScenePose(willie_, s.ticks() * fixedDelta,
                                         willieIdleClip_, williePose, &error), error);
@@ -241,7 +288,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const ExplorationSes
             std::copy_n(glm::value_ptr(williePlacement), 16, options.instanceTransform.begin());
             require(drawGltfSceneAsset(renderer, *willie_, williePose, options, stats, &error), error);
         }
-        if (s.story()) {
+        if (s.story() && !s.indoors()) {
             const auto frames = s.story()->actors();
             glm::mat4 truckMotion(1);
             // The authored actor order is validated here: attach both seated

@@ -69,6 +69,11 @@ $castScene = Join-Path $projectRoot 'config/scenes/outskirt_battle_preview.json'
 $encounterScene = Join-Path $projectRoot 'config/scenes/outskirt_overworld_preview.json'
 $storyScene = Join-Path $projectRoot 'config/scenes/outskirt_story.json'
 $storyRoot = Join-Path $depotRoot 'OutskirtOpening'
+$interiorScene = Join-Path $projectRoot 'config/scenes/outskirt_interior.json'
+$interiorRoot = Join-Path $depotRoot 'OutskirtInterior'
+if (-not $SkipOpening -and -not (Test-Path -LiteralPath (Join-Path $interiorRoot 'interior.json'))) {
+    throw 'Missing Outskirt interior package. See docs/OUTSKIRT_INTERIOR.md for recovery, or use -SkipOpening for the isolated fixture.'
+}
 if (-not $SkipOpening -and (-not (Test-Path -LiteralPath (Join-Path $storyRoot 'dialogue.json')) -or
     -not (Test-Path -LiteralPath (Join-Path $storyRoot 'camera_return.json')))) {
     throw 'Missing Outskirt opening package. See docs/NARRATIVE.md for recovery, or use -SkipOpening.'
@@ -348,6 +353,7 @@ foreach ($name in $previewRuntimeLibraries) {
 
 $names = @('PHLOSION_OUTSKIRT_BATTLE_GLB', 'PHLOSION_OUTSKIRT_ENVIRONMENT_GLB',
     'PHLOSION_OUTSKIRT_STORY_JSON', 'PHLOSION_OUTSKIRT_STORY_ROOT',
+    'PHLOSION_OUTSKIRT_INTERIOR_JSON', 'PHLOSION_OUTSKIRT_INTERIOR_ROOT',
     'PHLOSION_OUTSKIRT_ENCOUNTER_JSON', 'PHLOSION_OUTSKIRT_WES_GLB',
     'PHLOSION_BATTLE_CAST_ROOT', 'PHLOSION_BATTLE_SCENE_JSON', 'PHLOSION_COLOSSEUM_MODEL_ROOT',
     'PHLOSION_BATTLE_POKEMON_ROOT', 'PHLOSION_BATTLE_POKEMON_PLUGIN', 'PHLOSION_MODEL_PROBE_ROOT',
@@ -365,6 +371,8 @@ try {
     [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_BATTLE_GLB', $field.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_STORY_JSON', $(if ($SkipOpening) { $null } else { $storyScene }), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_STORY_ROOT', $(if ($SkipOpening) { $null } else { $storyRoot }), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_INTERIOR_JSON', $(if ($SkipOpening) { $null } else { $interiorScene }), 'Process')
+    [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_INTERIOR_ROOT', $(if ($SkipOpening) { $null } else { $interiorRoot }), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_ENVIRONMENT_GLB', $outdoor.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_ENCOUNTER_JSON', $encounterScene.Replace('\', '/'), 'Process')
     [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_WES_GLB', $wes.Replace('\', '/'), 'Process')
@@ -423,7 +431,7 @@ try {
         }
         $state = Get-Content -LiteralPath $handshake -Raw | ConvertFrom-Json
         if ($state.schema -ne 'phlosion-outskirt-encounter-v1' -or
-            $state.mode -ne 'overworld' -or @($state.imports).Count -ne $(if ($SkipOpening) { 3 } else { 6 }) -or
+            $state.mode -ne 'overworld' -or @($state.imports).Count -ne $(if ($SkipOpening) { 3 } else { 12 }) -or
             $state.exploration.case -ne 'outskirt-encounter' -or
             $state.exploration.can_interact -or $state.exploration.world_map.phase -ne 'field') {
             throw "Outskirt overworld did not load Wes and Willie away from interaction range: $handshake"

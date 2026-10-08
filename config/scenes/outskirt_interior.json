@@ -1,0 +1,12 @@
+{
+  "schema": "cyberpunk-outskirt-interior-v1",
+  "source_archive_sha256": "7d74dcb75c7f8aebc7479fee695e87a02ab58112d110dada15e88353d7215329",
+  "fade_ticks": 15,
+  "interaction_radii": {
+    "patron": 1.5,
+    "shopkeeper": 2.2,
+    "visitor": 1.6,
+    "visitor-woman": 1.6,
+    "rider": 1.6
+  }
+}

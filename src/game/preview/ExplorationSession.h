@@ -5,6 +5,7 @@
 #include "FieldMenuAudio.h"
 #include "FieldSummaryModel.h"
 #include "OutskirtStory.h"
+#include "OutskirtInterior.h"
 #include "engine/input/SdlGameInput.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
@@ -45,6 +46,7 @@ struct OutskirtEncounterScene {
     float runSpeed = 4.5f;
     std::vector<field::WorldMapTravel::ExitEdge> exitEdges;
     std::shared_ptr<const OutskirtStoryDefinition> story;
+    std::shared_ptr<const OutskirtInteriorDefinition> interior;
 };
 
 class ExplorationSession {
@@ -75,16 +77,27 @@ public:
     std::optional<SDL_JoystickID> selectedControllerInstance() const;
     field::FieldMenu* fieldMenu() const { return fieldMenu_.get(); }
     const OutskirtStory* story() const { return story_.get(); }
+    const OutskirtInterior* interior() const { return interior_.get(); }
+    bool indoors() const { return interior_ && interior_->inside(); }
+    float playerFacing() const { return playerFacing_; }
     void drawFieldMenu(IRenderBackend& renderer, int width, int height) const;
     void drawFieldMenuWorld(IRenderBackend& renderer, int width, int height) const;
 private:
     void record(const char* kind);
     void npcTick();
+    void placeAtDoor();
+    collision::CollisionWorld& activeWorld() { return indoors() ? *interiorWorld_ : world_; }
+    collision::CharacterId activePlayer() const { return indoors() ? interiorPlayerId_ : playerId_; }
     input::ActionState action(const char* name) const;
     std::string case_;
     bool automation_;
     std::optional<OutskirtEncounterScene> encounterScene_;
     std::unique_ptr<OutskirtStory> story_;
+    std::unique_ptr<OutskirtInterior> interior_;
+    std::unique_ptr<collision::CollisionWorld> interiorWorld_;
+    std::unique_ptr<camera::ExplorationCameraRig> interiorRig_;
+    collision::CharacterId interiorPlayerId_;
+    float playerFacing_ = 0;
     std::unique_ptr<field::WorldMapTravel> travel_;
     std::unique_ptr<field::FieldMenu> fieldMenu_;
     FieldMenuAudio fieldAudio_;
