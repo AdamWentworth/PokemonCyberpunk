@@ -150,73 +150,109 @@
       "value": 0
     },
     {
-      "frame": 1453,
-      "type": "key",
-      "key": "R",
-      "down": true
-    },
-    {
-      "frame": 1454,
-      "type": "key",
-      "key": "R",
-      "down": false
-    },
-    {
-      "frame": 1463,
-      "type": "key",
-      "key": "Escape",
-      "down": true
-    },
-    {
-      "frame": 1464,
-      "type": "key",
-      "key": "Escape",
-      "down": false
-    },
-    {
-      "frame": 1503,
-      "type": "key",
-      "key": "Escape",
-      "down": true
-    },
-    {
-      "frame": 1504,
-      "type": "key",
-      "key": "Escape",
-      "down": false
-    },
-    {
-      "frame": 1543,
+      "frame": 1439,
       "type": "key",
       "key": "W",
       "down": true
     },
     {
-      "frame": 1681,
+      "frame": 1440,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 1441,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 1442,
+      "type": "key",
+      "key": "R",
+      "down": true
+    },
+    {
+      "frame": 1443,
+      "type": "key",
+      "key": "R",
+      "down": false
+    },
+    {
+      "frame": 1479,
       "type": "key",
       "key": "W",
       "down": false
     },
     {
-      "frame": 1683,
+      "frame": 1513,
       "type": "key",
-      "key": "D",
+      "key": "R",
       "down": true
     },
     {
-      "frame": 1733,
+      "frame": 1514,
       "type": "key",
-      "key": "D",
+      "key": "R",
+      "down": false
+    },
+    {
+      "frame": 1523,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 1524,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 1563,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 1564,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 1603,
+      "type": "key",
+      "key": "W",
+      "down": true
+    },
+    {
+      "frame": 1741,
+      "type": "key",
+      "key": "W",
       "down": false
     },
     {
       "frame": 1743,
       "type": "key",
+      "key": "D",
+      "down": true
+    },
+    {
+      "frame": 1793,
+      "type": "key",
+      "key": "D",
+      "down": false
+    },
+    {
+      "frame": 1803,
+      "type": "key",
       "key": "E",
       "down": true
     },
     {
-      "frame": 1744,
+      "frame": 1804,
       "type": "key",
       "key": "E",
       "down": false

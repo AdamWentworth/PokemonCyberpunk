@@ -69,7 +69,8 @@ $castScene = Join-Path $projectRoot 'config/scenes/outskirt_battle_preview.json'
 $encounterScene = Join-Path $projectRoot 'config/scenes/outskirt_overworld_preview.json'
 $storyScene = Join-Path $projectRoot 'config/scenes/outskirt_story.json'
 $storyRoot = Join-Path $depotRoot 'OutskirtOpening'
-if (-not $SkipOpening -and -not (Test-Path -LiteralPath (Join-Path $storyRoot 'dialogue.json'))) {
+if (-not $SkipOpening -and (-not (Test-Path -LiteralPath (Join-Path $storyRoot 'dialogue.json')) -or
+    -not (Test-Path -LiteralPath (Join-Path $storyRoot 'camera_return.json')))) {
     throw 'Missing Outskirt opening package. See docs/NARRATIVE.md for recovery, or use -SkipOpening.'
 }
 

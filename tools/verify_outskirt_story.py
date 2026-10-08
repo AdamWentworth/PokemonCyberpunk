@@ -1,6 +1,7 @@
 """Expected-content oracle for the native Outskirt narrative matrix."""
 import argparse
 import json
+import math
 from pathlib import Path
 from PIL import Image, ImageStat
 
@@ -15,6 +16,7 @@ def main():
     args = parser.parse_args()
     expected = {'spawn':'awaiting-approach', 'approach':'awaiting-approach', 'rearmed':'awaiting-approach', 'exit-stride':'leave-stand', 'exit': 'leave-stand', 'exit-trudly': 'leave-stand', 'replay': 'leave-stand', 'skip': 'complete', 'dialogue': 'folly-dialogue', 'trudly': 'trudly-dialogue',
                 'boarding': 'board-truck', 'seated': 'board-truck', 'departure': 'drive-away',
+                'pivot':'return-to-wes','pivot-end':'return-to-wes',
                 'complete': 'complete', 'menu': 'complete', 'battle': 'complete'}
     records = []
     for api in args.apis:
@@ -42,9 +44,32 @@ def main():
                 imports = {a['actor']: a for a in state['imports'] if 'actor' in a}
                 assert set(imports) == {'truck', 'folly', 'trudly'}, base
                 assert imports['truck']['clips'] == 15 and imports['folly']['clips'] == 22 and imports['trudly']['clips'] == 20
-                camera = [-8.049,.584,1.566] if story['step'] == 'leave-stand' else (
-                    [-1.263,3.647,-5.409] if 'dialogue' in story['step'] else [-11.8,1.389,10.002])
-                assert all(abs(a-b)<1e-4 for a,b in zip(state['exploration']['camera']['position'], camera)), base
+                if story['camera_return']:
+                    assert not any(a['visible'] for a in story['actors']) and not story['text'], base
+                    assert state['exploration']['field_menu']['screen']=='', base
+                    assert state['exploration']['input']['applied_move']==[0,0], base
+                    camera=state['exploration']['camera']; eye=camera['position']
+                    player=state['exploration']['player']; pivot=[player[0],player[1]+.45,player[2]]
+                    end=[pivot[0],pivot[1]+7*math.sin(.48),pivot[2]+7*math.cos(.48)]
+                    t=story['step_tick']/60
+                    start_yaw=math.atan2(-11.8-pivot[0],10.002-pivot[2])
+                    actual_yaw=math.atan2(eye[0]-pivot[0],eye[2]-pivot[2])
+                    assert 0<t<1 and abs(actual_yaw/start_yaw-(1-t))<.0001, (base,eye,t)
+                    assert eye[1]>1.389 and eye[1]<end[1], (base,eye)
+                    if args.phase=='pivot':
+                        assert math.dist(eye,end)>3 and math.dist(eye,[-11.8,1.389,10.002])>3, base
+                    else:
+                        assert math.dist(eye,end)<.5, (base,eye,end)
+                else:
+                    camera = [-8.049,.584,1.566] if story['step'] == 'leave-stand' else (
+                        [-1.263,3.647,-5.409] if 'dialogue' in story['step'] else [-11.8,1.389,10.002])
+                    assert all(abs(a-b)<1e-4 for a,b in zip(state['exploration']['camera']['position'], camera)), base
+            if args.phase=='complete':
+                field=state['exploration']; pivot=[field['player'][0],field['player'][1]+.45,field['player'][2]]
+                end=[pivot[0],pivot[1]+7*math.sin(.48),pivot[2]+7*math.cos(.48)]
+                assert not story['camera_return'] and not story['actors'] and not story['pending'], base
+                assert math.dist(field['camera']['position'],end)<.0001, (base,field['camera'])
+                assert field['input']['enabled'] and field['field_menu']['screen']=='', base
             if args.phase in ('dialogue', 'trudly'):
                 assert story['waiting'] and len(story['text']) > 50, (base, story)
                 assert story['page'] == (1 if args.phase == 'trudly' else 0), base

@@ -150,49 +150,49 @@
       "value": 0
     },
     {
-      "frame": 1453,
+      "frame": 1513,
       "type": "key",
       "key": "R",
       "down": true
     },
     {
-      "frame": 1454,
+      "frame": 1514,
       "type": "key",
       "key": "R",
       "down": false
     },
     {
-      "frame": 1500,
+      "frame": 1560,
       "type": "key",
       "key": "S",
       "down": true
     },
     {
-      "frame": 1500,
+      "frame": 1560,
       "type": "key",
       "key": "Left Shift",
       "down": true
     },
     {
-      "frame": 1680,
+      "frame": 1740,
       "type": "key",
       "key": "S",
       "down": false
     },
     {
-      "frame": 1680,
+      "frame": 1740,
       "type": "key",
       "key": "Left Shift",
       "down": false
     },
     {
-      "frame": 1780,
+      "frame": 1840,
       "type": "button",
       "index": 0,
       "value": 1
     },
     {
-      "frame": 1781,
+      "frame": 1841,
       "type": "button",
       "index": 0,
       "value": 0

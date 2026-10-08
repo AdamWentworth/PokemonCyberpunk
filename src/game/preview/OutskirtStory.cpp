@@ -45,6 +45,15 @@ std::shared_ptr<const OutskirtStoryDefinition> loadOutskirtStory(
     require(dialogue.at("schema") == "cyberpunk-outskirt-dialogue-v1", "unexpected dialogue schema");
     require(dialogue.at("source_archive_sha256") == source.at("source_archive_sha256"), "dialogue source mismatch");
     auto result = std::make_shared<OutskirtStoryDefinition>();
+    const auto handoff = read(depot / "camera_return.json");
+    require(handoff.at("schema") == "cyberpunk-outskirt-camera-return-v1" &&
+            handoff.at("duration_ticks") == 60 && handoff.at("sample_ticks") == 2,
+            "invalid recovered camera return profile");
+    result->returnRadialScales = handoff.at("radial_scales").get<std::vector<float>>();
+    require(result->returnRadialScales.size()==31 && result->returnRadialScales.front()==1 &&
+            result->returnRadialScales.back()==1, "camera return curve must have continuous endpoints");
+    for (float scale : result->returnRadialScales)
+        require(std::isfinite(scale) && scale>=.5f && scale<=1.5f, "invalid camera return radius");
     result->wesSpawn = vector(source.at("wes_spawn"));
     result->triggerCenter = vector(source.at("trigger").at("center"));
     result->triggerRadius = number(source.at("trigger"), "radius", 0);
@@ -86,6 +95,9 @@ std::shared_ptr<const OutskirtStoryDefinition> loadOutskirtStory(
         require(duration >= 0 && duration <= 36000, "invalid step duration");
         step.sequence.durationTicks = static_cast<std::uint32_t>(duration);
         step.camera = value.at("camera").get<std::string>();
+        step.returnToPlayer = value.value("return_to_player", false);
+        require(!step.returnToPlayer || (duration==60 && !value.contains("message_id") &&
+                &value == &source.at("steps").back()), "camera return must be the final 60-tick step");
         require(result->cameras.contains(step.camera), "unknown camera " + step.camera);
         if (value.contains("message_id")) {
             const auto& message = dialogue.at("messages").at(std::to_string(value.at("message_id").get<int>()));
@@ -159,10 +171,42 @@ std::vector<StoryActorFrame> OutskirtStory::actors() const {
     }
     return frames;
 }
-engine::camera::ExplorationCameraPose OutskirtStory::camera(float aspect) const {
+bool OutskirtStory::returningCamera() const {
+    return active() && definition_->steps.at(player_.stepIndex()).returnToPlayer;
+}
+engine::camera::ExplorationCameraPose OutskirtStory::camera(float aspect,
+    const engine::camera::ExplorationCameraPose* follow) const {
     const auto& step = definition_->steps.at(player_.stepIndex());
     auto pose = definition_->cameras.at(step.camera);
     pose.aspectRatio = aspect;
+    if (step.returnToPlayer) {
+        require(follow != nullptr, "camera return needs the follow rig endpoint");
+        const float t=std::min(static_cast<float>(player_.stepTicks())/60.0f,1.0f);
+        if (t==0) return pose;
+        if (t==1) { pose=*follow; pose.aspectRatio=aspect; return pose; }
+        const auto pivot=follow->pivot;
+        const auto from=pose.position-pivot, to=follow->position-pivot;
+        const float startYaw=std::atan2(from.x,from.z), endYaw=std::atan2(to.x,to.z);
+        const float yaw=startYaw+std::remainder(endYaw-startYaw,glm::two_pi<float>())*t;
+        const float key=t*30;
+        const auto index=std::min(static_cast<std::size_t>(key),std::size_t{29});
+        const auto& scales=definition_->returnRadialScales;
+        const float scale=glm::mix(scales[index],scales[index+1],key-static_cast<float>(index));
+        const float radius=glm::mix(glm::length(glm::vec2(from.x,from.z)),
+                                   glm::length(glm::vec2(to.x,to.z)),t)*scale;
+        const auto aim=glm::mix(pose.position+pose.forward*glm::length(from),pivot,t);
+        pose.position=pivot+glm::vec3(std::sin(yaw)*radius,glm::mix(from.y,to.y,t),std::cos(yaw)*radius);
+        pose.forward=glm::normalize(aim-pose.position);
+        pose.up=glm::normalize(glm::cross(glm::cross(pose.forward,glm::vec3(0,1,0)),pose.forward));
+        pose.lookTarget=pose.position+pose.forward;
+        pose.pivot=pivot;
+        pose.yawRadians=std::atan2(-pose.forward.x,-pose.forward.z);
+        pose.pitchRadians=std::asin(-pose.forward.y);
+        pose.actualDistance=pose.desiredDistance=glm::length(pose.position-pivot);
+        pose.verticalFovDegrees=glm::mix(pose.verticalFovDegrees,follow->verticalFovDegrees,t);
+        pose.nearPlane=glm::mix(pose.nearPlane,follow->nearPlane,t);
+        pose.farPlane=glm::mix(pose.farPlane,follow->farPlane,t);
+    }
     return pose;
 }
 nlohmann::json OutskirtStory::state() const {
@@ -170,6 +214,7 @@ nlohmann::json OutskirtStory::state() const {
         {"start_position", vec(startPosition_)},
         {"play_count", playCount_}, {"step", active() ? player_.step()->id : pending() ? "awaiting-approach" : "complete"},
         {"step_tick", player_.stepTicks()}, {"page", player_.pageIndex()},
+        {"camera_return", returningCamera()},
         {"text", text()}, {"waiting", waiting()}, {"actors", json::array()}};
     for (const auto& actor : actors()) result["actors"].push_back({{"id", actor.actor},
         {"position", vec(actor.position)}, {"yaw", actor.yaw}, {"clip", actor.clip},

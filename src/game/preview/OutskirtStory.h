@@ -19,6 +19,7 @@ struct StoryStep {
     engine::narrative::SequenceStep sequence;
     std::string camera, speaker;
     std::vector<StoryActorTrack> actors;
+    bool returnToPlayer = false;
 };
 struct StoryActor { std::string id, model; };
 struct OutskirtStoryDefinition {
@@ -28,6 +29,7 @@ struct OutskirtStoryDefinition {
     glm::vec3 wesSpawn, willieSpawn, triggerCenter;
     float triggerRadius = 0;
     float willieYaw = 0;
+    std::vector<float> returnRadialScales;
 };
 std::shared_ptr<const OutskirtStoryDefinition> loadOutskirtStory(
     const std::string& scenePath, const std::string& depotPath);
@@ -45,7 +47,9 @@ public:
     bool pending() const { return !started_; }
     const OutskirtStoryDefinition& definition() const { return *definition_; }
     std::vector<StoryActorFrame> actors() const;
-    engine::camera::ExplorationCameraPose camera(float aspect) const;
+    bool returningCamera() const;
+    engine::camera::ExplorationCameraPose camera(float aspect,
+        const engine::camera::ExplorationCameraPose* follow = nullptr) const;
     std::string text() const { return active() ? player_.visibleText() : std::string{}; }
     bool waiting() const { return active() && player_.pageRevealed(); }
     nlohmann::json state() const;

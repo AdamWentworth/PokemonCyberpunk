@@ -1,11 +1,11 @@
 [CmdletBinding()]
 param([ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer='',
-      [ValidateSet('spawn','approach','exit','exit-stride','exit-trudly','dialogue','trudly','boarding','seated','departure','complete','menu','battle','skip','rearmed','replay')][string]$OnlyPhase='',
+      [ValidateSet('spawn','approach','exit','exit-stride','exit-trudly','dialogue','trudly','boarding','seated','departure','pivot','pivot-end','complete','menu','battle','skip','rearmed','replay')][string]$OnlyPhase='',
       [ValidateSet('16x9','21x9')][string]$Aspect='16x9',
       [switch]$RuntimeOnly,[switch]$EditorOnly)
 $ErrorActionPreference='Stop'
 $gameRoot=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$frames=[ordered]@{spawn=120;approach=100;exit=263;'exit-stride'=278;'exit-trudly'=443;dialogue=663;trudly=833;boarding=1013;seated=1153;departure=1363;complete=1458;menu=1493;battle=1863;skip=220;rearmed=260;replay=430}
+$frames=[ordered]@{spawn=120;approach=100;exit=263;'exit-stride'=278;'exit-trudly'=443;dialogue=663;trudly=833;boarding=1013;seated=1153;departure=1363;pivot=1453;'pivot-end'=1485;complete=1490;menu=1553;battle=1923;skip=220;rearmed=260;replay=430}
 $environment=@{
     PHLOSION_OUTSKIRT_STORY_JSON="$gameRoot/config/scenes/outskirt_story.json"
     PHLOSION_OUTSKIRT_STORY_ROOT='D:/ProjectData/Research/PokemonColosseum/OutskirtOpening'

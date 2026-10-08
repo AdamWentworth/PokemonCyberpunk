@@ -415,7 +415,14 @@ void ExplorationSession::tick() {
         requestedMotionAmount_ = 0; appliedMove_ = {}; appliedRun_ = false;
         input_->takeLookDelta(); input_->takeZoomDelta();
         if (enabled) { ++ticks_; if (fieldMenu_) fieldMenu_->advancePlayTime(); }
-        if (story_->active()) pose_ = story_->camera(aspect_);
+        if (story_->active()) {
+            if (story_->returningCamera()) {
+                camera::ExplorationCameraPose follow;
+                std::string error;
+                require(rig_.reset(playerState_.center,aspect_,follow,&world_,&error),error);
+                pose_ = story_->camera(aspect_,&follow);
+            } else pose_ = story_->camera(aspect_);
+        }
         else {
             std::string error;
             require(rig_.reset(playerState_.center, aspect_, pose_, &world_, &error), error);

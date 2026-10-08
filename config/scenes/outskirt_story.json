@@ -642,6 +642,66 @@
         }
       ],
       "duration_ticks": 244
+    },
+    {
+      "id": "return-to-wes",
+      "camera": "departure",
+      "actors": [
+        {
+          "actor": "truck",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -2,
+                0.037,
+                4.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 2,
+              "loop": false,
+              "visible": false,
+              "attached": false
+            }
+          ]
+        },
+        {
+          "actor": "folly",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -1.2,
+                0,
+                1.6
+              ],
+              "yaw_degrees": 90,
+              "clip": 7,
+              "attached": false,
+              "visible": false
+            }
+          ]
+        },
+        {
+          "actor": "trudly",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                1.5,
+                0,
+                1.4
+              ],
+              "yaw_degrees": 270,
+              "clip": 9,
+              "attached": false,
+              "visible": false
+            }
+          ]
+        }
+      ],
+      "duration_ticks": 60,
+      "return_to_player": true
     }
   ],
   "trigger": {

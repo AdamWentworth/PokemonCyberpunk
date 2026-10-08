@@ -5,7 +5,7 @@ param([ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer='',
       [switch]$RuntimeOnly,[switch]$EditorOnly)
 $ErrorActionPreference='Stop'
 $gameRoot=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$frames=[ordered]@{map=280;returned=420;'second-map'=750;'second-return'=850;'completed-map'=1740;'completed-return'=1840}
+$frames=[ordered]@{map=280;returned=420;'second-map'=750;'second-return'=850;'completed-map'=1800;'completed-return'=1900}
 $environment=@{
     PHLOSION_OUTSKIRT_STORY_JSON="$gameRoot/config/scenes/outskirt_story.json"
     PHLOSION_OUTSKIRT_STORY_ROOT='D:/ProjectData/Research/PokemonColosseum/OutskirtOpening'
