@@ -85,6 +85,14 @@ OutskirtEncounterScene loadEncounterScene() {
     const auto root = env::get("PHLOSION_BATTLE_CAST_ROOT");
     require(root && !root->empty(), "Outskirt encounter requires PHLOSION_BATTLE_CAST_ROOT");
     result.willieModel = *root + "/" + result.willieModel;
+    if (const auto story = env::get("PHLOSION_OUTSKIRT_STORY_JSON"); story && !story->empty()) {
+        const auto depot = env::get("PHLOSION_OUTSKIRT_STORY_ROOT");
+        require(depot && !depot->empty(), "Outskirt story requires PHLOSION_OUTSKIRT_STORY_ROOT");
+        result.story = loadOutskirtStory(*story, *depot);
+        result.playerSpawn = result.story->wesSpawn;
+        result.willieSpawn = result.story->willieSpawn;
+        result.willieYawRadians = result.story->willieYaw;
+    }
     return result;
 }
 void addOutskirtSurfaceCollision(collision::CollisionWorld& world,
@@ -258,6 +266,9 @@ ExplorationSession::ExplorationSession(std::string name, bool automation, camera
     require(world_.createCharacter(npcSettings, encounterScene_ ? encounterScene_->willieSpawn :
         case_ == "outskirt" ? glm::vec3(-5,.9f,3) : glm::vec3(-1,.9f,3),npcId_,&error),error);
     reset(false); resets_ = 0;
+    if (encounterScene_ && encounterScene_->story) {
+        story_ = std::make_unique<OutskirtStory>(encounterScene_->story);
+    }
 }
 void ExplorationSession::setTrace(const std::string& path) {
     if (!path.empty()) { trace_.open(path); if (!trace_) throw std::runtime_error("Cannot write exploration trace"); record("open"); }
@@ -280,6 +291,20 @@ void ExplorationSession::begin(const editor::EditorSdlGameInputContext& c) {
 void ExplorationSession::event(const editor::EditorSdlGameInputContext& c, const SDL_Event& e) {
     context_ = c;
     if (input_) input_->event(c,e);
+    if (story_ && editor::gameInputEnabled(c)) {
+        const bool replay = e.type == SDL_KEYDOWN && e.key.windowID == c.windowId &&
+            !e.key.repeat && e.key.keysym.sym == SDLK_F6;
+        const bool skip = e.type == SDL_KEYDOWN && e.key.windowID == c.windowId &&
+            !e.key.repeat && e.key.keysym.sym == SDLK_F7;
+        if (replay && (!fieldMenu_ || !fieldMenu_->visible())) {
+            resetOpening(); suspendInput();
+        } else if (skip && story_->active()) {
+            story_->skip(); std::string error;
+            require(rig_.reset(playerState_.center, aspect_, pose_, &world_, &error), error);
+            suspendInput();
+        }
+        if (story_->active() || replay || skip) return;
+    }
     if (!fieldMenu_ || !editor::gameInputEnabled(c)) return;
     const bool keyboard = e.type == SDL_KEYDOWN && e.key.windowID == c.windowId && !e.key.repeat &&
                           e.key.keysym.sym == SDLK_ESCAPE;
@@ -333,10 +358,28 @@ void ExplorationSession::npcTick() {
     if (glm::length(glm::vec2(npcState_.center.x-before.x,npcState_.center.z-before.z)) < .005f) ++npcStall_; else npcStall_ = 0;
     if (npcStall_ == 10) { ++npcBlocked_; npcWait_ = 25; npcStall_ = 0; }
 }
+void ExplorationSession::resetOpening() {
+    reset();
+    if (story_) story_->reset();
+}
 void ExplorationSession::tick() {
     if (!input_) return;
     if (automation_ && !encounterScene_ && ticks_ >= targetTick) return;
     actions_.advanceFrame();
+    if (story_ && story_->active()) {
+        const bool enabled = editor::gameInputEnabled(context_);
+        story_->tick(action("ui.accept").down || action("interact").down, enabled);
+        requestedMotionAmount_ = 0; appliedMove_ = {}; appliedRun_ = false;
+        input_->takeLookDelta(); input_->takeZoomDelta();
+        if (enabled) { ++ticks_; if (fieldMenu_) fieldMenu_->advancePlayTime(); }
+        if (story_->active()) pose_ = story_->camera(aspect_);
+        else {
+            std::string error;
+            require(rig_.reset(playerState_.center, aspect_, pose_, &world_, &error), error);
+            suspendInput();
+        }
+        record("story-tick"); return;
+    }
     if (fieldMenu_) {
         fieldMenu_->advancePlayTime();
         if (fieldMenu_->visible()) {
@@ -375,6 +418,13 @@ void ExplorationSession::tick() {
     require(camera::cameraRelativeMove(inputMove,pose_.yawRadians,movement,&error),error);
     appliedMove_ = inputMove; appliedRun_ = run;
     require(world_.stepCharacter(playerId_,{movement,run},playerState_,&error),error);
+    if (story_ && editor::gameInputEnabled(context_) && story_->tryStart(playerState_.center)) {
+        require(world_.teleportCharacter(playerId_,playerState_.center,&error),error);
+        require(world_.characterState(playerId_,playerState_,&error),error);
+        requestedMotionAmount_ = 0; appliedMove_ = {}; appliedRun_ = false;
+        pose_ = story_->camera(aspect_);
+        suspendInput(); record("story-trigger"); return;
+    }
     if (encounterScene_ && action("interact").pressed && canInteract()) encounterRequested_ = true;
     if (playerState_.center.y < -8) {reset();record("tick");return;}
     collision::CharacterTriggerSample sample; require(world_.sampleCharacterTriggers(playerId_,sample,{},&error),error);
@@ -397,7 +447,7 @@ nlohmann::json ExplorationSession::state() const {
         devices.push_back({{"name",d.name},{"selected",active}});
     }
     const auto move = action("move");
-    return {{"field_summary_model", fieldSummaryModel_.state()}, {"field_audio", fieldAudio_.state()}, {"field_menu", fieldMenu_ ? fieldMenu_->state() : nlohmann::json(nullptr)}, {"tick",ticks_},{"input_frame",inputFrames_},{"case",case_},{"player",vec(playerState_.center)},{"velocity",vec(playerState_.velocity)},
+    return {{"story", story_ ? story_->state() : nlohmann::json(nullptr)}, {"field_summary_model", fieldSummaryModel_.state()}, {"field_audio", fieldAudio_.state()}, {"field_menu", fieldMenu_ ? fieldMenu_->state() : nlohmann::json(nullptr)}, {"tick",ticks_},{"input_frame",inputFrames_},{"case",case_},{"player",vec(playerState_.center)},{"velocity",vec(playerState_.velocity)},
         {"ground",static_cast<int>(playerState_.groundState)},{"support",playerState_.support ? playerState_.support->userData : 0},
         {"npc",vec(npcState_.center)},{"npc_blocked",npcBlocked_},{"npc_retries",npcRetries_},
         {"sensor",sensorActive_},{"can_interact",canInteract()},{"encounter_requested",encounterRequested_},
@@ -413,7 +463,7 @@ nlohmann::json ExplorationSession::state() const {
             {"selected",selected},{"devices",devices}}}};
 }
 bool ExplorationSession::canInteract() const {
-    if (!encounterScene_ || (fieldMenu_ && fieldMenu_->visible())) return false;
+    if (!encounterScene_ || (story_ && story_->active()) || (fieldMenu_ && fieldMenu_->visible())) return false;
     if (fieldMenu_) {
         const auto party = fieldMenu_->battleState().at("party");
         if (party[0].at("hp") == 0 && party[1].at("hp") == 0) return false;
@@ -428,6 +478,7 @@ bool ExplorationSession::takeEncounterRequest() {
     return requested;
 }
 void ExplorationSession::drawFieldMenu(IRenderBackend& renderer, int width, int height) const {
+    if (story_ && story_->active()) drawStoryDialogue(renderer, story_->text(), story_->waiting(), width, height);
     if (fieldMenu_ && fieldMenu_->visible()) drawFieldMenuOverlay(renderer, fieldMenu_->state(), width, height);
 }
 void ExplorationSession::drawFieldMenuWorld(IRenderBackend& renderer, int width, int height) const {

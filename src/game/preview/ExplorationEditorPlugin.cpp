@@ -87,6 +87,9 @@ public:
         return {.sceneCount=1,.materialCount=10,.drawClassCount=14,.visibleTriangleCount=168};
     }
     const char* status() const noexcept override {
+        if (session_ && session_->story())
+            return "Outskirt opening: walk toward the stand to trigger it. Enter / E / A advances dialogue; "
+                "F6 resets the approach; F7 skips. E / A talks to Willie afterward.";
         if (encounterMode_) return "Outskirt: WASD / left stick move; Shift / L3 run; E / A talk to Willie nearby; Escape / Start opens the field menu. "
             "Battle: arrows / D-pad / left stick choose, Enter / A confirm, Escape / B back; WASD / RMB camera; R reset.";
         if (battleMode_ && battle_ && battle_->usesAuthoredCast())
@@ -133,7 +136,7 @@ public:
         gameTimeReset_ = true;
         if (encounterMode_) {
             if (battle_) { battle_->reset(); preparedBattle_=std::move(battle_); }
-            session_->reset(); if (session_->fieldMenu()) session_->fieldMenu()->reset(); battleTicks_=0;cameraUpdateTime_={};lastOutcome_="reset";
+            session_->resetOpening(); if (session_->fieldMenu()) session_->fieldMenu()->reset(); battleTicks_=0;cameraUpdateTime_={};lastOutcome_="reset";
         } else if(battle_){battle_->reset();battleTicks_=0;cameraUpdateTime_={};}
         else session_->reset();
     }
@@ -177,6 +180,9 @@ public:
     void renderGamePreview(const editor::EditorProjectRenderContext& c) override {
         cyberpunk::preview::BattlePerformance frameTrace("host-render", frames_+1);
         if(!c.renderer)return;++frames_;c.renderer->beginWorldSceneColorPass(c.surfaceWidth,c.surfaceHeight);
+        if (automation_ && !battle_ && frames_ < std::stoi(env::get("PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM").value_or("0"))) {
+            c.renderer->endWorldSceneColorPass(); return;
+        }
         if(battle_ && presentation_ && battle_->needsSceneSnapshot()) {
             presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight);
             battle_->seedSceneSnapshot(*c.renderer);

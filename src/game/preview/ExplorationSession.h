@@ -3,6 +3,7 @@
 #include "../field/FieldMenu.h"
 #include "FieldMenuAudio.h"
 #include "FieldSummaryModel.h"
+#include "OutskirtStory.h"
 #include "engine/input/SdlGameInput.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
@@ -41,6 +42,7 @@ struct OutskirtEncounterScene {
     camera::ExplorationCameraSettings camera;
     float walkSpeed = 2.0f;
     float runSpeed = 4.5f;
+    std::shared_ptr<const OutskirtStoryDefinition> story;
 };
 
 class ExplorationSession {
@@ -52,6 +54,7 @@ public:
     void end(const editor::EditorSdlGameInputContext& context);
     void tick();
     void reset(bool safe = true);
+    void resetOpening();
     nlohmann::json state() const;
     void setTrace(const std::string& path);
     const collision::CharacterState& player() const { return playerState_; }
@@ -69,6 +72,7 @@ public:
     void suspendInput();
     std::optional<SDL_JoystickID> selectedControllerInstance() const;
     field::FieldMenu* fieldMenu() const { return fieldMenu_.get(); }
+    const OutskirtStory* story() const { return story_.get(); }
     void drawFieldMenu(IRenderBackend& renderer, int width, int height) const;
     void drawFieldMenuWorld(IRenderBackend& renderer, int width, int height) const;
 private:
@@ -78,6 +82,7 @@ private:
     std::string case_;
     bool automation_;
     std::optional<OutskirtEncounterScene> encounterScene_;
+    std::unique_ptr<OutskirtStory> story_;
     std::unique_ptr<field::FieldMenu> fieldMenu_;
     FieldMenuAudio fieldAudio_;
     mutable FieldSummaryModel fieldSummaryModel_;

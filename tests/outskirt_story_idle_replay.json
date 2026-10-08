@@ -1,0 +1,33 @@
+{
+  "schema": "phlosion-sdl-replay-v1",
+  "events": [
+    {
+      "frame": 1,
+      "type": "attach"
+    },
+    {
+      "frame": 2,
+      "type": "button",
+      "index": 6,
+      "value": 1
+    },
+    {
+      "frame": 3,
+      "type": "button",
+      "index": 6,
+      "value": 0
+    },
+    {
+      "frame": 30,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 31,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    }
+  ]
+}

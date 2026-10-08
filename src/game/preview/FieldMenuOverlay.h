@@ -7,4 +7,5 @@ class FieldSummaryModel;
 int fieldMenuOptionAt(const nlohmann::json&, int x, int y, int width, int height);
 void drawFieldMenuWorld(IRenderBackend&, const nlohmann::json&, int width, int height, FieldSummaryModel&);
 void drawFieldMenuOverlay(IRenderBackend&, const nlohmann::json&, int width, int height);
+void drawStoryDialogue(IRenderBackend&, const std::string& text, bool waiting, int width, int height);
 }

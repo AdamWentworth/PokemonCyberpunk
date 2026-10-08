@@ -1,0 +1,225 @@
+{
+  "schema": "phlosion-sdl-replay-v1",
+  "events": [
+    {
+      "frame": 1,
+      "type": "attach"
+    },
+    {
+      "frame": 2,
+      "type": "button",
+      "index": 6,
+      "value": 1
+    },
+    {
+      "frame": 3,
+      "type": "button",
+      "index": 6,
+      "value": 0
+    },
+    {
+      "frame": 30,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 31,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 60,
+      "type": "key",
+      "key": "W",
+      "down": true
+    },
+    {
+      "frame": 170,
+      "type": "key",
+      "key": "W",
+      "down": false
+    },
+    {
+      "frame": 253,
+      "type": "key",
+      "key": "W",
+      "down": true
+    },
+    {
+      "frame": 263,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 264,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 273,
+      "type": "key",
+      "key": "W",
+      "down": false
+    },
+    {
+      "frame": 463,
+      "type": "key",
+      "key": "R",
+      "down": true
+    },
+    {
+      "frame": 464,
+      "type": "key",
+      "key": "R",
+      "down": false
+    },
+    {
+      "frame": 633,
+      "type": "button",
+      "index": 0,
+      "value": 1
+    },
+    {
+      "frame": 634,
+      "type": "button",
+      "index": 0,
+      "value": 0
+    },
+    {
+      "frame": 693,
+      "type": "button",
+      "index": 0,
+      "value": 1
+    },
+    {
+      "frame": 694,
+      "type": "button",
+      "index": 0,
+      "value": 0
+    },
+    {
+      "frame": 763,
+      "type": "button",
+      "index": 0,
+      "value": 1
+    },
+    {
+      "frame": 764,
+      "type": "button",
+      "index": 0,
+      "value": 0
+    },
+    {
+      "frame": 803,
+      "type": "button",
+      "index": 0,
+      "value": 1
+    },
+    {
+      "frame": 804,
+      "type": "button",
+      "index": 0,
+      "value": 0
+    },
+    {
+      "frame": 813,
+      "type": "button",
+      "index": 0,
+      "value": 1
+    },
+    {
+      "frame": 814,
+      "type": "button",
+      "index": 0,
+      "value": 0
+    },
+    {
+      "frame": 863,
+      "type": "button",
+      "index": 0,
+      "value": 1
+    },
+    {
+      "frame": 864,
+      "type": "button",
+      "index": 0,
+      "value": 0
+    },
+    {
+      "frame": 1453,
+      "type": "key",
+      "key": "R",
+      "down": true
+    },
+    {
+      "frame": 1454,
+      "type": "key",
+      "key": "R",
+      "down": false
+    },
+    {
+      "frame": 1463,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 1464,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 1503,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 1504,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 1543,
+      "type": "key",
+      "key": "W",
+      "down": true
+    },
+    {
+      "frame": 1681,
+      "type": "key",
+      "key": "W",
+      "down": false
+    },
+    {
+      "frame": 1683,
+      "type": "key",
+      "key": "D",
+      "down": true
+    },
+    {
+      "frame": 1733,
+      "type": "key",
+      "key": "D",
+      "down": false
+    },
+    {
+      "frame": 1743,
+      "type": "key",
+      "key": "E",
+      "down": true
+    },
+    {
+      "frame": 1744,
+      "type": "key",
+      "key": "E",
+      "down": false
+    }
+  ]
+}

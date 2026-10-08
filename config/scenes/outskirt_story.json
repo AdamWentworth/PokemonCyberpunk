@@ -1,0 +1,655 @@
+{
+  "schema": "cyberpunk-outskirt-story-v1",
+  "source_archive_sha256": "37900ccab1353ab835c7e4acc40cd5e1349237589a53b441c78ce91a891f8034",
+  "wes_spawn": [
+    0.1,
+    0.9,
+    8
+  ],
+  "willie_spawn": [
+    3.5,
+    0.9,
+    3.4
+  ],
+  "willie_yaw_degrees": 270,
+  "actors": [
+    {
+      "id": "truck",
+      "model": "assets/truck_b1/output/truck_b1_engine.glb"
+    },
+    {
+      "id": "folly",
+      "model": "assets/hunter_m_b3/output/hunter_m_b3_engine.glb"
+    },
+    {
+      "id": "trudly",
+      "model": "assets/hunter_m_b2/output/hunter_m_b2_engine.glb"
+    }
+  ],
+  "cameras": {
+    "exit": {
+      "position": [
+        -8.049,
+        0.584,
+        1.566
+      ],
+      "rotation_radians": [
+        0.28,
+        -0.9,
+        0
+      ],
+      "fov_degrees": 30
+    },
+    "dialogue": {
+      "position": [
+        -1.263,
+        3.647,
+        -5.409
+      ],
+      "rotation_radians": [
+        -0.3,
+        3,
+        0
+      ],
+      "fov_degrees": 30
+    },
+    "departure": {
+      "position": [
+        -11.8,
+        1.389,
+        10.002
+      ],
+      "rotation_radians": [
+        0.04,
+        -1.05,
+        0
+      ],
+      "fov_degrees": 30
+    }
+  },
+  "steps": [
+    {
+      "id": "leave-stand",
+      "camera": "exit",
+      "actors": [
+        {
+          "actor": "truck",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -2,
+                0.037,
+                4.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 0
+            }
+          ]
+        },
+        {
+          "actor": "folly",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -1.5,
+                1.6,
+                -4.5
+              ],
+              "yaw_degrees": 0,
+              "clip": 2,
+              "visible": false
+            },
+            {
+              "tick": 30,
+              "position": [
+                -1.5,
+                1.6,
+                -4.5
+              ],
+              "yaw_degrees": 0,
+              "clip": 2
+            },
+            {
+              "tick": 219,
+              "position": [
+                -1.5,
+                0,
+                1.8
+              ],
+              "yaw_degrees": 0,
+              "clip": 2,
+              "clip_seconds": 3.15
+            },
+            {
+              "tick": 220,
+              "position": [
+                -1.5,
+                0,
+                1.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 2,
+              "clip_seconds": 3.1666666666666665
+            },
+            {
+              "tick": 264,
+              "position": [
+                -3,
+                0,
+                1.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 2,
+              "clip_seconds": 3.9
+            },
+            {
+              "tick": 265,
+              "position": [
+                -3,
+                0,
+                1.8
+              ],
+              "yaw_degrees": 90,
+              "clip": 1
+            }
+          ]
+        },
+        {
+          "actor": "trudly",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -1.5,
+                1.6,
+                -4.5
+              ],
+              "yaw_degrees": 0,
+              "clip": 2,
+              "visible": false
+            },
+            {
+              "tick": 210,
+              "position": [
+                -1.5,
+                1.6,
+                -4.5
+              ],
+              "yaw_degrees": 0,
+              "clip": 2
+            },
+            {
+              "tick": 399,
+              "position": [
+                -1.5,
+                0,
+                1.8
+              ],
+              "yaw_degrees": 0,
+              "clip": 2,
+              "clip_seconds": 3.15
+            },
+            {
+              "tick": 400,
+              "position": [
+                -1.5,
+                0,
+                1.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 1
+            }
+          ]
+        }
+      ],
+      "duration_ticks": 420
+    },
+    {
+      "id": "folly-gesture",
+      "camera": "dialogue",
+      "actors": [
+        {
+          "actor": "truck",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -2,
+                0.037,
+                4.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 0
+            }
+          ]
+        },
+        {
+          "actor": "folly",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -3,
+                0,
+                1.8
+              ],
+              "yaw_degrees": 90,
+              "clip": 16,
+              "loop": false
+            }
+          ]
+        },
+        {
+          "actor": "trudly",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -1.5,
+                0,
+                1.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 1
+            }
+          ]
+        }
+      ],
+      "duration_ticks": 30
+    },
+    {
+      "id": "folly-dialogue",
+      "camera": "dialogue",
+      "actors": [
+        {
+          "actor": "truck",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -2,
+                0.037,
+                4.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 0
+            }
+          ]
+        },
+        {
+          "actor": "folly",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -3,
+                0,
+                1.8
+              ],
+              "yaw_degrees": 90,
+              "clip": 1
+            }
+          ]
+        },
+        {
+          "actor": "trudly",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -1.5,
+                0,
+                1.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 1
+            }
+          ]
+        }
+      ],
+      "message_id": 20829
+    },
+    {
+      "id": "trudly-gesture",
+      "camera": "dialogue",
+      "actors": [
+        {
+          "actor": "truck",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -2,
+                0.037,
+                4.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 0
+            }
+          ]
+        },
+        {
+          "actor": "folly",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -3,
+                0,
+                1.8
+              ],
+              "yaw_degrees": 90,
+              "clip": 1
+            }
+          ]
+        },
+        {
+          "actor": "trudly",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -1.5,
+                0,
+                1.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 1
+            },
+            {
+              "tick": 30,
+              "position": [
+                -1.5,
+                0,
+                1.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 16,
+              "loop": false
+            }
+          ]
+        }
+      ],
+      "duration_ticks": 60
+    },
+    {
+      "id": "trudly-dialogue",
+      "camera": "dialogue",
+      "actors": [
+        {
+          "actor": "truck",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -2,
+                0.037,
+                4.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 0
+            }
+          ]
+        },
+        {
+          "actor": "folly",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -3,
+                0,
+                1.8
+              ],
+              "yaw_degrees": 90,
+              "clip": 1
+            }
+          ]
+        },
+        {
+          "actor": "trudly",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -1.5,
+                0,
+                1.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 1
+            }
+          ]
+        }
+      ],
+      "message_id": 20806
+    },
+    {
+      "id": "board-truck",
+      "camera": "departure",
+      "actors": [
+        {
+          "actor": "truck",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -2,
+                0.037,
+                4.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 0
+            },
+            {
+              "tick": 80,
+              "position": [
+                -2,
+                0.037,
+                4.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 1,
+              "loop": false
+            },
+            {
+              "tick": 200,
+              "position": [
+                -2,
+                0.037,
+                4.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 1,
+              "loop": false
+            }
+          ]
+        },
+        {
+          "actor": "folly",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -3,
+                0,
+                1.8
+              ],
+              "yaw_degrees": 0,
+              "clip": 2
+            },
+            {
+              "tick": 79,
+              "position": [
+                -3.6,
+                0,
+                3.6
+              ],
+              "yaw_degrees": 0,
+              "clip": 2
+            },
+            {
+              "tick": 80,
+              "position": [
+                -3.6,
+                0,
+                3.6
+              ],
+              "yaw_degrees": 0,
+              "clip": 6,
+              "loop": false
+            },
+            {
+              "tick": 199,
+              "position": [
+                -3.6,
+                0,
+                3.6
+              ],
+              "yaw_degrees": 0,
+              "clip": 6,
+              "loop": false,
+              "clip_seconds": 1.9833333333333334
+            },
+            {
+              "tick": 200,
+              "position": [
+                -1.2,
+                0,
+                1.6
+              ],
+              "yaw_degrees": 90,
+              "clip": 7,
+              "attached": true
+            }
+          ]
+        },
+        {
+          "actor": "trudly",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                0.5,
+                0,
+                6.3
+              ],
+              "yaw_degrees": 270,
+              "clip": 3
+            },
+            {
+              "tick": 79,
+              "position": [
+                -3.4,
+                0,
+                6.3
+              ],
+              "yaw_degrees": 270,
+              "clip": 3
+            },
+            {
+              "tick": 80,
+              "position": [
+                -3.4,
+                0,
+                6.3
+              ],
+              "yaw_degrees": 180,
+              "clip": 8,
+              "loop": false
+            },
+            {
+              "tick": 199,
+              "position": [
+                -3.4,
+                0,
+                6.3
+              ],
+              "yaw_degrees": 180,
+              "clip": 8,
+              "loop": false,
+              "clip_seconds": 1.9833333333333334
+            },
+            {
+              "tick": 200,
+              "position": [
+                1.5,
+                0,
+                1.4
+              ],
+              "yaw_degrees": 270,
+              "clip": 9,
+              "attached": true
+            }
+          ]
+        }
+      ],
+      "duration_ticks": 320
+    },
+    {
+      "id": "drive-away",
+      "camera": "departure",
+      "actors": [
+        {
+          "actor": "truck",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -2,
+                0.037,
+                4.8
+              ],
+              "yaw_degrees": 270,
+              "clip": 2,
+              "loop": false
+            }
+          ]
+        },
+        {
+          "actor": "folly",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                -1.2,
+                0,
+                1.6
+              ],
+              "yaw_degrees": 90,
+              "clip": 7,
+              "attached": true
+            }
+          ]
+        },
+        {
+          "actor": "trudly",
+          "keys": [
+            {
+              "tick": 0,
+              "position": [
+                1.5,
+                0,
+                1.4
+              ],
+              "yaw_degrees": 270,
+              "clip": 9,
+              "attached": true
+            }
+          ]
+        }
+      ],
+      "duration_ticks": 244
+    }
+  ],
+  "trigger": {
+    "center": [
+      0.1,
+      0.9,
+      3.3
+    ],
+    "radius": 1.25
+  }
+}

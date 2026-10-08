@@ -138,6 +138,7 @@ int main(int argc,char** argv) {
             if (battle && !a.hidden)
                 graphics.window->setTitle("Outskirt Battle | WASD move | Q/E down/up | RMB look | Shift fast | wheel dolly | R reset | P pause");
             const int capture=std::stoi(engine::env::get("PHLOSION_BACKEND_SCREENSHOT_FRAME").value_or("160"));
+            const int drawFrom = std::stoi(engine::env::get("PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM").value_or("0"));
             while(running && (a.frames==0||frame<a.frames)) {
                 cyberpunk::preview::BattlePerformance frameTrace("host-frame", frame+1);
                 ++frame; const auto now=std::chrono::steady_clock::now();
@@ -223,7 +224,9 @@ int main(int argc,char** argv) {
                     }
                     if(ticks==4&&!battle)accumulator=0;
                 }
-                renderer.beginFrame(.035f,.05f,.085f,1);renderer.beginWorldSceneColorPass(width,height);
+                renderer.beginFrame(.035f,.05f,.085f,1);
+                if (replay && !battle && frame < drawFrom) { renderer.endFrame(); continue; }
+                renderer.beginWorldSceneColorPass(width,height);
                 if(battle && presentation && battle->needsSceneSnapshot()) {
                     presentation->draw(renderer,*session,width,height);
                     battle->seedSceneSnapshot(renderer);

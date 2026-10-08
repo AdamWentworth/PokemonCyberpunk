@@ -1,4 +1,5 @@
 #include "BattleRulesOverlay.h"
+#include "ColosseumMessagePanel.h"
 
 #include <stb_image.h>
 
@@ -336,30 +337,7 @@ std::pair<float, float> messageInkRows(const FontAtlas& font,
 }
 
 void softMessagePanel(std::vector<Quad>& quads, Rect rect, float scale) {
-    // fn_8001EC08 draws an inner/outer vertex fan at radii 15/30.
-    const float inner = 15.0f * scale, outer = 30.0f * scale;
-    const int first = static_cast<int>(std::floor(rect.y - outer));
-    const int last = static_cast<int>(std::ceil(rect.y + rect.h + outer));
-    for (int row = first; row < last; ++row) {
-        const float cy = row + .5f;
-        const float dy = std::max({rect.y - cy, cy - rect.y - rect.h, 0.0f});
-        if (dy >= outer) continue;
-        const auto opacity = [&](float x) {
-            const float dx = std::max({rect.x - x, x - rect.x - rect.w, 0.0f});
-            const float distance = std::sqrt(dx*dx + dy*dy);
-            return .5f * std::clamp((outer - distance) / (outer - inner), 0.0f, 1.0f);
-        };
-        box(quads, rect.x, static_cast<float>(row), rect.w, 1.0f,
-            {0,0,0,opacity(rect.x + rect.w*.5f)});
-        for (int edge = 0; edge < static_cast<int>(std::ceil(outer)); ++edge) {
-            const float left = rect.x - edge - 1.0f;
-            const float right = rect.x + rect.w + edge;
-            box(quads, left, static_cast<float>(row), 1.0f, 1.0f,
-                {0,0,0,opacity(left + .5f)});
-            box(quads, right, static_cast<float>(row), 1.0f, 1.0f,
-                {0,0,0,opacity(right + .5f)});
-        }
-    }
+    appendColosseumMessagePanel(quads, rect.x, rect.y, rect.w, rect.h, scale);
 }
 
 IRenderBackend::DebugSprite croppedSprite(const std::string& path, Rect rect,

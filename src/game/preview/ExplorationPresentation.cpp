@@ -53,6 +53,24 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const OutskirtEn
                     willieIdleClip_ = static_cast<int>(i);
             require(willieIdleClip_ >= 0, "Willie idle animation missing from encounter model");
             willieYawRadians_ = encounter->willieYawRadians;
+            if (encounter->story) {
+                for (const auto& actor : encounter->story->actors) {
+                    auto& asset = storyAssets_[actor.id];
+                    require(loadGltfSceneAsset(actor.model, asset, &error), error);
+                    for (const auto& step : encounter->story->steps)
+                        for (const auto& track : step.actors) if (track.actor == actor.id)
+                            for (const auto& key : track.keys)
+                                require(key.clip < static_cast<int>(asset->animations.size()),
+                                    actor.id + ": missing story animation " + std::to_string(key.clip));
+                }
+                const auto& truck = storyAssets_.at("truck");
+                for (std::size_t i = 0; i < truck->nodes.size(); ++i)
+                    if (truck->nodes[i].name == "Bone_01") truckMotionNode_ = static_cast<int>(i);
+                require(truckMotionNode_ >= 0, "Truck departure motion node missing");
+                GltfScenePose bind;
+                require(sampleGltfScenePose(truck, 0, kBindPoseClip, bind, &error), error);
+                truckBindInverse_ = glm::inverse(bind.global[truckMotionNode_]);
+            }
         }
         require(wes_->animations.size() >= 4, "Wes preview needs idle, walk and run clips");
         using namespace render::animation;
@@ -119,6 +137,11 @@ nlohmann::json ExplorationPresentation::imports() const {
                          {"geometry_bytes", a->stats.retainedGeometryBytes},
                          {"clips", a->stats.clipCount}});
         }
+        for (const auto& [id, asset] : storyAssets_)
+            j.push_back({{"actor", id}, {"identity", asset->sourceIdentity},
+                {"primitives", asset->stats.primitiveCount}, {"clips", asset->stats.clipCount},
+                {"vertices", asset->stats.vertexCount}, {"indices", asset->stats.indexCount},
+                {"materials", asset->stats.materialCount}, {"geometry_bytes", asset->stats.retainedGeometryBytes}});
     } else {
         for(const auto& a:assets_) j.push_back({{"identity",a->sourceIdentity},{"primitives",a->primitives.size()},{"vertices",a->primitives.front().vertices.size()},{"geometry_bytes",a->stats.retainedGeometryBytes}});
     }
@@ -126,13 +149,14 @@ nlohmann::json ExplorationPresentation::imports() const {
 }
 nlohmann::json ExplorationPresentation::animationState() const {
     if (!outskirtMode_) return {};
-    return {{"state", wesFrame_.state}, {"transitioning", wesFrame_.transitioning},
+    return {{"story_actors", storyFrame_}, {"state", wesFrame_.state}, {"transitioning", wesFrame_.transitioning},
             {"base_clip", wesFrame_.pose.baseClipIndex},
             {"target_clip", wesFrame_.pose.targetClipIndex},
             {"weight", wesFrame_.pose.crossfadeWeight}, {"tick", wesLastTick_},
             {"reset", wesLastReset_}};
 }
 void ExplorationPresentation::draw(IRenderBackend& renderer,const ExplorationSession& s,int width,int height) {
+    storyFrame_ = nlohmann::json::array();
     if(!scope_) { scopes_=dynamic_cast<IWorldResourceScope*>(&renderer); require(scopes_!=nullptr,"Managed world resources required"); scope_=scopes_->createWorldResourceScope(outskirtMode_ ? 256u*1024u*1024u : 16u*1024u*1024u); require(scope_!=0,"Could not create exploration GPU scope"); }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
     // Opaque sky covers the whole offscreen surface, also on reset/resize.
@@ -216,6 +240,34 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const ExplorationSes
                 glm::rotate(glm::mat4(1), willieYawRadians_, glm::vec3(0, 1, 0));
             std::copy_n(glm::value_ptr(williePlacement), 16, options.instanceTransform.begin());
             require(drawGltfSceneAsset(renderer, *willie_, williePose, options, stats, &error), error);
+        }
+        if (s.story()) {
+            const auto frames = s.story()->actors();
+            glm::mat4 truckMotion(1);
+            // The authored actor order is validated here: attach both seated
+            // characters to the same animated truck root that moves its sack.
+            const auto drawActor = [&](const StoryActorFrame& actor) {
+                const auto& asset = storyAssets_.at(actor.actor);
+                const float duration = asset->animations[actor.clip].durationSec;
+                const float seconds = actor.loop ? actor.clipSeconds :
+                    std::min(actor.clipSeconds, std::max(0.0f, duration - .00001f));
+                GltfScenePose actorPose;
+                require(sampleGltfScenePose(asset, seconds, actor.clip, actorPose, &error), error);
+                glm::mat4 transform = glm::translate(glm::mat4(1), actor.position) *
+                    glm::rotate(glm::mat4(1), actor.yaw, glm::vec3(0,1,0));
+                if (actor.attached) transform = truckMotion * transform;
+                if (actor.actor == "truck")
+                    truckMotion = transform * actorPose.global[truckMotionNode_] * truckBindInverse_;
+                const glm::vec3 anchor(actor.actor == "truck" ? truckMotion[3] : transform[3]);
+                storyFrame_.push_back({{"id", actor.actor}, {"clip", actor.clip},
+                    {"sample_seconds", seconds}, {"anchor", {anchor.x, anchor.y, anchor.z}},
+                    {"visible", actor.visible}, {"attached", actor.attached}});
+                if (!actor.visible) return;
+                std::copy_n(glm::value_ptr(transform), 16, options.instanceTransform.begin());
+                require(drawGltfSceneAsset(renderer, *asset, actorPose, options, stats, &error), error);
+            };
+            for (const auto& actor : frames) if (actor.actor == "truck") drawActor(actor);
+            for (const auto& actor : frames) if (actor.actor != "truck") drawActor(actor);
         }
         return;
     }

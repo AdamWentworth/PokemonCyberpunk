@@ -1,5 +1,6 @@
 #include "FieldMenuOverlay.h"
 #include "FieldSummaryModel.h"
+#include "ColosseumMessagePanel.h"
 #include "engine/core/Environment.h"
 #include <algorithm>
 #include <array>
@@ -21,6 +22,8 @@ struct Assets {
     std::filesystem::path root;
     json data, font, condensed, device, cursor;
     std::string fontPath, condensedPath;
+    mutable json messageFont;
+    mutable std::string messageFontPath;
     explicit Assets(const std::string& path) : root(path) {
         std::ifstream f(root / "field_ui.json"), g(root / "font/manifest.json");
         if (!(f >> data) || !(g >> font) || data.at("schema") != "cyberpunk-field-ui-v1" ||
@@ -61,6 +64,15 @@ struct Assets {
                 ring.at("period")!=periods[i] || ring.at("size")!=json::array({1728,960}))
                 throw std::runtime_error("Invalid PDA cursor atlas");
         }
+    }
+    void loadMessageFont() const {
+        if (!messageFontPath.empty()) return;
+        std::ifstream message(root / "font0/manifest.json");
+        if (!(message >> messageFont) || messageFont.at("font_id") != 0 ||
+            messageFont.at("source_sha1") != data.at("source_sha1") ||
+            !messageFont.at("glyphs").contains("8241"))
+            throw std::runtime_error("Missing recovered story message font/speaker glyph");
+        messageFontPath = (root / "font0/font0_ascii.png").generic_string();
     }
 };
 struct Canvas {
@@ -131,7 +143,7 @@ struct Canvas {
         }
         return result;
     }
-    void text(const std::string& value,float x,float y,Color c=white,float size=1,bool narrow=false) {
+    void text(const std::string& value,float x,float y,Color c=white,float size=1,bool narrow=false,bool message=false) {
         const float start=x;
         for (std::size_t i=0;i<value.size();) {
             unsigned int cp=static_cast<unsigned char>(value[i++]);
@@ -140,7 +152,7 @@ struct Canvas {
                 const auto b=static_cast<unsigned char>(value[i++]);
                 cp=((cp&15)<<12)|((b&63)<<6)|(static_cast<unsigned char>(value[i++])&63);
             }
-            if (cp=='\n') { x=start; y+=24*size; continue; }
+            if (cp=='\n') { x=start; y+=(message?33:24)*size; continue; }
             if (cp=='*') {
                 // Five-point star adapter for the P-star-DA wordmark.
                 constexpr std::array<unsigned int,13> rows{64,64,224,224,8191,4094,2044,1016,1016,1848,3608,3084,2052};
@@ -148,15 +160,17 @@ struct Canvas {
                     if(rows[row]&(1u<<(12-col))) box(x+col*size,y+(row+3)*size,size,size,c);
                 x+=15*size;continue;
             }
-            const auto& glyphs=(narrow?a.condensed:a.font).at("glyphs");
+            const auto& glyphs=(message?a.messageFont:narrow?a.condensed:a.font).at("glyphs");
             const auto it=glyphs.find(std::to_string(cp));
             if(it==glyphs.end()) continue;
             const int slot=it->at("slot"), advance=it->at("advance");
-            const float u=static_cast<float>((slot%21)*24), v=static_cast<float>((slot/21)*24);
+            const int cell=message?32:24, columns=message?16:21;
+            const float u=static_cast<float>((slot%columns)*cell), v=static_cast<float>((slot/columns)*cell);
             if(cp!=32) {
-                const auto& path=narrow?a.condensedPath:a.fontPath;
-                sprite(path,512,512,x+size,y+size,24*size,24*size,u,v,24,24,{0,0,0,.75f*c[3]});
-                sprite(path,512,512,x,y,24*size,24*size,u,v,24,24,c);
+                const auto& path=message?a.messageFontPath:narrow?a.condensedPath:a.fontPath;
+                const float pixels=static_cast<float>(cell);
+                sprite(path,512,512,x+size,y+size,pixels*size,pixels*size,u,v,pixels,pixels,{0,0,0,.75f*c[3]});
+                sprite(path,512,512,x,y,pixels*size,pixels*size,u,v,pixels,pixels,c);
             }
             x+=advance*size;
         }
@@ -614,5 +628,21 @@ void drawFieldMenuOverlay(IRenderBackend& renderer,const json& state,int width,i
     drawFieldMenuLayer(renderer,state,width,height,*assets,t,
         rootTo?160*(1-std::sqrt(t)):12*(1-t),seconds,
         p.at("selection_age"),p.at("previous_cursor"),1,true,p.at("pda_seconds"));
+}
+void drawStoryDialogue(IRenderBackend& renderer, const std::string& text, bool waiting, int width, int height) {
+    if (text.empty()) return;
+    Canvas canvas(renderer, fieldAssets(), width, height, false);
+    canvas.a.loadMessageFont();
+    canvas.ox = 0;
+    const float panelWidth = width / canvas.scale - 106;
+    std::vector<IRenderBackend::DebugQuad> panel;
+    appendColosseumMessagePanel(panel, 53*canvas.scale, canvas.oy+303*canvas.scale,
+        panelWidth*canvas.scale, 121*canvas.scale, canvas.scale);
+    for (std::size_t first=0; first<panel.size(); first+=3500)
+        renderer.drawDebugQuads(panel.data()+first,std::min<std::size_t>(3500,panel.size()-first),width,height);
+    canvas.text(text, 53, 303, white, 1.0f, false, true);
+    if (waiting) for (int row=0;row<6;++row)
+        canvas.box(53+panelWidth-14+row, 415.0f+row, 12.0f-2*row, 1, white);
+    canvas.flush();
 }
 } // namespace cyberpunk::preview

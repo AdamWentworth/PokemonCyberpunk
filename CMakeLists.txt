@@ -57,9 +57,11 @@ add_library(cyberpunk_preview STATIC
     src/game/preview/BattleSequence.cpp
     src/game/preview/BattleVfxPlugin.cpp
     src/game/preview/ExplorationSession.cpp
+    src/game/preview/OutskirtStory.cpp
     src/game/preview/ExplorationPresentation.cpp)
 target_include_directories(cyberpunk_preview PUBLIC "${CYBERPUNK_PREVIEW_ROOT}")
 target_link_libraries(cyberpunk_preview PUBLIC Engine Phlosion::UI Phlosion::Camera Phlosion::AudioSdl Phlosion::VfxLibraryBridge engine_sdl_replay)
+target_link_libraries(cyberpunk_preview PUBLIC Phlosion::Narrative)
 add_executable(CyberpunkPreviewRuntime src/game/preview/ExplorationRuntimeMain.cpp)
 target_link_libraries(CyberpunkPreviewRuntime PRIVATE cyberpunk_preview)
 add_library(CyberpunkEditorPlugin MODULE src/game/preview/ExplorationEditorPlugin.cpp
@@ -94,6 +96,13 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(CyberpunkNarrativeTests "${PHLOSION_ENGINE_ROOT}/tests/TestNarrativeSequence.cpp")
+    target_link_libraries(CyberpunkNarrativeTests PRIVATE Phlosion::Narrative)
+    add_test(NAME CyberpunkNarrativeContracts COMMAND CyberpunkNarrativeTests)
+    add_executable(CyberpunkOutskirtStoryTests tests/preview/TestOutskirtStory.cpp)
+    target_link_libraries(CyberpunkOutskirtStoryTests PRIVATE cyberpunk_preview)
+    add_test(NAME CyberpunkOutskirtStoryContracts COMMAND CyberpunkOutskirtStoryTests
+        "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_story.json")
     add_executable(CyberpunkBattleArrivalTests tests/preview/TestBattleArrival.cpp)
     target_link_libraries(CyberpunkBattleArrivalTests PRIVATE cyberpunk_preview)
     add_test(NAME CyberpunkBattleArrival COMMAND CyberpunkBattleArrivalTests
