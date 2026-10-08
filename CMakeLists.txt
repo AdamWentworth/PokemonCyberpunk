@@ -68,6 +68,7 @@ add_library(cyberpunk_preview STATIC
     src/game/preview/BattleWazaCamera.cpp
     src/game/preview/BattleArrival.cpp
     src/game/preview/BattlePokeBall.cpp
+    src/game/preview/BattlePluginResources.cpp
     src/game/preview/BattlePreview.cpp
     src/game/preview/BattleRulesOverlay.cpp
     src/game/preview/BattleSequence.cpp
@@ -113,6 +114,19 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    foreach(_fixture IN ITEMS BattlePluginFixture BattlePluginMissingEntryFixture)
+        add_library(${_fixture} MODULE tests/preview/BattlePluginFixture.cpp)
+        target_include_directories(${_fixture} PRIVATE "${CYBERPUNK_PREVIEW_ROOT}" "${PHLOSION_ENGINE_ROOT}/src")
+        set_target_properties(${_fixture} PROPERTIES PREFIX "")
+    endforeach()
+    target_compile_definitions(BattlePluginMissingEntryFixture PRIVATE CYBERPUNK_FIXTURE_NO_ENTRY)
+    add_executable(CyberpunkBattlePluginTests tests/preview/TestBattlePluginResources.cpp)
+    target_link_libraries(CyberpunkBattlePluginTests PRIVATE cyberpunk_preview)
+    add_dependencies(CyberpunkBattlePluginTests BattlePluginFixture BattlePluginMissingEntryFixture)
+    add_test(NAME CyberpunkBattlePluginLifetimes COMMAND CyberpunkBattlePluginTests
+        "$<TARGET_FILE:BattlePluginFixture>" "$<TARGET_FILE:BattlePluginMissingEntryFixture>"
+        "${CMAKE_CURRENT_BINARY_DIR}/plugin-lifecycle/events.log")
+    set_tests_properties(CyberpunkBattlePluginLifetimes PROPERTIES TIMEOUT 30)
     add_executable(CyberpunkNarrativeTests "${PHLOSION_ENGINE_ROOT}/tests/TestNarrativeSequence.cpp")
     target_link_libraries(CyberpunkNarrativeTests PRIVATE Phlosion::Narrative)
     add_test(NAME CyberpunkNarrativeContracts COMMAND CyberpunkNarrativeTests)

@@ -14,12 +14,6 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
-#include <SDL_loadso.h>
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <Windows.h>
-#endif
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -558,59 +552,7 @@ BattlePreview::BattlePreview(bool audioOutput)
             const auto pluginPath = env::get("PHLOSION_BATTLE_POKEMON_PLUGIN");
             require(pluginPath && !pluginPath->empty(),
                     "Native battle Pokemon need PHLOSION_BATTLE_POKEMON_PLUGIN");
-#ifdef _WIN32
-            // LoadLibraryEx searches next to the staged plugin for its native
-            // dependencies; SDL_LoadObject uses the process search path.
-            battlePokemonLibrary_ = LoadLibraryExW(
-                fs::path(*pluginPath).wstring().c_str(), nullptr,
-                LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-            const auto loadError = GetLastError();
-#else
-            battlePokemonLibrary_ = SDL_LoadObject(pluginPath->c_str());
-#endif
-            if (!battlePokemonLibrary_) {
-#ifdef _WIN32
-                throw std::runtime_error("Battle Pokemon plugin load failed (Windows " +
-                    std::to_string(loadError) + "): " + *pluginPath);
-#else
-                throw std::runtime_error("Battle Pokemon plugin load failed: " +
-                    *pluginPath + ": " + SDL_GetError());
-#endif
-            }
-#ifdef _WIN32
-            const auto symbol = GetProcAddress(
-                static_cast<HMODULE>(battlePokemonLibrary_),
-                render::modelRenderPluginEntryPoint);
-#else
-            const auto symbol = SDL_LoadFunction(battlePokemonLibrary_,
-                render::modelRenderPluginEntryPoint);
-#endif
-            if (!symbol) {
-#ifdef _WIN32
-                FreeLibrary(static_cast<HMODULE>(battlePokemonLibrary_));
-#else
-                SDL_UnloadObject(battlePokemonLibrary_);
-#endif
-                battlePokemonLibrary_ = nullptr;
-                throw std::runtime_error("Battle Pokemon plugin entry point missing");
-            }
-            const auto create = reinterpret_cast<render::CreateModelRenderPlugin>(symbol);
-            const bool created = create(render::modelRenderPluginAbi, &battlePokemonApi_);
-            if (!created || battlePokemonApi_.abi != render::modelRenderPluginAbi ||
-                battlePokemonApi_.size != sizeof(render::ModelRenderPluginApi) ||
-                !battlePokemonApi_.context || !battlePokemonApi_.render ||
-                !battlePokemonApi_.lastError || !battlePokemonApi_.destroy ||
-                !battlePokemonApi_.sampleNodePose) {
-                if (battlePokemonApi_.context && battlePokemonApi_.destroy)
-                    battlePokemonApi_.destroy(battlePokemonApi_.context);
-#ifdef _WIN32
-                FreeLibrary(static_cast<HMODULE>(battlePokemonLibrary_));
-#else
-                SDL_UnloadObject(battlePokemonLibrary_);
-#endif
-                battlePokemonLibrary_ = nullptr;
-                throw std::runtime_error("Battle Pokemon plugin ABI mismatch");
-            }
+            plugins_.loadModel(*pluginPath);
         }
         castEnabled_ = true;
     } else {
@@ -636,29 +578,7 @@ BattlePreview::BattlePreview(bool audioOutput)
     require(static_cast<bool>(rulesPath) == static_cast<bool>(rulesConfig),
             "Battle rules need both plugin and JSON config");
     if (rulesPath) {
-#ifdef _WIN32
-        rulesLibrary_ = LoadLibraryExW(fs::path(*rulesPath).wstring().c_str(), nullptr,
-            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-#else
-        rulesLibrary_ = SDL_LoadObject(rulesPath->c_str());
-#endif
-        require(rulesLibrary_ != nullptr, "Could not load battle rules plugin: " + *rulesPath);
-#ifdef _WIN32
-        const auto symbol = GetProcAddress(static_cast<HMODULE>(rulesLibrary_),
-                                           "phlosionBattleRulesPluginCreate");
-#else
-        const auto symbol = SDL_LoadFunction(rulesLibrary_, "phlosionBattleRulesPluginCreate");
-#endif
-        require(symbol != nullptr, "Battle rules plugin entry point missing");
-        const auto create = reinterpret_cast<CreateBattleRulesPlugin>(symbol);
-        require(create(battleRulesPluginAbi, rulesConfig->c_str(), &rulesApi_) &&
-                rulesApi_.abi == battleRulesPluginAbi &&
-                rulesApi_.size == sizeof(BattleRulesPluginApi) && rulesApi_.context &&
-                rulesApi_.destroy && rulesApi_.reset && rulesApi_.navigate &&
-                rulesApi_.confirm && rulesApi_.back && rulesApi_.select &&
-                rulesApi_.step && rulesApi_.abort && rulesApi_.complete &&
-                rulesApi_.stateJson && rulesApi_.lastError && rulesApi_.deferActionCompletion && rulesApi_.setPlayerState && rulesApi_.queuePotion,
-                "Battle rules plugin could not initialize");
+        plugins_.loadRules(*rulesPath, *rulesConfig);
         portraitRoot_ = env::get("PHLOSION_BATTLE_PORTRAIT_DIR").value_or("");
         require(!portraitRoot_.empty(), "Battle rules need PHLOSION_BATTLE_PORTRAIT_DIR");
         battleFontAtlas_ = env::get("PHLOSION_BATTLE_FONT_PNG").value_or("");
@@ -742,23 +662,7 @@ BattlePreview::BattlePreview(bool audioOutput)
 BattlePreview::~BattlePreview() {
     cancel();
     release();
-    if (rulesApi_.context) rulesApi_.destroy(rulesApi_.context);
-    if (rulesLibrary_) {
-#ifdef _WIN32
-        FreeLibrary(static_cast<HMODULE>(rulesLibrary_));
-#else
-        SDL_UnloadObject(rulesLibrary_);
-#endif
-    }
-    if (battlePokemonLibrary_) {
-        if (battlePokemonApi_.context && battlePokemonApi_.destroy)
-            battlePokemonApi_.destroy(battlePokemonApi_.context);
-#ifdef _WIN32
-        FreeLibrary(static_cast<HMODULE>(battlePokemonLibrary_));
-#else
-        SDL_UnloadObject(battlePokemonLibrary_);
-#endif
-    }
+    plugins_.clear();
 }
 
 void BattlePreview::release() {
@@ -863,8 +767,8 @@ void BattlePreview::setFieldState(const nlohmann::json& state) {
     require(rulesTick_ == 0, "Field state must be applied before battle playback");
     const auto before = rulesState();
     const auto encoded = state.dump();
-    rulesApi_.setPlayerState(rulesApi_.context, encoded.c_str());
-    const char* error = rulesApi_.lastError(rulesApi_.context);
+    plugins_.rules().setPlayerState(plugins_.rules().context, encoded.c_str());
+    const char* error = plugins_.rules().lastError(plugins_.rules().context);
     require(!error || !*error, error ? error : "Field state failed");
     if (castEnabled_ && before["party"][0]["name"] != state["party"][0]["name"]) {
         std::swap(castActors_[0], castActors_[1]);
@@ -883,7 +787,7 @@ void BattlePreview::reset() {
     recallStart_ = recallTick_ = -1; cancelled_ = false;
     if (arrival_) arrival_->reset();
     menus_.reset();
-    if (usesRules()) { rulesApi_.reset(rulesApi_.context); rulesTick_ = 0; }
+    if (usesRules()) { plugins_.rules().reset(plugins_.rules().context); rulesTick_ = 0; }
     damageReactions_ = {};
     healingDisplay_ = {};
     cameraGroupFollow_.reset();
@@ -981,7 +885,7 @@ void BattlePreview::cancel() {
     if (usesRules()) {
         healingDisplay_ = {};
         cameraGroupFollow_.reset();
-        rulesApi_.abort(rulesApi_.context);
+        plugins_.rules().abort(plugins_.rules().context);
         vfxPlugin_.stopAll();
         audioOutput_.stopAll();
         scheduledMoveAudio_.clear();
@@ -995,7 +899,7 @@ void BattlePreview::cancel() {
 void BattlePreview::requestExit() {
     if (!arrival_ || arriving()) { cancel(); return; }
     menus_.reset();
-    rulesApi_.abort(rulesApi_.context);
+    plugins_.rules().abort(plugins_.rules().context);
     vfxPlugin_.stopAll();
     audioOutput_.stopAll(); scheduledMoveAudio_.clear(); mixer_.reset();
 }
@@ -1007,19 +911,19 @@ void BattlePreview::skip() {
 
 void BattlePreview::menuNavigate(int delta) {
     if (arriving() || departing()) return;
-    if (usesRules() && !menus_.visible()) rulesApi_.navigate(rulesApi_.context, delta);
+    if (usesRules() && !menus_.visible()) plugins_.rules().navigate(plugins_.rules().context, delta);
 }
 void BattlePreview::menuConfirm() {
     if (arriving() || departing()) return;
-    if (usesRules() && !menus_.visible()) { rulesApi_.confirm(rulesApi_.context); openBattleMenu(); }
+    if (usesRules() && !menus_.visible()) { plugins_.rules().confirm(plugins_.rules().context); openBattleMenu(); }
 }
 void BattlePreview::menuBack() {
     if (arriving() || departing()) return;
-    if (usesRules() && !menus_.visible() && !rulesApi_.back(rulesApi_.context)) requestExit();
+    if (usesRules() && !menus_.visible() && !plugins_.rules().back(plugins_.rules().context)) requestExit();
 }
 void BattlePreview::menuSelect(int index) {
     if (arriving() || departing()) return;
-    if (usesRules() && !menus_.visible()) { rulesApi_.select(rulesApi_.context, index); openBattleMenu(); }
+    if (usesRules() && !menus_.visible()) { plugins_.rules().select(plugins_.rules().context, index); openBattleMenu(); }
 }
 void BattlePreview::menuClick(int x, int y, int width, int height) {
     if (arriving() || departing()) return;
@@ -1036,9 +940,9 @@ void BattlePreview::openBattleMenu() {
 }
 nlohmann::json BattlePreview::rulesState() const {
     if (!usesRules()) return nullptr;
-    const char* value = rulesApi_.stateJson(rulesApi_.context);
+    const char* value = plugins_.rules().stateJson(plugins_.rules().context);
     require(value != nullptr, std::string("Battle rules state failed: ") +
-            rulesApi_.lastError(rulesApi_.context));
+            plugins_.rules().lastError(plugins_.rules().context));
     return nlohmann::json::parse(value);
 }
 
@@ -1090,10 +994,10 @@ std::optional<glm::vec3> BattlePreview::sampleAnimatedPart(
         request.yawRadians = actor.yawRadians;
         request.scale = actor.scale;
         render::ModelNodePoseResult result;
-        require(battlePokemonApi_.sampleNodePose(
-            battlePokemonApi_.context, &request, &result),
+        require(plugins_.model().sampleNodePose(
+            plugins_.model().context, &request, &result),
             std::string("Native camera target pose failed: ") +
-                battlePokemonApi_.lastError(battlePokemonApi_.context));
+                plugins_.model().lastError(plugins_.model().context));
         return glm::vec3{result.worldPosition[0], result.worldPosition[1],
                          result.worldPosition[2]};
     }
@@ -1763,18 +1667,18 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
         case Command::Back: menuBack(); break;
         case Command::Click: menuClick(intent.x, intent.y, width, height); break;
         case Command::Closed:
-            if (intent.value >= 0) rulesApi_.queuePotion(rulesApi_.context, intent.value);
-            else rulesApi_.back(rulesApi_.context);
+            if (intent.value >= 0) plugins_.rules().queuePotion(plugins_.rules().context, intent.value);
+            else plugins_.rules().back(plugins_.rules().context);
             break;
         default: break;
         }
         if (departing()) break;
-        const char* menuIssue = rulesApi_.lastError(rulesApi_.context);
+        const char* menuIssue = plugins_.rules().lastError(plugins_.rules().context);
         require(!menuIssue || !*menuIssue, std::string("Battle menu failed: ") + (menuIssue ? menuIssue : ""));
         const auto before = rulesState();
-        rulesApi_.step(rulesApi_.context);
+        plugins_.rules().step(plugins_.rules().context);
         ++rulesTick_;
-        const char* issue = rulesApi_.lastError(rulesApi_.context);
+        const char* issue = plugins_.rules().lastError(plugins_.rules().context);
         require(!issue || !*issue, std::string("Battle rules failed: ") + issue);
         const auto actionFrame = rulesState();
         const auto& action = actionFrame.at("current_action");
@@ -1820,8 +1724,8 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
                         std::ceil(duration / reaction.playbackRate / battleFixedDelta) + 1;
                     require(std::isfinite(endTick) && endTick <= 36000,
                             "Invalid battle reaction duration");
-                    rulesApi_.deferActionCompletion(rulesApi_.context, static_cast<int>(endTick));
-                    const char* holdError = rulesApi_.lastError(rulesApi_.context);
+                    plugins_.rules().deferActionCompletion(plugins_.rules().context, static_cast<int>(endTick));
+                    const char* holdError = plugins_.rules().lastError(plugins_.rules().context);
                     require(!holdError || !*holdError, std::string("Battle reaction timing failed: ") +
                             (holdError ? holdError : ""));
                 }
@@ -1845,7 +1749,7 @@ void BattlePreview::draw(IRenderBackend& renderer, int tick, int width, int heig
             if (castEnabled_) {
                 const auto attack = castAttack(action.at("actor").get<int>(), *presentation);
                 if (delay == attack.startTick)
-                    rulesApi_.deferActionCompletion(rulesApi_.context, attack.endTick + 1);
+                    plugins_.rules().deferActionCompletion(plugins_.rules().context, attack.endTick + 1);
             }
             for (int phase = 0; phase < 2; ++phase) {
                 if (!presentation->packages[phase] ||
@@ -2224,9 +2128,9 @@ void BattlePreview::drawScene(IRenderBackend& renderer,int hostTick,int tick,int
             frame.width = width;
             frame.height = height;
             auto drawModel = [&] {
-                if (!battlePokemonApi_.render(battlePokemonApi_.context, &frame))
+                if (!plugins_.model().render(plugins_.model().context, &frame))
                     throw std::runtime_error(std::string("Native battle Pokemon render failed: ") +
-                        battlePokemonApi_.lastError(battlePokemonApi_.context));
+                        plugins_.model().lastError(plugins_.model().context));
             };
             drawModel();
             if (static_cast<int>(index) == trailActor) {

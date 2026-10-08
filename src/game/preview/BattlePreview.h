@@ -7,7 +7,7 @@
 #include "BattlePreviewFreeCamera.h"
 #include "BattleWazaCamera.h"
 #include "BattleVfxPlugin.h"
-#include "BattleRulesPlugin.h"
+#include "BattlePluginResources.h"
 #include "BattlePresentation.h"
 #include "BattleMenus.h"
 #include "../battle/MovePresentation.h"
@@ -54,8 +54,8 @@ public:
         if (arrival_) arrival_->finish(renderer,tick); else renderer.endWorldSceneColorPass();
     }
     bool arriving() const noexcept { return arrival_ && arrivalTick_ < arrival_->duration(); }
-    bool departing() const noexcept { return arrival_ && !cancelled_ && usesRules() && rulesApi_.complete(rulesApi_.context); }
-    bool usesRules() const noexcept { return rulesApi_.context != nullptr; }
+    bool departing() const noexcept { return arrival_ && !cancelled_ && usesRules() && plugins_.rules().complete(plugins_.rules().context); }
+    bool usesRules() const noexcept { return plugins_.rules().context != nullptr; }
     void menuNavigate(int delta);
     void menuConfirm();
     void menuBack();
@@ -70,7 +70,7 @@ public:
     void navigationEvent(const SDL_Event& event, Uint32 windowId, bool pointerInside);
     void navigationFrame(float deltaSeconds);
     bool usesAuthoredCast() const noexcept { return castEnabled_; }
-    bool complete() const noexcept { return usesRules() ? rulesApi_.complete(rulesApi_.context) &&
+    bool complete() const noexcept { return usesRules() ? plugins_.rules().complete(plugins_.rules().context) &&
         (!arrival_ || cancelled_ || recallTick_ >= arrival_->recallDuration())
                                                          : !sequence_.state().active; }
     nlohmann::json imports() const;
@@ -212,8 +212,6 @@ private:
     };
     std::array<DamageReaction, 4> damageReactions_{};
     std::array<HealingDisplay, 4> healingDisplay_{};
-    void* battlePokemonLibrary_ = nullptr;
-    render::ModelRenderPluginApi battlePokemonApi_{};
     int castGestureClip_ = -1;
     bool castEnabled_ = false;
     render::gltf::scene::GltfScenePose fieldPose_;
@@ -264,8 +262,7 @@ private:
     std::string moveTypeAtlas_;
     BattleVfxPlugin vfxPlugin_;
     bool moveEnvironmentEnabled_ = false;
-    void* rulesLibrary_ = nullptr;
-    BattleRulesPluginApi rulesApi_{};
+    BattlePluginResources plugins_;
     int rulesTick_ = 0;
     std::unique_ptr<BattleArrival> arrival_;
     int arrivalTick_ = -1;
