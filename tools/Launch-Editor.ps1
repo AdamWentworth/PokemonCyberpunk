@@ -98,6 +98,19 @@ foreach ($entry in $fieldManifest.textures.PSObject.Properties.Value) {
     }
 }
 $fieldAudio = Get-Content -LiteralPath (Join-Path $FieldUiRoot 'audio/manifest.json') -Raw | ConvertFrom-Json
+$worldMapRoot = Join-Path $FieldUiRoot 'world-map'
+$worldMap = Get-Content -LiteralPath (Join-Path $worldMapRoot 'manifest.json') -Raw | ConvertFrom-Json
+if ($worldMap.schema -ne 'cyberpunk-world-map-v2' -or $worldMap.source_sha1 -ne $fieldManifest.source_sha1 -or
+    $worldMap.source_sha256 -ne '199a6284bc7f7f4eb53855f88ba7058d195dd4c3af23d38c2fc55cd0290315ee') {
+    throw 'Unexpected world-map publication; see docs/WORLD_MAP.md'
+}
+foreach ($name in @('menu_039','menu_038','mapsnap000')) {
+    $entry = $worldMap.textures.$name
+    if (-not $entry -or [IO.Path]::GetFileName([string]$entry.file) -ne [string]$entry.file -or
+        (Get-FileHash -LiteralPath (Join-Path $worldMapRoot $entry.file) -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.sha256) {
+        throw "World-map texture differs from its publication: $name"
+    }
+}
 if ($fieldAudio.schema -ne 'cyberpunk-field-audio-v1' -or $fieldAudio.source_sha1 -ne $fieldManifest.source_sha1) {
     throw 'Field-menu audio differs from its source publication'
 }
@@ -409,9 +422,9 @@ try {
         }
         $state = Get-Content -LiteralPath $handshake -Raw | ConvertFrom-Json
         if ($state.schema -ne 'phlosion-outskirt-encounter-v1' -or
-            $state.mode -ne 'overworld' -or @($state.imports).Count -ne 3 -or
+            $state.mode -ne 'overworld' -or @($state.imports).Count -ne $(if ($SkipOpening) { 3 } else { 6 }) -or
             $state.exploration.case -ne 'outskirt-encounter' -or
-            $state.exploration.can_interact) {
+            $state.exploration.can_interact -or $state.exploration.world_map.phase -ne 'field') {
             throw "Outskirt overworld did not load Wes and Willie away from interaction range: $handshake"
         }
         Write-Host "PASS $Renderer editor probe: $screenshot"

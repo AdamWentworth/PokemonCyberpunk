@@ -1,0 +1,165 @@
+{
+  "schema": "phlosion-sdl-replay-v1",
+  "events": [
+    {
+      "frame": 1,
+      "type": "attach"
+    },
+    {
+      "frame": 2,
+      "type": "button",
+      "index": 6,
+      "value": 1
+    },
+    {
+      "frame": 3,
+      "type": "button",
+      "index": 6,
+      "value": 0
+    },
+    {
+      "frame": 30,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 31,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    },
+    {
+      "frame": 60,
+      "type": "key",
+      "key": "S",
+      "down": true
+    },
+    {
+      "frame": 60,
+      "type": "key",
+      "key": "Left Shift",
+      "down": true
+    },
+    {
+      "frame": 65,
+      "type": "button",
+      "index": 0,
+      "value": 1
+    },
+    {
+      "frame": 240,
+      "type": "key",
+      "key": "Right",
+      "down": true
+    },
+    {
+      "frame": 241,
+      "type": "key",
+      "key": "Right",
+      "down": false
+    },
+    {
+      "frame": 244,
+      "type": "key",
+      "key": "R",
+      "down": true
+    },
+    {
+      "frame": 245,
+      "type": "key",
+      "key": "R",
+      "down": false
+    },
+    {
+      "frame": 246,
+      "type": "key",
+      "key": "F6",
+      "down": true
+    },
+    {
+      "frame": 247,
+      "type": "key",
+      "key": "F6",
+      "down": false
+    },
+    {
+      "frame": 248,
+      "type": "button",
+      "index": 6,
+      "value": 1
+    },
+    {
+      "frame": 249,
+      "type": "button",
+      "index": 6,
+      "value": 0
+    },
+    {
+      "frame": 300,
+      "type": "key",
+      "key": "S",
+      "down": false
+    },
+    {
+      "frame": 300,
+      "type": "key",
+      "key": "Left Shift",
+      "down": false
+    },
+    {
+      "frame": 320,
+      "type": "button",
+      "index": 0,
+      "value": 0
+    },
+    {
+      "frame": 340,
+      "type": "button",
+      "index": 0,
+      "value": 1
+    },
+    {
+      "frame": 500,
+      "type": "button",
+      "index": 0,
+      "value": 0
+    },
+    {
+      "frame": 560,
+      "type": "key",
+      "key": "S",
+      "down": true
+    },
+    {
+      "frame": 560,
+      "type": "key",
+      "key": "Left Shift",
+      "down": true
+    },
+    {
+      "frame": 720,
+      "type": "key",
+      "key": "S",
+      "down": false
+    },
+    {
+      "frame": 720,
+      "type": "key",
+      "key": "Left Shift",
+      "down": false
+    },
+    {
+      "frame": 790,
+      "type": "key",
+      "key": "Escape",
+      "down": true
+    },
+    {
+      "frame": 791,
+      "type": "key",
+      "key": "Escape",
+      "down": false
+    }
+  ]
+}

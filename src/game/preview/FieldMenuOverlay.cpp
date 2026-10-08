@@ -24,6 +24,7 @@ struct Assets {
     std::string fontPath, condensedPath;
     mutable json messageFont;
     mutable std::string messageFontPath;
+    mutable json worldMap;
     explicit Assets(const std::string& path) : root(path) {
         std::ifstream f(root / "field_ui.json"), g(root / "font/manifest.json");
         if (!(f >> data) || !(g >> font) || data.at("schema") != "cyberpunk-field-ui-v1" ||
@@ -73,6 +74,25 @@ struct Assets {
             !messageFont.at("glyphs").contains("8241"))
             throw std::runtime_error("Missing recovered story message font/speaker glyph");
         messageFontPath = (root / "font0/font0_ascii.png").generic_string();
+    }
+    void loadWorldMap() const {
+        if (!worldMap.is_null()) return;
+        json manifest;
+        std::ifstream source(root / "world-map/manifest.json");
+        if (!(source >> manifest) || manifest.at("schema") != "cyberpunk-world-map-v2" ||
+            manifest.at("source_sha1") != data.at("source_sha1") || manifest.at("menu") != 0xbd ||
+            manifest.at("source_sha256") != "199a6284bc7f7f4eb53855f88ba7058d195dd4c3af23d38c2fc55cd0290315ee")
+            throw std::runtime_error("Missing recovered world map; see docs/WORLD_MAP.md");
+        for (const auto* name : {"menu_039", "menu_038", "mapsnap000"}) {
+            const auto file = manifest.at("textures").at(name).at("file").get<std::string>();
+            const json size = std::string(name) == "menu_039" ? json{640,480} :
+                              std::string(name) == "menu_038" ? json{94,114} : json{134,100};
+            if (std::filesystem::path(file).filename() != file ||
+                manifest["textures"][name]["size"] != size ||
+                !std::filesystem::is_regular_file(root / "world-map" / file))
+                throw std::runtime_error("Invalid recovered world-map texture");
+        }
+        worldMap = std::move(manifest);
     }
 };
 struct Canvas {
@@ -143,7 +163,7 @@ struct Canvas {
         }
         return result;
     }
-    void text(const std::string& value,float x,float y,Color c=white,float size=1,bool narrow=false,bool message=false) {
+    void text(const std::string& value,float x,float y,Color c=white,float size=1,bool narrow=false,bool message=false,float spaceAdvance=0) {
         const float start=x;
         for (std::size_t i=0;i<value.size();) {
             unsigned int cp=static_cast<unsigned char>(value[i++]);
@@ -172,7 +192,7 @@ struct Canvas {
                 sprite(path,512,512,x+size,y+size,pixels*size,pixels*size,u,v,pixels,pixels,{0,0,0,.75f*c[3]});
                 sprite(path,512,512,x,y,pixels*size,pixels*size,u,v,pixels,pixels,c);
             }
-            x+=advance*size;
+            x+=(cp==32 && spaceAdvance>0 ? spaceAdvance : advance)*size;
         }
     }
     void panel(float x,float y,float w,float h) {
@@ -628,6 +648,52 @@ void drawFieldMenuOverlay(IRenderBackend& renderer,const json& state,int width,i
     drawFieldMenuLayer(renderer,state,width,height,*assets,t,
         rootTo?160*(1-std::sqrt(t)):12*(1-t),seconds,
         p.at("selection_age"),p.at("previous_cursor"),1,true,p.at("pda_seconds"));
+}
+void drawWorldMap(IRenderBackend& renderer, const json& state, int width, int height) {
+    if (state.at("visible")) {
+        Canvas c(renderer, fieldAssets(), width, height, false);
+        c.a.loadWorldMap();
+        c.a.loadMessageFont();
+        IRenderBackend::DebugQuad background{0,0,static_cast<float>(width),static_cast<float>(height),.035f,.065f,.06f,1};
+        renderer.drawDebugQuads(&background,1,width,height);
+        const int age = state.at("map_age");
+        // Retail callbacks 80024308/80024cdc clamp and reverse at the limits.
+        const int spreadTick = age%34, alphaTick = age%48;
+        const float spread = spreadTick<=17 ? 12+.5f*std::min(spreadTick,16) :
+                                             20-.5f*std::min(spreadTick-17,16);
+        const float centerAlpha = (alphaTick<=24 ? std::max(64,255-8*alphaTick) :
+                                                   std::min(255,64+8*(alphaTick-24)))/255.0f;
+        for (const auto& record : c.a.worldMap.at("records")) {
+            const int id = std::stoi(record.at("id").get<std::string>(),nullptr,16);
+            float x=record["xy"][0], y=record["xy"][1];
+            if (!record.contains("texture")) {
+                const std::string text = id==0x91c ? c.a.worldMap.at("description").at("text").get<std::string>() :
+                                         id==0xca9 ? "Select" : id==0xcaa ? "Cancel" : "";
+                c.text(text,x,y,white,1,false,id==0x91c,
+                       id==0x91c ? c.a.worldMap.at("description").at("space_advance").get<float>() : 0.0f);
+                continue;
+            }
+            Color color{1,1,1,record.at("alpha").get<float>()};
+            if (id==0x91a) { x=517; y=259; color[3]=centerAlpha; }
+            else if (id==0x935) y=266;
+            else if (id==0x936) x=524;
+            else if (id>=0x931 && id<=0x934) {
+                x=std::trunc(518+(id>=0x933 ? spread : -spread));
+                y=std::trunc(260+(id==0x932 || id==0x934 ? spread : -spread));
+            }
+            const auto& t = c.a.worldMap.at("textures").at(record.at("texture").get<std::string>());
+            c.sprite((c.a.root/"world-map"/t.at("file").get<std::string>()).generic_string(),
+                     t["size"][0],t["size"][1],x,y,record["size"][0],record["size"][1],
+                     record["source_rect"][0],record["source_rect"][1],
+                     record["source_rect"][2],record["source_rect"][3],color);
+        }
+        c.flush();
+    }
+    const float fade=state.at("fade");
+    if (fade>0) {
+        IRenderBackend::DebugQuad black{0,0,static_cast<float>(width),static_cast<float>(height),0,0,0,fade};
+        renderer.drawDebugQuads(&black,1,width,height);
+    }
 }
 void drawStoryDialogue(IRenderBackend& renderer, const std::string& text, bool waiting, int width, int height) {
     if (text.empty()) return;

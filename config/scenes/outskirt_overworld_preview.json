@@ -4,6 +4,15 @@
   "willie_spawn": [-5.0, 0.9, 3.0],
   "willie_yaw_degrees": 90.0,
   "interaction_radius": 2.0,
+  "exit_boundary": {
+    "source": "Colosseum S1_out collision region 2; source units scaled by 0.1",
+    "edges": [
+      [[-10.45927963, 9.61586533], [18.61998596, 9.61586533]],
+      [[-13.01539001, 4.92893295], [-10.45927963, 9.61586533]],
+      [[-13.01539001, -3.61433067], [-13.01539001, 4.92893295]],
+      [[18.61998596, 0.16687126], [18.61998596, 9.61586533]]
+    ]
+  },
   "willie_model": "willie/output/willie_engine.glb",
   "willie_idle_animation": "rider_m_a1_1_Idle",
   "locomotion": {

@@ -43,6 +43,7 @@ configure_file("${POKEMON_MODEL_SUPPORT_SOURCE_DIR}/config/character_materials.j
 set(CYBERPUNK_PREVIEW_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src/game/preview")
 add_library(cyberpunk_preview STATIC
     src/game/field/FieldMenu.cpp
+    src/game/field/WorldMapTravel.cpp
     src/game/preview/BattleMenus.cpp
     src/game/preview/FieldMenuOverlay.cpp
     src/game/preview/FieldSummaryModel.cpp
@@ -100,6 +101,10 @@ if(BUILD_TESTING)
     target_link_libraries(CyberpunkNarrativeTests PRIVATE Phlosion::Narrative)
     add_test(NAME CyberpunkNarrativeContracts COMMAND CyberpunkNarrativeTests)
     add_executable(CyberpunkOutskirtStoryTests tests/preview/TestOutskirtStory.cpp)
+    add_executable(CyberpunkWorldMapTests tests/WorldMapTravelTests.cpp)
+    target_link_libraries(CyberpunkWorldMapTests PRIVATE cyberpunk_preview)
+    add_test(NAME CyberpunkWorldMapContracts COMMAND CyberpunkWorldMapTests
+        "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_overworld_preview.json")
     target_link_libraries(CyberpunkOutskirtStoryTests PRIVATE cyberpunk_preview)
     add_test(NAME CyberpunkOutskirtStoryContracts COMMAND CyberpunkOutskirtStoryTests
         "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_story.json")

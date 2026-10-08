@@ -30,6 +30,15 @@ OutskirtEncounterScene loadEncounterScene() {
     result.willieSpawn = position(scene.at("willie_spawn"));
     result.willieYawRadians = glm::radians(scene.at("willie_yaw_degrees").get<float>());
     result.interactionRadius = scene.at("interaction_radius").get<float>();
+    const auto& boundary = scene.at("exit_boundary");
+    require(boundary.at("edges").is_array(), "Outskirt exit edges must be an array");
+    for (const auto& edge : boundary.at("edges")) {
+        require(edge.is_array() && edge.size()==2 && edge[0].is_array() && edge[0].size()==2 &&
+                edge[1].is_array() && edge[1].size()==2, "Outskirt exit edge needs two X/Z points");
+        result.exitEdges.push_back({{edge[0][0].get<float>(),edge[0][1].get<float>()},
+                                   {edge[1][0].get<float>(),edge[1][1].get<float>()}});
+    }
+    field::WorldMapTravel validateBoundary(result.exitEdges);
     result.willieModel = scene.at("willie_model").get<std::string>();
     result.willieIdleAnimation = scene.at("willie_idle_animation").get<std::string>();
     const auto& camera = scene.at("camera");
@@ -92,6 +101,12 @@ OutskirtEncounterScene loadEncounterScene() {
         result.playerSpawn = result.story->wesSpawn;
         result.willieSpawn = result.story->willieSpawn;
         result.willieYawRadians = result.story->willieYaw;
+    }
+    for (const auto& edge : result.exitEdges) {
+        const auto delta = edge.to-edge.from;
+        const glm::vec2 spawn(result.playerSpawn.x,result.playerSpawn.z);
+        const float t = std::clamp(glm::dot(spawn-edge.from,delta)/glm::dot(delta,delta),0.0f,1.0f);
+        require(glm::length(spawn-(edge.from+t*delta)) > .5f, "Outskirt spawn too close to an exit");
     }
     return result;
 }
@@ -266,6 +281,8 @@ ExplorationSession::ExplorationSession(std::string name, bool automation, camera
     require(world_.createCharacter(npcSettings, encounterScene_ ? encounterScene_->willieSpawn :
         case_ == "outskirt" ? glm::vec3(-5,.9f,3) : glm::vec3(-1,.9f,3),npcId_,&error),error);
     reset(false); resets_ = 0;
+    if (encounterScene_)
+        travel_ = std::make_unique<field::WorldMapTravel>(encounterScene_->exitEdges);
     if (encounterScene_ && encounterScene_->story) {
         story_ = std::make_unique<OutskirtStory>(encounterScene_->story);
     }
@@ -291,6 +308,7 @@ void ExplorationSession::begin(const editor::EditorSdlGameInputContext& c) {
 void ExplorationSession::event(const editor::EditorSdlGameInputContext& c, const SDL_Event& e) {
     context_ = c;
     if (input_) input_->event(c,e);
+    if (travel_ && travel_->active()) return;
     if (story_ && editor::gameInputEnabled(c)) {
         const bool replay = e.type == SDL_KEYDOWN && e.key.windowID == c.windowId &&
             !e.key.repeat && e.key.keysym.sym == SDLK_F6;
@@ -321,6 +339,7 @@ void ExplorationSession::event(const editor::EditorSdlGameInputContext& c, const
 void ExplorationSession::end(const editor::EditorSdlGameInputContext& c) { context_ = c; if (input_) input_->end(c); record("input-frame"); }
 input::ActionState ExplorationSession::action(const char* name) const { input::ActionState s; std::string e; require(actions_.state(name,s,&e),e); return s; }
 void ExplorationSession::reset(bool safe) {
+    if (travel_) travel_->reset();
     fieldAudio_.suspend();
     std::string error;
     actions_.setEnabled(false);
@@ -366,6 +385,30 @@ void ExplorationSession::tick() {
     if (!input_) return;
     if (automation_ && !encounterScene_ && ticks_ >= targetTick) return;
     actions_.advanceFrame();
+    if (travel_ && travel_->active()) {
+        const bool enabled = editor::gameInputEnabled(context_);
+        const auto before = travel_->phase();
+        const bool arrive = travel_->tick(action("ui.accept").down || action("interact").down,
+                                         action("ui.cancel").down, enabled);
+        requestedMotionAmount_ = 0; appliedMove_ = {}; appliedRun_ = false;
+        input_->takeLookDelta(); input_->takeZoomDelta();
+        if (enabled) {
+            ++ticks_;
+            if (fieldMenu_) fieldMenu_->advancePlayTime();
+            fieldAudio_.tick(before != field::WorldMapTravel::Phase::Returning &&
+                            travel_->phase() == field::WorldMapTravel::Phase::Returning ?
+                            std::vector<std::string>{"confirm"} : std::vector<std::string>{});
+        }
+        if (arrive) {
+            std::string error;
+            require(world_.teleportCharacter(playerId_,encounterScene_->playerSpawn,&error),error);
+            require(world_.characterState(playerId_,playerState_,&error),error);
+            require(rig_.reset(playerState_.center,aspect_,pose_,&world_,&error),error);
+            sensorActive_ = false; encounterRequested_ = false;
+        }
+        if (!travel_->active()) suspendInput();
+        record("travel-tick"); return;
+    }
     if (story_ && story_->active()) {
         const bool enabled = editor::gameInputEnabled(context_);
         story_->tick(action("ui.accept").down || action("interact").down, enabled);
@@ -417,6 +460,7 @@ void ExplorationSession::tick() {
     }
     require(camera::cameraRelativeMove(inputMove,pose_.yawRadians,movement,&error),error);
     appliedMove_ = inputMove; appliedRun_ = run;
+    const glm::vec2 previousPosition(playerState_.center.x,playerState_.center.z);
     require(world_.stepCharacter(playerId_,{movement,run},playerState_,&error),error);
     if (story_ && editor::gameInputEnabled(context_) && story_->tryStart(playerState_.center)) {
         require(world_.teleportCharacter(playerId_,playerState_.center,&error),error);
@@ -426,6 +470,14 @@ void ExplorationSession::tick() {
         suspendInput(); record("story-trigger"); return;
     }
     if (encounterScene_ && action("interact").pressed && canInteract()) encounterRequested_ = true;
+    if (travel_ && editor::gameInputEnabled(context_) &&
+        travel_->tryLeave(previousPosition,{playerState_.center.x,playerState_.center.z})) {
+        require(world_.teleportCharacter(playerId_,playerState_.center,&error),error);
+        require(world_.characterState(playerId_,playerState_,&error),error);
+        requestedMotionAmount_ = 0; appliedMove_ = {}; appliedRun_ = false;
+        encounterRequested_ = false;
+        suspendInput(); fieldAudio_.tick({"open"}); record("travel-exit"); return;
+    }
     if (playerState_.center.y < -8) {reset();record("tick");return;}
     collision::CharacterTriggerSample sample; require(world_.sampleCharacterTriggers(playerId_,sample,{},&error),error);
     sensorActive_ = !sample.overlaps.empty();
@@ -447,7 +499,7 @@ nlohmann::json ExplorationSession::state() const {
         devices.push_back({{"name",d.name},{"selected",active}});
     }
     const auto move = action("move");
-    return {{"story", story_ ? story_->state() : nlohmann::json(nullptr)}, {"field_summary_model", fieldSummaryModel_.state()}, {"field_audio", fieldAudio_.state()}, {"field_menu", fieldMenu_ ? fieldMenu_->state() : nlohmann::json(nullptr)}, {"tick",ticks_},{"input_frame",inputFrames_},{"case",case_},{"player",vec(playerState_.center)},{"velocity",vec(playerState_.velocity)},
+    return {{"world_map", travel_ ? travel_->state() : nlohmann::json(nullptr)}, {"story", story_ ? story_->state() : nlohmann::json(nullptr)}, {"field_summary_model", fieldSummaryModel_.state()}, {"field_audio", fieldAudio_.state()}, {"field_menu", fieldMenu_ ? fieldMenu_->state() : nlohmann::json(nullptr)}, {"tick",ticks_},{"input_frame",inputFrames_},{"case",case_},{"player",vec(playerState_.center)},{"velocity",vec(playerState_.velocity)},
         {"ground",static_cast<int>(playerState_.groundState)},{"support",playerState_.support ? playerState_.support->userData : 0},
         {"npc",vec(npcState_.center)},{"npc_blocked",npcBlocked_},{"npc_retries",npcRetries_},
         {"sensor",sensorActive_},{"can_interact",canInteract()},{"encounter_requested",encounterRequested_},
@@ -463,7 +515,7 @@ nlohmann::json ExplorationSession::state() const {
             {"selected",selected},{"devices",devices}}}};
 }
 bool ExplorationSession::canInteract() const {
-    if (!encounterScene_ || (story_ && story_->active()) || (fieldMenu_ && fieldMenu_->visible())) return false;
+    if (!encounterScene_ || (travel_ && travel_->active()) || (story_ && story_->active()) || (fieldMenu_ && fieldMenu_->visible())) return false;
     if (fieldMenu_) {
         const auto party = fieldMenu_->battleState().at("party");
         if (party[0].at("hp") == 0 && party[1].at("hp") == 0) return false;
@@ -478,6 +530,7 @@ bool ExplorationSession::takeEncounterRequest() {
     return requested;
 }
 void ExplorationSession::drawFieldMenu(IRenderBackend& renderer, int width, int height) const {
+    if (travel_ && travel_->active()) { drawWorldMap(renderer, travel_->state(), width, height); return; }
     if (story_ && story_->active()) drawStoryDialogue(renderer, story_->text(), story_->waiting(), width, height);
     if (fieldMenu_ && fieldMenu_->visible()) drawFieldMenuOverlay(renderer, fieldMenu_->state(), width, height);
 }

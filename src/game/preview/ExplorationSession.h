@@ -1,6 +1,7 @@
 #pragma once
 #include "engine/camera/ExplorationCamera.h"
 #include "../field/FieldMenu.h"
+#include "../field/WorldMapTravel.h"
 #include "FieldMenuAudio.h"
 #include "FieldSummaryModel.h"
 #include "OutskirtStory.h"
@@ -42,6 +43,7 @@ struct OutskirtEncounterScene {
     camera::ExplorationCameraSettings camera;
     float walkSpeed = 2.0f;
     float runSpeed = 4.5f;
+    std::vector<field::WorldMapTravel::ExitEdge> exitEdges;
     std::shared_ptr<const OutskirtStoryDefinition> story;
 };
 
@@ -83,6 +85,7 @@ private:
     bool automation_;
     std::optional<OutskirtEncounterScene> encounterScene_;
     std::unique_ptr<OutskirtStory> story_;
+    std::unique_ptr<field::WorldMapTravel> travel_;
     std::unique_ptr<field::FieldMenu> fieldMenu_;
     FieldMenuAudio fieldAudio_;
     mutable FieldSummaryModel fieldSummaryModel_;
