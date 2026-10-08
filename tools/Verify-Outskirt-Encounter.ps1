@@ -23,7 +23,9 @@ param(
     [string]$ReplayOverride = '',
     [string]$SceneOverride = '',
     [int]$FrameOverride = 0,
-    [string]$OutputOverride = ''
+    [string]$OutputOverride = '',
+    [string]$DepotRoot,
+    [string]$BattleCastRoot
 )
 $ErrorActionPreference = 'Stop'
 if ($Arrival -and (-not $BattleRules -or -not $FrameOverride -or -not $SkipReport)) {
@@ -68,42 +70,25 @@ $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
 $engineBin = Join-Path $engineRoot "build-presentation/$Configuration"
 $gameBin = Join-Path $projectRoot "build/$Configuration"
-$depot = 'D:/ProjectData/Research/PokemonColosseum'
-$output = Join-Path $projectRoot $(if ($Confusion) { 'artifacts/outskirt-confusion' } elseif ($PacedBattle) { 'artifacts/outskirt-bite-pacing' } elseif ($OnlyPhase -in @('bite-lethal', 'bite-faint')) { 'artifacts/outskirt-bite-lethal' } elseif ($StatusViewport) { "artifacts/outskirt-battle-rules-$StatusViewport" } elseif ($M2Scene) { 'artifacts/outskirt-m2-scene' } elseif ($Gamepad) { 'artifacts/outskirt-battle-rules-gamepad' } elseif ($BattleRules) { 'artifacts/outskirt-battle-rules' } else { 'artifacts/outskirt-encounter' })
-$inputs = @{
-    PHLOSION_OUTSKIRT_ENVIRONMENT_GLB = "$depot/OutskirtStand/output/outskirt_outdoor_engine.glb"
-    PHLOSION_OUTSKIRT_BATTLE_GLB = "$depot/OutskirtStand/output/outskirt_battle_engine.glb"
-    PHLOSION_OUTSKIRT_WES_GLB = "$depot/Wes/jacket/output/wes_field_controller_loops.glb"
-    PHLOSION_OUTSKIRT_ENCOUNTER_JSON = "$projectRoot/config/scenes/outskirt_overworld_preview.json"
-    PHLOSION_BATTLE_SCENE_JSON = "$projectRoot/config/scenes/outskirt_battle_preview.json"
-    PHLOSION_BATTLE_CAST_ROOT = 'D:/ProjectData/Games/PokemonCyberpunk/BattlePreview'
-    PHLOSION_BATTLE_POKEMON_ROOT = $projectRoot
-    PHLOSION_BATTLE_POKEMON_PLUGIN = "$projectRoot/.phlosion/editor/$Configuration/PokemonModelRuntime.dll"
-    PHLOSION_BATTLE_WORLD_MATERIAL_PROFILE = 'config/render/world_materials.json'
-    PHLOSION_BATTLE_HUD_PNG = "$depot/BattleHud/previews/fight_common-menu_048.png"
-    PHLOSION_BATTLE_PORTRAIT_FRAME_PNG = "$depot/BattleHud/vanilla/menu001_upright.png"
-    PHLOSION_BATTLE_STATUS_DETAILS_PNG = "$depot/BattleHud/vanilla/menu003_upright.png"
-    PHLOSION_BATTLE_PORTRAIT_DIR = "$depot/BattleHud/colosseum_faces"
-    PHLOSION_BATTLE_FONT_PNG = "$depot/BattleHud/status_reference_font/status_reference_ascii.png"
-    PHLOSION_BATTLE_COMMAND_FRAME_PNG = "$depot/BattleHud/vanilla/menu_009_upright.png"
-    PHLOSION_BATTLE_COMMAND_FONT_PNG = "$depot/BattleHud/retail_fonts/font1/font1_ascii.png"
-    PHLOSION_BATTLE_MOVE_FONT_PNG = "$depot/BattleHud/retail_fonts/font3/font3_ascii.png"
-    PHLOSION_BATTLE_MESSAGE_FONT_PNG = "$depot/BattleHud/retail_fonts/font0/font0_ascii.png"
-    PHLOSION_BATTLE_MOVE_TYPE_PNG = "$depot/BattleHud/vanilla/menu005_upright.png"
-    PHLOSION_BATTLE_VFX_PLUGIN = "$projectRoot/build/$Configuration/CyberpunkBattleVfx.dll"
-    PHLOSION_VFX_LIBRARY_ROOT = "$projectRoot/../../VFX/VFXLibrary"
-    PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
-    PHLOSION_EXPLORATION_AUTOMATION = '1'
-    PHLOSION_BATTLE_SKIP_ARRIVAL = $(if ($Arrival) { '0' } else { '1' })
-    PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
-    PHLOSION_BATTLE_CAPTURE_WITHOUT_OVERLAY = '0'
-    SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = '1'
+. (Join-Path $PSScriptRoot 'PreviewContent.ps1')
+$rootOptions = @{}
+foreach ($key in @('DepotRoot','BattleCastRoot')) {
+    if ($PSBoundParameters.ContainsKey($key)) { $rootOptions[$key] = $PSBoundParameters[$key] }
 }
+$paths = Get-CyberpunkPreviewPaths -ProjectRoot $projectRoot -Configuration $Configuration @rootOptions
+$depot = $paths.DepotRoot
+$output = Join-Path $projectRoot $(if ($Confusion) { 'artifacts/outskirt-confusion' } elseif ($PacedBattle) { 'artifacts/outskirt-bite-pacing' } elseif ($OnlyPhase -in @('bite-lethal', 'bite-faint')) { 'artifacts/outskirt-bite-lethal' } elseif ($StatusViewport) { "artifacts/outskirt-battle-rules-$StatusViewport" } elseif ($M2Scene) { 'artifacts/outskirt-m2-scene' } elseif ($Gamepad) { 'artifacts/outskirt-battle-rules-gamepad' } elseif ($BattleRules) { 'artifacts/outskirt-battle-rules' } else { 'artifacts/outskirt-encounter' })
+$inputs = Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules:$BattleRules
+$inputs.PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
+$inputs.PHLOSION_EXPLORATION_AUTOMATION = '1'
+$inputs.PHLOSION_BATTLE_SKIP_ARRIVAL = if ($Arrival) { '0' } else { '1' }
+$inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
+$inputs.PHLOSION_BATTLE_CAPTURE_WITHOUT_OVERLAY = '0'
+$inputs.SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = '1'
 if ($AudioOutput) { $inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '1' }
 if ($SceneOverride) { $inputs.PHLOSION_BATTLE_SCENE_JSON = [IO.Path]::GetFullPath($SceneOverride) }
 if ($OutputOverride) { $output = [IO.Path]::GetFullPath($OutputOverride) }
 if ($BattleRules) {
-    $inputs.PHLOSION_BATTLE_RULES_PLUGIN = "$projectRoot/build/$Configuration/CyberpunkBattleRules.dll"
     $inputs.PHLOSION_BATTLE_RULES_JSON = "$projectRoot/tests/fixtures/legacy_battle_rules.json"
     if ($RulesOverride) { $inputs.PHLOSION_BATTLE_RULES_JSON = [IO.Path]::GetFullPath($RulesOverride).Replace('\','/') }
 }

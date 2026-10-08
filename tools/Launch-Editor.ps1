@@ -6,9 +6,10 @@ param(
     [string]$Configuration = 'RelWithDebInfo',
     [ValidateSet('16:9', '21:9')]
     [string]$GameAspect = '16:9',
-    [string]$DepotRoot = 'D:/ProjectData/Research/PokemonColosseum',
-    [string]$FieldUiRoot = 'D:/ProjectData/Games/PokemonCyberpunk/FieldMenus',
-    [string]$ModelCatalogRoot = $(if ($env:PHLOSION_POKEMON_CATALOG_ROOT) { $env:PHLOSION_POKEMON_CATALOG_ROOT } else { 'D:/ProjectData/Phlosion/PokemonModels/cooked' }),
+    [string]$DepotRoot,
+    [string]$BattleCastRoot,
+    [string]$FieldUiRoot,
+    [string]$ModelCatalogRoot,
     [switch]$Probe,
     [switch]$SkipBuild,
     [switch]$SkipOpening,
@@ -27,14 +28,20 @@ function Copy-StagedFile([string]$Source, [string]$Destination) {
     }
 }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $PSScriptRoot 'PreviewContent.ps1')
+$rootOptions = @{}
+foreach ($key in @('DepotRoot','BattleCastRoot','FieldUiRoot','ModelCatalogRoot')) {
+    if ($PSBoundParameters.ContainsKey($key)) { $rootOptions[$key] = $PSBoundParameters[$key] }
+}
+$paths = Get-CyberpunkPreviewPaths -ProjectRoot $projectRoot -Configuration $Configuration @rootOptions
+$engineRoot = (Resolve-Path -LiteralPath $paths.EngineRoot).Path
+$vfxLibraryRoot = (Resolve-Path -LiteralPath $paths.VfxLibraryRoot).Path
+$FieldUiRoot = $paths.FieldUiRoot
+$ModelCatalogRoot = $paths.ModelCatalogRoot
 & (Join-Path $PSScriptRoot 'Attach-Pokemon-Catalog.ps1') -CatalogRoot $ModelCatalogRoot
-$engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
-$vfxLibraryRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../VFX/VFXLibrary')).Path
-$depotRoot = (Resolve-Path -LiteralPath $DepotRoot).Path
 $engineBuild = Join-Path $engineRoot 'build-presentation'
 $engineBin = Join-Path $engineBuild $Configuration
 $gameBuild = Join-Path $projectRoot 'build'
-$modelProbeRoot = Join-Path (Resolve-Path -LiteralPath $ModelCatalogRoot).Path 'probes'
 $project = Join-Path $projectRoot 'phlosion.project.json'
 $editor = Join-Path $engineBin 'PhlosionEditor.exe'
 $editorPlugin = Join-Path $gameBuild "$Configuration/CyberpunkEditorPlugin.dll"
@@ -42,35 +49,33 @@ $modelPreviewPlugin = Join-Path $gameBuild "$Configuration/PokemonModelPreviewPl
 $modelRuntimePlugin = Join-Path $gameBuild "$Configuration/PokemonModelRuntime.dll"
 $worldMaterialProfile = Join-Path $projectRoot 'config/render/world_materials.json'
 $worldMaterialShaders = Join-Path $projectRoot '.phlosion/materials/world'
-$gamePlugin = Join-Path $gameBuild "$Configuration/CyberpunkBattleVfx.dll"
-$rulesPlugin = Join-Path $gameBuild "$Configuration/CyberpunkBattleRules.dll"
-$rulesConfig = Join-Path $projectRoot 'config/scenes/outskirt_willie_battle_rules.json'
-$field = Join-Path $depotRoot 'OutskirtStand/output/outskirt_battle_engine.glb'
-$outdoor = Join-Path $depotRoot 'OutskirtStand/output/outskirt_outdoor_engine.glb'
-$wes = Join-Path $depotRoot 'Wes/jacket/output/wes_field_controller_loops.glb'
-$hud = Join-Path $depotRoot 'BattleHud/previews/fight_common-menu_048.png'
-$portraitFrame = Join-Path $depotRoot 'BattleHud/vanilla/menu001_upright.png'
-$statusDetails = Join-Path $depotRoot 'BattleHud/vanilla/menu003_upright.png'
-$commandFrame = Join-Path $depotRoot 'BattleHud/vanilla/menu_009_upright.png'
-$moveType = Join-Path $depotRoot 'BattleHud/vanilla/menu005_upright.png'
-$commandFont = Join-Path $depotRoot 'BattleHud/retail_fonts/font1/font1_ascii.png'
-$commandFontManifest = Join-Path $depotRoot 'BattleHud/retail_fonts/font1/manifest.json'
-$moveFont = Join-Path $depotRoot 'BattleHud/retail_fonts/font3/font3_ascii.png'
-$moveFontManifest = Join-Path $depotRoot 'BattleHud/retail_fonts/font3/manifest.json'
-$messageFont = Join-Path $depotRoot 'BattleHud/retail_fonts/font0/font0_ascii.png'
-$messageFontManifest = Join-Path $depotRoot 'BattleHud/retail_fonts/font0/manifest.json'
-$portraits = Join-Path $depotRoot 'BattleHud/colosseum_faces'
-$portraitManifest = Join-Path $portraits 'manifest.json'
-$font = Join-Path $depotRoot 'BattleHud/status_reference_font/status_reference_ascii.png'
-$fontManifest = Join-Path $depotRoot 'BattleHud/status_reference_font/manifest.json'
-$castRoot = 'D:/ProjectData/Games/PokemonCyberpunk/BattlePreview'
-$gcCastRoot = Join-Path $depotRoot 'BattleCast'
-$castScene = Join-Path $projectRoot 'config/scenes/outskirt_battle_preview.json'
-$encounterScene = Join-Path $projectRoot 'config/scenes/outskirt_overworld_preview.json'
-$storyScene = Join-Path $projectRoot 'config/scenes/outskirt_story.json'
-$storyRoot = Join-Path $depotRoot 'OutskirtOpening'
-$interiorScene = Join-Path $projectRoot 'config/scenes/outskirt_interior.json'
-$interiorRoot = Join-Path $depotRoot 'OutskirtInterior'
+$gamePlugin = $paths.gamePlugin
+$rulesPlugin = $paths.rulesPlugin
+$rulesConfig = $paths.rulesConfig
+$field = $paths.field
+$outdoor = $paths.outdoor
+$wes = $paths.wes
+$hud = $paths.hud
+$portraitFrame = $paths.portraitFrame
+$statusDetails = $paths.statusDetails
+$commandFrame = $paths.commandFrame
+$moveType = $paths.moveType
+$commandFont = $paths.commandFont
+$commandFontManifest = $paths.commandFontManifest
+$moveFont = $paths.moveFont
+$moveFontManifest = $paths.moveFontManifest
+$messageFont = $paths.messageFont
+$messageFontManifest = $paths.messageFontManifest
+$portraits = $paths.portraits
+$portraitManifest = $paths.portraitManifest
+$font = $paths.font
+$fontManifest = $paths.fontManifest
+$castRoot = $paths.castRoot
+$gcCastRoot = $paths.gcCastRoot
+$castScene = $paths.castScene
+$encounterScene = $paths.encounterScene
+$storyRoot = $paths.storyRoot
+$interiorRoot = $paths.interiorRoot
 if (-not $SkipOpening -and -not (Test-Path -LiteralPath (Join-Path $interiorRoot 'interior.json'))) {
     throw 'Missing Outskirt interior package. See docs/OUTSKIRT_INTERIOR.md for recovery, or use -SkipOpening for the isolated fixture.'
 }
@@ -317,7 +322,7 @@ if (-not (Test-Path -LiteralPath $worldMaterialProfile -PathType Leaf) -or
     -not (Test-Path -LiteralPath $worldMaterialShaders -PathType Container)) {
     throw 'Missing shared model material profile. Build the game model provider targets first.'
 }
-$pluginDirectory = Join-Path $projectRoot ".phlosion/editor/$Configuration"
+$pluginDirectory = $paths.PluginDirectory
 New-Item -ItemType Directory -Path $pluginDirectory -Force | Out-Null
 Copy-StagedFile $editorPlugin (Join-Path $pluginDirectory 'CyberpunkEditorPlugin.dll')
 Copy-StagedFile $modelPreviewPlugin (Join-Path $pluginDirectory 'PokemonModelPreviewPlugin.dll')
@@ -351,55 +356,24 @@ foreach ($name in $previewRuntimeLibraries) {
     }
 }
 
-$names = @('PHLOSION_OUTSKIRT_BATTLE_GLB', 'PHLOSION_OUTSKIRT_ENVIRONMENT_GLB',
-    'PHLOSION_OUTSKIRT_STORY_JSON', 'PHLOSION_OUTSKIRT_STORY_ROOT',
-    'PHLOSION_OUTSKIRT_INTERIOR_JSON', 'PHLOSION_OUTSKIRT_INTERIOR_ROOT',
-    'PHLOSION_OUTSKIRT_ENCOUNTER_JSON', 'PHLOSION_OUTSKIRT_WES_GLB',
-    'PHLOSION_BATTLE_CAST_ROOT', 'PHLOSION_BATTLE_SCENE_JSON', 'PHLOSION_COLOSSEUM_MODEL_ROOT',
-    'PHLOSION_BATTLE_POKEMON_ROOT', 'PHLOSION_BATTLE_POKEMON_PLUGIN', 'PHLOSION_MODEL_PROBE_ROOT',
-    'PHLOSION_BATTLE_HUD_PNG', 'PHLOSION_BATTLE_PORTRAIT_DIR', 'PHLOSION_BATTLE_PORTRAIT_FRAME_PNG', 'PHLOSION_BATTLE_STATUS_DETAILS_PNG', 'PHLOSION_BATTLE_FONT_PNG', 'PHLOSION_BATTLE_COMMAND_FRAME_PNG', 'PHLOSION_BATTLE_COMMAND_FONT_PNG', 'PHLOSION_BATTLE_MOVE_FONT_PNG', 'PHLOSION_BATTLE_MESSAGE_FONT_PNG', 'PHLOSION_BATTLE_MOVE_TYPE_PNG', 'PHLOSION_BATTLE_VFX_PLUGIN',
-    'PHLOSION_BATTLE_RULES_PLUGIN', 'PHLOSION_BATTLE_RULES_JSON',
-    'PHLOSION_VFX_LIBRARY_ROOT', 'PHLOSION_FIELD_PROFILE_JSON', 'PHLOSION_FIELD_UI_ROOT',
-    'PHLOSION_EXPLORATION_CASE', 'PHLOSION_EXPLORATION_API',
-    'PHLOSION_EXPLORATION_AUTOMATION', 'PHLOSION_EXPLORATION_HANDSHAKE',
-    'PHLOSION_BACKEND_SCREENSHOT_PATH', 'PHLOSION_BACKEND_SCREENSHOT_FRAME',
-    'PHLOSION_BATTLE_AUDIO_OUTPUT')
+$inputs = Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules
+$inputs.PHLOSION_OUTSKIRT_STORY_JSON = if ($SkipOpening) { $null } else { $paths.StoryScene }
+$inputs.PHLOSION_OUTSKIRT_STORY_ROOT = if ($SkipOpening) { $null } else { $paths.StoryRoot }
+$inputs.PHLOSION_OUTSKIRT_INTERIOR_JSON = if ($SkipOpening) { $null } else { $paths.InteriorScene }
+$inputs.PHLOSION_OUTSKIRT_INTERIOR_ROOT = if ($SkipOpening) { $null } else { $paths.InteriorRoot }
+$inputs.PHLOSION_COLOSSEUM_MODEL_ROOT = $paths.GcCastRoot
+$inputs.PHLOSION_MODEL_PROBE_ROOT = $paths.ModelProbeRoot
+$inputs.PHLOSION_FIELD_PROFILE_JSON = "$($paths.ProjectRoot)/config/scenes/outskirt_field_menu.json"
+$inputs.PHLOSION_FIELD_UI_ROOT = $paths.FieldUiRoot
+$inputs.PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
+$inputs.PHLOSION_EXPLORATION_API = $Renderer
+$names = @($inputs.Keys) + @('PHLOSION_EXPLORATION_AUTOMATION', 'PHLOSION_EXPLORATION_HANDSHAKE',
+    'PHLOSION_BACKEND_SCREENSHOT_PATH', 'PHLOSION_BACKEND_SCREENSHOT_FRAME', 'PHLOSION_BATTLE_AUDIO_OUTPUT')
 $previous = @{}
 foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
 Push-Location $engineRoot
 try {
-    [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_BATTLE_GLB', $field.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_STORY_JSON', $(if ($SkipOpening) { $null } else { $storyScene }), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_STORY_ROOT', $(if ($SkipOpening) { $null } else { $storyRoot }), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_INTERIOR_JSON', $(if ($SkipOpening) { $null } else { $interiorScene }), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_INTERIOR_ROOT', $(if ($SkipOpening) { $null } else { $interiorRoot }), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_ENVIRONMENT_GLB', $outdoor.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_ENCOUNTER_JSON', $encounterScene.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_OUTSKIRT_WES_GLB', $wes.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_CAST_ROOT', $castRoot.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_COLOSSEUM_MODEL_ROOT', $gcCastRoot.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_SCENE_JSON', $castScene.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_POKEMON_ROOT', $projectRoot.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_POKEMON_PLUGIN', (Join-Path $pluginDirectory 'PokemonModelRuntime.dll').Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_MODEL_PROBE_ROOT', $modelProbeRoot.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_HUD_PNG', $hud.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_PORTRAIT_FRAME_PNG', $portraitFrame.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_STATUS_DETAILS_PNG', $statusDetails.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_FONT_PNG', $font.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_COMMAND_FRAME_PNG', $commandFrame.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_COMMAND_FONT_PNG', $commandFont.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_MOVE_FONT_PNG', $moveFont.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_MESSAGE_FONT_PNG', $messageFont.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_MOVE_TYPE_PNG', $moveType.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_VFX_PLUGIN', $gamePlugin.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_VFX_LIBRARY_ROOT', $vfxLibraryRoot.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_RULES_PLUGIN', $rulesPlugin.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_RULES_JSON', $rulesConfig.Replace('\', '/'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_FIELD_PROFILE_JSON', (Join-Path $projectRoot 'config/scenes/outskirt_field_menu.json'), 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_FIELD_UI_ROOT', $FieldUiRoot, 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_CASE', 'outskirt-encounter', 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_API', $Renderer, 'Process')
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_PORTRAIT_DIR', $portraits.Replace('\', '/'), 'Process')
+    foreach ($name in $inputs.Keys) { [Environment]::SetEnvironmentVariable($name, $inputs[$name], 'Process') }
     $arguments = @("--project=$project", "--renderer=$Renderer", '--game-preview=exploration',
         '--play-game-preview', "--game-aspect=$GameAspect")
     if ($Probe) {

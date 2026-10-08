@@ -2,10 +2,9 @@
 
 #include "BattleSequence.h"
 #include "BattleArrival.h"
-#include "BattleIdleCamera.h"
+#include "BattleCameraDirector.h"
 #include "BattleHudAtlas.h"
 #include "BattlePreviewFreeCamera.h"
-#include "BattleWazaCamera.h"
 #include "BattleVfxPlugin.h"
 #include "BattlePluginResources.h"
 #include "BattlePresentation.h"
@@ -28,8 +27,6 @@
 
 namespace cyberpunk::preview {
 using namespace engine;
-
-inline constexpr float battleFixedDelta = 1.0f / 60.0f;
 
 class BattlePreview {
 public:
@@ -161,33 +158,7 @@ private:
     std::optional<glm::vec3> sampleAnimatedPart(int index,
         const nlohmann::json& rules, int tick, double extraSeconds = 0.0) const;
     void frameCamera(int tick, float aspect, double extraSeconds = 0.0);
-    struct MoveCameraCue {
-        int startTick = 0;
-        std::uint32_t flags = 0;
-        int templateIndex = 0;
-        bool recipient = false;
-        bool requiresHit = false;
-        bool simultaneousGroup = false;
-    };
-    struct MoveCameraPhase {
-        int startRulesTick = 0;
-        int startDelay = 0;
-        int subject = -1;
-        int templateIndex = 0;
-        BattleWazaNativeCameraShot shot;
-        BattleWazaTargetFollow follow;
-    };
-    struct MoveCameraCache {
-        int turn = -1;
-        int actionIndex = -1;
-        std::string cue;
-        std::array<std::optional<MoveCameraPhase>, 2> phases;
-    };
-    void advanceMoveCamera(const nlohmann::json& rules, int tick);
-    const MoveCameraPhase* moveCameraPhase(const nlohmann::json& rules,
-        int phase) const;
-    camera::BattleCameraPose confusionCameraPose(double delay, float aspect,
-                                                 bool targetFainted = false) const;
+    BattleCameraScene cameraScene(const nlohmann::json& rules) const;
     void dispatch(BattleCue cue);
     void loadMoveAudio(const char* id, int phase);
     void startMoveAudio(const char* id, int phase, const glm::vec3& position);
@@ -199,8 +170,6 @@ private:
 
     std::shared_ptr<const render::gltf::scene::GltfSceneAsset> field_, wes_;
     std::array<CastActor, 6> castActors_{};
-    std::vector<std::array<float, 7>> confusionCameraSamples_;
-    std::unordered_map<std::string, std::vector<MoveCameraCue>> moveCameraSequences_;
     std::array<std::shared_ptr<const render::gltf::scene::GltfSceneAsset>, 6> castModels_{};
     std::array<render::gltf::scene::GltfScenePose, 6> castPoses_{};
     std::array<render::gltf::scene::GltfScenePose, 4> trailPoses_{};
@@ -216,8 +185,6 @@ private:
     int castGestureClip_ = -1;
     bool castEnabled_ = false;
     render::gltf::scene::GltfScenePose fieldPose_;
-    camera::BattleCameraRig camera_;
-    bool cameraRigActive_ = false;
     camera::BattleCameraPose cameraPose_;
     BattlePreviewFreeCamera freeCamera_;
     std::array<bool, 7> navigationKeys_{};
@@ -230,26 +197,8 @@ private:
     bool cameraProbe_ = false;
     bool cameraProbeApplied_ = false;
     int cameraProbeAspectNumerator_ = 0;
-    int cameraSubject_ = -1;
-    std::vector<int> cameraGroupSubjects_;
-    std::array<camera::BattleCameraTarget, 2> cameraGroupTargets_{};
-    PairedCameraFollow cameraGroupFollow_;
-    glm::vec3 cameraGroupMean_{}, cameraGroupFocus_{};
-    int cameraGroupTurn_ = -1, cameraGroupAction_ = -1;
-    int cameraMotion_ = 0;
-    double cameraMotionSeconds_ = 0.0;
-    BattleIdleShot cameraIdleShot_{};
-    glm::vec3 cameraIdleAim_{0.0f};
-    bool cameraIdleAimValid_ = false;
-    int cameraPreviousSubject_ = -1;
-    int cameraPreviousMotion_ = -1;
-    BattleIdleCountdown cameraIdleTimer_{};
-    double cameraFloorSeconds_ = 0.0;
-    int cameraLastTick_ = -1;
+    BattleCameraDirector cameraDirector_;
     double cameraPresentationRemainderSeconds_ = 0.0;
-    std::uint32_t cameraRandom_ = 64u;
-    BattleWazaCameraRandom moveCameraRandom_{};
-    MoveCameraCache moveCameraCache_{};
     BattleSequence sequence_;
     BattleHudAtlas hudAtlas_;
     std::string portraitRoot_;
@@ -286,7 +235,6 @@ private:
     float lastAudioPeak_ = 0.0f;
     std::string automationAction_;
     int automationActionTick_ = -1;
-    std::string phase_ = "wide";
     IWorldResourceScope* scopes_ = nullptr;
     render::WorldResourceScopeId scope_ = 0;
 };

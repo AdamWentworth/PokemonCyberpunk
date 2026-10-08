@@ -70,6 +70,7 @@ add_library(cyberpunk_preview STATIC
     src/game/preview/BattlePokeBall.cpp
     src/game/preview/BattlePluginResources.cpp
     src/game/preview/BattleEncounter.cpp
+    src/game/preview/BattleCameraDirector.cpp
     src/game/preview/BattlePreview.cpp
     src/game/preview/BattleRulesOverlay.cpp
     src/game/preview/BattleSequence.cpp
@@ -115,6 +116,14 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(CyberpunkBattleCameraDirectorTests tests/preview/TestBattleCameraDirector.cpp)
+    target_link_libraries(CyberpunkBattleCameraDirectorTests PRIVATE cyberpunk_preview)
+    add_test(NAME CyberpunkBattleCameraDirector COMMAND CyberpunkBattleCameraDirectorTests
+        "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_battle_preview.json")
+    if(WIN32)
+        add_test(NAME CyberpunkPreviewContentPaths COMMAND powershell -NoProfile -File
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/TestPreviewContent.ps1")
+    endif()
     add_executable(CyberpunkBattleEncounterTests tests/preview/TestBattleEncounter.cpp)
     target_link_libraries(CyberpunkBattleEncounterTests PRIVATE cyberpunk_preview)
     if(EXISTS "D:/ProjectData/Research/PokemonColosseum/OutskirtStand/output/outskirt_outdoor_engine.glb")

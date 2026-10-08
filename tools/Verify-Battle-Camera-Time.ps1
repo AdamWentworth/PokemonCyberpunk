@@ -138,6 +138,14 @@ foreach ($move in $Moves) {
     foreach ($rate in $Rates) {
         foreach ($trial in $trials) {
             $events = @(New-KeyBurst (@('R') + $keys) 5)
+            if ($Case -eq 'subframe') {
+                # Menus consume one intent per fixed tick. At 240 Hz, give each
+                # confirmation four render frames before sending the next one.
+                $events = @(New-KeyBurst @('R') 5)
+                for ($keyIndex = 0; $keyIndex -lt $keys.Count; ++$keyIndex) {
+                    $events += @(New-KeyBurst @($keys[$keyIndex]) (6 + 4 * $keyIndex))
+                }
+            }
             $frameOffset = 0
             $points = @($ticks | ForEach-Object { @{tick=$_;stage='sample'} })
             if ($Case -eq 'second-turn') {
