@@ -73,6 +73,9 @@ add_library(cyberpunk_game STATIC
     src/game/battle/presentation/BattleCameraDirector.cpp
     src/game/battle/presentation/BattleAnimation.cpp
     src/game/battle/presentation/BattleAssets.cpp
+    src/game/battle/presentation/BattleAudio.cpp
+    src/game/battle/presentation/BattleDisplay.cpp
+    src/game/battle/presentation/BattleMoveEffects.cpp
     src/game/battle/presentation/BattlePresentation.cpp
     src/game/battle/presentation/BattleRulesOverlay.cpp
     src/game/battle/BattleSequence.cpp
@@ -162,6 +165,24 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_BINARY_DIR}/plugin-lifecycle/events.log")
     set_tests_properties(CyberpunkBattlePluginLifetimes PROPERTIES TIMEOUT 30)
     add_executable(CyberpunkBattleAssetsTests tests/battle/TestBattleAssets.cpp)
+    add_library(BattleFlowVfxFixture MODULE tests/battle/BattleFlowVfxFixture.cpp)
+    target_link_libraries(BattleFlowVfxFixture PRIVATE cyberpunk_game)
+    set_target_properties(BattleFlowVfxFixture PROPERTIES PREFIX "")
+    add_executable(CyberpunkBattleFlowTests tests/battle/TestBattleFlow.cpp)
+    target_link_libraries(CyberpunkBattleFlowTests PRIVATE cyberpunk_game)
+    add_dependencies(CyberpunkBattleFlowTests BattleFlowVfxFixture CyberpunkBattleRules)
+    add_test(NAME CyberpunkBattleFlow COMMAND CyberpunkBattleFlowTests
+        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/battle-flow-tests/$<CONFIG>"
+        "$<TARGET_FILE:CyberpunkBattleRules>" "$<TARGET_FILE:BattleFlowVfxFixture>"
+        "${PHLOSION_VFX_LIBRARY_SOURCE_DIR}")
+    set_tests_properties(CyberpunkBattleFlow PROPERTIES TIMEOUT 600)
+    add_executable(CyberpunkBattleDisplayTests tests/battle/TestBattleDisplay.cpp)
+    target_link_libraries(CyberpunkBattleDisplayTests PRIVATE cyberpunk_game)
+    add_test(NAME CyberpunkBattleDisplay COMMAND CyberpunkBattleDisplayTests)
+    add_executable(CyberpunkBattleAudioTests tests/battle/TestBattleAudio.cpp)
+    target_link_libraries(CyberpunkBattleAudioTests PRIVATE cyberpunk_game)
+    add_test(NAME CyberpunkBattleAudio COMMAND CyberpunkBattleAudioTests
+        "${CMAKE_CURRENT_BINARY_DIR}/battle-audio-tests/$<CONFIG>")
     add_executable(CyberpunkBattleAnimationTests tests/battle/TestBattleAnimation.cpp)
     target_link_libraries(CyberpunkBattleAnimationTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkBattleAnimation COMMAND CyberpunkBattleAnimationTests

@@ -1,0 +1,124 @@
+#define SDL_MAIN_HANDLED
+#include "game/battle/presentation/BattlePresentation.h"
+#include "engine/render/IWorldDepthControl.h"
+#include "engine/render/IWorldResourceScope.h"
+#include "BattleAssetFixture.h"
+#include <SDL.h>
+#include <iostream>
+
+using namespace cyberpunk::battle::presentation;
+using namespace engine::render;
+using Json=nlohmann::json;
+namespace fs=std::filesystem;
+#define CHECK(x) do { if(!(x))throw std::runtime_error(std::to_string(__LINE__)+": " #x); } while(false)
+namespace {
+Json read(const fs::path& path){std::ifstream f(path);return Json::parse(f);}
+void write(const fs::path& path,const Json& value){std::ofstream f(path);f<<value.dump();CHECK(f.good());}
+void environment(const char* name,const std::string& value){CHECK(_putenv_s(name,value.c_str())==0);}
+void record(const Json& event){
+    const char* path=std::getenv("CYBERPUNK_FLOW_TRACE");if(!path || !*path)return;
+    static std::string current;static std::ofstream file;
+    if(current!=path){file.close();file.clear();current=path;file.open(path,std::ios::app);}
+    file<<event.dump()<<'\n';file.flush();CHECK(file.good());
+}
+struct Backend final : IRenderBackend,IWorldDepthControl,IWorldResourceScope {
+    bool scopeActive=false;
+    WorldResourceScopeId createWorldResourceScope(std::uint64_t limit) override{record({"scope-create",limit});return 1;}
+    bool beginWorldResourceScope(WorldResourceScopeId id) override{CHECK(id==1 && !scopeActive);scopeActive=true;record({"scope-begin"});return true;}
+    bool endWorldResourceScope() override{CHECK(scopeActive);scopeActive=false;record({"scope-end"});return true;}
+    bool requestWorldResourceScopeRelease(WorldResourceScopeId id) override{CHECK(id==1 && !scopeActive);record({"scope-release"});return true;}
+    bool getWorldResourceScopeStats(WorldResourceScopeId id,WorldResourceScopeStats& out) const override{if(id!=1)return false;out={};out.id=id;return true;}
+    WorldResourceStats getWorldResourceStats() const override{return {};}
+    const char* backendId() const override{return "flow-recorder";}
+    void beginFrame(float,float,float,float) override{} void endFrame() override{}
+    void onResize(int,int) override{} void shutdown() override{}
+    bool requiresOpenGLContext() const override{return false;}
+    bool handlesPresentation() const override{return false;}
+    bool clearWorldDepth() override{record({"depth-clear"});return true;}
+    void drawWorldIndexedMeshTextured(const WorldMeshVertex*,std::size_t,
+        const std::uint32_t*,std::size_t count,const WorldTextureData*,const float*,int,int) override{record({"geometry",count});}
+};
+std::size_t occurrences(const fs::path& path,const char* kind){
+    std::ifstream f(path);std::size_t n=0;for(std::string line;std::getline(f,line);)if(Json::parse(line)[0]==kind)++n;return n;
+}
+void select(BattlePresentation& battle,const std::string& move){
+    battle.menuConfirm();battle.menuConfirm();
+    if(move=="bite" || move=="confusion" || move=="quick-attack" || move=="tackle")battle.menuConfirm();
+    battle.menuConfirm();battle.menuConfirm();battle.menuConfirm();
+}
+}
+int main(int argc,char** argv) try {
+    CHECK(argc==6);CHECK(SDL_Init(SDL_INIT_EVENTS)==0);
+    const fs::path project=fs::absolute(argv[1]),out=fs::absolute(argv[2]);fs::create_directories(out);
+    auto model=cyberpunk::battle::test::model(out);model["accessors"][1]["max"]={4};
+    {std::fstream f(out/"model.bin",std::ios::binary|std::ios::in|std::ios::out);f.seekp(40);
+        const auto bits=std::bit_cast<std::uint32_t>(4.f);for(int shift=0;shift<32;shift+=8)f.put(static_cast<char>(bits>>shift));CHECK(f.good());}
+    write(out/"model.gltf",model);
+    auto scene=read(project/"config/scenes/outskirt_battle_preview.json");
+    write(out/"camera.json",read(project/"config/scenes/outskirt_confusion_camera.json"));scene["confusion_camera"]="camera.json";
+    for(std::size_t i=0;i<6;++i){auto& actor=scene["actors"][i];
+        for(const char* key:{"native_object","native_sha256","native_stats","move_animations","confusion_damage_camera_root"})actor.erase(key);
+        actor["model"]="model.gltf";actor["idle_animation"]="idle";
+        if(i<4){for(const char* name:{"physical","special","damage","faint"})actor[std::string(name)+"_animation"]=name;
+            actor["attack_camera_end_seconds"]={{"physical",1}};}
+        else if(i==4)actor["gesture_animation"]="gesture";
+    }write(out/"scene.json",scene);
+    {std::ofstream f(out/"hud.fixture");f<<"path-validation fixture";}
+    for(const char* name:{"umbreon.png","espeon.png","zigzagoon.png","poochyena.png"}){std::ofstream f(out/name);f<<"portrait-path fixture";}
+    BattleConstructionInputs input;
+    input.fieldPath=(out/"model.gltf").string();input.wesPath=input.fieldPath;input.castScene=(out/"scene.json").string();input.castRoot=out.string();
+    input.rulesPlugin=argv[3];input.vfxPlugin=argv[4];input.vfxLibraryRoot=argv[5];input.automation="1";input.skipArrival="1";
+    input.portraitRoot=out.string();input.battleFontAtlas=input.portraitFrameAtlas=input.statusDetailAtlas=input.commandFrameAtlas=
+        input.commandFontAtlas=input.moveFontAtlas=input.messageFontAtlas=input.moveTypeAtlas=(out/"hud.fixture").string();
+    const auto shipped=read(project/"config/scenes/outskirt_willie_battle_rules.json");
+    Backend backend;
+    for(const std::string name:{"bite","confusion","quick-attack","swift","moonlight","morning-sun","reflect","helping-hand","growl","tail-whip","tackle-miss","bite-faint"}){
+        const std::string move=name=="tackle-miss"?"tackle":name=="bite-faint"?"bite":name;
+        auto rules=shipped;Json selected;
+        for(const auto& pokemon:shipped["pokemon"])for(const auto& m:pokemon["moves"])
+            if(const auto* cue=cyberpunk::battle::findMovePresentation(m["name"].get<std::string>());cue && cue->id==move)selected=m;
+        if(move=="tackle")selected={{"name","Tackle"},{"type","normal"},{"category","physical"},{"power",35},{"accuracy",1},{"pp",99},{"priority",0}};
+        CHECK(!selected.is_null());
+        for(auto& p:rules["pokemon"]){p["max_hp"]=999;p["hp"]=400;p["speed"]=1;
+            p["moves"]=Json::array({{{"name","Wait"},{"type","normal"},{"category","physical"},{"power",1},{"accuracy",100},{"pp",99},{"priority",-6}}});}
+        rules["pokemon"][0]["moves"]=Json::array({selected});rules["pokemon"][0]["speed"]=999;
+        if(name=="bite-faint")rules["pokemon"][2]["hp"]=1;
+        write(out/(name+"-rules.json"),rules);input.rulesConfig=(out/(name+"-rules.json")).string();
+        const auto events=out/(name+"-events.jsonl");{std::ofstream f(events);}environment("CYBERPUNK_FLOW_TRACE",events.string());
+        std::ofstream states(out/(name+"-states.jsonl"));
+        {
+            BattlePresentation battle(input,false);select(battle,move);
+            CHECK(battle.state(0,{0,0,832,468})["rules"]["current_action"]["vfx_cue"]==move);
+            for(int tick=0;tick<=550;++tick){record({"frame",tick});battle.draw(backend,tick,832,468,false);
+                const auto state=battle.state(tick,{0,0,832,468});states<<state.dump()<<'\n';
+                if(tick==180){const auto spawns=occurrences(events,"spawn"),steps=occurrences(events,"step");
+                    battle.draw(backend,tick,832,468,false,1.0/240.0);
+                    auto paused=battle.state(tick,{0,0,832,468});CHECK(paused["rules"]==state["rules"]);
+                    CHECK(paused["move_camera_random"]==state["move_camera_random"]);
+                    CHECK(occurrences(events,"spawn")==spawns && occurrences(events,"step")==steps);
+                    record({"fractional",tick});states<<paused.dump()<<'\n';
+                }
+            }
+            CHECK((occurrences(events,"spawn")==0)==(name=="tackle-miss"));
+            battle.reset();CHECK(battle.state(0,{0,0,832,468})["encounter"]["audio_voices"]==0);
+            CHECK(battle.state(0,{0,0,832,468})["encounter"]["audio_peak"]==0);
+            select(battle,move);battle.draw(backend,120,832,468,false);states<<battle.state(120,{0,0,832,468}).dump()<<'\n';
+            battle.draw(backend,240,832,468,false);states<<battle.state(240,{0,0,832,468}).dump()<<'\n';
+            battle.cancel();const auto cancelled=battle.state(240,{0,0,832,468});CHECK(cancelled["rules"]["outcome"]=="aborted");
+            CHECK(cancelled["encounter"]["audio_voices"]==0);CHECK(cancelled["encounter"]["audio_peak"]==0);states<<cancelled.dump()<<'\n';
+        }
+        CHECK(states.good());std::cout<<"PASS ordered flow "<<name<<'\n';
+    }
+    input.rulesPlugin.reset();input.rulesConfig.reset();
+    for(const std::string action:{"normal","cancel","skip"}){
+        input.automationAction=action=="normal"?"":action;input.automationActionTick="95";
+        const auto events=out/("scripted-"+action+"-events.jsonl");{std::ofstream f(events);}environment("CYBERPUNK_FLOW_TRACE",events.string());
+        std::ofstream states(out/("scripted-"+action+"-states.jsonl"));
+        {BattlePresentation battle(input,false);
+            for(int tick=0;tick<=160;++tick){record({"frame",tick});battle.draw(backend,tick,832,468,false);states<<battle.state(tick,{0,0,832,468}).dump()<<'\n';}
+            CHECK(battle.complete());CHECK(battle.state(160,{0,0,832,468})["encounter"]["audio_voices"]==0);
+            CHECK(battle.state(160,{0,0,832,468})["encounter"]["audio_peak"]==0);
+        }CHECK(states.good());std::cout<<"PASS ordered scripted "<<action<<'\n';
+    }
+    environment("CYBERPUNK_FLOW_TRACE","");SDL_Quit();return 0;
+}catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}

@@ -7,15 +7,13 @@
 #include "game/battle/presentation/BattleFreeCamera.h"
 #include "game/battle/presentation/BattleVfxPlugin.h"
 #include "game/battle/presentation/BattleAnimation.h"
-#include "game/battle/presentation/BattleHpDisplay.h"
+#include "game/battle/presentation/BattleAudio.h"
+#include "game/battle/presentation/BattleDisplay.h"
 #include "game/battle/presentation/BattleMenus.h"
 #include "game/battle/MovePresentation.h"
 #include "engine/render/ModelRenderPlugin.h"
-#include "engine/audio/AudioMixer.h"
-#include "engine/audio/SdlAudioOutput.h"
 #include "engine/camera/BattleCamera.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
-#include "engine/vfx/portable/PortableAudio.h"
 
 #include <array>
 #include <cstdint>
@@ -23,7 +21,6 @@
 #include <SDL.h>
 #include <nlohmann/json.hpp>
 #include <vector>
-#include <unordered_map>
 
 namespace cyberpunk::battle::presentation {
 using namespace engine;
@@ -86,9 +83,15 @@ private:
     void frameCamera(int tick, float aspect, double extraSeconds = 0.0);
     BattleCameraScene cameraScene(const nlohmann::json& rules) const;
     void dispatch(cyberpunk::battle::BattleCue cue);
-    void loadMoveAudio(const char* id, int phase);
-    void startMoveAudio(const char* id, int phase, const glm::vec3& position);
-    void tickMoveAudio();
+    int advanceArrival(int hostTick);
+    void applyCameraNavigation(int tick, int width, int height, bool cameraProbeAllowed);
+    bool consumeMenuIntent(int width, int height);
+    void advanceRules(int tick, int width, int height);
+    void dispatchMovePresentation(const nlohmann::json& rules,
+        const battle::MovePresentation& move, int width, int height);
+    void advanceScriptedSequence(int tick);
+    void advanceRecall(int hostTick);
+    void sampleFrameCamera(int hostTick, int tick, int width, int height, double remainder);
     void openBattleMenu();
     nlohmann::json rulesState() const;
     nlohmann::json displayedRulesState() const;
@@ -98,7 +101,7 @@ private:
     BattlePluginResources plugins_;
     std::unique_ptr<BattleAssets> assets_;
     std::unique_ptr<BattleAnimation> animation_;
-    std::array<HealingDisplay, 4> healingDisplay_{};
+    BattleDisplay display_;
     camera::BattleCameraPose cameraPose_;
     BattleFreeCamera freeCamera_;
     std::array<bool, 7> navigationKeys_{};
@@ -115,36 +118,14 @@ private:
     double cameraPresentationRemainderSeconds_ = 0.0;
     cyberpunk::battle::BattleSequence sequence_;
     BattleHudAtlas hudAtlas_;
-    std::string portraitRoot_;
-    std::string battleFontAtlas_;
-    std::string portraitFrameAtlas_;
-    std::string statusDetailAtlas_;
-    std::string commandFrameAtlas_;
-    std::string commandFontAtlas_;
-    std::string moveFontAtlas_;
-    std::string messageFontAtlas_;
-    std::string moveTypeAtlas_;
     BattleVfxPlugin vfxPlugin_;
+    BattleAudio audio_;
     int rulesTick_ = 0;
     std::unique_ptr<BattleArrival> arrival_;
     int arrivalTick_ = -1;
     int recallStart_ = -1, recallTick_ = -1;
     bool cancelled_ = false;
-    std::optional<std::string> vfxLibraryRoot_;
-    audio::AudioMixer mixer_;
-    audio::SdlAudioOutput audioOutput_;
-    bool audioOutputRequested_ = false;
-    std::shared_ptr<const audio::AudioClip> impactClip_;
-    struct ScheduledMoveAudio {
-        int ticks = 0;
-        std::shared_ptr<const audio::AudioClip> clip;
-        glm::vec3 position{0.0f};
-    };
-    std::unordered_map<std::string, std::array<std::vector<vfx::portable::AudioCue>, 2>> moveAudio_;
-    std::unordered_map<std::string, std::array<bool, 2>> moveAudioLoaded_;
-    std::vector<ScheduledMoveAudio> scheduledMoveAudio_;
     bool activeEffect_ = false;
-    float lastAudioPeak_ = 0.0f;
     std::string automationAction_;
     int automationActionTick_ = -1;
     IWorldResourceScope* scopes_ = nullptr;

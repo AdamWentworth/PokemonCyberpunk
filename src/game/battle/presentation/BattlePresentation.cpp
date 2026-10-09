@@ -4,6 +4,7 @@
 #include "engine/render/IWorldDepthControl.h"
 #include "game/battle/MovePresentation.h"
 #include "game/battle/MoveEnvironment.h"
+#include "game/battle/presentation/BattleMoveEffects.h"
 
 #include "engine/render/Camera3D.h"
 #include "game/battle/presentation/BattleRulesOverlay.h"
@@ -56,64 +57,23 @@ BattlePresentation::BattlePresentation(bool audioOutput)
 BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, bool audioOutput)
     : hudAtlas_(inputs.hudAtlas.value_or("")),
       vfxPlugin_(inputs.vfxPlugin.value_or("")),
-      vfxLibraryRoot_(inputs.vfxLibraryRoot),
-      audioOutput_(mixer_),
-      audioOutputRequested_(audioOutput) {
+      audio_(inputs.vfxLibraryRoot, audioOutput) {
     BattlePerformance loadTrace("load-battle");
     captureFastForwardUntil_ = inputs.captureFastForwardUntil ?
         std::stoi(*inputs.captureFastForwardUntil) : -1;
     captureWithoutOverlay_ = inputs.automation.value_or("0") == "1" &&
         inputs.captureWithoutOverlay.value_or("0") == "1";
-    std::string error;
     assets_ = std::make_unique<BattleAssets>(inputs, plugins_, cameraDirector_);
     animation_ = std::make_unique<BattleAnimation>(*assets_);
-    std::array<float, 9600> tone{};
-    for (std::size_t index = 0; index < tone.size(); ++index) {
-        const float time = static_cast<float>(index) / audio::sampleRate;
-        const float falloff = 1.0f - static_cast<float>(index) / tone.size();
-        tone[index] = .2f * falloff * std::sin(2.0f * 3.14159265f * 330.0f * time);
-    }
-    require(audio::AudioClip::create(audio::sampleRate, 1u, tone, impactClip_, &error), error);
-    if (audioOutput && !audioOutput_.start(&error))
-        std::cerr << "[BattlePreview] Audio device unavailable; using null sink: " << error << '\n';
+    audio_.prepare();
     const auto rulesPath = inputs.rulesPlugin;
     const auto rulesConfig = inputs.rulesConfig;
     require(static_cast<bool>(rulesPath) == static_cast<bool>(rulesConfig),
             "Battle rules need both plugin and JSON config");
     if (rulesPath) {
         plugins_.loadRules(*rulesPath, *rulesConfig);
-        portraitRoot_ = inputs.portraitRoot.value_or("");
-        require(!portraitRoot_.empty(), "Battle rules need PHLOSION_BATTLE_PORTRAIT_DIR");
-        battleFontAtlas_ = inputs.battleFontAtlas.value_or("");
-        require(!battleFontAtlas_.empty() && fs::exists(battleFontAtlas_),
-                "Battle rules need PHLOSION_BATTLE_FONT_PNG");
-        portraitFrameAtlas_ = inputs.portraitFrameAtlas.value_or("");
-        require(!portraitFrameAtlas_.empty() && fs::is_regular_file(portraitFrameAtlas_),
-                "Battle rules need PHLOSION_BATTLE_PORTRAIT_FRAME_PNG");
-        statusDetailAtlas_ = inputs.statusDetailAtlas.value_or("");
-        require(!statusDetailAtlas_.empty() && fs::is_regular_file(statusDetailAtlas_),
-                "Battle rules need PHLOSION_BATTLE_STATUS_DETAILS_PNG");
-        commandFrameAtlas_ = inputs.commandFrameAtlas.value_or("");
-        require(!commandFrameAtlas_.empty() && fs::is_regular_file(commandFrameAtlas_),
-                "Battle rules need PHLOSION_BATTLE_COMMAND_FRAME_PNG");
-        commandFontAtlas_ = inputs.commandFontAtlas.value_or("");
-        require(!commandFontAtlas_.empty() && fs::is_regular_file(commandFontAtlas_),
-                "Battle rules need PHLOSION_BATTLE_COMMAND_FONT_PNG");
-        moveFontAtlas_ = inputs.moveFontAtlas.value_or("");
-        require(!moveFontAtlas_.empty() && fs::is_regular_file(moveFontAtlas_),
-                "Battle rules need PHLOSION_BATTLE_MOVE_FONT_PNG");
-        messageFontAtlas_ = inputs.messageFontAtlas.value_or("");
-        require(!messageFontAtlas_.empty() && fs::is_regular_file(messageFontAtlas_),
-                "Battle rules need PHLOSION_BATTLE_MESSAGE_FONT_PNG");
-        moveTypeAtlas_ = inputs.moveTypeAtlas.value_or("");
-        require(!moveTypeAtlas_.empty() && fs::is_regular_file(moveTypeAtlas_),
-                "Battle rules need PHLOSION_BATTLE_MOVE_TYPE_PNG");
         const auto initialRules = rulesState();
-        for (const auto& member : initialRules.at("party")) {
-            const auto path = fs::path(portraitRoot_) /
-                member.at("portrait").get<std::string>();
-            require(fs::is_regular_file(path), "Missing Colosseum battle portrait: " + path.string());
-        }
+        display_.prepare(inputs, initialRules);
         BattlePerformance moveTrace("load-moves");
         // Prewarm only moves participating in this encounter. Shared IDs cache
         // repeated users, including the opponent, without render-time loading.
@@ -123,7 +83,7 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
                     require(vfxPlugin_.prewarmMove(move->id.data()),
                             "Could not prewarm move VFX: " + std::string(move->id));
                     for (int phase = 0; phase < 2; ++phase)
-                        if (move->packages[phase]) loadMoveAudio(move->id.data(), phase);
+                        if (move->packages[phase]) audio_.preloadMove(move->id.data(), phase);
                 }
     }
     const bool skipArrival = inputs.automation.value_or("0") == "1" &&
@@ -172,13 +132,7 @@ void BattlePresentation::release() {
 
 void BattlePresentation::dispatch(cyberpunk::battle::BattleCue cue) {
     if (cue == cyberpunk::battle::BattleCue::ImpactSound) {
-        audio::AudioVoiceId voice = 0;
-        audio::AudioPlayOptions options;
-        options.bus = audio::AudioBus::Sfx;
-        options.spatial = true;
-        options.emitterPosition = assets_->authoredCast() ? assets_->actors()[3].position : slots[3].position;
-        std::string error;
-        require(mixer_.play(impactClip_, options, voice, &error), error);
+        audio_.playImpact(assets_->authoredCast() ? assets_->actors()[3].position : slots[3].position);
     } else if (cue == cyberpunk::battle::BattleCue::ImpactEffect) {
         activeEffect_ = true;
         const auto target = assets_->authoredCast() ? assets_->actors()[3].position : slots[3].position;
@@ -187,9 +141,9 @@ void BattlePresentation::dispatch(cyberpunk::battle::BattleCue cue) {
         activeEffect_ = false;
         vfxPlugin_.stopAll();
     } else if (cue == cyberpunk::battle::BattleCue::Cleanup) {
-        audioOutput_.stopAll();
+        audio_.stopOutput();
         vfxPlugin_.stopAll();
-        lastAudioPeak_ = 0.0f;
+        audio_.clearPeak();
         cameraDirector_.stop();
         activeEffect_ = false;
     }
@@ -207,52 +161,6 @@ BattleEnvironmentColor BattlePresentation::moveEnvironmentColor(
         rules.value("last_move_succeeded", false), assets_->moveEnvironmentEnabled());
     if (!phase) return {};
     return vfxPlugin_.sampleMoveEnvironment(move->id.data(), phase->phase, phase->timeMs, true);
-}
-
-void BattlePresentation::loadMoveAudio(const char* id, int phase) {
-    require(phase == 0 || phase == 1, "Invalid move audio phase");
-    const auto* move = battle::findMovePresentation(id);
-    require(move && move->packages[phase], "Missing move audio package");
-    auto& loaded = moveAudioLoaded_[id];
-    auto& audio = moveAudio_[id];
-    if (!loaded[static_cast<std::size_t>(phase)]) {
-        const auto& root = vfxLibraryRoot_;
-        require(root && !root->empty(), "Move audio needs PHLOSION_VFX_LIBRARY_ROOT");
-        audio[static_cast<std::size_t>(phase)] = vfx::portable::loadAudio(
-            fs::path(*root) / "effects/colosseum" /
-            id / move->packages[phase]);
-        loaded[static_cast<std::size_t>(phase)] = true;
-    }
-}
-
-void BattlePresentation::startMoveAudio(const char* id, int phase, const glm::vec3& position) {
-    if (audioOutputRequested_ && !audioOutput_.deviceReady()) {
-        std::string error;
-        if (!audioOutput_.start(&error))
-            std::cerr << "[BattlePreview] Move audio device unavailable: " << error << '\n';
-    }
-    loadMoveAudio(id, phase);
-    const auto& audio = moveAudio_.at(id);
-    for (const auto& cue : audio[static_cast<std::size_t>(phase)])
-        scheduledMoveAudio_.push_back({(cue.startMs * 60 + 999) / 1000 + 1,
-            cue.clip, position});
-}
-
-void BattlePresentation::tickMoveAudio() {
-    for (auto& cue : scheduledMoveAudio_) {
-        if (cue.ticks > 0) --cue.ticks;
-        if (cue.ticks != 0) continue;
-        audio::AudioPlayOptions options;
-        options.bus = audio::AudioBus::Sfx;
-        options.spatial = cue.clip->channels() == 1u;
-        options.emitterPosition = cue.position;
-        audio::AudioVoiceId voice = 0;
-        std::string error;
-        require(mixer_.play(cue.clip, options, voice, &error), error);
-        cue.ticks = -1;
-    }
-    std::erase_if(scheduledMoveAudio_,
-        [](const ScheduledMoveAudio& cue) { return cue.ticks < 0; });
 }
 
 void BattlePresentation::setFieldState(const nlohmann::json& state) {
@@ -276,13 +184,13 @@ void BattlePresentation::reset() {
     menus_.reset();
     if (usesRules()) { plugins_.rules().reset(plugins_.rules().context); rulesTick_ = 0; }
     animation_->reset();
-    healingDisplay_ = {};
+    display_.reset();
     cameraDirector_.reset();
     sequence_.reset();
-    audioOutput_.stopAll();
-    scheduledMoveAudio_.clear();
+    audio_.stopOutput();
+    audio_.clearScheduled();
     vfxPlugin_.stopAll();
-    mixer_.reset();
+    audio_.resetMixer();
     freeCamera_.reset();
     navigationKeys_.fill(false);
     pendingLook_ = {};
@@ -292,7 +200,7 @@ void BattlePresentation::reset() {
     cameraProbeApplied_ = false;
     cameraPresentationRemainderSeconds_ = 0.0;
     activeEffect_ = false;
-    lastAudioPeak_ = 0.0f;
+    audio_.clearPeak();
 }
 
 void BattlePresentation::setNavigationEnabled(bool enabled) {
@@ -352,14 +260,14 @@ void BattlePresentation::cancel() {
     if (arrival_) arrivalTick_ = arrival_->duration();
     menus_.reset();
     if (usesRules()) {
-        healingDisplay_ = {};
+        display_.reset();
         cameraDirector_.clearGroupFollow();
         plugins_.rules().abort(plugins_.rules().context);
         vfxPlugin_.stopAll();
-        audioOutput_.stopAll();
-        scheduledMoveAudio_.clear();
-        mixer_.reset();
-        lastAudioPeak_ = 0.0f;
+        audio_.stopOutput();
+        audio_.clearScheduled();
+        audio_.resetMixer();
+        audio_.clearPeak();
         return;
     }
     for (const auto cue : sequence_.cancel()) dispatch(cue);
@@ -370,7 +278,7 @@ void BattlePresentation::requestExit() {
     menus_.reset();
     plugins_.rules().abort(plugins_.rules().context);
     vfxPlugin_.stopAll();
-    audioOutput_.stopAll(); scheduledMoveAudio_.clear(); mixer_.reset();
+    audio_.stopOutput(); audio_.clearScheduled(); audio_.resetMixer();
 }
 
 void BattlePresentation::skip() {
@@ -463,33 +371,25 @@ void BattlePresentation::frameCamera(int tick, float aspect, double remainder) {
     cameraPose_ = cameraDirector_.pose();
 }
 
-void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int height,
-                         bool cameraProbeAllowed,
-                         double presentationRemainderSeconds) {
-    if (tick < 0 || width <= 0 || height <= 0 ||
-        !std::isfinite(presentationRemainderSeconds) ||
-        presentationRemainderSeconds < 0.0 ||
-        presentationRemainderSeconds > battleFixedDelta)
-        throw std::runtime_error("Invalid battle preview frame");
-    BattlePerformance drawTrace("draw-battle", tick);
-    const int hostTick = tick;
+int BattlePresentation::advanceArrival(int hostTick) {
+    int tick = hostTick;
     if (arrival_) {
-        std::string issue;
         while (arrivalTick_ < std::min(hostTick, arrival_->duration()-1)) {
             ++arrivalTick_;
-            arrival_->audioAt(arrivalTick_, mixer_);
-            if (!audioOutput_.pump(800u, &issue) && !issue.starts_with("SDL audio queue failed:"))
-                throw std::runtime_error(issue);
+            arrival_->audioAt(arrivalTick_, audio_.mixer());
+            audio_.pumpOpening();
         }
-        lastAudioPeak_ = audioOutput_.lastPeak();
+        audio_.capturePeak();
         if (hostTick >= arrival_->duration() && arriving()) {
             arrivalTick_ = arrival_->duration();
             menus_.reset();
         }
         tick = std::max(0,hostTick-arrival_->duration());
     }
-    cameraPresentationRemainderSeconds_ = presentationRemainderSeconds;
-    ensureScope(renderer);
+    return tick;
+}
+
+void BattlePresentation::applyCameraNavigation(int tick, int width, int height, bool cameraProbeAllowed) {
     if (!usesRules() && sequence_.state().active)
         frameCamera(tick, static_cast<float>(width) / height);
     if (cameraProbe_ && cameraProbeAllowed && !cameraProbeApplied_ &&
@@ -518,25 +418,32 @@ void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int
     navigationSeconds_ = 0.0f;
     if (freeCamera_.active())
         cameraPose_ = freeCamera_.pose(static_cast<float>(width) / height);
-    std::string error;
-    require(mixer_.setListener(cameraPose_.position, cameraPose_.right, &error), error);
+    audio_.setListener(cameraPose_.position, cameraPose_.right);
+}
+
+bool BattlePresentation::consumeMenuIntent(int width, int height) {
+    const auto intent = menus_.tick();
+    using Command = BattleMenus::Command;
+    switch (intent.command) {
+    case Command::Navigate: menuNavigate(intent.value); break;
+    case Command::Confirm: menuConfirm(); break;
+    case Command::Back: menuBack(); break;
+    case Command::Click: menuClick(intent.x, intent.y, width, height); break;
+    case Command::Closed:
+        if (intent.value >= 0) plugins_.rules().queuePotion(plugins_.rules().context, intent.value);
+        else plugins_.rules().back(plugins_.rules().context);
+        break;
+    default: break;
+    }
+    if (departing()) return false;
+    const char* menuIssue = plugins_.rules().lastError(plugins_.rules().context);
+    require(!menuIssue || !*menuIssue, std::string("Battle menu failed: ") + (menuIssue ? menuIssue : ""));
+    return true;
+}
+
+void BattlePresentation::advanceRules(int tick, int width, int height) {
     while (usesRules() && !arriving() && !departing() && rulesTick_ < tick) {
-        const auto intent = menus_.tick();
-        using Command = BattleMenus::Command;
-        switch (intent.command) {
-        case Command::Navigate: menuNavigate(intent.value); break;
-        case Command::Confirm: menuConfirm(); break;
-        case Command::Back: menuBack(); break;
-        case Command::Click: menuClick(intent.x, intent.y, width, height); break;
-        case Command::Closed:
-            if (intent.value >= 0) plugins_.rules().queuePotion(plugins_.rules().context, intent.value);
-            else plugins_.rules().back(plugins_.rules().context);
-            break;
-        default: break;
-        }
-        if (departing()) break;
-        const char* menuIssue = plugins_.rules().lastError(plugins_.rules().context);
-        require(!menuIssue || !*menuIssue, std::string("Battle menu failed: ") + (menuIssue ? menuIssue : ""));
+        if (!consumeMenuIntent(width, height)) break;
         const auto before = rulesState();
         plugins_.rules().step(plugins_.rules().context);
         ++rulesTick_;
@@ -544,25 +451,9 @@ void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int
         require(!issue || !*issue, std::string("Battle rules failed: ") + issue);
         const auto actionFrame = rulesState();
         const auto& action = actionFrame.at("current_action");
-        // A short move can execute and hand off in the same rules step.
-        // Attribute HP changes to the action that ran, not its successor.
-        const auto& executedAction = before.at("current_action");
-        const auto* reactionPresentation = executedAction.is_object() ?
-            battle::findMovePresentation(executedAction.value("vfx_cue", "")) : nullptr;
         const auto* presentation = action.is_object() ?
             battle::findMovePresentation(action.value("vfx_cue", "")) : nullptr;
-        for (std::size_t index = 0; index < healingDisplay_.size(); ++index) {
-            const int oldHp = before["party"][index]["hp"].get<int>();
-            const int newHp = actionFrame["party"][index]["hp"].get<int>();
-            if (newHp > oldHp && reactionPresentation &&
-                reactionPresentation->behavior == battle::MoveBehavior::Heal)
-                healingDisplay_[index].begin(oldHp, newHp, rulesTick_ / 60.0);
-            else if (newHp != oldHp) healingDisplay_[index] = {};
-        }
-        const bool biteAction = action.is_object() &&
-            action.value("vfx_cue", "") == "bite";
-        const bool confusionAction = action.is_object() &&
-            action.value("vfx_cue", "") == "confusion";
+        display_.captureHealing(before, actionFrame, rulesTick_);
         for (const int completion : animation_->captureReactions(before, actionFrame, rulesTick_)) {
             plugins_.rules().deferActionCompletion(plugins_.rules().context, completion);
             const char* holdError = plugins_.rules().lastError(plugins_.rules().context);
@@ -571,140 +462,97 @@ void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int
         }
         cameraDirector_.advance(actionFrame, rulesTick_, cameraScene(actionFrame));
         frameCamera(rulesTick_, static_cast<float>(width) / height);
-        if (presentation) {
-            const int delay = actionFrame.at("action_delay").get<int>();
-            const int attackTick = presentation->attackTick;
-            const int damageTick = presentation->damageTick;
-            if (delay == damageTick && presentation->packages[1]) {
-                if (confusionAction) {
-                    // The attack package ends at this cut. Clear its queued
-                    // audio so the hit cue starts with the target effect.
-                    audioOutput_.stopAll();
-                    scheduledMoveAudio_.clear();
-                }
-                require(vfxPlugin_.stopMove(presentation->id.data(), 0),
-                        "Could not end move attack VFX");
-            }
-            if (const auto completion = animation_->attackCompletion(action.at("actor").get<int>(), *presentation, delay))
-                plugins_.rules().deferActionCompletion(plugins_.rules().context, *completion);
-            for (int phase = 0; phase < 2; ++phase) {
-                if (!presentation->packages[phase] ||
-                    delay != (phase == 0 ? attackTick : damageTick) ||
-                    (phase == 1 && !actionFrame.value("last_move_succeeded", false))) continue;
-                const auto recipients = phase == 0 ?
-                    nlohmann::json::array({action.at("actor")}) : action.at("targets");
-                for (const auto& recipient : recipients) {
-                const int slot = recipient.get<int>();
-                require(slot >= 0 && slot < 4, "Invalid move effect slot");
-                auto position = assets_->authoredCast() ? assets_->actors()[slot].position :
-                    slots[slot].position;
-                float yaw = 0.0f;
-                float scale = 1.0f;
-                if (!biteAction && !confusionAction)
-                    yaw = std::atan2(cameraPose_.position.x - position.x,
-                                     cameraPose_.position.z - position.z);
-                if (battle::lowersOpponentStat(presentation->behavior) && assets_->authoredCast()) {
-                    // Spawn/audio use the posed caster; rendering follows that
-                    // attachment as the replacement actor continues its motion.
-                    position = animation_->sampleAnimatedPart(slot, actionFrame, animationClock(actionFrame, rulesTick_, rulesTick_), arrival_.get(), arriving(), plugins_.model()).value_or(
-                        position + glm::vec3(0, assets_->actors()[slot].focusHeight, 0));
-                    position.y -= .45f;
-                    scale = .5f;
-                }
-                if (presentation->behavior == battle::MoveBehavior::SideBarrier) {
-                    scale = .5f;
-                    // Center the source shield's 2.54-unit vertical envelope
-                    // around this recipient; spawnMove adds the common .45 lift.
-                    const float centerY = assets_->authoredCast() ? assets_->actors()[slot].focusHeight : .8f;
-                    position.y += centerY + .2178291f * scale - .45f;
-                }
-                if (presentation->id == "swift" && assets_->authoredCast()) {
-                    const auto casterPosition = assets_->actors()[action.at("actor").get<int>()].position;
-                    glm::vec3 destination(0);
-                    if (phase == 0) {
-                        for (const auto& targetSlot : action.at("targets"))
-                            destination += assets_->actors()[targetSlot.get<int>()].position;
-                        destination /= static_cast<float>(action.at("targets").size());
-                    } else destination = position;
-                    const auto direction = destination - casterPosition;
-                    // Standalone Swift recipes travel along +X and retain their
-                    // source/impact anchors. Bind those anchors to real actors.
-                    yaw = std::atan2(-direction.z, direction.x);
-                    const glm::vec3 anchor = phase == 0 ?
-                        glm::vec3(-2.70f, .60f, 0) : glm::vec3(0, .55f, 0);
-                    position -= glm::mat3(glm::rotate(glm::mat4(1), yaw,
-                        glm::vec3(0,1,0))) * anchor;
-                }
-                if (biteAction && phase == 0 && assets_->authoredCast()) {
-                    // The portable jaws face +Z; bind them to the attacker.
-                    const auto& actor = assets_->actors()[slot];
-                    yaw = actor.yawRadians;
-                    const auto binding = actor.moveAnimations.find("bite");
-                    const float forward = binding == actor.moveAnimations.end() ? .6f
-                        : binding->second.attackVfxForward;
-                    position += glm::vec3(std::sin(yaw), 0.0f, std::cos(yaw)) * forward;
-                    scale = .4f;
-                } else if (biteAction && phase == 1 && assets_->authoredCast()) {
-                    const auto effectCamera = cameraDirector_.effectPose(
-                        actionFrame, 1, position, static_cast<float>(width) / height);
-                    require(effectCamera.has_value(), "Missing cached Bite damage camera");
-                    yaw = std::atan2(effectCamera->position.x - position.x,
-                                     effectCamera->position.z - position.z);
-                } else if (confusionAction && assets_->authoredCast()) {
-                    const auto effectCamera = cameraDirector_.effectPose(
-                        actionFrame, phase, position, static_cast<float>(width) / height);
-                    require(effectCamera.has_value(), "Missing cached Confusion camera");
-                    yaw = std::atan2(effectCamera->position.x - position.x,
-                                     effectCamera->position.z - position.z);
-                    scale = phase == 0 ? 1.05f : .8f;
-                }
-                require(vfxPlugin_.spawnMove(presentation->id.data(), phase,
-                    position.x, position.y + .45f, position.z, yaw, scale),
-                    "Portable move VFX could not start");
-                // A spread effect has one shared audio cue, not doubled volume.
-                if (recipient == recipients.front())
-                    startMoveAudio(presentation->id.data(), phase,
-                        presentation->id == "swift" && assets_->authoredCast() ? assets_->actors()[slot].position : position);
-                }
-            }
-        }
-        tickMoveAudio();
+        if (presentation) dispatchMovePresentation(actionFrame, *presentation, width, height);
+        audio_.tickMoves();
         vfxPlugin_.step(battleFixedDelta);
-        if (!audioOutput_.pump(800u, &error)) {
-            require(error.starts_with("SDL audio queue failed:"), error);
-            std::cerr << "[BattlePreview] Audio device lost; using null sink: " << error << '\n';
-        }
-        lastAudioPeak_ = audioOutput_.lastPeak();
+        audio_.pumpBattle();
+        audio_.capturePeak();
     }
+}
+
+void BattlePresentation::dispatchMovePresentation(const nlohmann::json& actionFrame,
+    const battle::MovePresentation& presentation, int width, int height) {
+    const auto& action = actionFrame.at("current_action");
+    const bool confusionAction = action.is_object() && action.value("vfx_cue", "") == "confusion";
+    const int delay = actionFrame.at("action_delay").get<int>();
+    const int attackTick = presentation.attackTick;
+    const int damageTick = presentation.damageTick;
+    if (delay == damageTick && presentation.packages[1]) {
+        if (confusionAction) {
+            // The attack package ends at this cut. Clear its queued
+            // audio so the hit cue starts with the target effect.
+            audio_.stopOutput();
+            audio_.clearScheduled();
+        }
+        require(vfxPlugin_.stopMove(presentation.id.data(), 0),
+                "Could not end move attack VFX");
+    }
+    if (const auto completion = animation_->attackCompletion(action.at("actor").get<int>(), presentation, delay))
+        plugins_.rules().deferActionCompletion(plugins_.rules().context, *completion);
+    for (int phase = 0; phase < 2; ++phase) {
+        if (!presentation.packages[phase] ||
+            delay != (phase == 0 ? attackTick : damageTick) ||
+            (phase == 1 && !actionFrame.value("last_move_succeeded", false))) continue;
+        const auto recipients = phase == 0 ?
+            nlohmann::json::array({action.at("actor")}) : action.at("targets");
+        for (const auto& recipient : recipients) {
+            const int slot = recipient.get<int>();
+            const BattleMoveEffectScene scene{*assets_, actionFrame, cameraPose_,
+                {slots[0].position, slots[1].position, slots[2].position, slots[3].position},
+                [this, &actionFrame](int index) {
+                    return animation_->sampleAnimatedPart(index, actionFrame,
+                        animationClock(actionFrame, rulesTick_, rulesTick_),
+                        arrival_.get(), arriving(), plugins_.model());
+                },
+                [this, &actionFrame, width, height](int effectPhase, glm::vec3 position) {
+                    return cameraDirector_.effectPose(actionFrame, effectPhase, position,
+                        static_cast<float>(width) / height);
+                }};
+            const auto binding = bindMoveEffect(scene, presentation, phase, slot);
+            require(vfxPlugin_.spawnMove(presentation.id.data(), phase,
+                binding.effectPosition.x, binding.effectPosition.y, binding.effectPosition.z, binding.yaw, binding.scale),
+                "Portable move VFX could not start");
+            // A spread effect has one shared audio cue, not doubled volume.
+            if (recipient == recipients.front())
+                audio_.startMove(presentation.id.data(), phase,
+                    binding.audioPosition);
+        }
+    }
+}
+
+void BattlePresentation::advanceScriptedSequence(int tick) {
     while (!usesRules() && sequence_.state().active && sequence_.state().tick < tick) {
         for (const auto cue : sequence_.advance()) dispatch(cue);
         if (sequence_.state().tick == automationActionTick_) {
             if (automationAction_ == "cancel") cancel();
             else skip();
         }
-        if (!audioOutput_.pump(800u, &error)) {
-            require(error.starts_with("SDL audio queue failed:"), error);
-            std::cerr << "[BattlePreview] Audio device lost; using null sink: " << error << '\n';
-        }
-        lastAudioPeak_ = audioOutput_.lastPeak();
+        audio_.pumpBattle();
+        audio_.capturePeak();
         vfxPlugin_.step(battleFixedDelta);
     }
+}
+
+void BattlePresentation::advanceRecall(int hostTick) {
     if (departing()) {
         if(recallStart_<0) {
             recallStart_=hostTick;
             menus_.reset(); vfxPlugin_.stopAll();
-            audioOutput_.stopAll(); mixer_.reset(); scheduledMoveAudio_.clear();
+            audio_.stopOutput(); audio_.resetMixer(); audio_.clearScheduled();
         }
         while(recallTick_<std::min(hostTick-recallStart_,arrival_->recallDuration())) {
             ++recallTick_;
             const auto party=rulesState().at("party");
             if(party[0].at("hp").get<int>()>0 || party[1].at("hp").get<int>()>0)
-                arrival_->recallAudioAt(recallTick_,mixer_);
-            if(!audioOutput_.pump(800u,&error) && !error.starts_with("SDL audio queue failed:"))
-                throw std::runtime_error(error);
+                arrival_->recallAudioAt(recallTick_,audio_.mixer());
+            audio_.pumpOpening();
         }
-        lastAudioPeak_=audioOutput_.lastPeak();
+        audio_.capturePeak();
     }
+}
+
+void BattlePresentation::sampleFrameCamera(int hostTick, int tick, int width, int height,
+    double presentationRemainderSeconds) {
     if (usesRules()) {
         // Fixed-tick updates above own all shot/RNG/follow changes. The final
         // sample can be repeated at any render cadence without advancing them.
@@ -716,8 +564,28 @@ void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int
                          presentationRemainderSeconds);
         if (freeCamera_.active() && !departing())
             cameraPose_ = freeCamera_.pose(static_cast<float>(width) / height);
-        require(mixer_.setListener(cameraPose_.position, cameraPose_.right, &error), error);
+        audio_.setListener(cameraPose_.position, cameraPose_.right);
     }
+}
+
+void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int height,
+                         bool cameraProbeAllowed,
+                         double presentationRemainderSeconds) {
+    if (tick < 0 || width <= 0 || height <= 0 ||
+        !std::isfinite(presentationRemainderSeconds) ||
+        presentationRemainderSeconds < 0.0 ||
+        presentationRemainderSeconds > battleFixedDelta)
+        throw std::runtime_error("Invalid battle preview frame");
+    BattlePerformance drawTrace("draw-battle", tick);
+    const int hostTick = tick;
+    tick = advanceArrival(hostTick);
+    cameraPresentationRemainderSeconds_ = presentationRemainderSeconds;
+    ensureScope(renderer);
+    applyCameraNavigation(tick, width, height, cameraProbeAllowed);
+    advanceRules(tick, width, height);
+    advanceScriptedSequence(tick);
+    advanceRecall(hostTick);
+    sampleFrameCamera(hostTick, tick, width, height, presentationRemainderSeconds);
     // Headless camera qualification advances every gameplay and camera tick,
     // then draws the final frames. This avoids rendering thousands of unused
     // intermediate battle frames without changing the captured frame.
@@ -941,9 +809,13 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         const auto* move = battle::findMovePresentation(action.value("vfx_cue", ""));
         if (move && battle::lowersOpponentStat(move->behavior)) {
             const int caster = action.at("actor").get<int>();
-            const auto position = animation_->sampleAnimatedPart(caster, rulesFrame, animationClock(rulesFrame, hostTick, tick, presentationRemainderSeconds),
-                arrival_.get(), arriving(), plugins_.model()).value_or(assets_->actors()[caster].position +
-                    glm::vec3(0, assets_->actors()[caster].focusHeight, 0));
+            const BattleMoveEffectScene scene{*assets_, rulesFrame, cameraPose_, {},
+                [this, &rulesFrame, hostTick, tick, presentationRemainderSeconds](int index) {
+                    return animation_->sampleAnimatedPart(index, rulesFrame,
+                        animationClock(rulesFrame, hostTick, tick, presentationRemainderSeconds),
+                        arrival_.get(), arriving(), plugins_.model());
+                }, {}};
+            const auto position = statCasterPosition(scene, caster);
             effectFrame.casterMoveId = move->id.data();
             effectFrame.casterPosition[0] = position.x;
             effectFrame.casterPosition[1] = position.y;
@@ -961,18 +833,11 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
 }
 
 nlohmann::json BattlePresentation::displayedRulesState() const {
-    auto displayed = rulesState();
-    const double seconds = rulesTick_ / 60.0 + cameraPresentationRemainderSeconds_;
-    for (std::size_t i = 0; i < healingDisplay_.size(); ++i) {
-        auto& member = displayed["party"][i];
-        const double hp = healingDisplay_[i].sample(member["hp"].get<int>(), seconds);
-        member["display_hp"] = hp;
-        member["hp"] = static_cast<int>(std::floor(hp + 1e-7));
-    }
-    return displayed;
+    return display_.snapshot(rulesState(), rulesTick_ / 60.0 + cameraPresentationRemainderSeconds_);
 }
 
 void BattlePresentation::drawOverlay(IRenderBackend& renderer, int width, int height) const {
+    const auto& hud = display_.paths();
     if (captureWithoutOverlay_) return;
     if(departing()) return;
     if (arriving()) {
@@ -992,19 +857,19 @@ void BattlePresentation::drawOverlay(IRenderBackend& renderer, int width, int he
         for (int index : {2,3,0,1}) if (arrivalTick_ >= arrival_->flightTick(index)) {
             opening.visible.fill(false);opening.visible[static_cast<std::size_t>(index)]=true;
         }
-        drawBattleRulesOverlay(renderer,displayedRulesState(),width,height,portraitRoot_,battleFontAtlas_,
-            portraitFrameAtlas_,statusDetailAtlas_,commandFrameAtlas_,commandFontAtlas_,moveFontAtlas_,
-            messageFontAtlas_,moveTypeAtlas_,&opening);
+        drawBattleRulesOverlay(renderer,displayedRulesState(),width,height,hud.portraits,hud.statusFont,
+            hud.portraitFrame,hud.statusDetails,hud.commandFrame,hud.commandFont,hud.moveFont,
+            hud.messageFont,hud.moveTypes,&opening);
         return;
     }
     if (menus_.visible()) { menus_.drawOverlay(renderer, width, height); return; }
     if (usesRules()) {
         drawBattleRulesOverlay(renderer, displayedRulesState(), width, height,
-                               portraitRoot_, battleFontAtlas_,
-                               portraitFrameAtlas_, statusDetailAtlas_,
-                               commandFrameAtlas_, commandFontAtlas_, moveFontAtlas_,
-                               messageFontAtlas_,
-                               moveTypeAtlas_);
+                               hud.portraits, hud.statusFont,
+                               hud.portraitFrame, hud.statusDetails,
+                               hud.commandFrame, hud.commandFont, hud.moveFont,
+                               hud.messageFont,
+                               hud.moveTypes);
         return;
     }
     if (!sequence_.state().hudVisible) return;
@@ -1098,11 +963,11 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
                            {"vfx_adapter", vfxPlugin_.available()},
                            {"gesture_clip", encounter.gestureClip},
                            {"health", encounter.health},
-                           {"audio_voices", mixer_.activeVoices()},
-                           {"audio_output_requested", audioOutputRequested_},
-                           {"audio_device_ready", audioOutput_.deviceReady()},
-                           {"audio_queued_frames", audioOutput_.queuedFrames()},
-                           {"audio_peak", lastAudioPeak_}}},
+                           {"audio_voices", audio_.activeVoices()},
+                           {"audio_output_requested", audio_.outputRequested()},
+                           {"audio_device_ready", audio_.deviceReady()},
+                           {"audio_queued_frames", audio_.queuedFrames()},
+                           {"audio_peak", audio_.lastPeak()}}},
             {"camera", {{"position", vec(cameraPose_.position)},
                          {"target", vec(cameraPose_.lookTarget)},
                          {"forward", vec(cameraPose_.forward)},

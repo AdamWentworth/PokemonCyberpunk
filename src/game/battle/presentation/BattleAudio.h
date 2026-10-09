@@ -1,0 +1,53 @@
+#pragma once
+#include "engine/audio/AudioMixer.h"
+#include "engine/audio/SdlAudioOutput.h"
+#include "engine/vfx/portable/PortableAudio.h"
+#include <array>
+#include <optional>
+#include <unordered_map>
+#include <vector>
+
+namespace cyberpunk::battle::presentation {
+class BattleAudio {
+  public:
+    BattleAudio(std::optional<std::string> libraryRoot, bool outputRequested);
+    BattleAudio(const BattleAudio&) = delete;
+    BattleAudio& operator=(const BattleAudio&) = delete;
+    void prepare();
+    void preloadMove(const char* id, int phase);
+    void startMove(const char* id, int phase, const glm::vec3& position);
+    void tickMoves();
+    void playImpact(const glm::vec3& position);
+    void setListener(const glm::vec3& position, const glm::vec3& right);
+    void pumpBattle();
+    void pumpOpening();
+    void capturePeak() { lastPeak_ = output_.lastPeak(); }
+    void stopOutput() { output_.stopAll(); }
+    void clearScheduled() { scheduled_.clear(); }
+    void resetMixer() { mixer_.reset(); }
+    void clearPeak() { lastPeak_ = 0.0f; }
+    // Arrival owns its packages; its synchronous cue calls borrow this mixer.
+    engine::audio::AudioMixer& mixer() noexcept { return mixer_; }
+    std::size_t activeVoices() const { return mixer_.activeVoices(); }
+    bool outputRequested() const noexcept { return outputRequested_; }
+    bool deviceReady() const { return output_.deviceReady(); }
+    std::size_t queuedFrames() const { return output_.queuedFrames(); }
+    float lastPeak() const noexcept { return lastPeak_; }
+
+  private:
+    struct ScheduledCue {
+        int ticks = 0;
+        std::shared_ptr<const engine::audio::AudioClip> clip;
+        glm::vec3 position{0.0f};
+    };
+    std::optional<std::string> libraryRoot_;
+    engine::audio::AudioMixer mixer_;
+    engine::audio::SdlAudioOutput output_;
+    bool outputRequested_ = false;
+    std::shared_ptr<const engine::audio::AudioClip> impactClip_;
+    std::unordered_map<std::string, std::array<std::vector<vfx::portable::AudioCue>, 2>> moves_;
+    std::unordered_map<std::string, std::array<bool, 2>> loaded_;
+    std::vector<ScheduledCue> scheduled_;
+    float lastPeak_ = 0.0f;
+};
+} // namespace cyberpunk::battle::presentation
