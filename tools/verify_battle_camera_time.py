@@ -29,28 +29,33 @@ def verify_second_turn(samples):
     for record, state in samples:
         groups[record["move"], record["hz"]].append((record, state))
     for key, records in groups.items():
-        anchor_tick = 1164 if key[0] == "bite" else 1684
-        anchors = [state for record, state in records if record["stage"] == "anchor"]
+        anchors = [(record, state) for record, state in records if record["stage"] == "anchor"]
         assert len(anchors) == 1, (key, "missing command anchor")
-        anchor = anchors[0]
+        anchor_record, anchor = anchors[0]
+        anchor_tick = anchor_record.get("battle_ticks", 1164 if key[0] == "bite" else 1684)
         assert abs(anchor["tick"] + 60 * anchor["camera_presentation_remainder_seconds"] - anchor_tick) < .001
         assert anchor["rules"]["turn"] == 2 and anchor["rules"]["screen"] == "command", key
         assert all(member["hp"] > 0 and member["max_hp"] == 999 for member in anchor["rules"]["party"]), key
         initial = anchor["move_camera_random"]
         assert initial["draw_count"] > 0, (key, "first turn did not consume shot RNG")
-        assert initial["state"] == advance_random(64, initial["draw_count"]), (key, "unexpected anchor RNG")
+        seeds = [state for record, state in records if record["stage"] == "seed"]
+        if "battle_ticks" in anchor_record:
+            assert len(seeds) == 1, (key, "missing selection seed")
+        seed = seeds[0]["move_camera_random"] if seeds else initial
+        assert seed["draw_count"] == initial["draw_count"], (key, "selection reset/consumed move RNG")
         phase_counts = {}
         for record, state in records:
-            if record["stage"] == "anchor":
+            if record["stage"] in ("anchor", "seed", "reset"):
                 continue
             rules = state["rules"]
             assert rules["turn"] == 2 and rules["screen"] == "resolving", key
             assert rules["current_action"]["vfx_cue"] == key[0], key
-            action_offset = 24 if key[0] == "bite" else 0
-            assert rules["action_delay"] == state["tick"] - anchor_tick - action_offset, (key, rules["action_delay"])
+            action_offset = record.get("action_offset_ticks", 24 if key[0] == "bite" else 0)
+            origin = record.get("resolution_origin_tick", anchor_tick)
+            assert rules["action_delay"] == state["tick"] - origin - action_offset, (key, rules["action_delay"])
             random = state["move_camera_random"]
-            draws = random["draw_count"] - initial["draw_count"]
-            assert draws > 0 and random["state"] == advance_random(initial["state"], draws), (key, "RNG did not continue")
+            draws = random["draw_count"] - seed["draw_count"]
+            assert draws > 0 and random["state"] == advance_random(seed["state"], draws), (key, "RNG did not continue")
             phases = state["move_camera_phases"]
             assert phases and all(phase["turn"] == 2 and phase["cue"] == key[0] for phase in phases), key
             active = max(phases, key=lambda phase: phase["phase"])
@@ -92,17 +97,32 @@ def verify_subframes(samples):
 
 
 def verify(manifest):
-    assert manifest["schema"] == "cyberpunk-camera-time-v1"
+    assert manifest["schema"] in ("cyberpunk-camera-time-v1", "cyberpunk-camera-time-v2")
+    current = manifest["schema"] == "cyberpunk-camera-time-v2"
     case = manifest.get("case", "first-turn")
     assert case in ("first-turn", "second-turn", "opponent", "reset", "subframe", "starter", "umbreon-damage"), case
     assert manifest["records"], "empty capture manifest"
+    if current:
+        assert manifest["sample_clock"] == ("battle" if case == "subframe" else "resolution"), "wrong sample clock"
     groups = defaultdict(list)
     samples = []
     identities = set()
     for record in manifest["records"]:
         capture = read(record["path"])
         state = capture["state"]
-        label = f'{record["move"]}/{record["hz"]}/{record.get("trial", case)}/{record["source_ticks"]}'
+        if not current and case == "starter" and record["move"] == "swift" and record["source_ticks"] == 580:
+            record = dict(record, stage="handoff")
+        stage = record.get("stage", "sample")
+        label = f'{record["move"]}/{record["hz"]}/{record.get("trial", case)}/{stage}/{record["source_ticks"]}'
+        if current:
+            assert stage in ("reset", "seed", "anchor", "sample", "before-reset", "handoff"), (label, "unknown stage")
+            if stage in ("sample", "handoff", "before-reset"):
+                origin = 0 if manifest["sample_clock"] == "battle" else record["resolution_origin_tick"]
+                assert abs(record["battle_ticks"] - origin - record["source_ticks"]) < 1e-8, (label, "sample clock metadata")
+            elif stage == "seed":
+                assert record["battle_ticks"] == record["resolution_origin_tick"], (label, "selection clock metadata")
+            elif stage == "reset":
+                assert record["battle_ticks"] == record["source_ticks"] == 0, (label, "reset clock metadata")
         assert label not in identities, (label, "duplicate capture")
         identities.add(label)
         assert capture["api"] == manifest["renderer"], label
@@ -111,8 +131,53 @@ def verify(manifest):
         remainder = state["camera_presentation_remainder_seconds"]
         assert 0 <= remainder <= 1 / 60, label
         presented_tick = state["tick"] + 60 * remainder
-        assert abs(presented_tick - record["source_ticks"]) < 0.001, (label, presented_tick)
-        if record["source_ticks"] == 0:
+        assert abs(presented_tick - record.get("battle_ticks", record["source_ticks"])) < 0.001, (label, presented_tick)
+        rules = state["rules"]
+        delay = rules["action_delay"] + 60 * remainder
+        if current and stage in ("seed", "anchor", "reset"):
+            expected_screen = ("command",) if stage in ("anchor", "reset") else ("move", "target")
+            assert rules["screen"] in expected_screen and rules["current_action"] is None, (label, "selection/reset state")
+            assert rules["action_delay"] == 0, label
+            assert rules["turn"] == (1 if stage == "reset" else record["expected_turn"]), label
+            if stage == "reset":
+                assert state["tick"] == 0 and not state["move_camera_phases"], label
+                assert state["move_camera_random"]["draw_count"] == 0, label
+        elif stage == "handoff":
+            assert case == "starter" and record["move"] == "swift" and record["source_ticks"] == 580, (label, "unknown handoff")
+            assert rules["turn"] == 1 and rules["screen"] == "resolving" and rules["action_index"] == 1, (label, "reaction handoff")
+            assert rules["action_delay"] == 0, (label, "handoff action clock")
+            assert rules["current_action"]["actor"] == 1 and rules["current_action"]["move"] == "Wait", (label, "handoff action")
+            assert not state["camera_group"] and not any(state["actors"][i]["damage_reaction"] for i in (2, 3)), (label, "stale paired reaction")
+            assert state["camera_subject"] == 1, (label, "handoff camera owner")
+            # The director retains diagnostic history when the next move has no
+            # profile; its lookup rejects caches from the previous action.
+            assert all(p["cue"] == "swift" and p["turn"] == 1 and p["action_index"] == 0
+                       for p in state["move_camera_phases"]), (label, "handoff cached history")
+        elif stage != "anchor" and record["source_ticks"] > 0:
+            action = rules["current_action"]
+            assert rules["screen"] == "resolving" and isinstance(action, dict) and \
+                action.get("vfx_cue") == record["move"], (label, "requested action did not run", action)
+            actor = record.get("expected_actor", 3 if case in ("opponent", "umbreon-damage") else
+                               0 if case == "starter" or record["move"] == "bite" else 1)
+            assert action["actor"] == actor, (label, "requested action actor")
+            targets = record.get("expected_targets", [0] if case == "umbreon-damage" else
+                                 [1] if case == "opponent" or record["move"] == "helping-hand" else
+                                 [0] if record["move"] in ("moonlight", "morning-sun") else
+                                 [0, 1] if record["move"] == "reflect" else
+                                 [2, 3] if record["move"] == "swift" else [2])
+            assert rules["turn"] == record.get("expected_turn", 2 if case == "second-turn" else 1) and \
+                action["targets"] == targets, (label, "requested action turn/targets")
+            if current:
+                assert abs(delay - (presented_tick - record["resolution_origin_tick"] - record["action_offset_ticks"])) < .001, (label, "action clock")
+            phases = state["move_camera_phases"]
+            assert all(p["cue"] == record["move"] and p["turn"] == rules["turn"] and
+                       p["action_index"] == rules["action_index"] for p in phases), (label, "stale camera phase")
+            camera_start = 56 if record["move"] == "bite" else 54 if record["move"] == "confusion" else 64
+            # Reflect's simultaneous recipient shot uses group framing instead
+            # of an individual cached phase.
+            if record["move"] != "reflect" and delay >= camera_start:
+                assert phases, (label, "requested action has no camera phases")
+        if not current and record["source_ticks"] == 0:
             assert state["tick"] == 0 and state["rules"]["action_delay"] == 0, label
             assert state["rules"]["screen"] == "resolving", label
             assert state["move_camera_random"] == {"state": 64, "draw_count": 0, "previous_motion": -1}, label
@@ -146,20 +211,22 @@ def verify(manifest):
             assert actor['animation'] == ('GC_Espeon_Attack' if attacking else 'GC_Espeon_Idle'), label
             if attacking:
                 assert abs(actor['animation_time']-(delay-54)/60) < .0001, label
-        if case == "opponent":
+        if case == "opponent" and stage == "sample":
             action = state["rules"]["current_action"]
             assert action["actor"] == 3 and action["target"] == 1 and action["vfx_cue"] == record["move"], label
-            expected_subject = 1 if record["source_ticks"] >= (161 if record["move"] == "bite" else 198) else 3
-            if record["source_ticks"] >= (56 if record["move"] == "bite" else 54):
+            expected_subject = 1 if delay >= (161 if record["move"] == "bite" else 198) else 3
+            if delay >= (56 if record["move"] == "bite" else 54):
                 assert state["camera_subject"] == expected_subject, label
                 assert state["move_camera_phases"][-1]["subject"] == expected_subject, label
             else:
                 assert not state["move_camera_phases"], label
-        if case == "starter" and 0 < record["source_ticks"] <= (245 if record["move"] == "quick-attack" else 120):
+        if case == "starter" and stage == "sample":
             action = state["rules"]["current_action"]
             assert action["actor"] == 0 and action["vfx_cue"] == record["move"], (label, action)
+            if record['move'] == 'reflect' and delay >= 64:
+                assert len(state['camera_group']) == 2, (label, 'missing barrier group shot')
             if record['move'] == 'quick-attack':
-                expected = action['targets'][0] if record['source_ticks'] >= 168 else 0
+                expected = action['targets'][0] if delay >= 168 else 0
                 assert state['camera_subject'] == expected, (label,'lunge recovery on attacker shot')
                 actor = state['actors'][0]
                 delay = state['rules']['action_delay']
@@ -177,7 +244,7 @@ def verify(manifest):
                 assert distance(mean, state['camera_group_focus']) < 1e-5, (label,'filtered barrier shot')
             assert [a['slot'] for a in group] == state['rules']['current_action']['targets'], label
         if case == 'starter' and record['move'] == 'swift':
-            tick = record['source_ticks']
+            tick = record["source_ticks"] if stage == "handoff" else delay
             if 224 <= tick < 580:
                 assert state['rules']['current_action']['vfx_cue'] == 'swift', (label,'early reaction handoff')
                 assert len(state['camera_group']) == 2, (label,'lost paired reaction shot')
@@ -189,7 +256,10 @@ def verify(manifest):
         for field in ("position", "target", "fov"):
             values = [state["camera"][field]] if field == "fov" else state["camera"][field]
             assert len(values) == (1 if field == "fov" else 3) and all(math.isfinite(value) for value in values), label
-        groups[record["move"], record["source_ticks"]].append((record, state))
+        if stage != "before-reset":
+            groups[record["move"], stage, record["source_ticks"]].append((record, state))
+        else:
+            assert state["move_camera_random"]["draw_count"] > 0, (label, "reset never exercised a move stream")
         samples.append((record, state))
 
     maxima = {"position": 0.0, "target": 0.0, "fov": 0.0}
@@ -236,6 +306,17 @@ def verify(manifest):
                 assert difference < 0.0002, (label, field, difference)
             comparisons += 1
     checks = {}
+    streams = defaultdict(list)
+    for record, state in samples:
+        streams[record["move"], record["hz"], record.get("trial", case)].append((record, state))
+    for key, records in streams.items():
+        assert any(record.get("stage", "sample") == "sample" and record["source_ticks"] > 0
+                   for record, _ in records), (key, "requested action samples missing")
+        if current:
+            assert sum(record["stage"] == "seed" for record, _ in records) == 1, (key, "selection seed missing/duplicated")
+            if key[2] == "reset":
+                assert sum(record["stage"] == "before-reset" for record, _ in records) == 1, (key, "reset did not exercise prior stream")
+    checks["requested_action_streams"] = len(streams)
     if case == 'starter':
         recoil = [state for record,state in samples if record['move'] == 'swift' and
                   record['hz'] == manifest['records'][0]['hz'] and state['camera_group']]
@@ -250,13 +331,13 @@ def verify(manifest):
     if case == "second-turn":
         checks["persistent_rng_groups"] = verify_second_turn(samples)
     elif case == "subframe":
-        checks["subframe_step_distances"] = verify_subframes(samples)
+        checks["subframe_step_distances"] = verify_subframes([(record, state) for record, state in samples if record["stage"] == "sample"])
     elif case == "reset":
         assert manifest["reset_at_source_tick"] >= 280
         for key, records in groups.items():
             for hz in {record["hz"] for record, _ in records}:
                 assert {record["trial"] for record, _ in records if record["hz"] == hz} == {"fresh", "reset"}, key
-        assert all((move, 0) in groups for move, _ in groups), "reset needs tick-zero samples"
+        assert all((move, "reset" if current else "sample", 0) in groups for move, _, _ in groups), "reset needs tick-zero samples"
         checks["reset_matches_fresh_groups"] = len(groups)
     if manifest.get("draw_capture", False):
         from PIL import Image
@@ -265,6 +346,8 @@ def verify(manifest):
         hashes = defaultdict(dict)
         pixel_hashes = defaultdict(dict)
         for record, state in samples:
+            if record.get("stage") != "sample":
+                continue
             png = Path(record["screenshot"]).read_bytes()
             assert png.startswith(b"\x89PNG\r\n\x1a\n"), record["screenshot"]
             hashes[record["move"]][str(record["source_ticks"])] = hashlib.sha256(png).hexdigest()

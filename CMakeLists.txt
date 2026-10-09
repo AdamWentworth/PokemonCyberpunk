@@ -123,6 +123,8 @@ if(BUILD_TESTING)
     if(WIN32)
         add_test(NAME CyberpunkPreviewContentPaths COMMAND powershell -NoProfile -File
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/TestPreviewContent.ps1")
+        add_test(NAME CyberpunkBattleCameraTimeHarness COMMAND powershell -NoProfile -File
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/TestBattleCameraTime.ps1")
     endif()
     add_executable(CyberpunkBattleEncounterTests tests/preview/TestBattleEncounter.cpp)
     target_link_libraries(CyberpunkBattleEncounterTests PRIVATE cyberpunk_preview)

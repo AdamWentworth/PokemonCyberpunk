@@ -17,6 +17,9 @@ if ($DrawCapture -and $Case -ne 'subframe') { throw '-DrawCapture is supported o
 if ($Case -eq 'umbreon-damage' -and ($Moves.Count -ne 1 -or $Moves[0] -ne 'bite')) {
     throw 'Umbreon damage probe requires -Moves bite'
 }
+if ($Case -ne 'starter' -and @($Moves | Where-Object { $_ -notin @('bite','confusion') }).Count) {
+    throw 'Use -Case starter to probe shipped starter moves other than Bite/Confusion'
+}
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
 $depot = 'D:/ProjectData/Research/PokemonColosseum'
@@ -32,6 +35,12 @@ foreach ($rate in $Rates) {
     if ($rate -notin @(15,30,60,120,144,240)) { throw "Unsupported probe rate $rate" }
 }
 if (-not $Rates.Count -or -not $Moves.Count -or -not $SourceTicks.Count) { throw 'Probe lists must not be empty' }
+if (@($Rates | Select-Object -Unique).Count -ne $Rates.Count -or
+    @($Moves | Select-Object -Unique).Count -ne $Moves.Count -or
+    @($SourceTicks | Select-Object -Unique).Count -ne $SourceTicks.Count) { throw 'Probe lists must not contain duplicates' }
+foreach ($sampleTick in $SourceTicks) {
+    if ($sampleTick -lt 0 -or [double]::IsNaN($sampleTick) -or [double]::IsInfinity($sampleTick)) { throw 'Sample ticks must be finite and nonnegative' }
+}
 New-Item -ItemType Directory -Force $output | Out-Null
 $inputs = @{
     PHLOSION_OUTSKIRT_BATTLE_GLB = "$depot/OutskirtStand/output/outskirt_battle_engine.glb"
@@ -86,6 +95,15 @@ function New-KeyBurst([string[]]$Keys, [int]$Frame) {
         @{frame=$Frame;type='key';key=$key;down=$false}
     }
 }
+function New-MenuInputs([string[]]$Keys, [int]$Frame, [int]$Rate, [int]$StepTicks) {
+    $stride = Get-PresentationSteps $StepTicks $Rate
+    for ($index = 0; $index -lt $Keys.Count; ++$index) {
+        $pressed = $Frame + $stride * $index
+        $released = if ($Keys[$index] -in @('Up','Down','Left','Right')) { $pressed + $stride } else { $pressed }
+        @{frame=$pressed;type='key';key=$Keys[$index];down=$true}
+        @{frame=$released;type='key';key=$Keys[$index];down=$false}
+    }
+}
 $records = @()
 foreach ($move in $Moves) {
     $rulesPath = $inputs.PHLOSION_BATTLE_RULES_JSON
@@ -125,56 +143,76 @@ foreach ($move in $Moves) {
         if ($definition.category -ne 'status' -and $move -ne 'swift') { $keys += 'Return' }
         $keys += @('Return','Return','Return')
     }
-    $anchor = if ($move -eq 'bite') { 1164 } else { 1684 }
     $ticks = $SourceTicks
+    if ($Case -eq 'starter' -and $move -eq 'quick-attack' -and -not $PSBoundParameters.ContainsKey('SourceTicks')) {
+        $ticks = @(0,120,200,240)
+    }
     if ($Case -eq 'second-turn' -and -not $PSBoundParameters.ContainsKey('SourceTicks')) {
-        $ticks = if ($move -eq 'bite') { @(1324,1404) } else { @(1824,1964) }
+        $ticks = @(140,260)
     }
     if ($Case -eq 'reset') {
         if ($ResetAtSourceTick -lt 280) { throw 'Reset after tick 280 or later to exercise an existing move-camera stream' }
         $ticks = @(0) + @($ticks | Where-Object { $_ -ne 0 })
     }
     $trials = if ($Case -eq 'reset') { @('fresh','reset') } else { @($Case) }
+    # Twenty source ticks are an exact render-frame interval at every supported
+    # rate, including 15 and 144 Hz. Selection then consumes the same rules ticks
+    # and camera RNG at all rates. Preserve the established 240 Hz subframe replay.
+    $selectionStep = if ($Case -eq 'subframe') { 1 } else { 20 }
+    $selectionTicks = ($keys.Count - 1) * $selectionStep
+    $anchor = $selectionTicks + 1800
+    $actionOffset = if ($move -eq 'bite' -and $Case -in @('first-turn','second-turn','reset','subframe')) { 24 } else { 0 }
+    $expectedActor = if ($Case -in @('opponent','umbreon-damage')) { 3 } elseif ($Case -eq 'starter' -or $move -eq 'bite') { 0 } else { 1 }
+    $expectedTargets = if ($Case -eq 'umbreon-damage') { @(0) } elseif ($Case -eq 'opponent') { @(1) }
+        elseif ($Case -eq 'starter' -and $move -in @('moonlight','morning-sun')) { @(0) }
+        elseif ($Case -eq 'starter' -and $move -eq 'helping-hand') { @(1) }
+        elseif ($Case -eq 'starter' -and $move -eq 'reflect') { @(0,1) }
+        elseif ($Case -eq 'starter' -and $move -eq 'swift') { @(2,3) } else { @(2) }
     foreach ($rate in $Rates) {
         foreach ($trial in $trials) {
-            $events = @(New-KeyBurst (@('R') + $keys) 5)
-            if ($Case -eq 'subframe') {
-                # Menus consume one intent per fixed tick. At 240 Hz, give each
-                # confirmation four render frames before sending the next one.
-                $events = @(New-KeyBurst @('R') 5)
-                for ($keyIndex = 0; $keyIndex -lt $keys.Count; ++$keyIndex) {
-                    $events += @(New-KeyBurst @($keys[$keyIndex]) (6 + 4 * $keyIndex))
-                }
-            }
+            $events = @(New-KeyBurst @('R') 5) + @(New-MenuInputs $keys 6 $rate $selectionStep)
             $frameOffset = 0
-            $points = @($ticks | ForEach-Object { @{tick=$_;stage='sample'} })
+            $origin = $selectionTicks
             if ($Case -eq 'second-turn') {
-                if (@($ticks | Where-Object { $_ -le $anchor }).Count) { throw 'Second-turn samples must follow its command anchor' }
-                # The command snapshot renders at 6 + steps; input on the next
-                # replay frame starts resolution with its following fixed update.
-                $events += @(New-KeyBurst $keys (6 + (Get-PresentationSteps $anchor $rate)))
-                $points = @(@{tick=$anchor;stage='anchor'}) + $points
+                $events += @(New-MenuInputs $keys (6 + (Get-PresentationSteps $anchor $rate)) $rate $selectionStep)
+                $origin += $anchor
             } elseif ($trial -eq 'reset') {
-                $frameOffset = Get-PresentationSteps $ResetAtSourceTick $rate
-                # R suppresses this frame's update, so the second reset is a
-                # fresh tick-zero render at 6 + frameOffset.
-                $events += @(New-KeyBurst (@('R') + $keys) (5 + $frameOffset))
+                $frameOffset = Get-PresentationSteps ($origin + $ResetAtSourceTick) $rate
+                $events += @(New-KeyBurst @('R') (5 + $frameOffset))
+                $events += @(New-MenuInputs $keys (6 + $frameOffset) $rate $selectionStep)
+            }
+            $points = @(@{tick=$origin;source=0;stage='seed'})
+            if ($Case -eq 'second-turn') { $points += @{tick=$anchor;source=0;stage='anchor'} }
+            if ($trial -eq 'reset') {
+                $points += @{tick=$origin + $ResetAtSourceTick - 60.0/$rate;source=$ResetAtSourceTick - 60.0/$rate;stage='before-reset';offset=0}
+            }
+            foreach ($tick in $ticks) {
+                if ($tick -eq 0) { $points += @{tick=0;source=0;stage='reset'} }
+                else {
+                    $battleTick = if ($Case -eq 'subframe') { $tick } else { $origin + $tick }
+                    $stage = if ($Case -eq 'starter' -and $move -eq 'swift' -and $tick -eq 580) { 'handoff' } else { 'sample' }
+                    $points += @{tick=$battleTick;source=$tick;stage=$stage}
+                }
             }
             $replay = Join-Path $output "$move-$rate-$trial-replay.json"
             @{schema='phlosion-sdl-replay-v1';events=$events} |
                 ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 $replay
             foreach ($point in $points) {
-                $tick = [double]$point.tick
-                $frame = 6 + $frameOffset + (Get-PresentationSteps $tick $rate)
-                $label = "$move-$rate-$trial-$($tick.ToString('0.##',[Globalization.CultureInfo]::InvariantCulture))"
-                $records += @{move=$move;hz=$rate;source_ticks=$tick;trial=$trial;stage=$point.stage;
+                $offset = if ($point.ContainsKey('offset')) { $point.offset } else { $frameOffset }
+                $frame = 6 + $offset + (Get-PresentationSteps $point.tick $rate)
+                if ($frame + 1 -gt 10000) { throw "Capture frame $frame exceeds the 10000-frame SDL replay budget; request an earlier sample" }
+                $label = "$move-$rate-$trial-$($point.stage)-$(([double]$point.source).ToString('0.########',[Globalization.CultureInfo]::InvariantCulture))"
+                $records += @{move=$move;hz=$rate;source_ticks=$point.source;battle_ticks=$point.tick;trial=$trial;stage=$point.stage;
+                    resolution_origin_tick=$origin;action_offset_ticks=$actionOffset;expected_actor=$expectedActor;
+                    expected_targets=@($expectedTargets);expected_turn=$(if ($Case -eq 'second-turn') { 2 } else { 1 });
                     rules_path=$rulesPath;render_frame=$frame;path=(Join-Path $output "$label.json");replay=$replay;label=$label}
-                if ($DrawCapture) { $records[-1].screenshot = Join-Path $output "$label.png" }
+                if ($DrawCapture -and $point.stage -eq 'sample') { $records[-1].screenshot = Join-Path $output "$label.png" }
             }
         }
     }
 }
-$manifestData = @{schema='cyberpunk-camera-time-v1';renderer=$Renderer;case=$Case;draw_capture=[bool]$DrawCapture;records=$records}
+$manifestData = @{schema='cyberpunk-camera-time-v2';renderer=$Renderer;case=$Case;draw_capture=[bool]$DrawCapture;
+    sample_clock=$(if ($Case -eq 'subframe') { 'battle' } else { 'resolution' });records=$records}
 if ($Case -eq 'reset') { $manifestData.reset_at_source_tick = $ResetAtSourceTick }
 if ($PlanOnly) {
     $manifestData | ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 (Join-Path $output 'plan.json')
@@ -204,10 +242,13 @@ try {
             [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_RULES_JSON',$record.rules_path,'Process')
             [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_HANDSHAKE',$handshake,'Process')
             [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_FRAME',"$($record.render_frame)",'Process')
-            if ($DrawCapture) {
+            if ($record.screenshot) {
                 [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_PATH',$record.screenshot,'Process')
-                $drawFrom = [Math]::Max(0, [Math]::Floor($record.source_ticks - 8))
+                $drawFrom = [Math]::Max(0, [Math]::Floor($record.battle_ticks - 8))
                 [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_CAPTURE_FAST_FORWARD_UNTIL',"$drawFrom",'Process')
+            } else {
+                [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_PATH',$null,'Process')
+                [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_CAPTURE_FAST_FORWARD_UNTIL','2147483647','Process')
             }
             $delta = (1.0/$record.hz).ToString('R',[Globalization.CultureInfo]::InvariantCulture)
             $started = [DateTime]::UtcNow
@@ -221,7 +262,7 @@ try {
             } finally { $ErrorActionPreference = 'Stop' }
             if ($nativeExitCode -ne 0) { throw "$label exited $nativeExitCode; inspect its log" }
             $required = @($handshake)
-            if ($DrawCapture) { $required += $record.screenshot }
+            if ($record.screenshot) { $required += $record.screenshot }
             foreach ($path in $required) {
                 if (-not (Test-Path $path) -or (Get-Item $path).LastWriteTimeUtc -lt $started) {
                     throw "Missing/stale timing capture $path"
@@ -237,6 +278,8 @@ $manifest = Join-Path $output 'manifest.json'
 $manifestData |
     ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 $manifest
 if (-not $SkipReport) {
-    & py -3.13 (Join-Path $PSScriptRoot 'verify_battle_camera_time.py') $manifest
-    if ($LASTEXITCODE -ne 0) { throw 'Camera time verification failed' }
+    $ErrorActionPreference = 'Continue'
+    try { & py -3.13 (Join-Path $PSScriptRoot 'verify_battle_camera_time.py') $manifest; $verifyExit = $LASTEXITCODE }
+    finally { $ErrorActionPreference = 'Stop' }
+    if ($verifyExit -ne 0) { throw 'Camera time verification failed' }
 }
