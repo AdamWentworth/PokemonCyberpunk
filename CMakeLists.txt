@@ -71,6 +71,8 @@ add_library(cyberpunk_game STATIC
     src/game/battle/presentation/BattlePluginResources.cpp
     src/game/battle/BattleEncounter.cpp
     src/game/battle/presentation/BattleCameraDirector.cpp
+    src/game/battle/presentation/BattleAnimation.cpp
+    src/game/battle/presentation/BattleAssets.cpp
     src/game/battle/presentation/BattlePresentation.cpp
     src/game/battle/presentation/BattleRulesOverlay.cpp
     src/game/battle/BattleSequence.cpp
@@ -159,6 +161,28 @@ if(BUILD_TESTING)
         "$<TARGET_FILE:BattlePluginFixture>" "$<TARGET_FILE:BattlePluginMissingEntryFixture>"
         "${CMAKE_CURRENT_BINARY_DIR}/plugin-lifecycle/events.log")
     set_tests_properties(CyberpunkBattlePluginLifetimes PROPERTIES TIMEOUT 30)
+    add_executable(CyberpunkBattleAssetsTests tests/battle/TestBattleAssets.cpp)
+    add_executable(CyberpunkBattleAnimationTests tests/battle/TestBattleAnimation.cpp)
+    target_link_libraries(CyberpunkBattleAnimationTests PRIVATE cyberpunk_game)
+    add_test(NAME CyberpunkBattleAnimation COMMAND CyberpunkBattleAnimationTests
+        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/battle-animation-tests/$<CONFIG>"
+        "${PHLOSION_VFX_LIBRARY_SOURCE_DIR}")
+    target_link_libraries(CyberpunkBattleAssetsTests PRIVATE cyberpunk_game)
+    add_dependencies(CyberpunkBattleAssetsTests BattlePluginFixture)
+    add_test(NAME CyberpunkBattleAssets COMMAND CyberpunkBattleAssetsTests
+        "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/battle-asset-tests/$<CONFIG>"
+        "$<TARGET_FILE:BattlePluginFixture>")
+    if(EXISTS "D:/ProjectData/Games/PokemonCyberpunk/BattlePreview/Wes")
+        add_dependencies(CyberpunkBattleAnimationTests PokemonModelRuntime)
+        add_test(NAME CyberpunkBattleAnimationPrivate COMMAND CyberpunkBattleAnimationTests
+            "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/battle-animation-private-tests/$<CONFIG>"
+            "${PHLOSION_VFX_LIBRARY_SOURCE_DIR}" "$<TARGET_FILE:PokemonModelRuntime>")
+        set_tests_properties(CyberpunkBattleAnimationPrivate PROPERTIES TIMEOUT 120)
+        add_test(NAME CyberpunkBattleAssetsPrivate COMMAND CyberpunkBattleAssetsTests
+            "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/battle-asset-private-tests/$<CONFIG>"
+            "$<TARGET_FILE:BattlePluginFixture>" --private)
+        set_tests_properties(CyberpunkBattleAssetsPrivate PROPERTIES TIMEOUT 120)
+    endif()
     add_executable(CyberpunkNarrativeTests "${PHLOSION_ENGINE_ROOT}/tests/TestNarrativeSequence.cpp")
     target_link_libraries(CyberpunkNarrativeTests PRIVATE Phlosion::Narrative)
     add_test(NAME CyberpunkNarrativeContracts COMMAND CyberpunkNarrativeTests)

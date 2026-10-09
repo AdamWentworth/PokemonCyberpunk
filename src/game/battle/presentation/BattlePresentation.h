@@ -6,7 +6,7 @@
 #include "game/battle/presentation/BattleHudAtlas.h"
 #include "game/battle/presentation/BattleFreeCamera.h"
 #include "game/battle/presentation/BattleVfxPlugin.h"
-#include "game/battle/presentation/BattlePluginResources.h"
+#include "game/battle/presentation/BattleAnimation.h"
 #include "game/battle/presentation/BattleHpDisplay.h"
 #include "game/battle/presentation/BattleMenus.h"
 #include "game/battle/MovePresentation.h"
@@ -31,6 +31,7 @@ using namespace engine;
 class BattlePresentation {
 public:
     explicit BattlePresentation(bool audioOutput = false);
+    BattlePresentation(const BattleConstructionInputs& inputs, bool audioOutput = false);
     ~BattlePresentation();
     BattlePresentation(const BattlePresentation&) = delete;
     BattlePresentation& operator=(const BattlePresentation&) = delete;
@@ -66,7 +67,7 @@ public:
     void setNavigationEnabled(bool enabled);
     void navigationEvent(const SDL_Event& event, Uint32 windowId, bool pointerInside);
     void navigationFrame(float deltaSeconds);
-    bool usesAuthoredCast() const noexcept { return castEnabled_; }
+    bool usesAuthoredCast() const noexcept { return assets_->authoredCast(); }
     bool complete() const noexcept { return usesRules() ? plugins_.rules().complete(plugins_.rules().context) &&
         (!arrival_ || cancelled_ || recallTick_ >= arrival_->recallDuration())
                                                          : !sequence_.state().active; }
@@ -75,88 +76,13 @@ public:
 
 private:
     bool captureWithoutOverlay_ = false;
+    int captureFastForwardUntil_ = -1;
     void ensureScope(IRenderBackend& renderer);
     void drawScene(IRenderBackend& renderer, int hostTick, int tick, int width, int height,
                    double presentationRemainderSeconds, bool prewarming = false);
     bool prewarmed_ = false;
-    struct MoveAnimation {
-        std::string animation;
-        int startTick = 0;
-        int endTick = 0;
-        int clip = -1;
-        float duration = 0.0f;
-        float attackVfxForward = .6f;
-        float playbackRate = 1.0f;
-        bool usesRootMotion = false;
-    };
-    struct CastActor {
-        std::string slot;
-        std::string model;
-        std::string nativeObject;
-        std::string nativeSha256;
-        nlohmann::json nativeStats;
-        std::string displayName;
-        glm::vec3 position{0.0f};
-        glm::vec3 modelOffset{0.0f};
-        float yawRadians = 0.0f;
-        float scale = 1.0f;
-        float focusHeight = 0.9f;
-        float cameraSourceHeightMax = 0.9f;
-        float cameraSourceSpan = 0.77f;
-        int cameraClassifier = -1;
-        std::uint16_t cameraModelId = 0;
-        float cameraBoundMinY = 0.0f;
-        float cameraBoundMaxY = 0.0f;
-        glm::vec3 cameraBoundExtent{0.0f};
-        std::unordered_map<int, BattleWazaNativeTemplate> cameraTemplates;
-        std::string cameraTargetNodeName;
-        std::string cameraBoundsProvenance = "native";
-        bool cameraSourceFovKeys = false;
-        glm::vec3 cameraTargetOffset{0.0f};
-        bool cameraTargetOffsetAuthored = false;
-        int cameraTargetNode = -1;
-        int confusionDamageCameraRootNode = -1;
-        glm::vec3 confusionDamageRootRest{0.0f};
-        std::string idleAnimation;
-        std::string gestureAnimation;
-        std::string physicalAnimation;
-        std::string specialAnimation;
-        std::string damageAnimation;
-        std::string faintAnimation;
-        std::unordered_map<std::string, MoveAnimation> moveAnimations;
-        std::unordered_map<std::string, float> attackCameraEndSeconds;
-        float physicalDuration = 0.0f;
-        float specialDuration = 0.0f;
-        float damageDuration = 0.0f;
-        float faintDuration = 0.0f;
-        int physicalClip = -1;
-        int specialClip = -1;
-        int damageClip = -1;
-        int faintClip = -1;
-    };
-    struct CastMotion {
-        const std::string* animation = nullptr;
-        int clip = -1;
-        float time = 0.0f;
-        bool reacting = false;
-    };
-    struct CastAttack {
-        const std::string* animation;
-        int clip;
-        float duration;
-        int startTick;
-        int endTick;
-        float playbackRate = 1.0f;
-        bool usesRootMotion = false;
-    };
-    CastAttack castAttack(std::size_t index, const battle::MovePresentation& cue) const;
-    int attackCameraCut(std::size_t index, const battle::MovePresentation& cue, int requested) const;
-    CastMotion castMotion(std::size_t index, const nlohmann::json& rules,
-                          int tick, double extraSeconds = 0.0) const;
-    CastMotion presentedMotion(std::size_t index, const nlohmann::json& rules,
-                               int hostTick, double extraSeconds = 0.0) const;
-    std::optional<glm::vec3> sampleAnimatedPart(int index,
-        const nlohmann::json& rules, int tick, double extraSeconds = 0.0) const;
+    BattleAnimationClock animationClock(const nlohmann::json& rules, int hostTick,
+        int battleTick, double remainder = 0.0) const;
     void frameCamera(int tick, float aspect, double extraSeconds = 0.0);
     BattleCameraScene cameraScene(const nlohmann::json& rules) const;
     void dispatch(cyberpunk::battle::BattleCue cue);
@@ -168,23 +94,11 @@ private:
     nlohmann::json displayedRulesState() const;
     BattleEnvironmentColor moveEnvironmentColor(const nlohmann::json& rules, double remainder) const;
 
-    std::shared_ptr<const render::gltf::scene::GltfSceneAsset> field_, wes_;
-    std::array<CastActor, 6> castActors_{};
-    std::array<std::shared_ptr<const render::gltf::scene::GltfSceneAsset>, 6> castModels_{};
-    std::array<render::gltf::scene::GltfScenePose, 6> castPoses_{};
-    std::array<render::gltf::scene::GltfScenePose, 4> trailPoses_{};
-    std::array<render::gltf::scene::GltfScenePose, 4> standInPoses_{};
-    std::array<int, 6> castIdleClips_{};
-    struct DamageReaction {
-        int startTick = -1;
-        float playbackRate = 1.0f;
-        bool unscaledRootTravel = false;
-    };
-    std::array<DamageReaction, 4> damageReactions_{};
+    // Consumers and persistent pose data must die before provider code unloads.
+    BattlePluginResources plugins_;
+    std::unique_ptr<BattleAssets> assets_;
+    std::unique_ptr<BattleAnimation> animation_;
     std::array<HealingDisplay, 4> healingDisplay_{};
-    int castGestureClip_ = -1;
-    bool castEnabled_ = false;
-    render::gltf::scene::GltfScenePose fieldPose_;
     camera::BattleCameraPose cameraPose_;
     BattleFreeCamera freeCamera_;
     std::array<bool, 7> navigationKeys_{};
@@ -211,14 +125,12 @@ private:
     std::string messageFontAtlas_;
     std::string moveTypeAtlas_;
     BattleVfxPlugin vfxPlugin_;
-    bool moveEnvironmentEnabled_ = false;
-    BattlePluginResources plugins_;
     int rulesTick_ = 0;
     std::unique_ptr<BattleArrival> arrival_;
     int arrivalTick_ = -1;
-    std::array<int, 2> heldBallNodes_{-1, -1};
     int recallStart_ = -1, recallTick_ = -1;
     bool cancelled_ = false;
+    std::optional<std::string> vfxLibraryRoot_;
     audio::AudioMixer mixer_;
     audio::SdlAudioOutput audioOutput_;
     bool audioOutputRequested_ = false;

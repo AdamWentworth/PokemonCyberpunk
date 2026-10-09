@@ -1,0 +1,212 @@
+#define SDL_MAIN_HANDLED
+#include "game/battle/presentation/BattleAnimation.h"
+#include "BattleAssetFixture.h"
+#include <glm/gtc/matrix_transform.hpp>
+#include <SDL.h>
+#include <iostream>
+
+using namespace cyberpunk::battle::presentation;
+using Json = nlohmann::json;
+namespace fs = std::filesystem;
+#define CHECK(x) do { if (!(x)) throw std::runtime_error(std::to_string(__LINE__) + ": " #x); } while (false)
+namespace {
+Json read(const fs::path& path) { std::ifstream file(path); return Json::parse(file); }
+void write(const fs::path& path, const Json& value) { std::ofstream file(path); file << value.dump(); CHECK(file.good()); }
+void near(float a, float b) { CHECK(std::abs(a-b) < 2e-5f); }
+Json rules(const char* cue = "bite", int actor = 0, int target = 2) {
+    return {{"current_action",{{"actor",actor},{"targets",{target}},{"vfx_cue",cue}}},
+        {"action_delay",161},{"turn",1},{"action_index",0},
+        {"party",Json::array({{{"hp",100}},{{"hp",100}},{{"hp",100}},{{"hp",100}}})}};
+}
+void targets(BattleAnimation& animation, const BattleAssets& assets,
+             const Json& state, const BattleAnimationClock& clock) {
+    const auto selected = animation.motion(0,state,clock,nullptr,false);
+    const auto& pose = animation.sampleCastPose(0,selected,clock,false,false,{});
+    const auto& actor = assets.actors()[0];
+    const auto offset = animation.modelOffset(0,selected,pose);
+    const auto placement = glm::translate(glm::mat4(1),actor.position) *
+        glm::rotate(glm::mat4(1),actor.yawRadians,glm::vec3(0,1,0)) *
+        glm::scale(glm::mat4(1),glm::vec3(actor.scale)) * glm::translate(glm::mat4(1),offset);
+    const auto expected = glm::vec3(placement * pose.global[actor.cameraTargetNode][3]);
+    const auto sampled = animation.sampleAnimatedPart(0,state,clock,nullptr,false,{});
+    CHECK(sampled && glm::length(*sampled-expected)<2e-5f);
+    CHECK(animation.sampleAnimatedPart(0,state,clock,nullptr,false,{}) == sampled);
+}
+}
+
+int main(int argc, char** argv) try {
+    CHECK(argc == 4 || argc == 5);
+    CHECK(SDL_Init(SDL_INIT_EVENTS) == 0);
+    const fs::path project=fs::absolute(argv[1]), output=fs::absolute(argv[2]);
+    fs::create_directories(output);
+    auto model = cyberpunk::battle::test::model(output);
+    // Moving camera node/recoil root makes agreement sensitive to time, scale
+    // and Confusion compensation, using the real importer without a renderer.
+    for (auto& clip : model["animations"]) clip["channels"][0]["target"]["node"] = 1;
+    write(output/"model.gltf",model);
+    auto scene=read(project/"config/scenes/outskirt_battle_preview.json");
+    write(output/"camera.json",read(project/"config/scenes/outskirt_confusion_camera.json"));
+    scene["confusion_camera"]="camera.json";
+    for (std::size_t i=0;i<6;++i) {
+        auto& actor=scene["actors"][i];
+        for (const char* key : {"native_object","native_sha256","native_stats","move_animations","confusion_damage_camera_root"}) actor.erase(key);
+        actor["model"]="model.gltf"; actor["idle_animation"]="idle";
+        if (i<4) {
+            for (const char* name : {"physical","special","damage","faint"}) actor[std::string(name)+"_animation"]=name;
+            actor["attack_camera_end_seconds"]={{"physical",1}};
+        } else if (i==4) actor["gesture_animation"]="gesture";
+    }
+    scene["actors"][0]["confusion_damage_camera_root"]="Bone_42";
+    scene["actors"][0]["scale"]=2;
+    scene["actors"][1]["move_animations"]={{"quick-attack",{{"animation","b"},{"start_tick",40},{"end_tick",180},{"playback_rate",2},{"uses_root_motion",true}}}};
+    scene["actors"][1]["attack_camera_end_seconds"]["b"]=1;
+    write(output/"scene.json",scene);
+    BattleConstructionInputs inputs;
+    inputs.fieldPath=(output/"model.gltf").string(); inputs.wesPath=inputs.fieldPath;
+    inputs.castScene=(output/"scene.json").string(); inputs.castRoot=output.string();
+    BattlePluginResources plugins; BattleCameraDirector camera;
+    BattleAssets assets(inputs,plugins,camera); BattleAnimation animation(assets);
+    const auto& bite=*cyberpunk::battle::findMovePresentation("bite");
+    const auto& confusion=*cyberpunk::battle::findMovePresentation("confusion");
+    const auto& quick=*cyberpunk::battle::findMovePresentation("quick-attack");
+    CHECK(animation.attackCameraCut(0,bite,300)==170);
+    CHECK(animation.attackCameraCut(0,bite,150)==150);
+    CHECK(animation.attack(0,confusion).animation==&assets.actors()[0].specialAnimation);
+    CHECK(animation.attack(1,quick).animation==&assets.actors()[1].moveAnimations.at("quick-attack").animation);
+    near(animation.attack(1,quick).playbackRate,1.5f);
+    CHECK(animation.attack(1,quick).endTick==440);
+    CHECK(animation.attackCameraCut(1,quick,300)==80);
+    CHECK(animation.attackCompletion(1,quick,40)==441);
+    CHECK(!animation.attackCompletion(1,quick,41));
+
+    auto before=rules("confusion",1,0), after=before;
+    after["action_delay"]=198; after["party"][0]["hp"]=50;
+    CHECK(animation.captureReactions(before,after,100)==std::vector<int>{735});
+    CHECK(animation.reactions()[0].startTick==156 && animation.reactions()[0].unscaledRootTravel);
+    near(animation.reactions()[0].playbackRate,1.25f);
+    auto successor=rules("bite",2,3); successor["action_index"]=1;
+    CHECK(animation.captureReactions(after,successor,157).empty());
+    BattleAnimationClock clock{900,200,180,161,1.0/240,true};
+    auto reaction=animation.motion(0,successor,clock,nullptr,false);
+    CHECK(reaction.animation==&assets.actors()[0].damageAnimation && reaction.reacting);
+    near(reaction.time,((180-156)/60.0+1.0/240)*1.25);
+    targets(animation,assets,successor,clock);
+    near(animation.modelOffset(0,reaction,animation.castPose(0)).y,
+        assets.actors()[0].modelOffset.y-reaction.time/10*.5f);
+    const auto* durable=animation.castPose(0).global.data();
+    const auto* poseSlot=&animation.castPose(0);
+    const auto saved=animation.castPose(0).global;
+    auto overlap=rules("bite",0,2);
+    CHECK(animation.motion(0,overlap,clock,nullptr,false).animation==&assets.actors()[0].physicalAnimation);
+    clock.actionDelay=900;
+    CHECK(animation.motion(0,overlap,clock,nullptr,false).reacting);
+    clock.hostTick=5000; clock.battleTick=3;
+    CHECK(animation.motion(0,successor,clock,nullptr,false).time==reaction.time);
+    animation.reset();
+    CHECK(animation.reactions()[0].startTick==-1);
+    CHECK(animation.castPose(0).global.data()==durable && animation.castPose(0).global==saved);
+    CHECK(animation.captureReactions(before,before,100).empty());
+    CHECK(!animation.motion(0,successor,clock,nullptr,false).reacting);
+
+    // Execution and same-step handoff retain the policy of the executed move.
+    after=before; after["party"][0]["hp"]=50;
+    after["current_action"]=successor["current_action"]; after["action_index"]=1;
+    CHECK(animation.captureReactions(before,after,100).empty());
+    CHECK(animation.reactions()[0].startTick==156 && animation.reactions()[0].unscaledRootTravel);
+    near(animation.reactions()[0].playbackRate,1.25f);
+    clock.rulesTick=636; clock.remainderSeconds=0;
+    CHECK(!animation.motion(0,after,clock,nullptr,false).reacting);
+    animation.reset(); after=before; after["action_delay"]=198; after["party"][0]["hp"]=0;
+    CHECK(animation.captureReactions(before,after,100)==std::vector<int>{855});
+    near(animation.reactions()[0].playbackRate,1);
+    clock.rulesTick=755;
+    auto faint=animation.motion(0,after,clock,nullptr,false);
+    CHECK(faint.animation==&assets.actors()[0].faintAnimation && faint.reacting);
+    CHECK(!animation.hidden(0,after,faint,clock));
+    clock.rulesTick=756;
+    CHECK(animation.hidden(0,after,animation.motion(0,after,clock,nullptr,false),clock));
+    animation.reset();
+
+    auto quickState=rules("quick-attack"); clock={80,80,80,80,0,true};
+    const auto trail=animation.trail(quickState,clock);
+    CHECK(trail.actor==0);
+    CHECK(glm::length(animation.actorPosition(0,trail)-assets.actors()[0].position)>0);
+    CHECK(&animation.sampleTrailPose(trail,3)!=&animation.castPose(0));
+    CHECK(animation.ghostTime(trail,3)>=0 && trail.ghosts[3].alpha>0);
+    quickState["current_action"]["actor"]=1;
+    const auto rooted=animation.trail(quickState,clock);
+    CHECK(animation.actorPosition(1,rooted)==assets.actors()[1].position);
+    CHECK(animation.ghostPosition(1,rooted,3)==assets.actors()[1].position);
+    clock.actionDelay=196;
+    for (const auto& sample : animation.trail(quickState,clock).ghosts) CHECK(sample.alpha==0);
+    for (int rate : {15,30,60,120,144,240}) for (int frame=0;frame<=rate;++frame) {
+        const double seconds=double(frame)/rate;
+        const int tick=int(std::floor(seconds*60+1e-8));
+        clock={tick,tick,tick,120,seconds-tick/60.0,true};
+        targets(animation,assets,rules(),clock);
+        CHECK(&animation.castPose(0)==poseSlot);
+    }
+
+    // Legacy scripted gestures retain their blend-in and recovery windows in
+    // both authored cast and fallback stand-in sampling.
+    cyberpunk::battle::BattleSequenceState sequence;
+    sequence.gestureClip=8;
+    auto standInInputs=inputs;
+    standInInputs.castScene.reset(); standInInputs.castRoot.reset();
+    BattleCameraDirector standInCamera;
+    BattleAssets standInAssets(standInInputs,plugins,standInCamera);
+    BattleAnimation standIn(standInAssets);
+    for (int tick : {60,64,109,110,118,119}) {
+        clock={tick,tick,0,0,1.0/240,false};
+        const auto selected=animation.presentedMotion(4,nullptr,clock,nullptr,false);
+        CHECK(!animation.sampleCastPose(4,selected,clock,false,false,sequence).global.empty());
+        CHECK(!standIn.sampleStandInPose(1,clock,sequence).global.empty());
+    }
+    const auto left=animation.castPose(0).global, right=animation.castPose(1).global;
+    animation.swapPlayerPoses();
+    CHECK(animation.castPose(0).global==right && animation.castPose(1).global==left);
+    animation.swapPlayerPoses();
+
+    BattleArrival arrival(project/"config/scenes/outskirt_battle_opening.json",argv[3]);
+    auto idle=rules(); idle["current_action"]=nullptr;
+    clock={arrival.throwTick(4)+35,0,0,0,1.0/240,true};
+    auto throwing=animation.presentedMotion(4,idle,clock,&arrival,true);
+    CHECK(throwing.clip==2); near(throwing.time,(35+0.25)/60.0);
+    clock.hostTick=arrival.duration()-1;
+    const auto trainerBefore=animation.presentedMotion(4,idle,clock,&arrival,true);
+    clock.hostTick=arrival.duration();
+    const auto trainerAfter=animation.presentedMotion(4,idle,clock,&arrival,false);
+    near(trainerAfter.time-trainerBefore.time,1.0f/60);
+    near(animation.presentedMotion(0,idle,clock,&arrival,false).time,
+        arrival.idleSeconds(0,clock.hostTick+0.25));
+    CHECK(clock.rulesTick==0 && clock.actionDelay==0);
+
+    if (argc==5) {
+        BattleConstructionInputs nativeInputs;
+        nativeInputs.fieldPath=inputs.fieldPath; nativeInputs.wesPath=inputs.wesPath;
+        nativeInputs.castScene=(project/"config/scenes/outskirt_battle_preview.json").string();
+        nativeInputs.castRoot="D:/ProjectData/Games/PokemonCyberpunk/BattlePreview";
+        nativeInputs.pokemonRoot=project.string(); nativeInputs.modelPlugin=argv[4];
+        BattlePluginResources nativePlugins; BattleCameraDirector nativeCamera;
+        BattleAssets nativeAssets(nativeInputs,nativePlugins,nativeCamera);
+        BattleAnimation native(nativeAssets);
+        auto state=rules();
+        for (const char* cue : {"bite","confusion","quick-attack"}) {
+            state["current_action"]["vfx_cue"]=cue;
+            for (int index : {0,1,3}) for (int delay : {0,80,120,180,240}) {
+                state["current_action"]["actor"]=index;
+                clock={delay,delay,delay,delay,1.0/240,true};
+                const auto a=native.sampleAnimatedPart(index,state,clock,nullptr,false,nativePlugins.model());
+                CHECK(a && a==native.sampleAnimatedPart(index,state,clock,nullptr,false,nativePlugins.model()));
+                CHECK(std::isfinite(a->y));
+            }
+        }
+        before=rules("confusion",1,0); after=before; after["party"][0]["hp"]=50;
+        native.captureReactions(before,after,100); clock={180,180,180,198,1.0/240,true};
+        const auto a=native.sampleAnimatedPart(0,after,clock,nullptr,false,nativePlugins.model());
+        CHECK(a && a==native.sampleAnimatedPart(0,after,clock,nullptr,false,nativePlugins.model()));
+    }
+    SDL_Quit();
+    std::cout << "Battle animation clocks, handoff, recovery, targets and durable poses passed\n";
+    return 0;
+} catch (const std::exception& e) { std::cerr << e.what() << '\n'; SDL_Quit(); return 1; }
