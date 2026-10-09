@@ -1,6 +1,6 @@
-#include "BattleSession.h"
-#include "BiteTimeline.h"
-#include "ConfusionTimeline.h"
+#include "game/battle/BattleSession.h"
+#include "game/battle/BiteTimeline.h"
+#include "game/battle/ConfusionTimeline.h"
 
 #include <fstream>
 #include <iostream>

@@ -12,7 +12,7 @@ try {
     $env:PHLOSION_BATTLE_PERFORMANCE_TRACE='1'
     New-Item -ItemType Directory -Path $Output -Force | Out-Null
     $binaries=@{}
-    foreach($binary in @("build/$Configuration/CyberpunkPreviewRuntime.exe",
+    foreach($binary in @("build/$Configuration/CyberpunkRuntime.exe",
         ".phlosion/editor/$Configuration/CyberpunkEditorPlugin.dll",
         ".phlosion/editor/$Configuration/PokemonModelRuntime.dll",
         "build/$Configuration/CyberpunkBattleVfx.dll",

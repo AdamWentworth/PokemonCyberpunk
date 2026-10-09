@@ -1,5 +1,5 @@
-#include "BattleVfxPlugin.h"
-#include "../battle/MovePresentation.h"
+#include "game/battle/presentation/BattleVfxPlugin.h"
+#include "game/battle/MovePresentation.h"
 
 
 #include "engine/core/Environment.h"
@@ -23,8 +23,8 @@
 
 namespace {
 
-using cyberpunk::preview::BattleVfxFrame;
-using cyberpunk::preview::BattleVfxPluginApi;
+using cyberpunk::battle::presentation::BattleVfxFrame;
+using cyberpunk::battle::presentation::BattleVfxPluginApi;
 using vfx::runtime::EffectHost;
 using vfx::runtime::HostedEffect;
 using vfx::runtime::authored_batches::WorldIndexedBatch;
@@ -214,7 +214,7 @@ public:
         return true;
     }
 
-    void render(const BattleVfxFrame& frame) const {
+    void render(const cyberpunk::battle::presentation::BattleVfxFrame& frame) const {
         if (!frame.renderer || !frame.viewProjection || frame.width <= 0 || frame.height <= 0)
             return;
         const glm::vec3 right(frame.cameraRight[0], frame.cameraRight[1], frame.cameraRight[2]);
@@ -288,9 +288,9 @@ public:
         return true;
     }
 
-    cyberpunk::preview::BattleEnvironmentColor sampleMoveEnvironment(
+    cyberpunk::battle::presentation::BattleEnvironmentColor sampleMoveEnvironment(
         const char* id, int phase, double timeMs, bool enabled) const {
-        cyberpunk::preview::BattleEnvironmentColor result;
+        cyberpunk::battle::presentation::BattleEnvironmentColor result;
         if (!enabled || !id || phase < 0 || phase > 1) return result;
         const auto found = effects_.find(id);
         if (found == effects_.end() || !found->second[phase]) return result;
@@ -365,7 +365,7 @@ bool step(void* context, float dt) noexcept {
     catch (...) { return false; }
 }
 
-bool render(void* context, const BattleVfxFrame* frame) noexcept {
+bool render(void* context, const cyberpunk::battle::presentation::BattleVfxFrame* frame) noexcept {
     if (!context || !frame || !std::isfinite(frame->presentationRemainderSeconds) ||
         frame->presentationRemainderSeconds < 0.0 ||
         frame->presentationRemainderSeconds > 1.0 / 60.0) return false;
@@ -415,7 +415,7 @@ std::size_t activeMoveCount(void* context, const char* id, int phase) noexcept {
 void destroy(void* context) noexcept { delete static_cast<BattleVfxAdapter*>(context); }
 
 bool sampleMoveEnvironment(void* context, const char* id, int phase, double timeMs,
-    bool enabled, cyberpunk::preview::BattleEnvironmentColor* out) noexcept {
+    bool enabled, cyberpunk::battle::presentation::BattleEnvironmentColor* out) noexcept {
     if (!out) return false;
     *out = {};
     if (!context || !std::isfinite(timeMs)) return false;
@@ -434,14 +434,14 @@ bool sampleMoveEnvironment(void* context, const char* id, int phase, double time
 #endif
 
 BATTLE_VFX_EXPORT bool phlosionBattleVfxPluginCreate(
-    std::uint32_t requestedAbi, BattleVfxPluginApi* out) noexcept {
-    if (requestedAbi != cyberpunk::preview::battleVfxPluginAbi || !out)
+    std::uint32_t requestedAbi, cyberpunk::battle::presentation::BattleVfxPluginApi* out) noexcept {
+    if (requestedAbi != cyberpunk::battle::presentation::battleVfxPluginAbi || !out)
         return false;
     auto* adapter = new (std::nothrow) BattleVfxAdapter();
     if (!adapter) return false;
     *out = {
-        cyberpunk::preview::battleVfxPluginAbi,
-        sizeof(BattleVfxPluginApi),
+        cyberpunk::battle::presentation::battleVfxPluginAbi,
+        sizeof(cyberpunk::battle::presentation::BattleVfxPluginApi),
         adapter,
         &spawnImpact,
         &spawnBite,

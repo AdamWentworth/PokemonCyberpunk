@@ -1,5 +1,5 @@
-#include "BattleRulesPlugin.h"
-#include "BattleSession.h"
+#include "game/battle/BattleRulesPlugin.h"
+#include "game/battle/BattleSession.h"
 
 #include <fstream>
 #include <memory>
@@ -21,8 +21,8 @@ template <typename Fn> void invoke(void* opaque, Fn fn) noexcept {
 
 extern "C" __declspec(dllexport) bool phlosionBattleRulesPluginCreate(
     std::uint32_t abi, const char* configPath,
-    cyberpunk::preview::BattleRulesPluginApi* api) noexcept {
-    using namespace cyberpunk::preview;
+    cyberpunk::battle::BattleRulesPluginApi* api) noexcept {
+    using namespace cyberpunk::battle;
     if (abi != battleRulesPluginAbi || !configPath || !api) return false;
     try {
         std::ifstream file(configPath);

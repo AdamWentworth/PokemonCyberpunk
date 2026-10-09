@@ -37,7 +37,7 @@ try {
         $caseOutput=Join-Path $out $case.Name
         New-Item -ItemType Directory -Path $caseOutput -Force | Out-Null
         $binaries=@{}
-        foreach($binary in @("build/$Configuration/CyberpunkPreviewRuntime.exe",
+        foreach($binary in @("build/$Configuration/CyberpunkRuntime.exe",
             ".phlosion/editor/$Configuration/CyberpunkEditorPlugin.dll",
             ".phlosion/editor/$Configuration/PokemonModelRuntime.dll",
             "build/$Configuration/CyberpunkBattleRules.dll","build/$Configuration/CyberpunkBattleVfx.dll",

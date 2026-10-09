@@ -2,7 +2,7 @@
 param([ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer='',
       [ValidateSet('16x9','21x9')][string]$OnlyAspect='',
       [string]$OnlyScreen='', [switch]$RuntimeOnly, [switch]$EditorOnly, [switch]$AudioOutput,
-      [switch]$AfterArrival)
+      [switch]$AfterArrival,[string]$OutputRoot='')
 $ErrorActionPreference='Stop'
 $gameRoot=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $frames=[ordered]@{party=80;info=115;paused=165;ribbons=200;espeon=235;switch=265;closed=305;
@@ -16,6 +16,7 @@ try {
     $env:PHLOSION_FIELD_AUDIO_OUTPUT=if($AudioOutput){'1'}else{'0'}
     $output=if($AudioOutput){"$gameRoot/artifacts/battle-menu-audio"}else{"$gameRoot/artifacts/battle-menus"}
     if($AfterArrival){$output+='-after-arrival'}
+    if($OutputRoot){$output=[IO.Path]::GetFullPath($OutputRoot)}
     New-Item -ItemType Directory -Force $output | Out-Null
     $replayPath="$gameRoot/tests/battle_menu_replay.json"
     if($AfterArrival) {

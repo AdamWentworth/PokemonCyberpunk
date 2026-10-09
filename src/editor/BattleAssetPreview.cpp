@@ -1,0 +1,274 @@
+#include "editor/BattleAssetPreview.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <limits>
+#include <set>
+#include <stdexcept>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+
+namespace cyberpunk::editor {
+namespace {
+using namespace engine::editor;
+using namespace engine::render::gltf::scene;
+constexpr BattlePreviewAsset catalog[] = {
+    {"vfx/bite-attack", "Bite - Attack", "Battle VFX/Bite", "bite/attack.vfx.json", "Bite jaws"},
+    {"vfx/bite-damage", "Bite - Damage", "Battle VFX/Bite", "bite/damage.vfx.json", "Bite impact"},
+    {"vfx/confusion-attack", "Confusion - Attack", "Battle VFX/Confusion", "confusion/attack-3d.vfx.json", "Confusion attack"},
+    {"vfx/confusion-damage", "Confusion - Damage", "Battle VFX/Confusion", "confusion/damage.vfx.json", "Confusion impact"},
+    {"vfx/moonlight", "Moonlight", "Battle VFX/Moonlight", "moonlight/special.vfx.json", "Moonlight healing effect"},
+    {"vfx/morning-sun", "Morning Sun", "Battle VFX/Morning Sun", "morning-sun/special.vfx.json", "Morning Sun healing effect"},
+    {"vfx/reflect", "Reflect", "Battle VFX/Reflect", "reflect/special.vfx.json", "Reflect barrier"},
+    {"vfx/helping-hand-attack", "Helping Hand - Attack", "Battle VFX/Helping Hand", "helping-hand/attack.vfx.json", "Helping Hand attack phase"},
+    {"vfx/helping-hand-special", "Helping Hand - Support", "Battle VFX/Helping Hand", "helping-hand/special.vfx.json", "Helping Hand support phase"},
+    {"vfx/quick-attack-damage", "Quick Attack - Impact", "Battle VFX/Quick Attack", "quick-attack/damage.vfx.json", "Impact particles; the Pokemon's motion trail appears during battle"},
+    {"vfx/swift-attack", "Swift - Attack", "Battle VFX/Swift", "swift/attack.vfx.json", "Swift stars"},
+    {"vfx/swift-damage", "Swift - Damage", "Battle VFX/Swift", "swift/damage.vfx.json", "Swift impact"},
+    {"vfx/swift-combined", "Swift - Combined", "Battle VFX/Swift", "swift/combined.vfx.json", "Swift attack and impact sequence"},
+    {"vfx/tackle-damage", "Tackle - Impact", "Battle VFX/Tackle", "tackle/damage.vfx.json", "Tackle impact and smoke"},
+    {"vfx/growl-attack", "Growl - Attack", "Battle VFX/Growl", "growl/attack.vfx.json", "Growl waves, rays and sound"},
+    {"vfx/tail-whip-attack", "Tail Whip - Attack", "Battle VFX/Tail Whip", "tail-whip/attack.vfx.json", "Tail Whip ribbons and sound"},
+    {"colosseum/umbreon", "Umbreon (Colosseum)", "Models/Colosseum/Pokemon", "umbreon/output/umbreon_engine.glb", "Original Colosseum model and animations", true},
+    {"colosseum/espeon", "Espeon (Colosseum)", "Models/Colosseum/Pokemon", "espeon/output/espeon_engine.glb", "Original Colosseum model and animations", true},
+    {"colosseum/poochyena", "Poochyena (Colosseum)", "Models/Colosseum/Pokemon", "poochyena/output/poochyena_engine.glb", "Original Colosseum model and animations", true},
+    {"colosseum/zigzagoon", "Zigzagoon (Colosseum)", "Models/Colosseum/Pokemon", "zigzagoon/output/zigzagoon_engine.glb", "Original Colosseum model and animations", true},
+    {"colosseum/umbreon-shiny", "Umbreon (Colosseum, Shiny)", "Models/Colosseum/Shiny Pokemon", "umbreon/output/umbreon_shiny_engine.glb", "Original shiny color parameters, model and animations", true},
+    {"colosseum/espeon-shiny", "Espeon (Colosseum, Shiny)", "Models/Colosseum/Shiny Pokemon", "espeon/output/espeon_shiny_engine.glb", "Original shiny color parameters, model and animations", true},
+    {"colosseum/poochyena-shiny", "Poochyena (Colosseum, Shiny)", "Models/Colosseum/Shiny Pokemon", "poochyena/output/poochyena_shiny_engine.glb", "Original shiny color parameters, model and animations", true},
+    {"colosseum/zigzagoon-shiny", "Zigzagoon (Colosseum, Shiny)", "Models/Colosseum/Shiny Pokemon", "zigzagoon/output/zigzagoon_shiny_engine.glb", "Original shiny color parameters, model and animations", true},
+    {"colosseum/wes", "Wes (Colosseum)", "Models/Colosseum/Trainers", "wes/output/wes_engine.glb", "Original Colosseum trainer and animations", true},
+    {"colosseum/willie", "Rider Willie (Colosseum)", "Models/Colosseum/Trainers", "willie/output/willie_engine.glb", "Original Colosseum trainer and animations", true},
+};
+
+void require(bool ok, const std::string& error) {
+    if (!ok) throw std::runtime_error(error);
+}
+}
+
+std::span<const BattlePreviewAsset> battlePreviewAssets() { return catalog; }
+BattleAssetPreview::~BattleAssetPreview() { releaseScope(); }
+void BattleAssetPreview::releaseScope() {
+    if (scopeOwner_ && scope_) scopeOwner_->requestWorldResourceScopeRelease(scope_);
+    scopeOwner_ = nullptr;
+    scope_ = 0;
+}
+void BattleAssetPreview::configure(std::filesystem::path library, std::filesystem::path models) {
+    libraryRoot_ = std::move(library);
+    modelRoot_ = std::move(models);
+    assetPaths_.clear();
+    for (const auto& item : catalog) {
+        std::string path = item.model ? std::string(item.id).substr(10) : item.relativePath;
+        if (!item.model) path.resize(path.size() - std::string_view(".vfx.json").size());
+        assetPaths_.push_back((item.model ? "colosseum://" : "vfxlibrary://") + path);
+    }
+}
+EditorProjectAsset BattleAssetPreview::asset(std::size_t index) const noexcept {
+    if (index >= std::size(catalog)) return {};
+    const auto& item = catalog[index];
+    // Resolve catalog entries against configured roots, never arbitrary input.
+    return {item.id, item.name, item.model ? "Animated Model" : "Visual Effect",
+        item.category, index < assetPaths_.size() ? assetPaths_[index].c_str() : item.id,
+        item.description, true, false};
+}
+bool BattleAssetPreview::select(std::string_view id, std::string* error) {
+    releaseScope();
+    selected_ = nullptr;
+    effect_.reset();
+    model_.reset();
+    pose_ = {};
+    try {
+        const auto found = std::find_if(std::begin(catalog), std::end(catalog),
+            [&](const auto& item) { return id == item.id; });
+        require(found != std::end(catalog), "Unknown battle preview asset: " + std::string(id));
+        const auto& root = found->model ? modelRoot_ : libraryRoot_;
+        require(!root.empty(), found->model
+            ? "Colosseum model directory is not configured. Open the project with Launch-Editor.ps1."
+            : "VFXLibrary is not configured. Open the project with Launch-Editor.ps1.");
+        const auto path = root / (found->model ? "" : "effects/colosseum") / found->relativePath;
+        require(std::filesystem::is_regular_file(path), "Preview asset is missing: " + path.string());
+        options_ = {};
+        seconds_ = 0;
+        activeElements_ = bones_ = 0;
+        clip_ = -1;
+        if (found->model) {
+            std::string problem;
+            require(loadGltfSceneAsset(path.string(), model_, &problem), problem);
+            auto colorsPath = path;
+            colorsPath.replace_extension(".materials.json");
+            materialColors_.load(colorsPath, *model_);
+            if (!model_->animations.empty()) clip_ = 0;
+            for (std::size_t i = 0; i < model_->animations.size(); ++i) {
+                const auto& name = model_->animations[i].name;
+                if (name.find("Idle") != std::string::npos || name == "ken_a1_01_Anim") {
+                    clip_ = static_cast<int>(i);
+                    break;
+                }
+            }
+            std::set<int> joints;
+            for (const auto& skin : model_->skins) joints.insert(skin.joints.begin(), skin.joints.end());
+            bones_ = static_cast<std::uint32_t>(joints.size());
+        } else {
+            effect_ = std::make_unique<vfx::portable::PortableEffect>(path);
+            require(effect_->effect().durationMs > 0, "Preview effect has no duration.");
+            clip_ = 0;
+        }
+        selected_ = &*found;
+        frameAsset();
+        if (error) error->clear();
+        return true;
+    } catch (const std::exception& e) {
+        selected_ = nullptr;
+        effect_.reset();
+        model_.reset();
+        if (error) *error = e.what();
+        return false;
+    }
+}
+
+void BattleAssetPreview::frameAsset() {
+    radius_ = 1.5f;
+    centerY_ = 0;
+    world_ = glm::mat4(1);
+    // Retain the established inspector framing for existing Bite/Confusion assets.
+    if (std::string_view(selected_->id).starts_with("vfx/bite-") ||
+        std::string_view(selected_->id).starts_with("vfx/confusion-")) {
+        if (std::string_view(selected_->id) == "vfx/confusion-damage") radius_ = .5f;
+        return;
+    }
+    glm::vec3 lo(std::numeric_limits<float>::max()), hi(-std::numeric_limits<float>::max());
+    const auto include = [&](glm::vec3 point) { lo = glm::min(lo, point); hi = glm::max(hi, point); };
+    if (model_) {
+        GltfScenePose pose;
+        std::string error;
+        require(sampleGltfScenePose(model_, 0, clip_, pose, &error), error);
+        for (std::size_t p = 0; p < model_->primitives.size(); ++p) {
+            const auto& primitive = model_->primitives[p];
+            for (const auto& v : primitive.vertices) {
+                glm::vec4 position(v.x, v.y, v.z, 1);
+                if (!pose.palettes[p].empty()) {
+                    const std::array<float, 4> weights{v.weight0, v.weight1, v.weight2, v.weight3};
+                    const std::array<float, 4> joints{v.joint0, v.joint1, v.joint2, v.joint3};
+                    glm::vec4 skinned(0);
+                    for (std::size_t j = 0; j < 4; ++j) if (weights[j] > 0)
+                        skinned += weights[j] * pose.palettes[p].at(static_cast<std::size_t>(joints[j])) * position;
+                    position = skinned;
+                }
+                include(glm::vec3(pose.global.at(primitive.nodeIndex) * position));
+            }
+        }
+    } else {
+        for (int step = 1; step <= 8; ++step) {
+            const auto draws = effect_->sample(effect_->effect().durationMs * step / 10,
+                glm::mat4(1), glm::vec3(1,0,0), glm::vec3(0,1,0));
+            for (const auto& draw : draws) for (const auto& v : draw.vertices) include({v.x,v.y,v.z});
+        }
+    }
+    if (lo.x > hi.x) return;
+    const glm::vec3 center = (lo + hi) * .5f;
+    const float extent = std::max(.1f, glm::length(hi - lo) * .5f);
+    const float scale = std::min(1.0f, 4.0f / extent);
+    radius_ = std::max(.45f, extent * scale);
+    centerY_ = center.y * scale;
+    world_ = glm::scale(glm::mat4(1), glm::vec3(scale)) *
+        glm::translate(glm::mat4(1), glm::vec3(-center.x,0,-center.z));
+}
+
+float BattleAssetPreview::duration() const noexcept {
+    if (effect_) return effect_->effect().durationMs / 1000.0f;
+    if (model_ && clip_ >= 0) return model_->animations[clip_].durationSec;
+    return 0;
+}
+EditorProjectAssetPreviewInfo BattleAssetPreview::info() const noexcept {
+    if (!selected_) return {};
+    EditorProjectAssetPreviewInfo result;
+    result.kind = model_ ? EditorProjectAssetPreviewKind::AnimatedScene : EditorProjectAssetPreviewKind::VisualEffect;
+    result.assetId = selected_->id;
+    result.status = model_ ? "Recovered Colosseum model and animations. Some source materials are approximate."
+                          : selected_->description;
+    if (model_) {
+        result.vertexCount = static_cast<std::uint32_t>(model_->stats.vertexCount);
+        result.triangleCount = static_cast<std::uint32_t>(model_->stats.indexCount / 3);
+        result.materialCount = static_cast<std::uint32_t>(model_->stats.materialCount);
+        result.textureCount = static_cast<std::uint32_t>(model_->stats.textureCount);
+        result.boneCount = bones_;
+    }
+    result.activeElementCount = activeElements_;
+    result.animationCount = model_ ? model_->animations.size() : 1;
+    result.animationIndex = clip_;
+    result.animationTimeSeconds = seconds_;
+    result.animationDurationSeconds = duration();
+    result.boundsRadius = radius_;
+    result.boundsCenterY = centerY_;
+    result.ready = true;
+    return result;
+}
+EditorProjectAssetAnimation BattleAssetPreview::animation(std::size_t index) const noexcept {
+    if (model_ && index < model_->animations.size()) {
+        const auto& clip = model_->animations[index];
+        return {clip.name.c_str(), clip.durationSec};
+    }
+    if (effect_ && index == 0) return {"Effect loop", duration()};
+    return {};
+}
+void BattleAssetPreview::setOptions(const EditorProjectAssetPreviewOptions& options) {
+    if (model_ && options.animationIndex >= -1 &&
+        options.animationIndex < static_cast<int>(model_->animations.size()) && clip_ != options.animationIndex) {
+        clip_ = options.animationIndex;
+        seconds_ = 0;
+    }
+    options_ = options;
+    if (options.seekRequested && std::isfinite(options.seekTimeSeconds))
+        seconds_ = std::clamp(options.seekTimeSeconds, 0.0f, duration());
+}
+void BattleAssetPreview::update(float seconds) {
+    if (selected_ && options_.animationPlaying && duration() > 0 && std::isfinite(seconds) &&
+        std::isfinite(options_.playbackSpeed))
+        seconds_ = std::fmod(seconds_ + std::max(0.0f, seconds) *
+            std::max(0.0f, options_.playbackSpeed), duration());
+}
+void BattleAssetPreview::render(const EditorProjectRenderContext& context) {
+    if (!selected_ || !context.renderer || !context.viewProjectionMatrix4x4) return;
+    if (!scopeOwner_) {
+        scopeOwner_ = dynamic_cast<IWorldResourceScope*>(context.renderer);
+        require(scopeOwner_ != nullptr, "Preview renderer has no resource-scope support.");
+        scope_ = scopeOwner_->createWorldResourceScope(256u * 1024u * 1024u);
+        require(scope_ != 0, "Could not allocate preview resource scope.");
+    }
+    if (model_) {
+        if (!options_.showMesh) return;
+        std::string error;
+        const float sampleTime = duration() > 0 ? std::min(seconds_, std::nextafter(duration(), 0.0f)) : 0;
+        // Deferred backends retain borrowed skin palettes until endFrame.
+        require(sampleGltfScenePose(model_, sampleTime, clip_, pose_, &error), error);
+        GltfSceneDrawOptions draw;
+        std::copy_n(context.viewProjectionMatrix4x4, 16, draw.viewProjectionMatrix.begin());
+        std::copy_n(glm::value_ptr(world_), 16, draw.instanceTransform.begin());
+        if (context.cameraWorldPosition3) std::copy_n(context.cameraWorldPosition3, 3, draw.cameraPosition.begin());
+        if (context.cameraForward3) std::copy_n(context.cameraForward3, 3, draw.cameraForward.begin());
+        if (context.cameraTarget3) std::copy_n(context.cameraTarget3, 3, draw.cameraTarget.begin());
+        draw.surfaceWidth = context.surfaceWidth;
+        draw.surfaceHeight = context.surfaceHeight;
+        draw.resourceScope = scope_;
+        draw.baseColorFactors = materialColors_.sample(clip_, sampleTime);
+        GltfSceneDrawStats stats;
+        require(drawGltfSceneAsset(*context.renderer, *model_, pose_, draw, stats, &error), error);
+    } else {
+        const glm::vec3 forward = context.cameraForward3 ? glm::make_vec3(context.cameraForward3) : glm::vec3(0,0,-1);
+        const glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0,1,0)));
+        const glm::vec3 up = glm::normalize(glm::cross(right, forward));
+        const auto time = static_cast<std::int64_t>(seconds_ * 1000);
+        activeElements_ = static_cast<std::uint32_t>(effect_->sample(time, world_, right, up).size());
+        require(scopeOwner_->beginWorldResourceScope(scope_), "Could not activate preview resource scope.");
+        try {
+            effect_->render(*context.renderer, time, world_, right, up, context.viewProjectionMatrix4x4,
+                context.surfaceWidth, context.surfaceHeight);
+        } catch (...) {
+            scopeOwner_->endWorldResourceScope();
+            throw;
+        }
+        require(scopeOwner_->endWorldResourceScope(), "Could not finish preview resource scope.");
+    }
+}
+} // namespace cyberpunk::editor

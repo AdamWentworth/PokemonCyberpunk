@@ -11,6 +11,7 @@ param(
     [string]$FieldUiRoot,
     [string]$ModelCatalogRoot,
     [switch]$Probe,
+    [string]$ProbeOutputRoot,
     [switch]$SkipBuild,
     [switch]$SkipOpening,
     [switch]$Detached
@@ -28,12 +29,12 @@ function Copy-StagedFile([string]$Source, [string]$Destination) {
     }
 }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-. (Join-Path $PSScriptRoot 'PreviewContent.ps1')
+. (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
 $rootOptions = @{}
 foreach ($key in @('DepotRoot','BattleCastRoot','FieldUiRoot','ModelCatalogRoot')) {
     if ($PSBoundParameters.ContainsKey($key)) { $rootOptions[$key] = $PSBoundParameters[$key] }
 }
-$paths = Get-CyberpunkPreviewPaths -ProjectRoot $projectRoot -Configuration $Configuration @rootOptions
+$paths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Configuration @rootOptions
 $engineRoot = (Resolve-Path -LiteralPath $paths.EngineRoot).Path
 $vfxLibraryRoot = (Resolve-Path -LiteralPath $paths.VfxLibraryRoot).Path
 $FieldUiRoot = $paths.FieldUiRoot
@@ -312,7 +313,7 @@ if (-not $SkipBuild) {
             "-DVCPKG_INSTALLED_DIR=$(Join-Path $engineRoot 'build/vcpkg_installed')"
         if ($LASTEXITCODE -ne 0) { throw 'Game adapter configure failed' }
     }
-    & cmake --build $gameBuild --config $Configuration --target CyberpunkPreviewRuntime CyberpunkEditorPlugin CyberpunkBattleVfx CyberpunkBattleRules PokemonModelRuntime PokemonModelPreviewPlugin
+    & cmake --build $gameBuild --config $Configuration --target CyberpunkRuntime CyberpunkEditorPlugin CyberpunkBattleVfx CyberpunkBattleRules PokemonModelRuntime PokemonModelPreviewPlugin
     if ($LASTEXITCODE -ne 0) { throw 'Game adapter build failed' }
 }
 foreach ($path in @($editor, $editorPlugin, $gamePlugin, $rulesPlugin, $modelPreviewPlugin, $modelRuntimePlugin)) {
@@ -379,6 +380,7 @@ try {
     if ($Probe) {
         $aspectName = $GameAspect.Replace(':', 'x')
         $output = Join-Path $projectRoot "artifacts/editor-setup/$Renderer-$aspectName"
+        if ($ProbeOutputRoot) { $output = Join-Path ([IO.Path]::GetFullPath($ProbeOutputRoot)) "$Renderer-$aspectName" }
         New-Item -ItemType Directory -Path $output -Force | Out-Null
         $handshake = Join-Path $output 'handshake.json'
         $screenshot = Join-Path $output 'game.png'

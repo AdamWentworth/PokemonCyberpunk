@@ -1,6 +1,6 @@
-#include "BattleVfxPlugin.h"
-#include "../../src/game/battle/MovePresentation.h"
-#include "../../src/game/battle/MoveEnvironment.h"
+#include "game/battle/presentation/BattleVfxPlugin.h"
+#include "game/battle/MovePresentation.h"
+#include "game/battle/MoveEnvironment.h"
 
 #include <cstdint>
 #include <chrono>
@@ -13,7 +13,7 @@
 
 extern "C" bool phlosionBattleVfxPluginCreate(
     std::uint32_t requestedAbi,
-    cyberpunk::preview::BattleVfxPluginApi* out) noexcept;
+    cyberpunk::battle::presentation::BattleVfxPluginApi* out) noexcept;
 
 namespace {
 class RecordingBackend final : public IRenderBackend {
@@ -35,7 +35,7 @@ public:
 }
 
 int main() try {
-    using namespace cyberpunk::preview;
+    using namespace cyberpunk::battle::presentation;
     const auto require = [](bool value,
         const std::source_location location = std::source_location::current()) {
         if (!value) throw std::runtime_error("Battle VFX lifecycle contract failed at line " +

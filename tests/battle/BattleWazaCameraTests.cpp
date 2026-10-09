@@ -1,4 +1,4 @@
-#include "BattleWazaCamera.h"
+#include "game/battle/presentation/BattleWazaCamera.h"
 
 #include <glm/glm.hpp>
 
@@ -10,19 +10,19 @@
 #include <limits>
 #include <stdexcept>
 
-using cyberpunk::preview::BattleWazaCameraSequence;
-using cyberpunk::preview::BattleWazaCameraRandom;
-using cyberpunk::preview::BattleWazaTargetFollow;
-using cyberpunk::preview::BattleWazaNativeCameraInput;
-using cyberpunk::preview::BattleWazaNativeCameraParams;
-using cyberpunk::preview::BattleWazaNativeCameraShot;
-using cyberpunk::preview::BattleWazaNativeFovKey;
-using cyberpunk::preview::makeBattleWazaNativeCameraShotForMotion;
-using cyberpunk::preview::makeBattleWazaNativeCameraShot;
-using cyberpunk::preview::sampleBattleWazaNativeCameraShot;
-using cyberpunk::preview::makeBattleWazaCameraShot;
-using cyberpunk::preview::battleWazaCameraVariant;
-using cyberpunk::preview::sampleBattleWazaCameraShot;
+using cyberpunk::battle::presentation::BattleWazaCameraSequence;
+using cyberpunk::battle::presentation::BattleWazaCameraRandom;
+using cyberpunk::battle::presentation::BattleWazaTargetFollow;
+using cyberpunk::battle::presentation::BattleWazaNativeCameraInput;
+using cyberpunk::battle::presentation::BattleWazaNativeCameraParams;
+using cyberpunk::battle::presentation::BattleWazaNativeCameraShot;
+using cyberpunk::battle::presentation::BattleWazaNativeFovKey;
+using cyberpunk::battle::presentation::makeBattleWazaNativeCameraShotForMotion;
+using cyberpunk::battle::presentation::makeBattleWazaNativeCameraShot;
+using cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot;
+using cyberpunk::battle::presentation::makeBattleWazaCameraShot;
+using cyberpunk::battle::presentation::battleWazaCameraVariant;
+using cyberpunk::battle::presentation::sampleBattleWazaCameraShot;
 
 namespace {
 void check(bool condition, const char* label) {
@@ -59,7 +59,7 @@ void checkInvalid(Action action, const char* label) {
 }
 
 void checkRandom() {
-    BattleWazaCameraRandom random;
+    cyberpunk::battle::presentation::BattleWazaCameraRandom random;
     check(random.state == 64 && random.previousMotion == -1 &&
           random.drawCount == 0, "Selector default state");
     random.reset(0xffffffffu);
@@ -141,7 +141,7 @@ void checkRandom() {
 }
 
 void checkTargetFollow() {
-    BattleWazaTargetFollow follow;
+    cyberpunk::battle::presentation::BattleWazaTargetFollow follow;
     follow.reset({2.0f, -1.0f, 4.0f});
     follow.retarget({6.0f, 3.0f, -2.0f});
     check(follow.elapsedSeconds == 0.0 && follow.durationSeconds == 0.2,
@@ -181,7 +181,7 @@ void checkTargetFollow() {
     constexpr std::array<double, 6> times{0.05, 0.11, 0.13, 0.32, 0.37, 0.8};
     constexpr std::array<glm::vec3, 3> targets{{
         {1.0f, 2.0f, -3.0f}, {-2.0f, 0.0f, 4.0f}, {3.0f, 1.0f, -1.0f}}};
-    BattleWazaTargetFollow reference;
+    cyberpunk::battle::presentation::BattleWazaTargetFollow reference;
     reference.reset(glm::vec3{0.0f});
     reference.retarget(targets[0]);
     std::array<glm::vec3, times.size()> expected{};
@@ -196,7 +196,7 @@ void checkTargetFollow() {
     constexpr std::array<double, 7> rates{15, 30, 60, 120, 144, 240, 0};
     constexpr std::array<double, 5> unevenSteps{0.003, 0.019, 0.011, 0.047, 0.005};
     for (double rate : rates) {
-        BattleWazaTargetFollow partitioned;
+        cyberpunk::battle::presentation::BattleWazaTargetFollow partitioned;
         partitioned.reset(glm::vec3{0.0f});
         partitioned.retarget(targets[0]);
         double time = 0.0;
@@ -229,7 +229,7 @@ void checkNativeFixtures() {
     // traces; these seeds begin after the selector, before position setup.
     struct Fixture {
         const char* name;
-        BattleWazaNativeCameraInput input;
+        cyberpunk::battle::presentation::BattleWazaNativeCameraInput input;
         int motion;
         std::uint32_t seed, finalState;
         std::uint64_t draws;
@@ -237,31 +237,31 @@ void checkNativeFixtures() {
         float fovInitial, fovEnd;
         int pattern, firstEndFrame, secondStartFrame, secondEndFrame;
     };
-    BattleWazaNativeCameraInput umbreon;
+    cyberpunk::battle::presentation::BattleWazaNativeCameraInput umbreon;
     umbreon.sequenceFlags = 0x201048u;
     umbreon.ownerSignedByte76 = -1;
     umbreon.classifier = -1;
     umbreon.cameraTemplate = {2, 4, {0, 72, 100}, 100};
-    umbreon.sourceParams = BattleWazaNativeCameraParams{
+    umbreon.sourceParams = cyberpunk::battle::presentation::BattleWazaNativeCameraParams{
         9.141630172729492f, 10.943809509277344f,
         .3141592741012573f, .6283185482025146f, 1.5707963705062866f,
         6.0f, 9.948917388916016f, 43.75f, 52.5f};
-    BattleWazaNativeCameraInput zigzagoon = umbreon;
+    cyberpunk::battle::presentation::BattleWazaNativeCameraInput zigzagoon = umbreon;
     zigzagoon.sequenceFlags = 0x200848u;
     zigzagoon.ownerSignedByte76 = 1;
     zigzagoon.cameraTemplate = {8, 3, {0, 190, 358}, 190};
-    zigzagoon.sourceParams = BattleWazaNativeCameraParams{
+    zigzagoon.sourceParams = cyberpunk::battle::presentation::BattleWazaNativeCameraParams{
         7.701956748962402f, 6.13922643661499f,
         .3141592741012573f, .6283185482025146f, -1.5707963705062866f,
         6.0f, 9.0f, 30.625f, 43.75f};
-    BattleWazaNativeCameraInput espeon = umbreon;
+    cyberpunk::battle::presentation::BattleWazaNativeCameraInput espeon = umbreon;
     espeon.sequenceFlags = 0x200848u;
     espeon.cameraTemplate = {1, 4, {0, 130, 210}, 210};
-    espeon.sourceParams = BattleWazaNativeCameraParams{
+    espeon.sourceParams = cyberpunk::battle::presentation::BattleWazaNativeCameraParams{
         8.835877418518066f, 9.82045841217041f,
         .3141592741012573f, .6283185482025146f, 1.5707963705062866f,
         6.0f, 8.707725524902344f, 30.625f, 43.75f};
-    BattleWazaNativeCameraInput confusionZigzagoon = zigzagoon;
+    cyberpunk::battle::presentation::BattleWazaNativeCameraInput confusionZigzagoon = zigzagoon;
     confusionZigzagoon.sequenceFlags = 0x48u;
     confusionZigzagoon.sourceParams->maxYaw = 1.0995573997497559f;
     confusionZigzagoon.sourceParams->minDistance = 20.0f;
@@ -302,9 +302,9 @@ void checkNativeFixtures() {
          18.112525939941406f, 6, 190, 190, 358},
     }};
     for (const auto& fixture : fixtures) {
-        BattleWazaCameraRandom random;
+        cyberpunk::battle::presentation::BattleWazaCameraRandom random;
         random.reset(fixture.seed);
-        const auto shot = makeBattleWazaNativeCameraShotForMotion(
+        const auto shot = cyberpunk::battle::presentation::makeBattleWazaNativeCameraShotForMotion(
             fixture.input, fixture.motion, random);
         check(random.state == fixture.finalState &&
               random.drawCount == fixture.draws,
@@ -334,15 +334,15 @@ void checkNativeFixtures() {
                   fixture.firstEndFrame == 45 ?
                       fixture.fovEnd : fixture.fovInitial, fixture.name);
         if (fixture.seed == 0x344942b3u) {
-            const auto atZero = sampleBattleWazaNativeCameraShot(
+            const auto atZero = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
                 shot, 0, {0, 0, 0}, 16.0f / 9);
-            const auto subframe = sampleBattleWazaNativeCameraShot(
+            const auto subframe = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
                 shot, 1.0 / 144.0, {0, 0, 0}, 16.0f / 9);
-            const auto atSixty = sampleBattleWazaNativeCameraShot(
+            const auto atSixty = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
                 shot, 1.0 / 60.0, {0, 0, 0}, 16.0f / 9);
-            const auto publishedAtStart = sampleBattleWazaNativeCameraShot(
+            const auto publishedAtStart = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
                 shot, 2.0 / 60.0, 0.0, {0, 0, 0}, 16.0f / 9);
-            const auto eyeAtTwo = sampleBattleWazaNativeCameraShot(
+            const auto eyeAtTwo = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
                 shot, 2.0 / 60.0, {0, 0, 0}, 16.0f / 9);
             checkNear(publishedAtStart.position, eyeAtTwo.position, 0,
                       "Native startup advances the eye before publication");
@@ -351,9 +351,9 @@ void checkNativeFixtures() {
             check(publishedAtStart.verticalFovDegrees >
                       eyeAtTwo.verticalFovDegrees,
                   "Native FOV update lags the published eye");
-            const auto firstCallback = sampleBattleWazaNativeCameraShot(
+            const auto firstCallback = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
                 shot, 4.0 / 60.0, 0.0, {0, 0, 0}, 16.0f / 9);
-            const auto secondCallback = sampleBattleWazaNativeCameraShot(
+            const auto secondCallback = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
                 shot, 6.0 / 60.0, 2.0 / 60.0,
                 {0, 0, 0}, 16.0f / 9);
             checkBits(firstCallback.verticalFovDegrees, fixture.fovInitial,
@@ -371,15 +371,15 @@ void checkNativeFixtures() {
                   atZero.verticalFovDegrees > subframe.verticalFovDegrees &&
                   subframe.verticalFovDegrees > atSixty.verticalFovDegrees,
                   "Native orbit and FOV move at intermediate render times");
-            const auto transitionEnd = sampleBattleWazaNativeCameraShot(
+            const auto transitionEnd = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
                 shot, 45.0 / 60.0, {0, 0, 0}, 16.0f / 9);
-            const auto hold = sampleBattleWazaNativeCameraShot(
+            const auto hold = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
                 shot, 190.0 / 60.0, {0, 0, 0}, 16.0f / 9);
             checkBits(transitionEnd.verticalFovDegrees, fixture.fovEnd,
                       "Native first FOV transition endpoint");
             checkBits(hold.verticalFovDegrees, fixture.fovEnd,
                       "Native FOV holds across marker gap");
-            const auto repeat = sampleBattleWazaNativeCameraShot(
+            const auto repeat = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
                 shot, 45.0 / 60.0, {0, 0, 0}, 16.0f / 9);
             checkNear(repeat.position, transitionEnd.position, 0,
                       "Repeated rendering has no eye side effects");
@@ -388,11 +388,11 @@ void checkNativeFixtures() {
                   "Rendering never consumes native RNG");
         }
         if (fixture.seed == 0x8b079ec5u) {
-            const auto before = sampleBattleWazaNativeCameraShot(
+            const auto before = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
                 shot, 3.0, {0, 0, 0}, 16.0f / 9);
-            const auto during = sampleBattleWazaNativeCameraShot(
+            const auto during = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
                 shot, 4.0, {0, 0, 0}, 16.0f / 9);
-            const auto after = sampleBattleWazaNativeCameraShot(
+            const auto after = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
                 shot, 358.0 / 60.0, {0, 0, 0}, 16.0f / 9);
             checkBits(before.verticalFovDegrees, fixture.fovInitial,
                       "Second-section native FOV holds before marker");
@@ -428,9 +428,9 @@ void checkNativeFixtures() {
         input.boundMaxY = bounds.maxY;
         input.boundExtent = bounds.extent;
         input.modelYaw = bounds.yaw;
-        BattleWazaCameraRandom random;
+        cyberpunk::battle::presentation::BattleWazaCameraRandom random;
         random.reset(fixture.seed);
-        const auto shot = makeBattleWazaNativeCameraShotForMotion(
+        const auto shot = cyberpunk::battle::presentation::makeBattleWazaNativeCameraShotForMotion(
             input, fixture.motion, random);
         check(random.state == fixture.finalState &&
               random.drawCount == fixture.draws,
@@ -483,16 +483,16 @@ void checkNativeFovRecords() {
         {8, 0x1008u, 123u, 11, 0xfe6bf3b6u, 5, 0x42a45fb1u, 0x42a45fb1u, 0x42a45fb1u, 0, 60, 60, 120},
     }};
     for (const auto& record : records) {
-        BattleWazaNativeCameraInput input;
+        cyberpunk::battle::presentation::BattleWazaNativeCameraInput input;
         input.sequenceFlags = record.flags;
         input.classifier = -1;
         input.cameraTemplate = {record.templateIndex, 3, {0, 60, 120}, 120};
-        input.sourceParams = BattleWazaNativeCameraParams{
+        input.sourceParams = cyberpunk::battle::presentation::BattleWazaNativeCameraParams{
             8.0f, 10.0f, .3141592741012573f, 1.0995573997497559f,
             .2f, 6.0f, 12.0f, 20.0f, 52.5f};
-        BattleWazaCameraRandom random;
+        cyberpunk::battle::presentation::BattleWazaCameraRandom random;
         random.reset(record.seed);
-        const auto shot = makeBattleWazaNativeCameraShotForMotion(input, 3, random);
+        const auto shot = cyberpunk::battle::presentation::makeBattleWazaNativeCameraShotForMotion(input, 3, random);
         check(shot.fovPattern == record.pattern &&
               shot.longFovTable == (record.templateIndex == 8) &&
               random.state == record.finalState &&
@@ -513,11 +513,11 @@ void checkNativeFovRecords() {
 }
 
 void checkNativeOtherMotions() {
-    BattleWazaNativeCameraInput input;
+    cyberpunk::battle::presentation::BattleWazaNativeCameraInput input;
     input.sequenceFlags = 0x08u;
     input.classifier = -1;
     input.cameraTemplate = {0, 3, {0, 60, 120}, 120};
-    input.sourceParams = BattleWazaNativeCameraParams{
+    input.sourceParams = cyberpunk::battle::presentation::BattleWazaNativeCameraParams{
         8.0f, 10.0f, .3141592741012573f, 1.0995573997497559f,
         .2f, 6.0f, 12.0f, 20.0f, 52.5f};
     struct Dolly {
@@ -548,9 +548,9 @@ void checkNativeOtherMotions() {
          .626930832862854f, 31.86058235168457f},
     }};
     for (const auto& expected : dollies) {
-        BattleWazaCameraRandom random;
+        cyberpunk::battle::presentation::BattleWazaCameraRandom random;
         random.reset(expected.seed);
-        const auto shot = makeBattleWazaNativeCameraShotForMotion(input, 0, random);
+        const auto shot = cyberpunk::battle::presentation::makeBattleWazaNativeCameraShotForMotion(input, 0, random);
         check(shot.motion == 0 && shot.durationFrames == expected.duration &&
               random.state == expected.finalState &&
               random.drawCount == expected.draws && shot.fovPattern == -1,
@@ -561,11 +561,11 @@ void checkNativeOtherMotions() {
         checkBits(shot.startYaw, expected.yaw, "Dolly yaw");
         checkBits(shot.initialFov, expected.fov, "Dolly constant FOV");
         const double halfTime = .5 * shot.durationFrames / 60.0;
-        const auto start = sampleBattleWazaNativeCameraShot(
+        const auto start = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
             shot, 0.0, {0, 0, 0}, 16.0f / 9);
-        const auto middle = sampleBattleWazaNativeCameraShot(
+        const auto middle = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
             shot, halfTime, {0, 0, 0}, 16.0f / 9);
-        const auto end = sampleBattleWazaNativeCameraShot(
+        const auto end = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
             shot, 10.0, {0, 0, 0}, 16.0f / 9);
         checkNear(middle.position, (start.position + end.position) * .5f,
                   2e-6f, "Dolly interpolates native eye endpoints");
@@ -574,10 +574,10 @@ void checkNativeOtherMotions() {
               "Dolly sampling consumes no RNG");
     }
 
-    BattleWazaCameraRandom random;
+    cyberpunk::battle::presentation::BattleWazaCameraRandom random;
     random.reset(123);
     input.origin = {1, 2, 3};
-    const auto lateral = makeBattleWazaNativeCameraShotForMotion(input, 1, random);
+    const auto lateral = cyberpunk::battle::presentation::makeBattleWazaNativeCameraShotForMotion(input, 1, random);
     check(lateral.durationFrames == 120 && random.state == 0xf81d0fe0u &&
           random.drawCount == 7 && lateral.fovPattern >= 0,
           "Lateral source draw order");
@@ -585,11 +585,11 @@ void checkNativeOtherMotions() {
     checkBits(lateral.height, 8.116531372070312f, "Lateral height");
     checkBits(lateral.startXOffset, -10.0f, "Lateral start X");
     checkBits(lateral.endXOffset, -35.067138671875f, "Lateral end X");
-    const auto lateralStart = sampleBattleWazaNativeCameraShot(
+    const auto lateralStart = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
         lateral, 0, {0, 0, 0}, 16.0f / 9);
-    const auto lateralHalf = sampleBattleWazaNativeCameraShot(
+    const auto lateralHalf = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
         lateral, 1, {0, 0, 0}, 16.0f / 9);
-    const auto lateralEnd = sampleBattleWazaNativeCameraShot(
+    const auto lateralEnd = cyberpunk::battle::presentation::sampleBattleWazaNativeCameraShot(
         lateral, 2, {0, 0, 0}, 16.0f / 9);
     checkNear(lateralHalf.position,
               (lateralStart.position + lateralEnd.position) * .5f,
@@ -598,7 +598,7 @@ void checkNativeOtherMotions() {
           "Lateral eye depth remains fixed");
     input.ownerSignedByte76 = -1;
     random.reset(123);
-    const auto reversedLateral = makeBattleWazaNativeCameraShotForMotion(
+    const auto reversedLateral = cyberpunk::battle::presentation::makeBattleWazaNativeCameraShotForMotion(
         input, 1, random);
     check(reversedLateral.startXOffset == 10.0f &&
           reversedLateral.endXOffset > reversedLateral.startXOffset,
@@ -608,7 +608,7 @@ void checkNativeOtherMotions() {
     input.modelId = 0x13Au;
     random.reset(123);
     random.previousMotion = 1;
-    const auto special = makeBattleWazaNativeCameraShot(input, random);
+    const auto special = cyberpunk::battle::presentation::makeBattleWazaNativeCameraShot(input, random);
     check(special.motion == 4 && special.durationFrames == 120 &&
           random.previousMotion == 1 && random.drawCount == 1 &&
           random.state == 0x01b84952u && special.fovPattern == -1,
@@ -621,7 +621,7 @@ void checkNativeOtherMotions() {
     input.sequenceFlags = 0x01u;
     random.reset(123);
     random.previousMotion = 1;
-    const auto forcedFive = makeBattleWazaNativeCameraShot(input, random);
+    const auto forcedFive = cyberpunk::battle::presentation::makeBattleWazaNativeCameraShot(input, random);
     check(forcedFive.motion == 5 && random.previousMotion == 1 &&
           random.drawCount == 2 && random.state == 0xca6d8acdu,
           "Flag forced mode five omits selector draw");
@@ -635,7 +635,7 @@ void checkNativeOtherMotions() {
     input.sequenceFlags = 0x08u;
     input.cameraTemplate = {0, 2, {0, 118, 0}, 118};
     random.reset(123);
-    const auto twoMarker = makeBattleWazaNativeCameraShotForMotion(
+    const auto twoMarker = cyberpunk::battle::presentation::makeBattleWazaNativeCameraShotForMotion(
         input, 3, random);
     check(twoMarker.fovKeys[0].startFrame == 0 &&
           twoMarker.fovKeys[0].endFrame == 0 && random.drawCount == 5,
@@ -651,7 +651,7 @@ int main() {
     checkNativeOtherMotions();
     struct SourceShot {
         const char* name;
-        BattleWazaCameraSequence sequence;
+        cyberpunk::battle::presentation::BattleWazaCameraSequence sequence;
         glm::vec3 root;
         float yaw;
         float heightMax;
@@ -676,27 +676,27 @@ int main() {
          {-.01705f, .76292f, 4.62367f}, 31.5044f},
     }};
     for (const auto& fixture : source) {
-        const auto shot = makeBattleWazaCameraShot(
+        const auto shot = cyberpunk::battle::presentation::makeBattleWazaCameraShot(
             fixture.sequence, fixture.root, fixture.yaw,
             fixture.heightMax, fixture.span, fixture.reverse);
-        const auto pose = sampleBattleWazaCameraShot(
+        const auto pose = cyberpunk::battle::presentation::sampleBattleWazaCameraShot(
             shot, 1, fixture.root + glm::vec3(0, .4f, 0), 16.0f / 9.0f);
         check(glm::distance(pose.position, fixture.firstEye) < .02f,
               fixture.name);
         check(std::abs(shot.fovStart - fixture.firstFov) < .01f,
               fixture.name);
     }
-    const auto confusionDamage = makeBattleWazaCameraShot(
+    const auto confusionDamage = cyberpunk::battle::presentation::makeBattleWazaCameraShot(
         source[3].sequence, source[3].root, source[3].yaw,
         source[3].heightMax, source[3].span, source[3].reverse);
-    const auto damageEnd = sampleBattleWazaCameraShot(
+    const auto damageEnd = cyberpunk::battle::presentation::sampleBattleWazaCameraShot(
         confusionDamage, 190, {3.5f, .4f, 2.625f}, 16.0f / 9.0f);
     check(glm::distance(damageEnd.position,
                         glm::vec3{.30515f, .76292f, 5.10638f}) < .02f,
           "Confusion damage orbit end");
     check(std::abs(damageEnd.verticalFovDegrees - 23.405f) < .02f,
           "Confusion damage FOV transition");
-    const auto nextTurn = battleWazaCameraVariant(source[0].sequence, 2);
+    const auto nextTurn = cyberpunk::battle::presentation::battleWazaCameraVariant(source[0].sequence, 2);
     check(nextTurn.randomState != source[0].sequence.randomState &&
           (nextTurn.motion == 2 || nextTurn.motion == 3) &&
           nextTurn.fovPattern == -1, "Later turns select a source-allowed variant");

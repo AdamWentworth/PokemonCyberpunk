@@ -24,6 +24,7 @@ param(
     [string]$SceneOverride = '',
     [int]$FrameOverride = 0,
     [string]$OutputOverride = '',
+    [string]$OutputRoot = '',
     [string]$DepotRoot,
     [string]$BattleCastRoot
 )
@@ -70,14 +71,15 @@ $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
 $engineBin = Join-Path $engineRoot "build-presentation/$Configuration"
 $gameBin = Join-Path $projectRoot "build/$Configuration"
-. (Join-Path $PSScriptRoot 'PreviewContent.ps1')
+. (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
 $rootOptions = @{}
 foreach ($key in @('DepotRoot','BattleCastRoot')) {
     if ($PSBoundParameters.ContainsKey($key)) { $rootOptions[$key] = $PSBoundParameters[$key] }
 }
-$paths = Get-CyberpunkPreviewPaths -ProjectRoot $projectRoot -Configuration $Configuration @rootOptions
+$paths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Configuration @rootOptions
 $depot = $paths.DepotRoot
 $output = Join-Path $projectRoot $(if ($Confusion) { 'artifacts/outskirt-confusion' } elseif ($PacedBattle) { 'artifacts/outskirt-bite-pacing' } elseif ($OnlyPhase -in @('bite-lethal', 'bite-faint')) { 'artifacts/outskirt-bite-lethal' } elseif ($StatusViewport) { "artifacts/outskirt-battle-rules-$StatusViewport" } elseif ($M2Scene) { 'artifacts/outskirt-m2-scene' } elseif ($Gamepad) { 'artifacts/outskirt-battle-rules-gamepad' } elseif ($BattleRules) { 'artifacts/outskirt-battle-rules' } else { 'artifacts/outskirt-encounter' })
+if ($OutputRoot) { $output = [IO.Path]::GetFullPath($OutputRoot) }
 $inputs = Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules:$BattleRules
 $inputs.PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
 $inputs.PHLOSION_EXPLORATION_AUTOMATION = '1'
@@ -112,7 +114,7 @@ $inputs.PHLOSION_BATTLE_POKEMON_PLUGIN = $inputs.PHLOSION_BATTLE_POKEMON_PLUGIN.
 $inputs.PHLOSION_BATTLE_VFX_PLUGIN = $inputs.PHLOSION_BATTLE_VFX_PLUGIN.Replace('\', '/')
 $inputs.PHLOSION_VFX_LIBRARY_ROOT = ([IO.Path]::GetFullPath($inputs.PHLOSION_VFX_LIBRARY_ROOT)).Replace('\', '/')
 $needed = @(
-    "$gameBin/CyberpunkPreviewRuntime.exe", "$engineBin/PhlosionEditor.exe",
+    "$gameBin/CyberpunkRuntime.exe", "$engineBin/PhlosionEditor.exe",
     "$gameBin/CyberpunkEditorPlugin.dll",
     "$projectRoot/.phlosion/editor/$Configuration/CyberpunkEditorPlugin.dll",
     "$projectRoot/phlosion.project.json", "$projectRoot/tests/outskirt_encounter_replay.json",
@@ -290,7 +292,7 @@ try {
                             $ErrorActionPreference = 'Continue'
                             try {
                                 if ($hostName -eq 'runtime') {
-                                    & "$gameBin/CyberpunkPreviewRuntime.exe" "--api=$api" '--case=outskirt-encounter' '--hidden' `
+                                    & "$gameBin/CyberpunkRuntime.exe" "--api=$api" '--case=outskirt-encounter' '--hidden' `
                                         "--frames=$($frame+1)" "--width=$width" "--height=$height" `
                                         "--input-replay=$replayPath" "--handshake=$handshake" *> $log
                                 } else {

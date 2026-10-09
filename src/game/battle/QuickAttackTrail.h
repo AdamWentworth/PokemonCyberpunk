@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include "MovePresentation.h"
+#include "game/battle/MovePresentation.h"
 
 namespace cyberpunk::battle {
 // Slowed body motion, copied silhouettes and the recovered attack sound share

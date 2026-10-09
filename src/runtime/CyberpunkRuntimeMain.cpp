@@ -1,0 +1,250 @@
+#define SDL_MAIN_HANDLED
+#include "game/battle/BattleEncounter.h"
+#include "game/battle/presentation/BattlePerformance.h"
+#include "game/field/presentation/ExplorationPresentation.h"
+#include "engine/input/SdlInputReplay.h"
+#include "engine/core/Environment.h"
+#include "engine/platform/Window.h"
+#include "engine/render/D3D12RenderBackend.h"
+#include "engine/render/OpenGLRenderBackend.h"
+#include "engine/render/VulkanRenderBackend.h"
+#include <glad/glad.h>
+#include <chrono>
+#include <iostream>
+
+namespace {
+struct Arguments { std::string api="opengl",caseName="walk",replay,handshake,trace; int width=960,height=540,frames=0;bool hidden=false; };
+struct Graphics {
+    std::unique_ptr<Window> window;
+    std::unique_ptr<IRenderBackend> renderer;
+};
+
+Graphics createGraphics(const Arguments& arguments) {
+    Graphics graphics;
+    if (arguments.api == "d3d12") {
+#if defined(_WIN32)
+        graphics.window = std::make_unique<Window>("Phlosion Exploration",
+                                                   arguments.width,
+                                                   arguments.height,
+                                                   Window::GraphicsApi::Native,
+                                                   false,
+                                                   !arguments.hidden);
+        int width = 0;
+        int height = 0;
+        graphics.window->getDrawableSize(width, height);
+        graphics.renderer = std::make_unique<D3D12RenderBackend>(
+            graphics.window->getSDLWindow(), std::max(1, width),
+            std::max(1, height), false);
+        return graphics;
+#else
+        throw std::runtime_error("D3D12 is only available on Windows.");
+#endif
+    }
+    if (arguments.api == "vulkan") {
+        graphics.window = std::make_unique<Window>("Phlosion Exploration",
+                                                   arguments.width,
+                                                   arguments.height,
+                                                   Window::GraphicsApi::Vulkan,
+                                                   false,
+                                                   !arguments.hidden);
+        int width = 0;
+        int height = 0;
+        graphics.window->getDrawableSize(width, height);
+        graphics.renderer = std::make_unique<VulkanRenderBackend>(
+            graphics.window->getSDLWindow(), std::max(1, width),
+            std::max(1, height), false);
+        return graphics;
+    }
+    if (arguments.api != "opengl") {
+        throw std::runtime_error("unknown exploration backend: " +
+                                 arguments.api);
+    }
+    graphics.window = std::make_unique<Window>("Phlosion Exploration",
+                                               arguments.width,
+                                               arguments.height,
+                                               Window::GraphicsApi::OpenGL,
+                                               false,
+                                               !arguments.hidden);
+    if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress))) {
+        throw std::runtime_error(
+            "Failed to initialize GLAD for the exploration runtime.");
+    }
+    graphics.renderer = std::make_unique<OpenGLRenderBackend>();
+    return graphics;
+}
+
+
+
+}
+int main(int argc,char** argv) {
+    try {
+        Arguments a;
+        for(int i=1;i<argc;++i) {
+            const std::string v=argv[i]; auto value=[&](const char* prefix){return v.substr(std::strlen(prefix));};
+            if(v.starts_with("--api="))a.api=value("--api=");
+            else if(v.starts_with("--case="))a.caseName=value("--case=");
+            else if(v.starts_with("--input-replay="))a.replay=value("--input-replay=");
+            else if(v.starts_with("--handshake="))a.handshake=value("--handshake=");
+            else if(v.starts_with("--trace="))a.trace=value("--trace=");
+            else if(v.starts_with("--width="))a.width=std::stoi(value("--width="));
+            else if(v.starts_with("--height="))a.height=std::stoi(value("--height="));
+            else if(v.starts_with("--frames="))a.frames=std::stoi(value("--frames="));
+            else if(v=="--hidden")a.hidden=true;
+            else throw std::runtime_error("Unknown argument: "+v);
+        }
+        if(a.width<64||a.width>4096||a.height<64||a.height>4096||a.frames<0||a.frames>10000)throw std::runtime_error("Invalid window/frame bounds");
+        auto graphics=createGraphics(a); auto& renderer=*graphics.renderer;
+        renderer.setVSyncEnabled(!a.hidden);
+        if(a.api!=renderer.backendId())throw std::runtime_error("Unexpected renderer fallback");
+        if (a.caseName == "outskirt-battle" || a.caseName == "outskirt-encounter") {
+            const auto projectRoot = engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT");
+            const auto materialPath = engine::env::get("PHLOSION_BATTLE_WORLD_MATERIAL_PROFILE");
+            if (projectRoot && !materialPath)
+                throw std::runtime_error("Native battle Pokemon need the project material profile");
+            if (materialPath) {
+                if (!projectRoot) throw std::runtime_error("Battle material profile needs the project root");
+                renderer.setWorldMaterialProfile(engine::render::loadWorldMaterialProfile(
+                    *projectRoot, *materialPath));
+            }
+        }
+        int width=a.width,height=a.height;renderer.onResize(width,height);renderer.prewarmWorldRenderAssets();
+        {
+            std::unique_ptr<engine::input::SdlInputReplay> replay;
+            if(!a.replay.empty())replay=std::make_unique<engine::input::SdlInputReplay>(a.replay);
+            const bool battleMode = a.caseName == "outskirt-battle";
+            const bool encounterMode = a.caseName == "outskirt-encounter";
+            if (battleMode && replay) throw std::runtime_error("Battle preview does not accept an input replay");
+            std::unique_ptr<cyberpunk::field::ExplorationSession> session;
+            std::unique_ptr<cyberpunk::field::presentation::ExplorationPresentation> presentation;
+            if (!battleMode) {
+                session = std::make_unique<cyberpunk::field::ExplorationSession>(a.caseName,replay!=nullptr,cyberpunk::field::configuredCameraSettings());
+                session->setTrace(a.trace);
+                presentation = std::make_unique<cyberpunk::field::presentation::ExplorationPresentation>(
+                    a.caseName == "outskirt" || encounterMode, session->encounterScene());
+            }
+            std::unique_ptr<cyberpunk::battle::BattleEncounter> encounter;
+            if (battleMode || encounterMode) {
+                encounter = std::make_unique<cyberpunk::battle::BattleEncounter>(session.get(),
+                    !a.hidden || engine::env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("0") == "1");
+                encounter->prewarm(renderer);
+            }
+            auto* battle = encounter ? encounter->activeBattle() : nullptr;
+            engine::editor::EditorSdlGameInputContext context;context.windowId=SDL_GetWindowID(graphics.window->getSDLWindow());
+            context.windowFocused=(SDL_GetWindowFlags(graphics.window->getSDLWindow())&SDL_WINDOW_INPUT_FOCUS)!=0;
+            context.activeGameViewport=true;context.viewportFocused=true;context.viewportHovered=true;context.playing=true;
+            bool running=true;int frame=0;
+            double accumulator=0;auto previous=std::chrono::steady_clock::now();
+            if (battle && !a.hidden)
+                graphics.window->setTitle("Outskirt Battle | WASD move | Q/E down/up | RMB look | Shift fast | wheel dolly | R reset | P pause");
+            const int capture=std::stoi(engine::env::get("PHLOSION_BACKEND_SCREENSHOT_FRAME").value_or("160"));
+            const int drawFrom = std::stoi(engine::env::get("PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM").value_or("0"));
+            while(running && (a.frames==0||frame<a.frames)) {
+                cyberpunk::battle::presentation::BattlePerformance frameTrace("host-frame", frame+1);
+                ++frame; const auto now=std::chrono::steady_clock::now();
+                const double elapsed=std::chrono::duration<double>(now-previous).count();
+                double delta=(replay || (battle && a.hidden)) ? 1.0 / 60.0 : elapsed;
+                bool worldChanged = frame == 1;
+                if (worldChanged && !replay && !a.hidden) delta = 0;
+                previous=now;
+                context.viewport={0,0,width,height}; if(replay)replay->frame(context);if(session&&!battle)session->begin(context);
+                if(battle)battle->beginMenuInput(context);
+                if(battle)battle->setNavigationEnabled(context.windowFocused&&
+                    (!battle->usesRules()||!context.paused));
+                SDL_Event e{};while(SDL_PollEvent(&e)) {
+                    if(replay && !replay->acceptsEvent(e))continue;
+                    if(e.type==SDL_QUIT)running=false;
+                    if(e.type==SDL_WINDOWEVENT && e.window.windowID==context.windowId) {
+                        if(e.window.event==SDL_WINDOWEVENT_FOCUS_LOST)context.windowFocused=false;
+                        if(e.window.event==SDL_WINDOWEVENT_FOCUS_GAINED)context.windowFocused=true;
+                        if(e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED) {graphics.window->getDrawableSize(width,height);width=std::max(1,width);height=std::max(1,height);renderer.onResize(width,height);}
+                    }
+                    if(battle)battle->menuInputEvent(context,e);
+                    if(e.type==SDL_KEYDOWN && !e.key.repeat && e.key.windowID==context.windowId) {
+                        if(e.key.keysym.sym==SDLK_ESCAPE) {
+                            if(battle){if(!battle->usesRules()&&context.windowFocused)battle->cancel();}else if (!session || !session->fieldMenu()) running=false;
+                        }
+                        if(battle&&!battle->usesRules()&&context.windowFocused&&!context.paused&&
+                           (e.key.keysym.sym==SDLK_SPACE||e.key.keysym.sym==SDLK_RETURN))battle->skip();
+                        if(battle&&context.windowFocused&&(!battle->usesRules()||!context.paused)&&
+                           e.key.repeat==0&&e.key.keysym.sym==SDLK_r){
+                            encounter->restartBattle();accumulator=0;delta=0;
+                            worldChanged=true;
+                        }
+                        if(!replay&&e.key.keysym.sym==SDLK_p)context.paused=!context.paused;
+                    }
+                    if(battle&&!battle->usesRules()&&context.windowFocused&&!context.paused&&e.type==SDL_CONTROLLERBUTTONDOWN) {
+                        if(e.cbutton.button==SDL_CONTROLLER_BUTTON_B)battle->cancel();
+                        if(e.cbutton.button==SDL_CONTROLLER_BUTTON_A)battle->skip();
+                    }
+                    if(battle) {
+                        battle->setNavigationEnabled(context.windowFocused&&
+                            (!battle->usesRules()||!context.paused));
+                        const bool inside = e.type==SDL_MOUSEBUTTONDOWN || e.type==SDL_MOUSEBUTTONUP
+                            ? e.button.x>=0&&e.button.y>=0&&e.button.x<width&&e.button.y<height
+                            : e.type==SDL_MOUSEMOTION
+                                ? e.motion.x>=0&&e.motion.y>=0&&e.motion.x<width&&e.motion.y<height
+                                : true;
+                        battle->navigationEvent(e,context.windowId,inside);
+                    }
+                    if(session&&!battle)session->event(context,e);
+                }
+                if(session&&!battle)session->end(context);
+                if(battle)battle->endMenuInput(context);
+                if(battle)battle->navigationFrame(static_cast<float>(std::min(.05, delta)));
+                if(context.playing&&!context.paused) {
+                    accumulator+=delta;int ticks=0;
+                    const int catchupLimit=battle?120:4;
+                    while(accumulator+1e-12>=1.0/60.0&&ticks<catchupLimit) {
+                        if (encounter) {
+                            const bool changed = encounter->tick({0,0,width,height});
+                            battle = encounter->activeBattle();
+                            if (changed) {
+                                worldChanged=true;accumulator=0;break;
+                            }
+                        } else session->tick();
+                        accumulator=std::max(0.0,accumulator-1.0/60.0);++ticks;
+                    }
+                    if(ticks==4&&!battle)accumulator=0;
+                }
+                renderer.beginFrame(.035f,.05f,.085f,1);
+                if (replay && !battle && frame < drawFrom) { renderer.endFrame(); continue; }
+                renderer.beginWorldSceneColorPass(width,height);
+                if(battle && presentation && battle->needsSceneSnapshot()) {
+                    presentation->draw(renderer,*session,width,height);
+                    battle->seedSceneSnapshot(renderer);
+                    renderer.beginWorldSceneColorPass(width,height);
+                }
+                if(battle)battle->draw(renderer,encounter->ticks(),width,height,true,
+                    (replay || a.hidden) ? 0.0 : std::clamp(accumulator,0.0,1.0/60.0));
+                else presentation->draw(renderer,*session,width,height);
+                if(!battle)session->drawFieldMenuWorld(renderer,width,height);
+                if(battle)battle->finishScenePass(renderer,encounter->ticks());
+                else renderer.endWorldSceneColorPass();
+                if(battle)battle->drawOverlay(renderer,width,height);
+                else session->drawFieldMenu(renderer,width,height);
+                renderer.endFrame();
+                if(frame==capture) {
+                    if(encounterMode)cyberpunk::field::presentation::writeEncounterHandshake(a.handshake,"runtime",a.api,
+                        *session,*presentation,battle,encounter->ticks(),encounter->count(),encounter->lastOutcome(),
+                        renderer,width,height,frame,{0,0,width,height});
+                    else if(battle)cyberpunk::battle::presentation::writeBattleHandshake(a.handshake,"runtime",a.api,*battle,renderer,encounter->ticks(),width,height,frame,{0,0,width,height});
+                    else cyberpunk::field::presentation::writeHandshake(a.handshake,"runtime",a.api,*session,*presentation,renderer,width,height,frame);
+                }
+                if(!renderer.handlesPresentation())graphics.window->swapBuffers();
+                // Loading and the first present precede the new world's clock.
+                // Ordinary slow-frame debt is retained.
+                if (worldChanged) previous=std::chrono::steady_clock::now();
+                if(!replay&&!battle&&!battleMode&&frame%30==0) {
+                    const std::string title=encounterMode
+                        ? "Outskirt Stand | WASD / left stick move | Shift / L3 run | E / A talk | Escape / Start menu | P pause"
+                        : "Exploration | WASD / left stick | Shift / L3 run | RMB / right stick orbit | wheel / bumpers zoom | R / Back reset | Tab / Start select pad | P pause";
+                    graphics.window->setTitle(title+(encounterMode ? (session->canInteract()?" | Talk: E / A":"") :
+                        (session->sensorActive()?" | Sensor active":"")));
+                }
+            }
+            if(battle)battle->release();
+            if(presentation)presentation->release();
+        }
+        renderer.shutdown();graphics.renderer.reset();graphics.window.reset();SDL_Quit();return 0;
+    }catch(const std::exception& e){std::cerr<<"[Exploration] FAILED "<<e.what()<<'\n';SDL_Quit();return 1;}
+}

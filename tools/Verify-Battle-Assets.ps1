@@ -3,12 +3,14 @@ param(
     [ValidateSet('RelWithDebInfo','Debug')][string]$Configuration = 'RelWithDebInfo',
     [ValidateSet('opengl','vulkan','d3d12')][string[]]$Backends = @('opengl','vulkan','d3d12'),
     [string[]]$Cases = @(),
+    [string]$OutputRoot = '',
     [switch]$SkipReport
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $engine = (Resolve-Path (Join-Path $root '../../Phlosion/PhlosionEngine')).Path
 $output = Join-Path $root "artifacts/battle-assets/$Configuration"
+if ($OutputRoot) { $output = [IO.Path]::GetFullPath($OutputRoot) }
 $matrix = @(
     @{Name='bite-attack'; Id='vfx/bite-attack'; Time=.4},
     @{Name='bite-damage'; Id='vfx/bite-damage'; Time=.55},
@@ -84,8 +86,12 @@ try {
     }
     if (-not $SkipReport) {
         $reportArgs = @($output, '--cases') + @($matrix.Name) + @('--apis') + $Backends
-        & py -3.13 (Join-Path $PSScriptRoot 'verify_battle_assets.py') @reportArgs
-        if ($LASTEXITCODE -ne 0) { throw 'Battle asset inspector verification failed' }
+        $ErrorActionPreference = 'Continue'
+        try {
+            & py -3.13 (Join-Path $PSScriptRoot 'verify_battle_assets.py') @reportArgs
+            $verifyExit = $LASTEXITCODE
+        } finally { $ErrorActionPreference = 'Stop' }
+        if ($verifyExit -ne 0) { throw 'Battle asset inspector verification failed' }
     }
 } finally {
     foreach ($name in $old.Keys) { [Environment]::SetEnvironmentVariable($name, $old[$name], 'Process') }

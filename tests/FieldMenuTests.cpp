@@ -1,5 +1,5 @@
-#include "../src/game/field/FieldMenu.h"
-#include "../src/game/battle/BattleSession.h"
+#include "game/field/FieldMenu.h"
+#include "game/battle/BattleSession.h"
 #include <fstream>
 #include <iostream>
 #include <stdexcept>

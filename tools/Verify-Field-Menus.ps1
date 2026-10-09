@@ -2,9 +2,10 @@
 param([ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer='',
       [ValidateSet('16x9','21x9')][string]$OnlyAspect='',
       [ValidateSet('root','pda','snag','mail','items','balls','party','summary','closed')][string]$OnlyScreen='',
-      [switch]$RuntimeOnly,[switch]$EditorOnly)
+      [switch]$RuntimeOnly,[switch]$EditorOnly,[string]$OutputRoot='')
 $ErrorActionPreference='Stop'
 $gameRoot=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$output=if($OutputRoot){[IO.Path]::GetFullPath($OutputRoot)}else{"$gameRoot/artifacts/field-menus"}
 $frames=[ordered]@{root=80;pda=238;snag=270;mail=310;items=370;balls=420;party=480;summary=510;closed=575}
 $priorProfile=$env:PHLOSION_FIELD_PROFILE_JSON;$priorUi=$env:PHLOSION_FIELD_UI_ROOT
 try {
@@ -21,10 +22,10 @@ try {
             -OnlyPhase resolving -SkipReport -NoFastForward `
             -RulesOverride "$gameRoot/config/scenes/outskirt_willie_battle_rules.json" `
             -ReplayOverride "$gameRoot/tests/field_menu_replay.json" -FrameOverride $frames[$screen] `
-            -OutputOverride "$gameRoot/artifacts/field-menus/$screen" @options
+            -OutputOverride "$output/$screen" @options
         if($LASTEXITCODE -ne 0){throw "Field capture failed: $screen"}
     }
-    $verify=@("$gameRoot/artifacts/field-menus")
+    $verify=@($output)
     if($OnlyScreen){$verify+=@('--screens',$OnlyScreen)}
     if($OnlyRenderer){$verify+=@('--apis',$OnlyRenderer)}
     if($OnlyAspect){$verify+=@('--aspects',$OnlyAspect)}

@@ -1,4 +1,4 @@
-#include "BattleSession.h"
+#include "game/battle/BattleSession.h"
 
 #include <algorithm>
 #include <cmath>

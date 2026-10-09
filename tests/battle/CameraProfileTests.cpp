@@ -1,4 +1,4 @@
-#include "BattleWazaCamera.h"
+#include "game/battle/presentation/BattleWazaCamera.h"
 
 #include <nlohmann/json.hpp>
 #include <array>
@@ -7,7 +7,7 @@
 #include <iostream>
 #include <stdexcept>
 
-using namespace cyberpunk::preview;
+using namespace cyberpunk::battle::presentation;
 using Json = nlohmann::json;
 
 static void check(bool ok, const char* message) {

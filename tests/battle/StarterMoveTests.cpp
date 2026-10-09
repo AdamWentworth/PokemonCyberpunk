@@ -1,5 +1,5 @@
-#include "BattleSession.h"
-#include "QuickAttackTrail.h"
+#include "game/battle/BattleSession.h"
+#include "game/battle/QuickAttackTrail.h"
 #include <fstream>
 #include <iostream>
 #include <source_location>

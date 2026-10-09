@@ -55,79 +55,91 @@ set_target_properties(PokemonModelRuntime PokemonModelPreviewPlugin PokemonModel
 configure_file("${POKEMON_MODEL_SUPPORT_SOURCE_DIR}/config/character_materials.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/render/world_materials.json" COPYONLY)
 
-set(CYBERPUNK_PREVIEW_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src/game/preview")
-add_library(cyberpunk_preview STATIC
+set(CYBERPUNK_GAME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src")
+add_library(cyberpunk_game STATIC
     src/game/field/FieldMenu.cpp
     src/game/field/WorldMapTravel.cpp
-    src/game/preview/BattleMenus.cpp
-    src/game/preview/FieldMenuOverlay.cpp
-    src/game/preview/FieldSummaryModel.cpp
-    src/game/preview/FieldMenuAudio.cpp
-    src/game/preview/BattleHudAtlas.cpp
-    src/game/preview/BattleIdleCamera.cpp
-    src/game/preview/BattleWazaCamera.cpp
-    src/game/preview/BattleArrival.cpp
-    src/game/preview/BattlePokeBall.cpp
-    src/game/preview/BattlePluginResources.cpp
-    src/game/preview/BattleEncounter.cpp
-    src/game/preview/BattleCameraDirector.cpp
-    src/game/preview/BattlePreview.cpp
-    src/game/preview/BattleRulesOverlay.cpp
-    src/game/preview/BattleSequence.cpp
-    src/game/preview/BattleVfxPlugin.cpp
-    src/game/preview/ExplorationSession.cpp
-    src/game/preview/OutskirtStory.cpp
-    src/game/preview/OutskirtInterior.cpp
-    src/game/preview/ExplorationPresentation.cpp)
-target_include_directories(cyberpunk_preview PUBLIC "${CYBERPUNK_PREVIEW_ROOT}")
-target_link_libraries(cyberpunk_preview PUBLIC Engine Phlosion::UI Phlosion::Camera Phlosion::AudioSdl Phlosion::VfxLibraryBridge engine_sdl_replay)
-target_link_libraries(cyberpunk_preview PUBLIC Phlosion::Narrative)
-add_executable(CyberpunkPreviewRuntime src/game/preview/ExplorationRuntimeMain.cpp)
-target_link_libraries(CyberpunkPreviewRuntime PRIVATE cyberpunk_preview)
-add_library(CyberpunkEditorPlugin MODULE src/game/preview/ExplorationEditorPlugin.cpp
-    src/game/preview/BattleAssetPreview.cpp)
-target_link_libraries(CyberpunkEditorPlugin PRIVATE cyberpunk_preview engine_editor_core Phlosion::VfxLibraryBridge)
+    src/game/battle/presentation/BattleMenus.cpp
+    src/game/field/presentation/FieldMenuOverlay.cpp
+    src/game/field/presentation/FieldSummaryModel.cpp
+    src/game/field/presentation/FieldMenuAudio.cpp
+    src/game/battle/presentation/BattleHudAtlas.cpp
+    src/game/battle/presentation/BattleIdleCamera.cpp
+    src/game/battle/presentation/BattleWazaCamera.cpp
+    src/game/battle/presentation/BattleArrival.cpp
+    src/game/battle/presentation/BattlePokeBall.cpp
+    src/game/battle/presentation/BattlePluginResources.cpp
+    src/game/battle/BattleEncounter.cpp
+    src/game/battle/presentation/BattleCameraDirector.cpp
+    src/game/battle/presentation/BattlePresentation.cpp
+    src/game/battle/presentation/BattleRulesOverlay.cpp
+    src/game/battle/BattleSequence.cpp
+    src/game/battle/presentation/BattleVfxPlugin.cpp
+    src/game/field/ExplorationSession.cpp
+    src/game/field/OutskirtStory.cpp
+    src/game/field/OutskirtInterior.cpp
+    src/game/field/presentation/ExplorationPresentation.cpp)
+target_include_directories(cyberpunk_game PUBLIC "${CYBERPUNK_GAME_ROOT}")
+target_link_libraries(cyberpunk_game PUBLIC Engine Phlosion::UI Phlosion::Camera Phlosion::AudioSdl Phlosion::VfxLibraryBridge engine_sdl_replay)
+target_link_libraries(cyberpunk_game PUBLIC Phlosion::Narrative)
+add_executable(CyberpunkRuntime src/runtime/CyberpunkRuntimeMain.cpp)
+target_link_libraries(CyberpunkRuntime PRIVATE cyberpunk_game)
+add_library(CyberpunkEditorPlugin MODULE src/editor/CyberpunkEditorPlugin.cpp
+    src/editor/BattleAssetPreview.cpp)
+target_link_libraries(CyberpunkEditorPlugin PRIVATE cyberpunk_game engine_editor_core Phlosion::VfxLibraryBridge)
 target_compile_definitions(CyberpunkEditorPlugin PRIVATE
     PHLOSION_EDITOR_BUILD_CONFIGURATION="$<CONFIG>")
 set_target_properties(CyberpunkEditorPlugin PROPERTIES PREFIX "")
-add_executable(CyberpunkPreviewGuard tools/preview/ExplorationGuard.cpp)
-target_link_libraries(CyberpunkPreviewGuard PRIVATE cyberpunk_preview scene_fixture_verification)
+add_executable(CyberpunkExplorationGuard tools/field/ExplorationGuard.cpp)
+target_link_libraries(CyberpunkExplorationGuard PRIVATE cyberpunk_game scene_fixture_verification)
+# Research launchers retain these filenames until their owning repo migrates.
+foreach(_compat IN ITEMS "CyberpunkRuntime;CyberpunkPreviewRuntime" "CyberpunkExplorationGuard;CyberpunkPreviewGuard")
+    list(GET _compat 0 _current_target)
+    list(GET _compat 1 _legacy_target)
+    set(_legacy_path "$<TARGET_FILE_DIR:${_current_target}>/${_legacy_target}${CMAKE_EXECUTABLE_SUFFIX}")
+    add_custom_command(TARGET ${_current_target} POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:${_current_target}>" "${_legacy_path}"
+        VERBATIM)
+    add_custom_target(${_legacy_target}
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:${_current_target}>" "${_legacy_path}"
+        DEPENDS ${_current_target} VERBATIM)
+endforeach()
 add_library(CyberpunkBattleVfx MODULE src/game/vfx/BattleVfxPlugin.cpp)
 target_include_directories(CyberpunkBattleVfx PRIVATE
-    "${CYBERPUNK_PREVIEW_ROOT}")
+    "${CYBERPUNK_GAME_ROOT}")
 target_link_libraries(CyberpunkBattleVfx PRIVATE Phlosion::VfxLibraryBridge)
 set_target_properties(CyberpunkBattleVfx PROPERTIES PREFIX "")
 find_package(nlohmann_json CONFIG REQUIRED)
 add_library(CyberpunkBattleRules MODULE
     src/game/battle/BattleSession.cpp src/game/battle/BattleRulesPlugin.cpp)
 target_include_directories(CyberpunkBattleRules PRIVATE
-    "${CYBERPUNK_PREVIEW_ROOT}")
+    "${CYBERPUNK_GAME_ROOT}")
 target_link_libraries(CyberpunkBattleRules PRIVATE nlohmann_json::nlohmann_json)
 set_target_properties(CyberpunkBattleRules PROPERTIES PREFIX "")
 if(MSVC)
-    foreach(target IN ITEMS cyberpunk_preview CyberpunkPreviewRuntime CyberpunkEditorPlugin CyberpunkPreviewGuard CyberpunkBattleVfx CyberpunkBattleRules)
+    foreach(target IN ITEMS cyberpunk_game CyberpunkRuntime CyberpunkEditorPlugin CyberpunkExplorationGuard CyberpunkBattleVfx CyberpunkBattleRules)
         target_compile_options(${target} PRIVATE /W4 /WX /permissive- /Zc:__cplusplus)
     endforeach()
 else()
-    foreach(target IN ITEMS cyberpunk_preview CyberpunkPreviewRuntime CyberpunkEditorPlugin CyberpunkPreviewGuard CyberpunkBattleVfx CyberpunkBattleRules)
+    foreach(target IN ITEMS cyberpunk_game CyberpunkRuntime CyberpunkEditorPlugin CyberpunkExplorationGuard CyberpunkBattleVfx CyberpunkBattleRules)
         target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endforeach()
 endif()
 
 include(CTest)
 if(BUILD_TESTING)
-    add_executable(CyberpunkBattleCameraDirectorTests tests/preview/TestBattleCameraDirector.cpp)
-    target_link_libraries(CyberpunkBattleCameraDirectorTests PRIVATE cyberpunk_preview)
+    add_executable(CyberpunkBattleCameraDirectorTests tests/battle/TestBattleCameraDirector.cpp)
+    target_link_libraries(CyberpunkBattleCameraDirectorTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkBattleCameraDirector COMMAND CyberpunkBattleCameraDirectorTests
         "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_battle_preview.json")
     if(WIN32)
-        add_test(NAME CyberpunkPreviewContentPaths COMMAND powershell -NoProfile -File
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/TestPreviewContent.ps1")
+        add_test(NAME CyberpunkContentPaths COMMAND powershell -NoProfile -File
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/TestCyberpunkContent.ps1")
         add_test(NAME CyberpunkBattleCameraTimeHarness COMMAND powershell -NoProfile -File
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/TestBattleCameraTime.ps1")
     endif()
-    add_executable(CyberpunkBattleEncounterTests tests/preview/TestBattleEncounter.cpp)
-    target_link_libraries(CyberpunkBattleEncounterTests PRIVATE cyberpunk_preview)
+    add_executable(CyberpunkBattleEncounterTests tests/battle/TestBattleEncounter.cpp)
+    target_link_libraries(CyberpunkBattleEncounterTests PRIVATE cyberpunk_game)
     if(EXISTS "D:/ProjectData/Research/PokemonColosseum/OutskirtStand/output/outskirt_outdoor_engine.glb")
         add_test(NAME CyberpunkBattleEncounter COMMAND CyberpunkBattleEncounterTests
             "D:/ProjectData/Research/PokemonColosseum" "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -135,13 +147,13 @@ if(BUILD_TESTING)
         set_tests_properties(CyberpunkBattleEncounter PROPERTIES TIMEOUT 120)
     endif()
     foreach(_fixture IN ITEMS BattlePluginFixture BattlePluginMissingEntryFixture)
-        add_library(${_fixture} MODULE tests/preview/BattlePluginFixture.cpp)
-        target_include_directories(${_fixture} PRIVATE "${CYBERPUNK_PREVIEW_ROOT}" "${PHLOSION_ENGINE_ROOT}/src")
+        add_library(${_fixture} MODULE tests/battle/BattlePluginFixture.cpp)
+        target_include_directories(${_fixture} PRIVATE "${CYBERPUNK_GAME_ROOT}" "${PHLOSION_ENGINE_ROOT}/src")
         set_target_properties(${_fixture} PROPERTIES PREFIX "")
     endforeach()
     target_compile_definitions(BattlePluginMissingEntryFixture PRIVATE CYBERPUNK_FIXTURE_NO_ENTRY)
-    add_executable(CyberpunkBattlePluginTests tests/preview/TestBattlePluginResources.cpp)
-    target_link_libraries(CyberpunkBattlePluginTests PRIVATE cyberpunk_preview)
+    add_executable(CyberpunkBattlePluginTests tests/battle/TestBattlePluginResources.cpp)
+    target_link_libraries(CyberpunkBattlePluginTests PRIVATE cyberpunk_game)
     add_dependencies(CyberpunkBattlePluginTests BattlePluginFixture BattlePluginMissingEntryFixture)
     add_test(NAME CyberpunkBattlePluginLifetimes COMMAND CyberpunkBattlePluginTests
         "$<TARGET_FILE:BattlePluginFixture>" "$<TARGET_FILE:BattlePluginMissingEntryFixture>"
@@ -150,9 +162,9 @@ if(BUILD_TESTING)
     add_executable(CyberpunkNarrativeTests "${PHLOSION_ENGINE_ROOT}/tests/TestNarrativeSequence.cpp")
     target_link_libraries(CyberpunkNarrativeTests PRIVATE Phlosion::Narrative)
     add_test(NAME CyberpunkNarrativeContracts COMMAND CyberpunkNarrativeTests)
-    add_executable(CyberpunkOutskirtStoryTests tests/preview/TestOutskirtStory.cpp)
-    add_executable(CyberpunkOutskirtInteriorTests tests/preview/TestOutskirtInterior.cpp)
-    target_link_libraries(CyberpunkOutskirtInteriorTests PRIVATE cyberpunk_preview)
+    add_executable(CyberpunkOutskirtStoryTests tests/field/TestOutskirtStory.cpp)
+    add_executable(CyberpunkOutskirtInteriorTests tests/field/TestOutskirtInterior.cpp)
+    target_link_libraries(CyberpunkOutskirtInteriorTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkOutskirtInterior COMMAND CyberpunkOutskirtInteriorTests
         "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_interior.json")
     if(EXISTS "D:/ProjectData/Research/PokemonColosseum/OutskirtInterior/interior.json")
@@ -161,47 +173,48 @@ if(BUILD_TESTING)
             "D:/ProjectData/Research/PokemonColosseum/OutskirtInterior")
     endif()
     add_executable(CyberpunkWorldMapTests tests/WorldMapTravelTests.cpp)
-    target_link_libraries(CyberpunkWorldMapTests PRIVATE cyberpunk_preview)
+    target_link_libraries(CyberpunkWorldMapTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkWorldMapContracts COMMAND CyberpunkWorldMapTests
         "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_overworld_preview.json")
-    target_link_libraries(CyberpunkOutskirtStoryTests PRIVATE cyberpunk_preview)
+    target_link_libraries(CyberpunkOutskirtStoryTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkOutskirtStoryContracts COMMAND CyberpunkOutskirtStoryTests
         "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_story.json")
-    add_executable(CyberpunkBattleArrivalTests tests/preview/TestBattleArrival.cpp)
-    target_link_libraries(CyberpunkBattleArrivalTests PRIVATE cyberpunk_preview)
+    add_executable(CyberpunkBattleArrivalTests tests/battle/TestBattleArrival.cpp)
+    target_link_libraries(CyberpunkBattleArrivalTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkBattleArrival COMMAND CyberpunkBattleArrivalTests
         "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_battle_opening.json"
         "${PHLOSION_VFX_LIBRARY_SOURCE_DIR}")
     add_executable(CyberpunkFieldMenuTests tests/FieldMenuTests.cpp src/game/field/FieldMenu.cpp src/game/battle/BattleSession.cpp)
+    target_include_directories(CyberpunkFieldMenuTests PRIVATE "${CYBERPUNK_GAME_ROOT}")
     target_link_libraries(CyberpunkFieldMenuTests PRIVATE Phlosion::UI nlohmann_json::nlohmann_json)
     add_test(NAME CyberpunkFieldMenus COMMAND CyberpunkFieldMenuTests
         "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_willie_battle_rules.json"
         "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_field_menu.json")
-    add_executable(CyberpunkBattlePresentationTests tests/preview/TestBattlePresentation.cpp)
-    target_include_directories(CyberpunkBattlePresentationTests PRIVATE "${CYBERPUNK_PREVIEW_ROOT}")
+    add_executable(CyberpunkBattlePresentationTests tests/battle/TestBattlePresentation.cpp)
+    target_include_directories(CyberpunkBattlePresentationTests PRIVATE "${CYBERPUNK_GAME_ROOT}")
     add_test(NAME CyberpunkBattlePresentation COMMAND CyberpunkBattlePresentationTests)
-    add_executable(CyberpunkBattleAssetPreviewTests tests/preview/TestBattleAssetPreview.cpp
-        src/game/preview/BattleAssetPreview.cpp)
-    target_link_libraries(CyberpunkBattleAssetPreviewTests PRIVATE cyberpunk_preview engine_editor_core)
+    add_executable(CyberpunkBattleAssetPreviewTests tests/editor/TestBattleAssetPreview.cpp
+        src/editor/BattleAssetPreview.cpp)
+    target_link_libraries(CyberpunkBattleAssetPreviewTests PRIVATE cyberpunk_game engine_editor_core)
     add_test(NAME CyberpunkBattleAssetPreview COMMAND CyberpunkBattleAssetPreviewTests
         "${PHLOSION_VFX_LIBRARY_SOURCE_DIR}")
     add_executable(CyberpunkBattleIdleCameraTests
-        src/game/preview/BattleIdleCamera.cpp tests/battle/BattleIdleCameraTests.cpp)
+        src/game/battle/presentation/BattleIdleCamera.cpp tests/battle/BattleIdleCameraTests.cpp)
     target_link_libraries(CyberpunkBattleIdleCameraTests PRIVATE Engine)
-    target_include_directories(CyberpunkBattleIdleCameraTests PRIVATE "${CYBERPUNK_PREVIEW_ROOT}")
+    target_include_directories(CyberpunkBattleIdleCameraTests PRIVATE "${CYBERPUNK_GAME_ROOT}")
     add_test(NAME CyberpunkBattleIdleCamera COMMAND CyberpunkBattleIdleCameraTests)
     add_executable(CyberpunkBattleWazaCameraTests
-        src/game/preview/BattleIdleCamera.cpp
-        src/game/preview/BattleWazaCamera.cpp
+        src/game/battle/presentation/BattleIdleCamera.cpp
+        src/game/battle/presentation/BattleWazaCamera.cpp
         tests/battle/BattleWazaCameraTests.cpp)
     target_link_libraries(CyberpunkBattleWazaCameraTests PRIVATE Engine)
-    target_include_directories(CyberpunkBattleWazaCameraTests PRIVATE "${CYBERPUNK_PREVIEW_ROOT}")
+    target_include_directories(CyberpunkBattleWazaCameraTests PRIVATE "${CYBERPUNK_GAME_ROOT}")
     add_test(NAME CyberpunkBattleWazaCamera COMMAND CyberpunkBattleWazaCameraTests)
     add_executable(CyberpunkCameraProfileTests
-        src/game/preview/BattleIdleCamera.cpp src/game/preview/BattleWazaCamera.cpp
+        src/game/battle/presentation/BattleIdleCamera.cpp src/game/battle/presentation/BattleWazaCamera.cpp
         tests/battle/CameraProfileTests.cpp)
     target_link_libraries(CyberpunkCameraProfileTests PRIVATE Engine nlohmann_json::nlohmann_json)
-    target_include_directories(CyberpunkCameraProfileTests PRIVATE "${CYBERPUNK_PREVIEW_ROOT}")
+    target_include_directories(CyberpunkCameraProfileTests PRIVATE "${CYBERPUNK_GAME_ROOT}")
     add_test(NAME CyberpunkCameraProfiles COMMAND CyberpunkCameraProfileTests
         "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_battle_preview.json"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/battle/fixtures/camera_generalization.json")
@@ -213,35 +226,35 @@ if(BUILD_TESTING)
     add_executable(CyberpunkBattleRulesTests
         src/game/battle/BattleSession.cpp tests/battle/BattleSessionTests.cpp)
     target_link_libraries(CyberpunkBattleRulesTests PRIVATE nlohmann_json::nlohmann_json)
-    target_include_directories(CyberpunkBattleRulesTests PRIVATE src/game/battle)
+    target_include_directories(CyberpunkBattleRulesTests PRIVATE "${CYBERPUNK_GAME_ROOT}")
     target_compile_definitions(CyberpunkBattleRulesTests PRIVATE
         CYBERPUNK_RULES_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/legacy_battle_rules.json")
     add_test(NAME CyberpunkBattleRules COMMAND CyberpunkBattleRulesTests)
     add_executable(CyberpunkStarterMoveTests
         src/game/battle/BattleSession.cpp tests/battle/StarterMoveTests.cpp)
     target_link_libraries(CyberpunkStarterMoveTests PRIVATE nlohmann_json::nlohmann_json)
-    target_include_directories(CyberpunkStarterMoveTests PRIVATE src/game/battle)
+    target_include_directories(CyberpunkStarterMoveTests PRIVATE "${CYBERPUNK_GAME_ROOT}")
     target_compile_definitions(CyberpunkStarterMoveTests PRIVATE
         CYBERPUNK_STARTER_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_willie_battle_rules.json")
     add_test(NAME CyberpunkStarterMoves COMMAND CyberpunkStarterMoveTests)
     add_executable(CyberpunkBattleVfxTests
         src/game/vfx/BattleVfxPlugin.cpp tests/vfx/BattleVfxPluginTests.cpp)
     target_include_directories(CyberpunkBattleVfxTests PRIVATE
-        "${CYBERPUNK_PREVIEW_ROOT}")
+        "${CYBERPUNK_GAME_ROOT}")
     target_link_libraries(CyberpunkBattleVfxTests PRIVATE Phlosion::VfxLibraryBridge)
     add_test(NAME CyberpunkBattleVfxLifecycle COMMAND CyberpunkBattleVfxTests)
     set_tests_properties(CyberpunkBattleVfxLifecycle PROPERTIES
         ENVIRONMENT "PHLOSION_VFX_LIBRARY_ROOT=${PHLOSION_VFX_LIBRARY_SOURCE_DIR}")
-    add_executable(CyberpunkPreviewTests tests/preview/TestExplorationFixture.cpp)
-    target_link_libraries(CyberpunkPreviewTests PRIVATE cyberpunk_preview)
-    add_test(NAME CyberpunkPreviewContracts COMMAND CyberpunkPreviewTests)
-    set_tests_properties(CyberpunkPreviewContracts PROPERTIES TIMEOUT 120)
-    add_executable(CyberpunkBattleSequenceTests tests/preview/TestBattleSequence.cpp)
-    target_link_libraries(CyberpunkBattleSequenceTests PRIVATE cyberpunk_preview)
+    add_executable(CyberpunkExplorationTests tests/field/TestExplorationFixture.cpp)
+    target_link_libraries(CyberpunkExplorationTests PRIVATE cyberpunk_game)
+    add_test(NAME CyberpunkExplorationContracts COMMAND CyberpunkExplorationTests)
+    set_tests_properties(CyberpunkExplorationContracts PROPERTIES TIMEOUT 120)
+    add_executable(CyberpunkBattleSequenceTests tests/battle/TestBattleSequence.cpp)
+    target_link_libraries(CyberpunkBattleSequenceTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkBattleSequenceContracts COMMAND CyberpunkBattleSequenceTests)
-    add_test(NAME CyberpunkPreviewEvidenceContracts
-        COMMAND CyberpunkPreviewGuard selftest "${CMAKE_CURRENT_BINARY_DIR}/preview-evidence-tests")
-    set_tests_properties(CyberpunkPreviewEvidenceContracts PROPERTIES
+    add_test(NAME CyberpunkExplorationEvidenceContracts
+        COMMAND CyberpunkExplorationGuard selftest "${CMAKE_CURRENT_BINARY_DIR}/preview-evidence-tests")
+    set_tests_properties(CyberpunkExplorationEvidenceContracts PROPERTIES
         TIMEOUT 120 ENVIRONMENT "SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1")
 endif()
 

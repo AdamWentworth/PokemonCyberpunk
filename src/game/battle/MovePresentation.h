@@ -1,7 +1,7 @@
 #pragma once
 
-#include "BiteTimeline.h"
-#include "ConfusionTimeline.h"
+#include "game/battle/BiteTimeline.h"
+#include "game/battle/ConfusionTimeline.h"
 
 #include <array>
 #include <string_view>
