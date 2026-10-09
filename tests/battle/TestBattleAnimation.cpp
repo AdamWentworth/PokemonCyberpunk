@@ -82,7 +82,7 @@ int main(int argc, char** argv) try {
     auto before=rules("confusion",1,0), after=before;
     after["action_delay"]=198; after["party"][0]["hp"]=50;
     CHECK(animation.captureReactions(before,after,100)==std::vector<int>{735});
-    CHECK(animation.reactions()[0].startTick==156 && animation.reactions()[0].unscaledRootTravel);
+    CHECK(animation.reactions()[0].startRulesTick==156 && animation.reactions()[0].unscaledRootTravel);
     near(animation.reactions()[0].playbackRate,1.25f);
     auto successor=rules("bite",2,3); successor["action_index"]=1;
     CHECK(animation.captureReactions(after,successor,157).empty());
@@ -98,12 +98,12 @@ int main(int argc, char** argv) try {
     const auto saved=animation.castPose(0).global;
     auto overlap=rules("bite",0,2);
     CHECK(animation.motion(0,overlap,clock,nullptr,false).animation==&assets.actors()[0].physicalAnimation);
-    clock.actionDelay=900;
+    clock.actionTick=900;
     CHECK(animation.motion(0,overlap,clock,nullptr,false).reacting);
-    clock.hostTick=5000; clock.battleTick=3;
+    clock.presentationTick=5000; clock.battlePresentationTick=3;
     CHECK(animation.motion(0,successor,clock,nullptr,false).time==reaction.time);
     animation.reset();
-    CHECK(animation.reactions()[0].startTick==-1);
+    CHECK(animation.reactions()[0].startRulesTick==-1);
     CHECK(animation.castPose(0).global.data()==durable && animation.castPose(0).global==saved);
     CHECK(animation.captureReactions(before,before,100).empty());
     CHECK(!animation.motion(0,successor,clock,nullptr,false).reacting);
@@ -112,9 +112,9 @@ int main(int argc, char** argv) try {
     after=before; after["party"][0]["hp"]=50;
     after["current_action"]=successor["current_action"]; after["action_index"]=1;
     CHECK(animation.captureReactions(before,after,100).empty());
-    CHECK(animation.reactions()[0].startTick==156 && animation.reactions()[0].unscaledRootTravel);
+    CHECK(animation.reactions()[0].startRulesTick==156 && animation.reactions()[0].unscaledRootTravel);
     near(animation.reactions()[0].playbackRate,1.25f);
-    clock.rulesTick=636; clock.remainderSeconds=0;
+    clock.rulesTick=636; clock.presentationRemainderSeconds=0;
     CHECK(!animation.motion(0,after,clock,nullptr,false).reacting);
     animation.reset(); after=before; after["action_delay"]=198; after["party"][0]["hp"]=0;
     CHECK(animation.captureReactions(before,after,100)==std::vector<int>{855});
@@ -137,7 +137,7 @@ int main(int argc, char** argv) try {
     const auto rooted=animation.trail(quickState,clock);
     CHECK(animation.actorPosition(1,rooted)==assets.actors()[1].position);
     CHECK(animation.ghostPosition(1,rooted,3)==assets.actors()[1].position);
-    clock.actionDelay=196;
+    clock.actionTick=196;
     for (const auto& sample : animation.trail(quickState,clock).ghosts) CHECK(sample.alpha==0);
     for (int rate : {15,30,60,120,144,240}) for (int frame=0;frame<=rate;++frame) {
         const double seconds=double(frame)/rate;
@@ -158,7 +158,7 @@ int main(int argc, char** argv) try {
     BattleAnimation standIn(standInAssets);
     for (int tick : {60,64,109,110,118,119}) {
         clock={tick,tick,0,0,1.0/240,false};
-        const auto selected=animation.presentedMotion(4,nullptr,clock,nullptr,false);
+        const auto selected=animation.presentedMotion(4,Json(nullptr),clock,nullptr,false);
         CHECK(!animation.sampleCastPose(4,selected,clock,false,false,sequence).global.empty());
         CHECK(!standIn.sampleStandInPose(1,clock,sequence).global.empty());
     }
@@ -172,14 +172,14 @@ int main(int argc, char** argv) try {
     clock={arrival.throwTick(4)+35,0,0,0,1.0/240,true};
     auto throwing=animation.presentedMotion(4,idle,clock,&arrival,true);
     CHECK(throwing.clip==2); near(throwing.time,(35+0.25)/60.0);
-    clock.hostTick=arrival.duration()-1;
+    clock.presentationTick=arrival.duration()-1;
     const auto trainerBefore=animation.presentedMotion(4,idle,clock,&arrival,true);
-    clock.hostTick=arrival.duration();
+    clock.presentationTick=arrival.duration();
     const auto trainerAfter=animation.presentedMotion(4,idle,clock,&arrival,false);
     near(trainerAfter.time-trainerBefore.time,1.0f/60);
     near(animation.presentedMotion(0,idle,clock,&arrival,false).time,
-        arrival.idleSeconds(0,clock.hostTick+0.25));
-    CHECK(clock.rulesTick==0 && clock.actionDelay==0);
+        arrival.idleSeconds(0,clock.presentationTick+0.25));
+    CHECK(clock.rulesTick==0 && clock.actionTick==0);
 
     if (argc==5) {
         BattleConstructionInputs nativeInputs;

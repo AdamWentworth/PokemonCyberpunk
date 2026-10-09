@@ -249,18 +249,17 @@ void BattleCameraDirector::stop() {
     phase_ = "complete";
 }
 
-bool BattleCameraDirector::active(const nlohmann::json& rules, bool authored) const {
+bool BattleCameraDirector::active(const BattleRulesView& rules, bool authored) const {
     camera::BattleCameraPose unused;
-    const auto& action = rules.is_null() ? rules : rules.at("current_action");
-    return (action.is_object() && authored && moveCameraSequences_.contains(
-        action.value("vfx_cue", std::string{}))) || camera_.pose(unused);
+    return (rules.hasAction && authored && moveCameraSequences_.contains(
+        rules.cue)) || camera_.pose(unused);
 }
 
 std::optional<camera::BattleCameraPose> BattleCameraDirector::effectPose(
-    const nlohmann::json& rules, int phase, glm::vec3 origin, float aspect) const {
+    const BattleRulesView& rules, int phase, glm::vec3 origin, float aspect) const {
     const auto* active = moveCameraPhase(rules, phase);
     if (!active) return std::nullopt;
-    const double age = (rules.at("action_delay").get<int>() - active->startDelay) * battleFixedDelta;
+    const double age = (rules.actionTick - active->startActionTick) * battleFixedDelta;
     return sampleBattleWazaNativeCameraShot(active->shot, age + moveCameraCallbackSeconds,
         std::max(0.0, age - moveCameraCallbackSeconds), origin + active->follow.current, aspect);
 }
@@ -294,7 +293,7 @@ void BattleCameraDirector::writeState(nlohmann::json& result) const {
             {"action_index", moveCameraCache_.actionIndex},
             {"cue", moveCameraCache_.cue},
             {"start_rules_tick", phase->startRulesTick},
-            {"start_delay", phase->startDelay},
+            {"start_delay", phase->startActionTick},
             {"subject", phase->subject},
             {"template_index", phase->templateIndex},
             {"motion", phase->shot.motion},
@@ -350,33 +349,31 @@ camera::BattleCameraPose BattleCameraDirector::confusionCameraPose(double delay,
 }
 
 const BattleCameraDirector::MoveCameraPhase* BattleCameraDirector::moveCameraPhase(
-    const nlohmann::json& rules, int phase) const {
-    if (phase < 0 || phase > 1 || rules.at("screen") != "resolving" ||
-        !rules.at("current_action").is_object()) return nullptr;
-    const auto& action = rules.at("current_action");
-    const std::string cue = action.value("vfx_cue", std::string{});
+    const BattleRulesView& rules, int phase) const {
+    if (phase < 0 || phase > 1 || rules.screen != BattleScreen::Resolving ||
+        !rules.hasAction) return nullptr;
+    const std::string cue = rules.cue;
     const auto profile = moveCameraSequences_.find(cue);
     if (profile == moveCameraSequences_.end() ||
         static_cast<std::size_t>(phase) >= profile->second.size()) return nullptr;
-    if (moveCameraCache_.turn != rules.at("turn").get<int>() ||
-        moveCameraCache_.actionIndex != rules.at("action_index").get<int>() ||
+    if (moveCameraCache_.turn != rules.turn ||
+        moveCameraCache_.actionIndex != rules.actionIndex ||
         moveCameraCache_.cue != cue ||
-        (profile->second[phase].requiresHit && rules.at("action_delay").get<int>() >=
-            battle::findMovePresentation(cue)->damageTick && !rules.value("last_move_hit", false))) return nullptr;
+        (profile->second[phase].requiresHit && rules.actionTick >=
+            battle::findMovePresentation(cue)->damageTick && !rules.hit)) return nullptr;
     const auto& cached = moveCameraCache_.phases[phase];
     return cached ? &*cached : nullptr;
 }
 
-void BattleCameraDirector::advance(const nlohmann::json& rules, int tick, const BattleCameraScene& scene) {
-    if (!scene.authored || rules.at("screen") != "resolving" ||
-        !rules.at("current_action").is_object()) return;
-    const auto& action = rules.at("current_action");
-    if (action.value("kind", "") != "move") return;
-    const std::string cueName = action.value("vfx_cue", std::string{});
+void BattleCameraDirector::advance(const BattleRulesView& rules, int tick, const BattleCameraScene& scene) {
+    if (!scene.authored || rules.screen != BattleScreen::Resolving ||
+        !rules.hasAction) return;
+    if (!rules.moveAction) return;
+    const std::string cueName = rules.cue;
     const auto found = moveCameraSequences_.find(cueName);
     if (found == moveCameraSequences_.end()) return;
-    const int turn = rules.at("turn").get<int>();
-    const int actionIndex = rules.at("action_index").get<int>();
+    const int turn = rules.turn;
+    const int actionIndex = rules.actionIndex;
     if (moveCameraCache_.turn != turn ||
         moveCameraCache_.actionIndex != actionIndex ||
         moveCameraCache_.cue != cueName) {
@@ -385,19 +382,19 @@ void BattleCameraDirector::advance(const nlohmann::json& rules, int tick, const 
         moveCameraCache_.actionIndex = actionIndex;
         moveCameraCache_.cue = cueName;
     }
-    const int delay = rules.at("action_delay").get<int>();
+    const int delay = rules.actionTick;
     const auto& cues = found->second;
     const auto& presentation = *battle::findMovePresentation(cueName);
     const int cut = cues.size() == 2 ? scene.attackCut(
-        action.at("actor").get<int>(), presentation, cues[1].startTick) : cues[0].startTick;
+        rules.actor, presentation, cues[1].startTick) : cues[0].startTick;
     const int phase = cues.size() == 2 && delay >= cut ? 1 : 0;
     const auto& cue = cues[phase];
     if (delay < (phase == 1 ? cut : cue.startTick) ||
-        (cue.requiresHit && delay >= presentation.damageTick && !rules.value("last_move_hit", false)) ||
-        (cue.simultaneousGroup && action.at("targets").size() > 1)) return;
+        (cue.requiresHit && delay >= presentation.damageTick && !rules.hit) ||
+        (cue.simultaneousGroup && rules.targets.size() > 1)) return;
     auto& cached = moveCameraCache_.phases[phase];
     if (!cached) {
-        const int subject = action.at(cue.recipient ? "target" : "actor").get<int>();
+        const int subject = (cue.recipient ? rules.target : rules.actor);
         require(subject >= 0 && subject < 4,
                 "Invalid procedural move-camera subject");
         const auto& actor = scene.actors[subject];
@@ -421,7 +418,7 @@ void BattleCameraDirector::advance(const nlohmann::json& rules, int tick, const 
         // An early clip cutoff shows the recipient's opening pose sooner.
         // Keep the native shot/follow clock on its authored impact boundary.
         phaseState.startRulesTick = tick + std::max(0, cue.startTick-delay);
-        phaseState.startDelay = std::max(delay, cue.startTick);
+        phaseState.startActionTick = std::max(delay, cue.startTick);
         phaseState.subject = subject;
         phaseState.templateIndex = cue.templateIndex;
         phaseState.shot = makeBattleWazaNativeCameraShot(
@@ -449,7 +446,7 @@ void BattleCameraDirector::advance(const nlohmann::json& rules, int tick, const 
     }
 }
 
-void BattleCameraDirector::frame(const nlohmann::json& rules, int tick, float aspect, double extraSeconds, const BattleCameraScene& scene) {
+void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float aspect, double extraSeconds, const BattleCameraScene& scene) {
     std::string error;
     cameraGroupSubjects_.clear();
     std::array<camera::BattleCameraTarget, 6> all{};
@@ -462,9 +459,9 @@ void BattleCameraDirector::frame(const nlohmann::json& rules, int tick, float as
     const std::span<const camera::BattleCameraTarget> wide(all.data(), scene.authored ? 6u : 4u);
     auto wideShot = shot(.10f, scene.authored ? .25f : .38f, 48.0f);
     if (scene.authored) wideShot.focusOffset.y = -.4f;
-    if (!rules.is_null()) {
-        const std::string screen = rules.at("screen").get<std::string>();
-        if (screen != "result") {
+    if (!rules.document.is_null()) {
+        const auto screen = rules.screen;
+        if (screen != BattleScreen::Result) {
             auto commandTargets = all;
             for (std::size_t index = 0; index < commandTargets.size(); ++index)
                 commandTargets[index].radius = index >= 4 ? .55f : .3f;
@@ -499,18 +496,17 @@ void BattleCameraDirector::frame(const nlohmann::json& rules, int tick, float as
             const int elapsed = cameraLastTick_ < 0 ? 0 : std::max(0, tick - cameraLastTick_);
             const double elapsedSeconds = battleCameraSeconds(elapsed);
             cameraLastTick_ = tick;
-            if (screen == "resolving" && rules["current_action"].is_object()) {
-                const auto& action = rules["current_action"];
-                const int actor = std::clamp(action.at("actor").get<int>(), 0, 3);
-                const int requestedTarget = action.at("target").get<int>();
+            if (screen == BattleScreen::Resolving && rules.hasAction) {
+                const int actor = std::clamp(rules.actor, 0, 3);
+                const int requestedTarget = rules.target;
                 const int target = requestedTarget >= 0 && requestedTarget < 4 ? requestedTarget : actor;
-                const int delay = rules.at("action_delay").get<int>();
-                const bool move = action.value("kind", "") == "move";
-                const auto* presentation = battle::findMovePresentation(action.value("vfx_cue", ""));
-                const bool bite = action.value("vfx_cue", "") == "bite";
-                const bool confusion = action.value("vfx_cue", "") == "confusion";
+                const int delay = rules.actionTick;
+                const bool move = rules.moveAction;
+                const auto* presentation = rules.move;
+                const bool bite = rules.cue == "bite";
+                const bool confusion = rules.cue == "confusion";
                 const auto foundCamera = moveCameraSequences_.find(
-                    action.value("vfx_cue", std::string{}));
+                    rules.cue);
                 if (move && presentation && scene.authored && foundCamera != moveCameraSequences_.end()) {
                     const auto& cues = foundCamera->second;
                     const int cut = cues.size() == 2 ? scene.attackCut(
@@ -519,8 +515,8 @@ void BattleCameraDirector::frame(const nlohmann::json& rules, int tick, float as
                     const auto& cue = cues[phaseIndex];
                     const bool impact = cue.recipient;
                     if (delay >= (phaseIndex == 1 ? cut : cue.startTick) &&
-                        (!cue.requiresHit || delay < presentation->damageTick || rules.value("last_move_hit", false)) &&
-                        !(cue.simultaneousGroup && action.at("targets").size() > 1)) {
+                        (!cue.requiresHit || delay < presentation->damageTick || rules.hit) &&
+                        !(cue.simultaneousGroup && rules.targets.size() > 1)) {
                         const int subject = impact ? target : actor;
                         const auto& subjectActor = scene.actors[subject];
                         if (const auto* active = moveCameraPhase(
@@ -534,13 +530,13 @@ void BattleCameraDirector::frame(const nlohmann::json& rules, int tick, float as
                             cameraRigActive_ = false;
                             cameraIdleTimer_.reset();
                             const double age = std::max(0.0,
-                                (delay - active->startDelay) * battleFixedDelta +
+                                (delay - active->startActionTick) * battleFixedDelta +
                                 extraSeconds);
                             cameraPose_ = sampleBattleWazaNativeCameraShot(
                                 active->shot, age + moveCameraCallbackSeconds,
                                 std::max(0.0, age - moveCameraCallbackSeconds),
                                 focus, aspect);
-                            if (impact && rules["party"][target]["hp"].get<int>() == 0 &&
+                            if (impact && rules.document["party"][target]["hp"].get<int>() == 0 &&
                                 bite && delay > cue.startTick + 50) {
                                 const float progress = std::clamp(
                                     static_cast<float>((delay - cue.startTick - 50) /
@@ -592,11 +588,11 @@ void BattleCameraDirector::frame(const nlohmann::json& rules, int tick, float as
                 const bool group = presentation && impact &&
                     (presentation->behavior == battle::MoveBehavior::Spread ||
                      presentation->behavior == battle::MoveBehavior::SideBarrier) &&
-                    action.at("targets").size() > 1;
+                    rules.targets.size() > 1;
                 if (group) {
                     float radius = 1.0f;
-                    for (const auto& recipient : action.at("targets")) {
-                        const int slot = recipient.get<int>();
+                    for (const auto& recipient : rules.targets) {
+                        const int slot = recipient;
                         cameraGroupSubjects_.push_back(slot);
                         if (scene.authored) radius = std::max(radius,
                             std::max(scene.actors[slot].focusHeight * 1.25f, scene.actors[slot].cameraSourceSpan));
@@ -612,8 +608,8 @@ void BattleCameraDirector::frame(const nlohmann::json& rules, int tick, float as
                     cameraGroupMean_ = (cameraGroupTargets_[0].position + cameraGroupTargets_[1].position) * .5f;
                     cameraGroupFocus_ = cameraGroupMean_;
                     if (presentation->behavior == battle::MoveBehavior::Spread) {
-                        const int turn = rules.at("turn").get<int>();
-                        const int actionIndex = rules.at("action_index").get<int>();
+                        const int turn = rules.turn;
+                        const int actionIndex = rules.actionIndex;
                         if (turn != cameraGroupTurn_ || actionIndex != cameraGroupAction_) {
                             cameraGroupFollow_.reset();
                             cameraGroupTurn_ = turn;
@@ -719,8 +715,8 @@ void BattleCameraDirector::frame(const nlohmann::json& rules, int tick, float as
                     glm::vec3(center.x, 0.0f, center.z));
                 phase_ = "floor";
             }
-            if (screen == "command" || screen == "move" || screen == "target" ||
-                screen == "item" || screen == "pokemon" || screen == "inspect") {
+            if (screen == BattleScreen::Command || screen == BattleScreen::Move || screen == BattleScreen::Target ||
+                screen == BattleScreen::Item || screen == BattleScreen::Pokemon || screen == BattleScreen::Inspect) {
                 if (phase_ == "floor") cameraIdleTimer_.advance(elapsedSeconds);
                 while (cameraIdleTimer_.consumeInterval()) {
                     if (battleIdleRandom(cameraRandom_) > .5f) continue;
@@ -728,7 +724,7 @@ void BattleCameraDirector::frame(const nlohmann::json& rules, int tick, float as
                     std::array<int, 6> candidates{};
                     int count = 0;
                     for (int index : order)
-                        if (index < 4 ? rules["party"][index]["hp"].get<int>() > 0 : scene.authored)
+                        if (index < 4 ? rules.document["party"][index]["hp"].get<int>() > 0 : scene.authored)
                             candidates[count++] = index;
                     if (count == 0) continue;
                     do {
@@ -792,7 +788,7 @@ void BattleCameraDirector::frame(const nlohmann::json& rules, int tick, float as
     cameraRigActive_ = false;
     require(camera_.cut(wideShot, wide, aspect, cameraPose_, &error), error);
     phase_ = "wide";
-    for (int current = 1; current <= (!rules.is_null() ? 0 : tick); ++current) {
+    for (int current = 1; current <= (!rules.document.is_null() ? 0 : tick); ++current) {
         if (current == 30) {
             const bool blended = camera_.blendTo(shot(-.48f, .25f, 42.0f), first,
                                                  aspect, .5f, cameraPose_, &error);

@@ -49,10 +49,10 @@ int BattleAnimation::attackCameraCut(std::size_t index, const battle::MovePresen
     return requested;
 }
 
-BattleAnimation::Motion BattleAnimation::motion(std::size_t index, const nlohmann::json& rules,
+BattleAnimation::Motion BattleAnimation::motion(std::size_t index, const BattleRulesView& rules,
     const BattleAnimationClock& clock, const BattleArrival* arrival, bool arriving) const {
-    const int tick = clock.battleTick;
-    const double extraSeconds = clock.remainderSeconds;
+    const int tick = clock.battlePresentationTick;
+    const double extraSeconds = clock.presentationRemainderSeconds;
     const auto& actor = assets_.actors()[index];
     Motion motion{&actor.idleAnimation, assets_.idleClips()[index],
                       static_cast<float>(tick * battleFixedDelta + extraSeconds) +
@@ -61,10 +61,9 @@ BattleAnimation::Motion BattleAnimation::motion(std::size_t index, const nlohman
         motion.time=arrival->idleSeconds(index,arrival->duration()+tick+extraSeconds*60.0);
     if (!clock.rulesEnabled || index >= reactions_.size()) return motion;
 
-    const auto& action = rules.at("current_action");
-    if (action.is_object() && action.value("actor", -1) == static_cast<int>(index)) {
-        if (const auto* cue = battle::findMovePresentation(action.value("vfx_cue", ""))) {
-            const int delay = clock.actionDelay;
+    if (rules.hasAction && rules.actor == static_cast<int>(index)) {
+        if (const auto* cue = rules.move) {
+            const int delay = clock.actionTick;
             const auto attack = this->attack(index, *cue);
             const float age = static_cast<float>(
                 ((delay - attack.startTick) * battleFixedDelta + extraSeconds) * attack.playbackRate);
@@ -73,11 +72,11 @@ BattleAnimation::Motion BattleAnimation::motion(std::size_t index, const nlohman
         }
     }
     const auto& reaction = reactions_[index];
-    const int start = reaction.startTick;
+    const int start = reaction.startRulesTick;
     const float age = static_cast<float>(
         (clock.rulesTick - start) * battleFixedDelta + extraSeconds);
     if (start >= 0 && age >= 0.0f &&
-        rules.at("party")[index].at("hp").get<int>() == 0) {
+        rules.document.at("party")[index].at("hp").get<int>() == 0) {
         if (age < actor.faintDuration)
             return {&actor.faintAnimation, actor.faintClip, age, true};
         return motion;
@@ -88,11 +87,11 @@ BattleAnimation::Motion BattleAnimation::motion(std::size_t index, const nlohman
     return motion;
 }
 
-BattleAnimation::Motion BattleAnimation::presentedMotion(std::size_t index, const nlohmann::json& rules,
+BattleAnimation::Motion BattleAnimation::presentedMotion(std::size_t index, const BattleRulesView& rules,
     BattleAnimationClock clock, const BattleArrival* arrival, bool arriving) const {
-    const int hostTick = clock.hostTick;
-    const double extraSeconds = clock.remainderSeconds;
-    clock.battleTick=arrival ? std::max(0,hostTick-arrival->duration()) : hostTick;
+    const int hostTick = clock.presentationTick;
+    const double extraSeconds = clock.presentationRemainderSeconds;
+    clock.battlePresentationTick=arrival ? std::max(0,hostTick-arrival->duration()) : hostTick;
     auto motion=this->motion(index,rules,clock,arrival,arriving);
     // Trainer idles follow the presentation through the opening and handoff;
     // the rules clock remains stopped until all four Pokemon have arrived.
@@ -113,11 +112,11 @@ BattleAnimation::Motion BattleAnimation::presentedMotion(std::size_t index, cons
     return motion;
 }
 
-std::optional<glm::vec3> BattleAnimation::sampleAnimatedPart(int index, const nlohmann::json& rules,
+std::optional<glm::vec3> BattleAnimation::sampleAnimatedPart(int index, const BattleRulesView& rules,
     const BattleAnimationClock& clock, const BattleArrival* arrival, bool arriving,
     const render::ModelRenderPluginApi& modelApi) const {
-    const int tick = clock.battleTick;
-    const double extraSeconds = clock.remainderSeconds;
+    const int tick = clock.battlePresentationTick;
+    const double extraSeconds = clock.presentationRemainderSeconds;
     if (!assets_.authoredCast() || index < 0 || index >= static_cast<int>(assets_.actors().size()))
         return std::nullopt;
     const auto& actor = assets_.actors()[index];
@@ -167,33 +166,31 @@ std::optional<glm::vec3> BattleAnimation::sampleAnimatedPart(int index, const nl
         glm::vec4(glm::vec3(pose.global[actor.cameraTargetNode][3]), 1.0f));
 }
 
-std::vector<int> BattleAnimation::captureReactions(const nlohmann::json& before,
-    const nlohmann::json& after, int rulesTick) {
+std::vector<int> BattleAnimation::captureReactions(const BattleRulesView& before,
+    const BattleRulesView& after, int rulesTick) {
     std::vector<int> completion;
     // Attribute HP changes to the action that ran, including same-step handoff.
-    const auto& executedAction = before.at("current_action");
-    const auto* reactionPresentation = executedAction.is_object() ?
-        battle::findMovePresentation(executedAction.value("vfx_cue", "")) : nullptr;
+    const auto* reactionPresentation = before.move;
     for (std::size_t index = 0; index < reactions_.size(); ++index)
-        if (after["party"][index]["hp"].get<int>() <
-            before["party"][index]["hp"].get<int>()) {
+        if (after.document["party"][index]["hp"].get<int>() <
+            before.document["party"][index]["hp"].get<int>()) {
             const bool moveTarget = reactionPresentation &&
-                std::find(executedAction.at("targets").begin(),
-                          executedAction.at("targets").end(), index) !=
-                          executedAction.at("targets").end();
+                std::find(before.targets.begin(),
+                          before.targets.end(), index) !=
+                          before.targets.end();
             const int recoilDelay = moveTarget ?
                 reactionPresentation->recoilTick - reactionPresentation->damageTick : 0;
-            const bool fainted = after["party"][index]["hp"].get<int>() == 0;
+            const bool fainted = after.document["party"][index]["hp"].get<int>() == 0;
             auto& reaction = reactions_[index];
             reaction = {rulesTick + recoilDelay,
                 moveTarget && !fainted ? reactionPresentation->recoilRate : 1.0f,
                 moveTarget && reactionPresentation->unscaledRecoilRoot};
             if (assets_.authoredCast() && moveTarget &&
-                before.at("turn") == after.at("turn") &&
-                before.at("action_index") == after.at("action_index")) {
+                before.turn == after.turn &&
+                before.actionIndex == after.actionIndex) {
                 const auto& actor = assets_.actors()[index];
                 const double duration = fainted ? actor.faintDuration : actor.damageDuration;
-                const double endTick = after.at("action_delay").get<int>() + recoilDelay +
+                const double endTick = after.actionTick + recoilDelay +
                     std::ceil(duration / reaction.playbackRate / battleFixedDelta) + 1;
                 require(std::isfinite(endTick) && endTick <= 36000,
                         "Invalid battle reaction duration");
@@ -204,18 +201,18 @@ std::vector<int> BattleAnimation::captureReactions(const nlohmann::json& before,
 }
 
 std::optional<int> BattleAnimation::attackCompletion(std::size_t index,
-    const battle::MovePresentation& cue, int actionDelay) const {
+    const battle::MovePresentation& cue, int actionTick) const {
     if (!assets_.authoredCast()) return std::nullopt;
     const auto motion = attack(index, cue);
-    if (actionDelay == motion.startTick) return motion.endTick + 1;
+    if (actionTick == motion.startTick) return motion.endTick + 1;
     return std::nullopt;
 }
 
 const GltfScenePose& BattleAnimation::sampleCastPose(std::size_t index, const Motion& selected,
     const BattleAnimationClock& clock, bool hasArrival, bool arriving,
     const battle::BattleSequenceState& sequence) {
-    const int tick = clock.battleTick;
-    const double presentationRemainderSeconds = clock.remainderSeconds;
+    const int tick = clock.battlePresentationTick;
+    const double presentationRemainderSeconds = clock.presentationRemainderSeconds;
     std::string error;
     auto& pose = castPoses_[index];
     const auto& model = assets_.models()[index];
@@ -263,8 +260,8 @@ const GltfScenePose& BattleAnimation::sampleCastPose(std::size_t index, const Mo
 
 const GltfScenePose& BattleAnimation::sampleStandInPose(std::size_t index,
     const BattleAnimationClock& clock, const battle::BattleSequenceState& sequence) {
-    const int tick = clock.battleTick;
-    const double presentationRemainderSeconds = clock.remainderSeconds;
+    const int tick = clock.battlePresentationTick;
+    const double presentationRemainderSeconds = clock.presentationRemainderSeconds;
     const float duration = assets_.wes()->animations[1].durationSec;
     std::string error;
     auto& pose = standInPoses_[index];
@@ -301,13 +298,13 @@ const GltfScenePose& BattleAnimation::sampleStandInPose(std::size_t index,
     return pose;
 }
 
-BattleAnimation::Trail BattleAnimation::trail(const nlohmann::json& rules,
+BattleAnimation::Trail BattleAnimation::trail(const BattleRulesView& rules,
     const BattleAnimationClock& clock) const {
     Trail result;
-    if (clock.rulesEnabled && rules.at("current_action").is_object() &&
-        rules["current_action"].value("vfx_cue", "") == "quick-attack") {
-        result.actor = rules["current_action"].at("actor").get<int>();
-        result.seconds = clock.actionDelay * battleFixedDelta + clock.remainderSeconds;
+    if (clock.rulesEnabled && rules.hasAction &&
+        rules.cue == "quick-attack") {
+        result.actor = rules.actor;
+        result.seconds = clock.actionTick * battleFixedDelta + clock.presentationRemainderSeconds;
     }
     result.ghosts = battle::quickAttackTrail(result.seconds);
     if (result.actor >= 0) result.attack = attack(result.actor, *battle::findMovePresentation("quick-attack"));
@@ -347,9 +344,9 @@ glm::vec3 BattleAnimation::modelOffset(std::size_t index, const Motion& motion, 
     return actor.modelOffset - rootTravel * (1.0f - 1.0f / actor.scale);
 }
 
-bool BattleAnimation::hidden(std::size_t index, const nlohmann::json& rules,
+bool BattleAnimation::hidden(std::size_t index, const BattleRulesView& rules,
     const Motion& motion, const BattleAnimationClock& clock) const {
-    return clock.rulesEnabled && index < 4 && rules["party"][index]["hp"].get<int>() == 0 &&
-        !motion.reacting && reactions_[index].startTick < clock.rulesTick;
+    return clock.rulesEnabled && index < 4 && rules.document["party"][index]["hp"].get<int>() == 0 &&
+        !motion.reacting && reactions_[index].startRulesTick < clock.rulesTick;
 }
 }

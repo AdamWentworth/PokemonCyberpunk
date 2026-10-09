@@ -18,9 +18,8 @@ glm::vec3 statCasterPosition(const BattleMoveEffectScene& scene, int slot) {
 BattleMoveEffectBinding bindMoveEffect(const BattleMoveEffectScene& scene,
                                        const battle::MovePresentation& move, int phase, int slot) {
     require(slot >= 0 && slot < 4, "Invalid move effect slot");
-    const auto& action = scene.rules.at("current_action");
-    const bool biteAction = action.is_object() && action.value("vfx_cue", "") == "bite";
-    const bool confusionAction = action.is_object() && action.value("vfx_cue", "") == "confusion";
+    const bool biteAction = scene.rules.hasAction && scene.rules.cue == "bite";
+    const bool confusionAction = scene.rules.hasAction && scene.rules.cue == "confusion";
     auto position = scene.assets.authoredCast() ? scene.assets.actors()[slot].position
                                                 : scene.fallbackPositions[slot];
     float yaw = 0.0f;
@@ -40,12 +39,12 @@ BattleMoveEffectBinding bindMoveEffect(const BattleMoveEffectScene& scene,
         position.y += centerY + .2178291f * scale - .45f;
     }
     if (move.id == "swift" && scene.assets.authoredCast()) {
-        const auto casterPosition = scene.assets.actors()[action.at("actor").get<int>()].position;
+        const auto casterPosition = scene.assets.actors()[scene.rules.actor].position;
         glm::vec3 destination(0);
         if (phase == 0) {
-            for (const auto& targetSlot : action.at("targets"))
-                destination += scene.assets.actors()[targetSlot.get<int>()].position;
-            destination /= static_cast<float>(action.at("targets").size());
+            for (const auto& targetSlot : scene.rules.targets)
+                destination += scene.assets.actors()[targetSlot].position;
+            destination /= static_cast<float>(scene.rules.targets.size());
         } else
             destination = position;
         const auto direction = destination - casterPosition;

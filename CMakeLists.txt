@@ -133,6 +133,16 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(CyberpunkMoveDefinitionsTests tests/battle/TestMoveDefinitions.cpp)
+    target_link_libraries(CyberpunkMoveDefinitionsTests PRIVATE cyberpunk_game)
+    add_test(NAME CyberpunkMoveDefinitions COMMAND CyberpunkMoveDefinitionsTests
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/move_presentations.json")
+    add_executable(CyberpunkBattleStateTests
+        tests/battle/TestBattleState.cpp src/game/battle/BattleSession.cpp)
+    target_link_libraries(CyberpunkBattleStateTests PRIVATE cyberpunk_game)
+    add_test(NAME CyberpunkBattleState COMMAND CyberpunkBattleStateTests
+        "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_willie_battle_rules.json"
+        "${CMAKE_CURRENT_BINARY_DIR}/battle-state-tests/$<CONFIG>")
     add_executable(CyberpunkBattleCameraDirectorTests tests/battle/TestBattleCameraDirector.cpp)
     target_link_libraries(CyberpunkBattleCameraDirectorTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkBattleCameraDirector COMMAND CyberpunkBattleCameraDirectorTests

@@ -45,16 +45,13 @@ void BattleDisplay::prepare(const BattleConstructionInputs& inputs, const nlohma
         require(fs::is_regular_file(path), "Missing Colosseum battle portrait: " + path.string());
     }
 }
-void BattleDisplay::captureHealing(const nlohmann::json& before, const nlohmann::json& after,
+void BattleDisplay::captureHealing(const BattleRulesView& before, const BattleRulesView& after,
                                    int rulesTick) {
     // A short move can hand off during this step. HP belongs to the executed action.
-    const auto& executedAction = before.at("current_action");
-    const auto* reaction = executedAction.is_object()
-                               ? battle::findMovePresentation(executedAction.value("vfx_cue", ""))
-                               : nullptr;
+    const auto* reaction = before.move;
     for (std::size_t i = 0; i < healing_.size(); ++i) {
-        const int oldHp = before["party"][i]["hp"].get<int>();
-        const int newHp = after["party"][i]["hp"].get<int>();
+        const int oldHp = before.document["party"][i]["hp"].get<int>();
+        const int newHp = after.document["party"][i]["hp"].get<int>();
         if (newHp > oldHp && reaction && reaction->behavior == battle::MoveBehavior::Heal)
             healing_[i].begin(oldHp, newHp, rulesTick / 60.0);
         else if (newHp != oldHp)

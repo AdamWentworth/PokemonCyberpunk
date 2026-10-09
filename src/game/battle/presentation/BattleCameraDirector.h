@@ -1,4 +1,5 @@
 #pragma once
+#include "game/battle/presentation/BattleRulesView.h"
 
 #include "game/battle/presentation/BattleIdleCamera.h"
 #include "game/battle/presentation/BattleWazaCamera.h"
@@ -51,13 +52,13 @@ public:
     void reset();
     void stop();
     void clearGroupFollow() { cameraGroupFollow_.reset(); }
-    void advance(const nlohmann::json& rules, int tick, const BattleCameraScene& scene);
-    void frame(const nlohmann::json& rules, int tick, float aspect, double remainder,
+    void advance(const BattleRulesView& rules, int tick, const BattleCameraScene& scene);
+    void frame(const BattleRulesView& rules, int tick, float aspect, double remainder,
                const BattleCameraScene& scene);
     const engine::camera::BattleCameraPose& pose() const noexcept { return cameraPose_; }
     const std::string& phase() const noexcept { return phase_; }
-    bool active(const nlohmann::json& rules, bool authored) const;
-    std::optional<engine::camera::BattleCameraPose> effectPose(const nlohmann::json& rules,
+    bool active(const BattleRulesView& rules, bool authored) const;
+    std::optional<engine::camera::BattleCameraPose> effectPose(const BattleRulesView& rules,
         int phase, glm::vec3 origin, float aspect) const;
     void writeState(nlohmann::json& result) const;
 
@@ -73,7 +74,7 @@ private:
     };
     struct MoveCameraPhase {
         int startRulesTick = 0;
-        int startDelay = 0;
+        int startActionTick = 0;
         int subject = -1;
         int templateIndex = 0;
         BattleWazaNativeCameraShot shot;
@@ -86,7 +87,7 @@ private:
         std::array<std::optional<MoveCameraPhase>, 2> phases;
     };
 
-    const MoveCameraPhase* moveCameraPhase(const nlohmann::json& rules, int phase) const;
+    const MoveCameraPhase* moveCameraPhase(const BattleRulesView& rules, int phase) const;
     engine::camera::BattleCameraPose confusionCameraPose(double delay, float aspect,
         bool targetFainted = false) const;
     std::vector<std::array<float, 7>> confusionCameraSamples_;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "game/battle/MovePresentation.h"
+#include "game/battle/BattleScreen.h"
 
 #include <nlohmann/json.hpp>
 
@@ -71,10 +72,11 @@ private:
     std::array<Action, 2> planned_{};
     std::vector<Action> order_;
     std::vector<std::string> history_;
-    std::string screen_ = "command", outcome_ = "none", message_;
+    BattleScreen screen_ = BattleScreen::Command;
+    std::string outcome_ = "none", message_;
     ActionKind targetKind_ = ActionKind::Move;
     int turn_ = 1, actor_ = 0, cursor_ = 0, chosenMove_ = -1, inspected_ = 0;
-    int potionCount_ = 0, actionIndex_ = 0, actionDelay_ = 0;
+    int potionCount_ = 0, actionIndex_ = 0, actionTick_ = 0;
     int minimumActionCompletionTick_ = 0;
     int pendingHeal_ = 0;
     bool lastMoveHit_ = false;

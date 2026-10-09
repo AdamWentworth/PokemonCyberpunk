@@ -1,4 +1,5 @@
 #pragma once
+#include "game/battle/presentation/BattleRulesView.h"
 #include "game/battle/presentation/BattleAssets.h"
 #include "game/battle/MovePresentation.h"
 #include <functional>
@@ -7,7 +8,7 @@ namespace cyberpunk::battle::presentation {
 // Inputs and callbacks are borrowed only while binding this frame's effect.
 struct BattleMoveEffectScene {
     const BattleAssets& assets;
-    const nlohmann::json& rules;
+    const BattleRulesView& rules;
     const engine::camera::BattleCameraPose& camera;
     std::array<glm::vec3, 4> fallbackPositions;
     std::function<std::optional<glm::vec3>(int)> animatedPart;

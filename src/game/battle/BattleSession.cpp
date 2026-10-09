@@ -132,7 +132,7 @@ void BattleSession::reset() {
     planned_ = {};
     order_.clear();
     history_.clear();
-    screen_ = "command";
+    screen_ = BattleScreen::Command;
     outcome_ = "none";
     message_ = "CHOOSE " + party_[0].name + "'S ACTION";
     targetKind_ = ActionKind::Move;
@@ -142,7 +142,7 @@ void BattleSession::reset() {
     chosenMove_ = -1;
     inspected_ = 0;
     actionIndex_ = 0;
-    actionDelay_ = 0;
+    actionTick_ = 0;
     minimumActionCompletionTick_ = 0;
     pendingHeal_ = 0;
     lastMoveHit_ = false;
@@ -158,7 +158,7 @@ void BattleSession::reset() {
     message_ = "CHOOSE " + party_[actor_].name + "'S ACTION";
     if (sideDefeated(0) || sideDefeated(1)) {
         outcome_ = sideDefeated(0) ? "defeat" : "victory";
-        screen_ = "result";
+        screen_ = BattleScreen::Result;
         message_ = outcome_ == "victory" ? "WES WON THE BATTLE" : "WES LOST THE BATTLE";
     }
 }
@@ -166,14 +166,14 @@ void BattleSession::reset() {
 void BattleSession::navigate(int delta) {
     const auto list = options();
     if (list.empty()) return;
-    if ((screen_ == "command" || screen_ == "move") && cursor_ < 4 &&
+    if ((screen_ == BattleScreen::Command || screen_ == BattleScreen::Move) && cursor_ < 4 &&
         (delta == -1 || delta == 1 || delta == -2 || delta == 2)) {
         const int next = cursor_ ^ (std::abs(delta) == 2 ? 2 : 1);
         if (next < static_cast<int>(list.size()) && next < 4) cursor_ = next;
         return;
     }
     if (std::abs(delta) == 2) {
-        if (screen_ == "target" && list.size() == 2) cursor_ ^= 1;
+        if (screen_ == BattleScreen::Target && list.size() == 2) cursor_ ^= 1;
         return;
     }
     const int size = static_cast<int>(list.size());
@@ -183,13 +183,13 @@ void BattleSession::navigate(int delta) {
 void BattleSession::confirm() { select(cursor_); }
 
 bool BattleSession::back() {
-    if (screen_ == "move" || screen_ == "item" || screen_ == "pokemon") {
-        screen_ = "command";
-    } else if (screen_ == "target") {
-        screen_ = targetKind_ == ActionKind::Potion ? "item" : "move";
-    } else if (screen_ == "inspect") {
-        screen_ = "pokemon";
-    } else if (screen_ == "result") {
+    if (screen_ == BattleScreen::Move || screen_ == BattleScreen::Item || screen_ == BattleScreen::Pokemon) {
+        screen_ = BattleScreen::Command;
+    } else if (screen_ == BattleScreen::Target) {
+        screen_ = targetKind_ == ActionKind::Potion ? BattleScreen::Item : BattleScreen::Move;
+    } else if (screen_ == BattleScreen::Inspect) {
+        screen_ = BattleScreen::Pokemon;
+    } else if (screen_ == BattleScreen::Result) {
         complete_ = true;
         return true;
     } else {
@@ -204,13 +204,13 @@ void BattleSession::select(int index) {
     if (index < 0 || index >= static_cast<int>(list.size()) ||
         !list[index].at("enabled").get<bool>()) return;
     cursor_ = index;
-    if (screen_ == "command") {
-        if (index == 0) screen_ = "move";
-        else if (index == 1) screen_ = "pokemon";
-        else if (index == 2) screen_ = "item";
+    if (screen_ == BattleScreen::Command) {
+        if (index == 0) screen_ = BattleScreen::Move;
+        else if (index == 1) screen_ = BattleScreen::Pokemon;
+        else if (index == 2) screen_ = BattleScreen::Item;
         else queue({ActionKind::Call, actor_, actor_, -1, 5});
         cursor_ = 0;
-    } else if (screen_ == "move") {
+    } else if (screen_ == BattleScreen::Move) {
         const bool struggle = std::none_of(party_[actor_].moves.begin(),
             party_[actor_].moves.end(), [](const Move& move) { return move.pp > 0; });
         if (struggle && index == static_cast<int>(party_[actor_].moves.size()))
@@ -228,19 +228,19 @@ void BattleSession::select(int index) {
             queue(action);
             return;
         }
-        screen_ = "target";
+        screen_ = BattleScreen::Target;
         cursor_ = 0;
-    } else if (screen_ == "item") {
+    } else if (screen_ == BattleScreen::Item) {
         if (index == 1) { back(); return; }
         targetKind_ = ActionKind::Potion;
-        screen_ = "target";
+        screen_ = BattleScreen::Target;
         cursor_ = 0;
-    } else if (screen_ == "pokemon") {
+    } else if (screen_ == BattleScreen::Pokemon) {
         if (index == 3) { back(); return; }
-        if (index < 2) { inspected_ = index; screen_ = "inspect"; cursor_ = 0; }
-    } else if (screen_ == "inspect") {
+        if (index < 2) { inspected_ = index; screen_ = BattleScreen::Inspect; cursor_ = 0; }
+    } else if (screen_ == BattleScreen::Inspect) {
         back();
-    } else if (screen_ == "target") {
+    } else if (screen_ == BattleScreen::Target) {
         const int first = targetKind_ == ActionKind::Potion ? 0 : 2;
         int selected = -1;
         for (int candidate = first; candidate < first + 2; ++candidate) {
@@ -253,20 +253,20 @@ void BattleSession::select(int index) {
                 chosenMove_ == -2 ? 0 : party_[actor_].moves[chosenMove_].priority;
             queue({targetKind_, actor_, selected, chosenMove_, priority});
         }
-    } else if (screen_ == "result") {
+    } else if (screen_ == BattleScreen::Result) {
         complete_ = true;
     }
 }
 
 int BattleSession::availablePotions() const {
     int count = potionCount_;
-    if (screen_ != "resolving" && screen_ != "result")
+    if (screen_ != BattleScreen::Resolving && screen_ != BattleScreen::Result)
         for (int i = 0; i < actor_; ++i)
             if (party_[i].hp > 0 && planned_[i].kind == ActionKind::Potion) --count;
     return std::max(0, count);
 }
 void BattleSession::queuePotion(int target) {
-    if ((screen_ != "item" && !(screen_ == "target" && targetKind_ == ActionKind::Potion)) ||
+    if ((screen_ != BattleScreen::Item && !(screen_ == BattleScreen::Target && targetKind_ == ActionKind::Potion)) ||
         target < 0 || target >= 2 || availablePotions() == 0 ||
         party_[target].hp <= 0 || party_[target].hp == party_[target].maxHp) return;
     queue({ActionKind::Potion, actor_, target, -1, 6});
@@ -278,7 +278,7 @@ void BattleSession::queue(Action action) {
     if (next < 0) startResolution();
     else {
         actor_ = next;
-        screen_ = "command";
+        screen_ = BattleScreen::Command;
         cursor_ = 0;
         message_ = "CHOOSE " + party_[actor_].name + "'S ACTION";
     }
@@ -307,14 +307,14 @@ void BattleSession::startResolution() {
             return party_[a.actor].speed > party_[b.actor].speed;
         return a.actor < b.actor;
     });
-    screen_ = "resolving";
+    screen_ = BattleScreen::Resolving;
     if (!order_.empty()) {
         resolveTargets(order_.front());
         announce(order_.front());
     }
     cursor_ = 0;
     actionIndex_ = 0;
-    actionDelay_ = 0;
+    actionTick_ = 0;
     minimumActionCompletionTick_ = 0;
     lastMoveHit_ = false;
 }
@@ -522,25 +522,25 @@ void BattleSession::resolveTargets(Action& action) {
 }
 
 void BattleSession::deferActionCompletion(int minimumActionTick) {
-    if (screen_ != "resolving" || minimumActionTick < actionDelay_ ||
+    if (screen_ != BattleScreen::Resolving || minimumActionTick < actionTick_ ||
         minimumActionTick > 36000)
         throw std::runtime_error("Invalid battle presentation completion tick");
     minimumActionCompletionTick_ = std::max(minimumActionCompletionTick_, minimumActionTick);
 }
 
 void BattleSession::step() {
-    if (screen_ != "resolving") return;
+    if (screen_ != BattleScreen::Resolving) return;
     const auto& action = order_[actionIndex_];
     const auto* cue = presentation(action);
     const int executionTick = cue ? cue->damageTick : 24;
     int completionTick = cue ? cue->completionTick : 24;
-    ++actionDelay_;
-    if (actionDelay_ == 1) {
+    ++actionTick_;
+    if (actionTick_ == 1) {
         lastMoveHit_ = false;
         announce(action);
     }
-    if (actionDelay_ == executionTick) execute(action);
-    if (cue && cue->behavior == MoveBehavior::Heal && actionDelay_ == cue->healTick && pendingHeal_ > 0) {
+    if (actionTick_ == executionTick) execute(action);
+    if (cue && cue->behavior == MoveBehavior::Heal && actionTick_ == cue->healTick && pendingHeal_ > 0) {
         auto& user = party_[action.actor];
         const int restored = std::min(pendingHeal_, user.maxHp - user.hp);
         user.hp += restored;
@@ -553,14 +553,14 @@ void BattleSession::step() {
         completionTick = std::max(completionTick,
             executionTick + messages * effectivenessMessageTicks);
     }
-    if (actionDelay_ < std::max(completionTick, minimumActionCompletionTick_)) return;
-    actionDelay_ = 0;
+    if (actionTick_ < std::max(completionTick, minimumActionCompletionTick_)) return;
+    actionTick_ = 0;
     minimumActionCompletionTick_ = 0;
     pendingHeal_ = 0;
     ++actionIndex_;
     if (sideDefeated(1) || sideDefeated(0)) {
         outcome_ = sideDefeated(1) ? "victory" : "defeat";
-        screen_ = "result";
+        screen_ = BattleScreen::Result;
         message_ = outcome_ == "victory" ? "WES WON THE BATTLE" : "WES LOST THE BATTLE";
         cursor_ = 0;
     } else if (actionIndex_ >= static_cast<int>(order_.size())) finishResolution();
@@ -575,11 +575,11 @@ void BattleSession::finishResolution() {
     actor_ = nextPlayer(-1);
     if (actor_ < 0) {
         outcome_ = "defeat";
-        screen_ = "result";
+        screen_ = BattleScreen::Result;
         message_ = "WES LOST THE BATTLE";
     } else {
         planned_ = {};
-        screen_ = "command";
+        screen_ = BattleScreen::Command;
         message_ = "CHOOSE " + party_[actor_].name + "'S ACTION";
     }
     cursor_ = 0;
@@ -606,7 +606,7 @@ void BattleSession::abort() {
     pendingHeal_ = 0;
     outcome_ = "aborted";
     complete_ = true;
-    screen_ = "result";
+    screen_ = BattleScreen::Result;
     message_ = "BATTLE ENDED";
 }
 
@@ -615,12 +615,12 @@ nlohmann::json BattleSession::options() const {
         return nlohmann::json{{"label", std::move(label)}, {"enabled", enabled}};
     };
     nlohmann::json list = nlohmann::json::array();
-    if (screen_ == "command") {
+    if (screen_ == BattleScreen::Command) {
         list.push_back(option("FIGHT"));
         list.push_back(option("POKEMON"));
         list.push_back(option("ITEM"));
         list.push_back(option("CALL"));
-    } else if (screen_ == "move") {
+    } else if (screen_ == BattleScreen::Move) {
         bool available = false;
         for (const auto& move : party_[actor_].moves) {
             available |= move.pp > 0;
@@ -629,7 +629,7 @@ nlohmann::json BattleSession::options() const {
         }
         if (!available) list.push_back(option("STRUGGLE"));
         list.push_back(option("BACK"));
-    } else if (screen_ == "target") {
+    } else if (screen_ == BattleScreen::Target) {
         const int first = targetKind_ == ActionKind::Potion ? 0 : 2;
         for (int index = first; index < first + 2; ++index) {
             const auto& p = party_[index];
@@ -637,10 +637,10 @@ nlohmann::json BattleSession::options() const {
                 "/" + std::to_string(p.maxHp), targetKind_ != ActionKind::Potion ||
                 (availablePotions() > 0 && p.hp < p.maxHp)));
         }
-    } else if (screen_ == "item") {
+    } else if (screen_ == BattleScreen::Item) {
         list.push_back(option("POTION X" + std::to_string(availablePotions()), availablePotions() > 0));
         list.push_back(option("BACK"));
-    } else if (screen_ == "pokemon") {
+    } else if (screen_ == BattleScreen::Pokemon) {
         for (int index = 0; index < 2; ++index) {
             const auto& p = party_[index];
             list.push_back(option(p.name + " " + std::to_string(p.hp) +
@@ -648,9 +648,9 @@ nlohmann::json BattleSession::options() const {
         }
         list.push_back(option("NO RESERVES", false));
         list.push_back(option("BACK"));
-    } else if (screen_ == "inspect") {
+    } else if (screen_ == BattleScreen::Inspect) {
         list.push_back(option("BACK"));
-    } else if (screen_ == "result") {
+    } else if (screen_ == BattleScreen::Result) {
         list.push_back(option("CONTINUE"));
     }
     return list;
@@ -672,25 +672,25 @@ nlohmann::json BattleSession::state() const {
             {"special_defense", p.specialDefense}, {"speed", p.speed},
             {"moves", std::move(moves)}});
     }
-    const std::string title = screen_ == "command" ? party_[actor_].name + " - COMMAND" :
-        screen_ == "move" ? party_[actor_].name + " - MOVE" :
-        screen_ == "target" ? "CHOOSE TARGET" :
-        screen_ == "item" ? "ITEMS" :
-        screen_ == "pokemon" ? "PARTY - NO RESERVES" :
-        screen_ == "inspect" ? party_[inspected_].name + " - " +
+    const std::string title = screen_ == BattleScreen::Command ? party_[actor_].name + " - COMMAND" :
+        screen_ == BattleScreen::Move ? party_[actor_].name + " - MOVE" :
+        screen_ == BattleScreen::Target ? "CHOOSE TARGET" :
+        screen_ == BattleScreen::Item ? "ITEMS" :
+        screen_ == BattleScreen::Pokemon ? "PARTY - NO RESERVES" :
+        screen_ == BattleScreen::Inspect ? party_[inspected_].name + " - " +
             std::to_string(party_[inspected_].hp) + "/" +
             std::to_string(party_[inspected_].maxHp) + " HP" :
-        screen_ == "result" ? (outcome_ == "victory" ? "VICTORY" : "BATTLE OVER") :
+        screen_ == BattleScreen::Result ? (outcome_ == "victory" ? "VICTORY" : "BATTLE OVER") :
         "TURN RESOLVING";
     nlohmann::json currentAction;
     std::string effectivenessMessage;
-    if (screen_ == "resolving" && actionIndex_ < static_cast<int>(order_.size())) {
+    if (screen_ == BattleScreen::Resolving && actionIndex_ < static_cast<int>(order_.size())) {
         const auto& action = order_[actionIndex_];
         const auto* cue = presentation(action);
         const int executionTick = cue ? cue->damageTick : 24;
-        if (lastMoveHit_ && actionDelay_ >= executionTick &&
+        if (lastMoveHit_ && actionTick_ >= executionTick &&
             (party_[action.target].hp > 0 ||
-             actionDelay_ < executionTick + effectivenessMessageTicks)) {
+             actionTick_ < executionTick + effectivenessMessageTicks)) {
             // Retail fight bank 0x7637 / 0x7636. A knockout follows this result.
             if (lastMoveEffectiveness_ > 1.0f)
                 effectivenessMessage = "It's super effective!";
@@ -704,17 +704,17 @@ nlohmann::json BattleSession::state() const {
                 ? (action.move == -2 ? "Struggle" : party_[action.actor].moves[action.move].name)
                 : ""}, {"vfx_cue", cue ? std::string(cue->id) : ""}};
     }
-    return {{"schema", "pokemon-cyberpunk-battle-state-v1"}, {"screen", screen_},
+    return {{"schema", "pokemon-cyberpunk-battle-state-v1"}, {"screen", battleScreenName(screen_)},
         {"outcome", outcome_}, {"complete", complete_}, {"turn", turn_},
         {"actor", actor_}, {"cursor", cursor_}, {"title", title},
         {"message", message_}, {"options", options()}, {"party", std::move(members)},
         {"history", history_}, {"potion_count", potionCount_}, {"available_potions", availablePotions()},
-        {"action_index", actionIndex_}, {"action_delay", actionDelay_},
+        {"action_index", actionIndex_}, {"action_delay", actionTick_},
         {"minimum_action_completion_tick", minimumActionCompletionTick_},
         {"pending_heal", pendingHeal_},
         {"current_action", std::move(currentAction)}, {"last_move_hit", lastMoveHit_},
         {"last_move_succeeded", lastMoveSucceeded_},
-        {"result_message", screen_ == "resolving" && actionDelay_ > 0 ? resultMessage_ : ""},
+        {"result_message", screen_ == BattleScreen::Resolving && actionTick_ > 0 ? resultMessage_ : ""},
         {"helping_hand", helpingHand_}, {"reflect_turns", reflectTurns_},
         {"last_move_effectiveness", lastMoveEffectiveness_},
         {"effectiveness_message", effectivenessMessage}};

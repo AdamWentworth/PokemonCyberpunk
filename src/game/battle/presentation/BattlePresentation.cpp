@@ -150,15 +150,14 @@ void BattlePresentation::dispatch(cyberpunk::battle::BattleCue cue) {
 }
 
 BattleEnvironmentColor BattlePresentation::moveEnvironmentColor(
-    const nlohmann::json& rules, double remainder) const {
+    const BattleRulesView& rules, double remainder) const {
     if (!assets_->moveEnvironmentEnabled() || !usesRules() || cancelled_ || arriving() || departing() ||
-        rules.value("screen", "") != "resolving") return {};
-    const auto& action = rules.at("current_action");
-    if (!action.is_object()) return {};
-    const auto* move = battle::findMovePresentation(action.value("vfx_cue", ""));
+        rules.screen != BattleScreen::Resolving) return {};
+    if (!rules.hasAction) return {};
+    const auto* move = rules.move;
     const auto phase = battle::moveEnvironmentPhase(move,
-        rules.at("action_delay").get<int>() + remainder * 60.0,
-        rules.value("last_move_succeeded", false), assets_->moveEnvironmentEnabled());
+        rules.actionTick + remainder * 60.0,
+        rules.succeeded, assets_->moveEnvironmentEnabled());
     if (!phase) return {};
     return vfxPlugin_.sampleMoveEnvironment(move->id.data(), phase->phase, phase->timeMs, true);
 }
@@ -323,13 +322,14 @@ nlohmann::json BattlePresentation::rulesState() const {
     return nlohmann::json::parse(value);
 }
 
-BattleAnimationClock BattlePresentation::animationClock(const nlohmann::json& rules,
+BattleAnimationClock BattlePresentation::animationClock(const BattleRulesView& rules,
     int hostTick, int battleTick, double remainder) const {
-    return {hostTick, battleTick, rulesTick_, usesRules() ? rules.at("action_delay").get<int>() : 0,
-            remainder, usesRules()};
+    return {.presentationTick = hostTick, .battlePresentationTick = battleTick,
+            .rulesTick = rulesTick_, .actionTick = usesRules() ? rules.actionTick : 0,
+            .presentationRemainderSeconds = remainder, .rulesEnabled = usesRules()};
 }
 
-BattleCameraScene BattlePresentation::cameraScene(const nlohmann::json& rules) const {
+BattleCameraScene BattlePresentation::cameraScene(const BattleRulesView& rules) const {
     BattleCameraScene scene;
     scene.authored = assets_->authoredCast();
     for (std::size_t i = 0; i < scene.actors.size(); ++i) {
@@ -366,7 +366,8 @@ BattleCameraScene BattlePresentation::cameraScene(const nlohmann::json& rules) c
 }
 
 void BattlePresentation::frameCamera(int tick, float aspect, double remainder) {
-    const auto rules = rulesState();
+    const auto document = rulesState();
+    const BattleRulesView rules(document);
     cameraDirector_.frame(rules, tick, aspect, remainder, cameraScene(rules));
     cameraPose_ = cameraDirector_.pose();
 }
@@ -444,15 +445,15 @@ bool BattlePresentation::consumeMenuIntent(int width, int height) {
 void BattlePresentation::advanceRules(int tick, int width, int height) {
     while (usesRules() && !arriving() && !departing() && rulesTick_ < tick) {
         if (!consumeMenuIntent(width, height)) break;
-        const auto before = rulesState();
+        const auto beforeDocument = rulesState();
+        const BattleRulesView before(beforeDocument);
         plugins_.rules().step(plugins_.rules().context);
         ++rulesTick_;
         const char* issue = plugins_.rules().lastError(plugins_.rules().context);
         require(!issue || !*issue, std::string("Battle rules failed: ") + issue);
-        const auto actionFrame = rulesState();
-        const auto& action = actionFrame.at("current_action");
-        const auto* presentation = action.is_object() ?
-            battle::findMovePresentation(action.value("vfx_cue", "")) : nullptr;
+        const auto afterDocument = rulesState();
+        const BattleRulesView actionFrame(afterDocument);
+        const auto* presentation = actionFrame.move;
         display_.captureHealing(before, actionFrame, rulesTick_);
         for (const int completion : animation_->captureReactions(before, actionFrame, rulesTick_)) {
             plugins_.rules().deferActionCompletion(plugins_.rules().context, completion);
@@ -470,11 +471,10 @@ void BattlePresentation::advanceRules(int tick, int width, int height) {
     }
 }
 
-void BattlePresentation::dispatchMovePresentation(const nlohmann::json& actionFrame,
+void BattlePresentation::dispatchMovePresentation(const BattleRulesView& actionFrame,
     const battle::MovePresentation& presentation, int width, int height) {
-    const auto& action = actionFrame.at("current_action");
-    const bool confusionAction = action.is_object() && action.value("vfx_cue", "") == "confusion";
-    const int delay = actionFrame.at("action_delay").get<int>();
+    const bool confusionAction = actionFrame.hasAction && actionFrame.cue == "confusion";
+    const int delay = actionFrame.actionTick;
     const int attackTick = presentation.attackTick;
     const int damageTick = presentation.damageTick;
     if (delay == damageTick && presentation.packages[1]) {
@@ -487,16 +487,16 @@ void BattlePresentation::dispatchMovePresentation(const nlohmann::json& actionFr
         require(vfxPlugin_.stopMove(presentation.id.data(), 0),
                 "Could not end move attack VFX");
     }
-    if (const auto completion = animation_->attackCompletion(action.at("actor").get<int>(), presentation, delay))
+    if (const auto completion = animation_->attackCompletion(actionFrame.actor, presentation, delay))
         plugins_.rules().deferActionCompletion(plugins_.rules().context, *completion);
     for (int phase = 0; phase < 2; ++phase) {
         if (!presentation.packages[phase] ||
             delay != (phase == 0 ? attackTick : damageTick) ||
-            (phase == 1 && !actionFrame.value("last_move_succeeded", false))) continue;
+            (phase == 1 && !actionFrame.succeeded)) continue;
         const auto recipients = phase == 0 ?
-            nlohmann::json::array({action.at("actor")}) : action.at("targets");
+            std::vector<int>{actionFrame.actor} : actionFrame.targets;
         for (const auto& recipient : recipients) {
-            const int slot = recipient.get<int>();
+            const int slot = recipient;
             const BattleMoveEffectScene scene{*assets_, actionFrame, cameraPose_,
                 {slots[0].position, slots[1].position, slots[2].position, slots[3].position},
                 [this, &actionFrame](int index) {
@@ -619,7 +619,8 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
 void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tick,int width,int height,
                               double presentationRemainderSeconds,bool prewarming) {
     std::string error;
-    const auto rulesFrame = usesRules() ? rulesState() : nlohmann::json();
+    const auto rulesDocument = usesRules() ? rulesState() : nlohmann::json();
+    const BattleRulesView rulesFrame(rulesDocument);
     const double arrivalTime = hostTick + presentationRemainderSeconds*60.0;
     const auto arrivalScale = [&](std::size_t index) {
         if(prewarming)return 1.0f;
@@ -804,11 +805,10 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     effectFrame.width = width;
     effectFrame.height = height;
     effectFrame.presentationRemainderSeconds = presentationRemainderSeconds;
-    if (assets_->authoredCast() && usesRules() && rulesFrame["current_action"].is_object()) {
-        const auto& action = rulesFrame["current_action"];
-        const auto* move = battle::findMovePresentation(action.value("vfx_cue", ""));
+    if (assets_->authoredCast() && usesRules() && rulesFrame.hasAction) {
+        const auto* move = rulesFrame.move;
         if (move && battle::lowersOpponentStat(move->behavior)) {
-            const int caster = action.at("actor").get<int>();
+            const int caster = rulesFrame.actor;
             const BattleMoveEffectScene scene{*assets_, rulesFrame, cameraPose_, {},
                 [this, &rulesFrame, hostTick, tick, presentationRemainderSeconds](int index) {
                     return animation_->sampleAnimatedPart(index, rulesFrame,
@@ -827,7 +827,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     if (arriving()) arrival_->render(renderer,arrivalTime,cameraPose_,glm::value_ptr(viewProjection),width,height);
     if(departing()) arrival_->renderRecall(renderer,recallTick_+presentationRemainderSeconds*60.0,
         {assets_->actors()[0].position,assets_->actors()[1].position},
-        {rulesFrame["party"][0]["hp"].get<int>()>0,rulesFrame["party"][1]["hp"].get<int>()>0},
+        {rulesFrame.document["party"][0]["hp"].get<int>()>0,rulesFrame.document["party"][1]["hp"].get<int>()>0},
         cameraPose_,glm::value_ptr(viewProjection),width,height);
     menus_.drawWorld(renderer, width, height);
 }
@@ -905,6 +905,7 @@ nlohmann::json BattlePresentation::imports() const {
 nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) const {
     nlohmann::json actors = nlohmann::json::array();
     const auto rules = usesRules() ? rulesState() : nlohmann::json();
+    const BattleRulesView rulesView(rules);
     if (assets_->authoredCast()) {
         for (std::size_t index = 0; index < assets_->actors().size(); ++index) {
             const auto& actor = assets_->actors()[index];
@@ -919,13 +920,13 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
                 departing() && index<2 ? BattleArrival::recallScale(recallTick_) : 1.0f;
             entry["visible"] = entry["arrival_scale"].get<float>() > 0;
             if (usesRules()) {
-                const auto motion = animation_->presentedMotion(index, rules, animationClock(rules, tick, tick), arrival_.get(), arriving());
+                const auto motion = animation_->presentedMotion(index, rulesView, animationClock(rulesView, tick, tick), arrival_.get(), arriving());
                 entry["animation"] = index>=4 && motion.clip==2 ? "trainer-throw" : *motion.animation;
                 entry["animation_clip"] = motion.clip;
                 entry["animation_time"] = motion.time;
                 entry["damage_reaction"] = motion.reacting;
                 if (index < animation_->reactions().size()) {
-                    entry["reaction_start_tick"] = animation_->reactions()[index].startTick;
+                    entry["reaction_start_tick"] = animation_->reactions()[index].startRulesTick;
                     entry["reaction_playback_rate"] = animation_->reactions()[index].playbackRate;
                     entry["damage_duration_seconds"] = actor.damageDuration;
                     entry["faint_duration_seconds"] = actor.faintDuration;
@@ -940,8 +941,8 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
     }
     const auto& encounter = sequence_.state();
     const auto& action = usesRules() ? rules.at("current_action") : rules;
-    const bool cameraActive = cameraDirector_.active(rules, assets_->authoredCast());
-    const auto environment = moveEnvironmentColor(rules, 0);
+    const bool cameraActive = cameraDirector_.active(rulesView, assets_->authoredCast());
+    const auto environment = moveEnvironmentColor(rulesView, 0);
     nlohmann::json result = {{"tick", tick}, {"phase", cameraDirector_.phase()}, {"viewport", viewport},
             {"rules", rules}, {"interactive", usesRules()},
             {"move_environment", {{"enabled", assets_->moveEnvironmentEnabled()},

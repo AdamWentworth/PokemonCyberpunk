@@ -78,16 +78,16 @@ private:
     void drawScene(IRenderBackend& renderer, int hostTick, int tick, int width, int height,
                    double presentationRemainderSeconds, bool prewarming = false);
     bool prewarmed_ = false;
-    BattleAnimationClock animationClock(const nlohmann::json& rules, int hostTick,
+    BattleAnimationClock animationClock(const BattleRulesView& rules, int hostTick,
         int battleTick, double remainder = 0.0) const;
     void frameCamera(int tick, float aspect, double extraSeconds = 0.0);
-    BattleCameraScene cameraScene(const nlohmann::json& rules) const;
+    BattleCameraScene cameraScene(const BattleRulesView& rules) const;
     void dispatch(cyberpunk::battle::BattleCue cue);
     int advanceArrival(int hostTick);
     void applyCameraNavigation(int tick, int width, int height, bool cameraProbeAllowed);
     bool consumeMenuIntent(int width, int height);
     void advanceRules(int tick, int width, int height);
-    void dispatchMovePresentation(const nlohmann::json& rules,
+    void dispatchMovePresentation(const BattleRulesView& rules,
         const battle::MovePresentation& move, int width, int height);
     void advanceScriptedSequence(int tick);
     void advanceRecall(int hostTick);
@@ -95,7 +95,7 @@ private:
     void openBattleMenu();
     nlohmann::json rulesState() const;
     nlohmann::json displayedRulesState() const;
-    BattleEnvironmentColor moveEnvironmentColor(const nlohmann::json& rules, double remainder) const;
+    BattleEnvironmentColor moveEnvironmentColor(const BattleRulesView& rules, double remainder) const;
 
     // Consumers and persistent pose data must die before provider code unloads.
     BattlePluginResources plugins_;

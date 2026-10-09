@@ -1,0 +1,233 @@
+[
+  {
+    "behavior": "Damage",
+    "healTick": 0,
+    "targetCameraTick": 0,
+    "attackPlaybackRate": 1.0,
+    "environmentStartTick": 56,
+    "id": "bite",
+    "name": "Bite",
+    "motion": "Physical",
+    "animationTick": 110,
+    "attackTick": 120,
+    "damageTick": 161,
+    "recoilTick": 181,
+    "completionTick": 547,
+    "recoilRate": 1.0,
+    "unscaledRecoilRoot": false,
+    "packages": [
+      "attack.vfx.json",
+      "damage.vfx.json"
+    ]
+  },
+  {
+    "behavior": "Damage",
+    "healTick": 0,
+    "targetCameraTick": 0,
+    "attackPlaybackRate": 1.0,
+    "environmentStartTick": 0,
+    "id": "confusion",
+    "name": "Confusion",
+    "motion": "Special",
+    "animationTick": 64,
+    "attackTick": 101,
+    "damageTick": 198,
+    "recoilTick": 254,
+    "completionTick": 430,
+    "recoilRate": 1.25,
+    "unscaledRecoilRoot": true,
+    "packages": [
+      "attack-3d.vfx.json",
+      "damage.vfx.json"
+    ]
+  },
+  {
+    "behavior": "Heal",
+    "healTick": 178,
+    "targetCameraTick": 0,
+    "attackPlaybackRate": 1.0,
+    "environmentStartTick": 0,
+    "id": "moonlight",
+    "name": "Moonlight",
+    "motion": "Special",
+    "animationTick": 32,
+    "attackTick": 64,
+    "damageTick": 64,
+    "recoilTick": 64,
+    "completionTick": 403,
+    "recoilRate": 1.0,
+    "unscaledRecoilRoot": false,
+    "packages": [
+      null,
+      "special.vfx.json"
+    ]
+  },
+  {
+    "behavior": "AllyBoost",
+    "healTick": 0,
+    "targetCameraTick": 0,
+    "attackPlaybackRate": 1.0,
+    "environmentStartTick": 0,
+    "id": "helping-hand",
+    "name": "Helping Hand",
+    "motion": "Special",
+    "animationTick": 32,
+    "attackTick": 64,
+    "damageTick": 205,
+    "recoilTick": 205,
+    "completionTick": 387,
+    "recoilRate": 1.0,
+    "unscaledRecoilRoot": false,
+    "packages": [
+      "attack.vfx.json",
+      "special.vfx.json"
+    ]
+  },
+  {
+    "behavior": "Damage",
+    "healTick": 0,
+    "targetCameraTick": 176,
+    "attackPlaybackRate": 0.75,
+    "environmentStartTick": 0,
+    "id": "quick-attack",
+    "name": "Quick Attack",
+    "motion": "Physical",
+    "animationTick": 32,
+    "attackTick": 64,
+    "damageTick": 196,
+    "recoilTick": 196,
+    "completionTick": 245,
+    "recoilRate": 1.0,
+    "unscaledRecoilRoot": false,
+    "packages": [
+      "attack.vfx.json",
+      "damage.vfx.json"
+    ]
+  },
+  {
+    "behavior": "Damage",
+    "healTick": 0,
+    "targetCameraTick": 0,
+    "attackPlaybackRate": 1.0,
+    "environmentStartTick": 0,
+    "id": "tackle",
+    "name": "Tackle",
+    "motion": "Physical",
+    "animationTick": 32,
+    "attackTick": 32,
+    "damageTick": 96,
+    "recoilTick": 96,
+    "completionTick": 226,
+    "recoilRate": 1.0,
+    "unscaledRecoilRoot": false,
+    "packages": [
+      null,
+      "damage.vfx.json"
+    ]
+  },
+  {
+    "behavior": "LowerAttack",
+    "healTick": 0,
+    "targetCameraTick": 0,
+    "attackPlaybackRate": 1.0,
+    "environmentStartTick": 0,
+    "id": "growl",
+    "name": "Growl",
+    "motion": "Special",
+    "animationTick": 32,
+    "attackTick": 64,
+    "damageTick": 134,
+    "recoilTick": 134,
+    "completionTick": 224,
+    "recoilRate": 1.0,
+    "unscaledRecoilRoot": false,
+    "packages": [
+      "attack.vfx.json",
+      null
+    ]
+  },
+  {
+    "behavior": "LowerDefense",
+    "healTick": 0,
+    "targetCameraTick": 0,
+    "attackPlaybackRate": 1.0,
+    "environmentStartTick": 0,
+    "id": "tail-whip",
+    "name": "Tail Whip",
+    "motion": "Special",
+    "animationTick": 32,
+    "attackTick": 64,
+    "damageTick": 154,
+    "recoilTick": 154,
+    "completionTick": 244,
+    "recoilRate": 1.0,
+    "unscaledRecoilRoot": false,
+    "packages": [
+      "attack.vfx.json",
+      null
+    ]
+  },
+  {
+    "behavior": "SideBarrier",
+    "healTick": 0,
+    "targetCameraTick": 0,
+    "attackPlaybackRate": 1.0,
+    "environmentStartTick": 0,
+    "id": "reflect",
+    "name": "Reflect",
+    "motion": "Special",
+    "animationTick": 32,
+    "attackTick": 64,
+    "damageTick": 64,
+    "recoilTick": 64,
+    "completionTick": 286,
+    "recoilRate": 1.0,
+    "unscaledRecoilRoot": false,
+    "packages": [
+      null,
+      "special.vfx.json"
+    ]
+  },
+  {
+    "behavior": "Heal",
+    "healTick": 264,
+    "targetCameraTick": 0,
+    "attackPlaybackRate": 1.0,
+    "environmentStartTick": 0,
+    "id": "morning-sun",
+    "name": "Morning Sun",
+    "motion": "Special",
+    "animationTick": 32,
+    "attackTick": 64,
+    "damageTick": 64,
+    "recoilTick": 64,
+    "completionTick": 386,
+    "recoilRate": 1.0,
+    "unscaledRecoilRoot": false,
+    "packages": [
+      null,
+      "special.vfx.json"
+    ]
+  },
+  {
+    "behavior": "Spread",
+    "healTick": 0,
+    "targetCameraTick": 0,
+    "attackPlaybackRate": 1.0,
+    "environmentStartTick": 0,
+    "id": "swift",
+    "name": "Swift",
+    "motion": "Special",
+    "animationTick": 32,
+    "attackTick": 64,
+    "damageTick": 223,
+    "recoilTick": 223,
+    "completionTick": 364,
+    "recoilRate": 1.0,
+    "unscaledRecoilRoot": false,
+    "packages": [
+      "attack.vfx.json",
+      "damage.vfx.json"
+    ]
+  }
+]

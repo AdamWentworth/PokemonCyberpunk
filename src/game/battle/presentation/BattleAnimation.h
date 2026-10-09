@@ -1,4 +1,5 @@
 #pragma once
+#include "game/battle/presentation/BattleRulesView.h"
 
 #include "game/battle/presentation/BattleAssets.h"
 #include "game/battle/presentation/BattleArrival.h"
@@ -8,11 +9,11 @@
 namespace cyberpunk::battle::presentation {
 
 struct BattleAnimationClock {
-    int hostTick = 0;
-    int battleTick = 0;
+    int presentationTick = 0;
+    int battlePresentationTick = 0;
     int rulesTick = 0;
-    int actionDelay = 0;
-    double remainderSeconds = 0.0;
+    int actionTick = 0;
+    double presentationRemainderSeconds = 0.0;
     bool rulesEnabled = false;
 };
 
@@ -36,7 +37,7 @@ public:
         bool usesRootMotion = false;
     };
     struct Reaction {
-        int startTick = -1;
+        int startRulesTick = -1;
         float playbackRate = 1.0f;
         bool unscaledRootTravel = false;
     };
@@ -52,17 +53,17 @@ public:
     BattleAnimation& operator=(const BattleAnimation&) = delete;
     Attack attack(std::size_t index, const battle::MovePresentation& cue) const;
     int attackCameraCut(std::size_t index, const battle::MovePresentation& cue, int requested) const;
-    Motion motion(std::size_t index, const nlohmann::json& rules,
+    Motion motion(std::size_t index, const BattleRulesView& rules,
         const BattleAnimationClock& clock, const BattleArrival* arrival, bool arriving) const;
-    Motion presentedMotion(std::size_t index, const nlohmann::json& rules,
+    Motion presentedMotion(std::size_t index, const BattleRulesView& rules,
         BattleAnimationClock clock, const BattleArrival* arrival, bool arriving) const;
-    std::optional<glm::vec3> sampleAnimatedPart(int index, const nlohmann::json& rules,
+    std::optional<glm::vec3> sampleAnimatedPart(int index, const BattleRulesView& rules,
         const BattleAnimationClock& clock, const BattleArrival* arrival, bool arriving,
         const engine::render::ModelRenderPluginApi& model) const;
-    std::vector<int> captureReactions(const nlohmann::json& before,
-        const nlohmann::json& after, int rulesTick);
+    std::vector<int> captureReactions(const BattleRulesView& before,
+        const BattleRulesView& after, int rulesTick);
     std::optional<int> attackCompletion(std::size_t index,
-        const battle::MovePresentation& cue, int actionDelay) const;
+        const battle::MovePresentation& cue, int actionTick) const;
     const auto& reactions() const noexcept { return reactions_; }
     void reset() noexcept { reactions_ = {}; }
     void swapPlayerPoses() { std::swap(castPoses_[0], castPoses_[1]); }
@@ -74,14 +75,14 @@ public:
     const engine::render::gltf::scene::GltfScenePose& sampleStandInPose(std::size_t index,
         const BattleAnimationClock& clock, const battle::BattleSequenceState& sequence);
     const engine::render::gltf::scene::GltfScenePose& standInPose(std::size_t index) const { return standInPoses_[index]; }
-    Trail trail(const nlohmann::json& rules, const BattleAnimationClock& clock) const;
+    Trail trail(const BattleRulesView& rules, const BattleAnimationClock& clock) const;
     glm::vec3 actorPosition(std::size_t index, const Trail& trail) const;
     glm::vec3 ghostPosition(std::size_t index, const Trail& trail, std::size_t ghost) const;
     float ghostTime(const Trail& trail, std::size_t ghost) const;
     const engine::render::gltf::scene::GltfScenePose& sampleTrailPose(const Trail& trail, std::size_t ghost);
     glm::vec3 modelOffset(std::size_t index, const Motion& motion,
         const engine::render::gltf::scene::GltfScenePose& pose) const;
-    bool hidden(std::size_t index, const nlohmann::json& rules,
+    bool hidden(std::size_t index, const BattleRulesView& rules,
         const Motion& motion, const BattleAnimationClock& clock) const;
 
 private:

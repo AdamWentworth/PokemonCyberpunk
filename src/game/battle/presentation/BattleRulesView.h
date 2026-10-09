@@ -1,0 +1,43 @@
+#pragma once
+#include "game/battle/BattleScreen.h"
+#include "game/battle/MovePresentation.h"
+#include <nlohmann/json.hpp>
+#include <vector>
+
+namespace cyberpunk::battle::presentation {
+// Borrows one immutable snapshot. Consume synchronously; obtain a new view after mutations.
+struct BattleRulesView {
+    const nlohmann::json &document;
+    const nlohmann::json &action;
+    std::optional<BattleScreen> screen;
+    int turn = -1, actionIndex = -1, actionTick = 0;
+    int actor = -1, target = -1;
+    std::vector<int> targets;
+    bool hasAction = false, moveAction = false, hit = false, succeeded = false;
+    std::string cue;
+    const MovePresentation *move = nullptr;
+
+    BattleRulesView(const nlohmann::json &snapshot)
+        : document(snapshot),
+          action(snapshot.is_null() ? snapshot : snapshot.at("current_action")) {
+        if (snapshot.is_null())
+            return;
+        screen = battleScreenFromName(snapshot.value("screen", ""));
+        turn = snapshot.value("turn", -1);
+        actionIndex = snapshot.value("action_index", -1);
+        actionTick = snapshot.value("action_delay", 0);
+        hit = snapshot.value("last_move_hit", false);
+        succeeded = snapshot.value("last_move_succeeded", false);
+        hasAction = action.is_object();
+        if (!hasAction)
+            return;
+        actor = action.value("actor", -1);
+        target = action.value("target", -1);
+        if (action.contains("targets"))
+            targets = action.at("targets").get<std::vector<int>>();
+        moveAction = action.value("kind", "") == "move";
+        cue = action.value("vfx_cue", "");
+        move = findMovePresentation(cue);
+    }
+};
+} // namespace cyberpunk::battle::presentation
