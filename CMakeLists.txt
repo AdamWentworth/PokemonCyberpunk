@@ -57,6 +57,7 @@ configure_file("${POKEMON_MODEL_SUPPORT_SOURCE_DIR}/config/character_materials.j
 
 set(CYBERPUNK_GAME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src")
 add_library(cyberpunk_game STATIC
+    src/game/environment/WorldEnvironment.cpp
     src/game/field/FieldMenu.cpp
     src/game/field/WorldMapTravel.cpp
     src/game/battle/presentation/BattleMenus.cpp
@@ -139,6 +140,9 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(CyberpunkWorldEnvironmentTests tests/environment/TestWorldEnvironment.cpp)
+    target_link_libraries(CyberpunkWorldEnvironmentTests PRIVATE cyberpunk_game)
+    add_test(NAME CyberpunkWorldEnvironment COMMAND CyberpunkWorldEnvironmentTests)
     add_executable(CyberpunkUiAssetsTests tests/field/TestUiAssets.cpp)
     target_link_libraries(CyberpunkUiAssetsTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkUiAssets COMMAND CyberpunkUiAssetsTests)

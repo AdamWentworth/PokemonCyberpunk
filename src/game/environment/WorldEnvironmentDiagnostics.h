@@ -1,0 +1,30 @@
+#pragma once
+#include "game/environment/WorldEnvironment.h"
+#include "engine/core/Environment.h"
+#include "engine/render/IRenderBackend.h"
+#include "engine/render/IWorldResourceScope.h"
+#include <nlohmann/json.hpp>
+#include <iostream>
+
+namespace cyberpunk::environment {
+inline bool environmentTraceEnabled() {
+    static const bool enabled=engine::env::get("PHLOSION_WORLD_ENVIRONMENT_TRACE").value_or("0")=="1";
+    return enabled;
+}
+inline void traceEnvironment(const WorldEnvironment& world, IRenderBackend& renderer,
+    int frame, bool activePlay, const char* phase="draw") {
+    if (!environmentTraceEnabled()) return;
+    IRenderBackend::BackendFrameTimings timings;
+    const bool hasTimings=renderer.getLastFrameTimings(timings);
+    nlohmann::json data{{"frame",frame},{"hour",world.hour()},{"enabled",world.enabled()},
+        {"cycling",world.cycling()},{"active",activePlay},{"phase",phase},
+        {"gpu_ms",timings.gpuFrameMs},{"gpu_valid",hasTimings && timings.gpuFrameValid}};
+    if (const auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer)) {
+        const auto stats=scopes->getWorldResourceStats();
+        data["live_scopes"]=stats.liveScopes;data["pending_scopes"]=stats.pendingReleaseScopes;
+        data["retained_bytes"]=stats.retained.payloadBytes;data["reclaimed_bytes"]=stats.reclaimed.payloadBytes;
+        data["allocation_failures"]=stats.allocationFailures;
+    }
+    std::cout<<"[WorldEnvironment] "<<data.dump()<<'\n';
+}
+} // namespace cyberpunk::environment

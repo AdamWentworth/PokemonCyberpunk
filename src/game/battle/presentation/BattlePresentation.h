@@ -12,6 +12,7 @@
 #include "game/battle/presentation/BattleMenus.h"
 #include "game/battle/MovePresentation.h"
 #include "engine/render/ModelRenderPlugin.h"
+#include "engine/render/AtmosphereSky.h"
 #include "engine/camera/BattleCamera.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
 
@@ -36,7 +37,8 @@ public:
     void prewarm(IRenderBackend& renderer);
     void draw(IRenderBackend& renderer, int tick, int width, int height,
               bool cameraProbeAllowed = true,
-              double presentationRemainderSeconds = 0.0);
+              double presentationRemainderSeconds = 0.0,
+              const render::WorldEnvironmentLighting& environment = {});
     void drawOverlay(IRenderBackend& renderer, int width, int height) const;
     void reset();
     void setFieldState(const nlohmann::json& state);
@@ -68,6 +70,7 @@ public:
     bool complete() const noexcept { return usesRules() ? plugins_.rules().complete(plugins_.rules().context) &&
         (!arrival_ || cancelled_ || recallTick_ >= arrival_->recallDuration())
                                                          : !sequence_.state().active; }
+    nlohmann::json environmentState() const;
     nlohmann::json imports() const;
     nlohmann::json state(int tick, std::array<int, 4> viewport) const;
 
@@ -78,6 +81,8 @@ private:
     void drawScene(IRenderBackend& renderer, int hostTick, int tick, int width, int height,
                    double presentationRemainderSeconds, bool prewarming = false);
     bool prewarmed_ = false;
+    std::unique_ptr<render::AtmosphereSky> atmosphere_;
+    render::WorldEnvironmentLighting environment_;
     BattleAnimationClock animationClock(const BattleRulesView& rules, int hostTick,
         int battleTick, double remainder = 0.0) const;
     void frameCamera(int tick, float aspect, double extraSeconds = 0.0);

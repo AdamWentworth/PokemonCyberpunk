@@ -1,6 +1,7 @@
 #pragma once
 #include "game/field/ExplorationSession.h"
 #include "engine/render/AnimationStateMachine.h"
+#include "engine/render/AtmosphereSky.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
 
 namespace cyberpunk::battle::presentation { class BattlePresentation; }
@@ -13,11 +14,16 @@ class ExplorationPresentation {
 public:
     explicit ExplorationPresentation(bool outskirt = false, const cyberpunk::field::OutskirtEncounterScene* encounter = nullptr);
     ~ExplorationPresentation();
-    void draw(IRenderBackend& renderer, const cyberpunk::field::ExplorationSession& session, int width, int height);
+    void draw(IRenderBackend& renderer, const cyberpunk::field::ExplorationSession& session, int width, int height,
+        const engine::render::WorldEnvironmentLighting& environment = {});
+    void prewarmAtmosphere(IRenderBackend& renderer);
+    nlohmann::json environmentState() const;
     void release();
     nlohmann::json imports() const;
     nlohmann::json animationState() const;
 private:
+    std::unique_ptr<render::AtmosphereSky> atmosphere_;
+    render::WorldEnvironmentLighting lastEnvironment_;
     std::array<std::shared_ptr<const render::gltf::scene::GltfSceneAsset>,10> assets_;
     std::array<render::gltf::scene::GltfScenePose,10> poses_;
     std::shared_ptr<const render::gltf::scene::GltfSceneAsset> outskirt_, wes_, willie_;
@@ -40,6 +46,8 @@ private:
     float wesCyclePhase_ = 0.0f;
     bool faceMovement_ = false;
     bool outskirtMode_ = false;
+    bool calibration_ = false;
+    bool calibrationSkyOnly_ = false;
     bool interiorPrepared_ = false;
     IWorldResourceScope* scopes_ = nullptr;
     render::WorldResourceScopeId scope_ = 0;

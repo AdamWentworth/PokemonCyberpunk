@@ -3,6 +3,8 @@
 #include "editor/BattleAssetPreview.h"
 #include "game/field/presentation/ExplorationPresentation.h"
 #include "engine/core/Environment.h"
+#include "game/environment/WorldEnvironmentInput.h"
+#include "game/environment/WorldEnvironmentDiagnostics.h"
 #include "engine/editor/EditorProjectPlugin.h"
 #include "engine/vfx/portable/PortableEffect.h"
 
@@ -26,6 +28,7 @@ public:
         try {
         assetPreview_.configure(env::get("PHLOSION_VFX_LIBRARY_ROOT").value_or(""),
             env::get("PHLOSION_COLOSSEUM_MODEL_ROOT").value_or(""));
+        worldEnvironment_=cyberpunk::environment::configuredWorldEnvironment();
         automation_=env::get("PHLOSION_EXPLORATION_AUTOMATION").value_or("0")=="1";
         traceBattleClock_=automation_ && env::get("PHLOSION_BATTLE_STARTUP_TRACE").value_or("0")=="1";
         const auto caseName=env::get("PHLOSION_EXPLORATION_CASE").value_or("walk");
@@ -55,6 +58,7 @@ public:
     }
     void prewarm(IRenderBackend& renderer,const engine::editor::EditorProjectCameraContext&) override {
         renderer.prewarmWorldRenderAssets();
+        if(presentation_)presentation_->prewarmAtmosphere(renderer);
         if(encounter_)encounter_->prewarm(renderer);
     }
     void update(float) override {
@@ -68,8 +72,8 @@ public:
     void render(const engine::editor::EditorProjectRenderContext& c) override {
         if(!c.renderer)return;
         if(battle())battle()->draw(*c.renderer,encounter_->ticks(),c.surfaceWidth,c.surfaceHeight,false,
-            c.fixedUpdateRemainderSeconds);
-        else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight);
+            c.fixedUpdateRemainderSeconds,worldEnvironment_.snapshot());
+        else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,worldEnvironment_.snapshot());
     }
     engine::editor::EditorProjectStats stats() const override {
         if(battle() || (session_ && (session_->caseName()=="outskirt" || encounterMode_))) {
@@ -137,6 +141,7 @@ public:
     void updateAssetPreview(float seconds) override { assetPreview_.update(seconds); }
     void renderAssetPreview(const engine::editor::EditorProjectRenderContext& context) override { assetPreview_.render(context); }
     void resetGamePreview() override {
+        worldEnvironment_.reset();
         gameTimeReset_ = true;
         if (encounter_) {
             encounter_->resetPreview();
@@ -145,6 +150,7 @@ public:
     }
     void fixedUpdateGamePreview(float dt) override {
         if(std::abs(dt-cyberpunk::field::fixedDelta)>.00001f)throw std::runtime_error("Fixture requires 60 Hz ticks");
+        worldEnvironment_.advance(dt,environmentActive_);
         if (encounter_) {
             if (encounter_->tick(battleViewport_)) {
                 cameraUpdateTime_={};
@@ -163,14 +169,15 @@ public:
         if (automation_ && !battle() && frames_ < std::stoi(env::get("PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM").value_or("0"))) {
             c.renderer->endWorldSceneColorPass(); return;
         }
+        const auto environment = worldEnvironment_.snapshot(c.fixedUpdateRemainderSeconds,environmentActive_);
         if(battle() && presentation_ && battle()->needsSceneSnapshot()) {
-            presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight);
+            presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment);
             battle()->seedSceneSnapshot(*c.renderer);
             c.renderer->beginWorldSceneColorPass(c.surfaceWidth,c.surfaceHeight);
         }
         if(battle())battle()->draw(*c.renderer,encounter_->ticks(),c.surfaceWidth,c.surfaceHeight,true,
-            c.fixedUpdateRemainderSeconds);
-        else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight);
+            c.fixedUpdateRemainderSeconds,environment);
+        else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment);
         if(!battle())session_->drawFieldMenuWorld(*c.renderer,c.surfaceWidth,c.surfaceHeight);
         if(battle())battle()->finishScenePass(*c.renderer,encounter_->ticks());
         else c.renderer->endWorldSceneColorPass();
@@ -183,6 +190,8 @@ public:
         }
         if(battle())battle()->drawOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
         else session_->drawFieldOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
+        cyberpunk::environment::traceEnvironment(worldEnvironment_,*c.renderer,frames_,environmentActive_,
+            battle() ? "battle" : session_ && session_->indoors() ? "interior" : "field");
         const int capture=std::stoi(env::get("PHLOSION_BACKEND_SCREENSHOT_FRAME").value_or("160"));
         if(frames_==capture) {
             if(encounterMode_)cyberpunk::field::presentation::writeEncounterHandshake(env::get("PHLOSION_EXPLORATION_HANDSHAKE").value_or(""),"editor",
@@ -195,6 +204,7 @@ public:
         }
     }
     void begin(const engine::editor::EditorSdlGameInputContext& c){
+        environmentActive_=engine::editor::gameInputEnabled(c);
         if(battle()){
             battle()->beginMenuInput(c);
             battleViewport_={c.viewport.x,c.viewport.y,c.viewport.width,c.viewport.height};
@@ -204,6 +214,7 @@ public:
         else session_->begin(c);
     }
     void event(const engine::editor::EditorSdlGameInputContext& c,const SDL_Event& e){
+        if(cyberpunk::environment::environmentEvent(worldEnvironment_,c,e))return;
         if(session_ && !battle()){session_->event(c,e);return;}
         if(!battle())return;
         battle()->menuInputEvent(c,e);
@@ -235,12 +246,15 @@ public:
         }
     }
     void end(const engine::editor::EditorSdlGameInputContext& c){
+        environmentActive_=engine::editor::gameInputEnabled(c);
         if(session_ && !battle())session_->end(c);
         if(battle())battle()->endMenuInput(c);
         if(battle())battle()->setNavigationEnabled(battleNavigationEnabled(c) &&
             (!battle()->usesRules() || engine::editor::gameInputEnabled(c)));
     }
 private:
+    cyberpunk::environment::WorldEnvironment worldEnvironment_;
+    bool environmentActive_=false;
     bool gameTimeReset_=false;
     bool traceBattleClock_=false;
     std::unique_ptr<cyberpunk::field::ExplorationSession> session_;

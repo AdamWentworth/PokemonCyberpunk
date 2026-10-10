@@ -37,6 +37,10 @@ glm::mat4 viewProjection(const camera::ExplorationCameraPose& p,int width,int he
 }
 ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk::field::OutskirtEncounterScene* encounter)
     : outskirtMode_(outskirt), faceMovement_(encounter != nullptr) {
+    const auto calibration=env::get("PHLOSION_ENVIRONMENT_CALIBRATION").value_or("0");
+    calibration_=calibration=="1" || calibration=="sky";
+    calibrationSkyOnly_=calibration=="sky";
+    if (outskirtMode_ || calibration_) atmosphere_=std::make_unique<render::AtmosphereSky>();
     if (outskirtMode_) {
         const auto environment = engine::env::get("PHLOSION_OUTSKIRT_ENVIRONMENT_GLB");
         const auto character = engine::env::get("PHLOSION_OUTSKIRT_WES_GLB");
@@ -122,7 +126,7 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
     bytes.resize(posBytes*2+indexBytes); std::memcpy(bytes.data(),positions.data(),posBytes);
     std::memcpy(bytes.data()+posBytes,normals.data(),posBytes);std::memcpy(bytes.data()+posBytes*2,indices.data(),indexBytes);
     for(std::size_t color=0;color<assets_.size();++color) {
-        const auto c=colors()[color];
+        const auto c=calibration_ ? glm::vec3(.45f) : colors()[color];
         nlohmann::json j={{"asset",{{"version","2.0"}}},{"scene",0},{"scenes",{{{"nodes",{0}}}}},
             {"nodes",{{{"mesh",0}}}},{"buffers",{{{"uri","cube.bin"},{"byteLength",bytes.size()}}}},
             {"bufferViews",{{{"buffer",0},{"byteOffset",0},{"byteLength",posBytes}},{{"buffer",0},{"byteOffset",posBytes},{"byteLength",posBytes}},{{"buffer",0},{"byteOffset",posBytes*2},{"byteLength",indexBytes}}}},
@@ -171,11 +175,30 @@ nlohmann::json ExplorationPresentation::animationState() const {
             {"weight", wesFrame_.pose.crossfadeWeight}, {"tick", wesLastTick_},
             {"reset", wesLastReset_}};
 }
-void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::field::ExplorationSession& s,int width,int height) {
+void ExplorationPresentation::prewarmAtmosphere(IRenderBackend& renderer) {
+    if (!atmosphere_) return;
+    if (!scope_) {
+        scopes_=dynamic_cast<IWorldResourceScope*>(&renderer);
+        require(scopes_!=nullptr,"Managed world resources required");
+        scope_=scopes_->createWorldResourceScope(256u*1024u*1024u);
+        require(scope_!=0,"Could not create exploration GPU scope");
+    }
+    require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
+    atmosphere_->prewarm(renderer,scope_);
+}
+nlohmann::json ExplorationPresentation::environmentState() const {
+    return {{"enabled",lastEnvironment_.enabled},{"sun_direction",lastEnvironment_.sunDirection},
+        {"sun_radiance",lastEnvironment_.sunRadiance},{"ambient",lastEnvironment_.ambientRadiance},
+        {"exposure",lastEnvironment_.exposure},{"haze_density",lastEnvironment_.hazeDensity},
+        {"uniforms",render::packWorldEnvironment(lastEnvironment_)}};
+}
+void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::field::ExplorationSession& s,int width,int height,
+    const render::WorldEnvironmentLighting& environment) {
     storyFrame_ = nlohmann::json::array();
     residentFrame_ = nlohmann::json::array();
     if(!scope_) { scopes_=dynamic_cast<IWorldResourceScope*>(&renderer); require(scopes_!=nullptr,"Managed world resources required"); scope_=scopes_->createWorldResourceScope(outskirtMode_ ? 256u*1024u*1024u : 16u*1024u*1024u); require(scope_!=0,"Could not create exploration GPU scope"); }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
+    lastEnvironment_ = (outskirtMode_ || calibration_) && !s.indoors() ? environment : render::WorldEnvironmentLighting{};
     // Opaque sky covers the whole offscreen surface, also on reset/resize.
     std::array<IRenderBackend::WorldMeshVertex,4> sky{};
     for(std::size_t i=0;i<4;++i) {
@@ -188,20 +211,29 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     IRenderBackend::WorldTextureData texture;texture.key="exploration-sky";texture.cacheKey=texture.key;
     texture.rgba=white.data();texture.width=1;texture.height=1;texture.materialMode=0;texture.depthTestEnabled=0;
     const glm::mat4 identity(1);
+    if (lastEnvironment_.enabled && atmosphere_) {
+        const auto& pose=s.cameraPose();
+        const auto skyVp=viewProjection(pose,width,height);
+        atmosphere_->draw(renderer,scope_,lastEnvironment_,{pose.position.x,pose.position.y,pose.position.z},glm::value_ptr(skyVp),width,height);
+    } else {
     require(scopes_->beginWorldResourceScope(scope_),"Sky scope admission failed");
     renderer.drawWorldIndexedMeshTexturedCached("exploration-sky",sky.data(),sky.size(),indices.data(),indices.size(),&texture,glm::value_ptr(identity),width,height);
     require(scopes_->endWorldResourceScope(),"Sky scope close failed");
+    }
+    if (calibrationSkyOnly_) return;
     GltfSceneDrawOptions options; const auto vp=viewProjection(s.cameraPose(),width,height);
     std::copy_n(glm::value_ptr(vp),16,options.viewProjectionMatrix.begin()); options.surfaceWidth=width;options.surfaceHeight=height;
     const auto& p=s.cameraPose();options.cameraPosition={p.position.x,p.position.y,p.position.z};options.cameraTarget={p.lookTarget.x,p.lookTarget.y,p.lookTarget.z};options.cameraForward={p.forward.x,p.forward.y,p.forward.z};options.resourceScope=scope_;
+    options.environment=lastEnvironment_;
     // Public color-coded course, using the existing unlit material mode.
-    options.materialMode=0;
+    options.materialMode=calibration_ ? 2 : 0;
     if (outskirtMode_) {
         GltfSceneDrawStats stats;
         std::string error;
         if (interiorAsset_ && !interiorPrepared_) {
             auto prepare = options;
             prepare.prewarmOnly = true;
+            prepare.environment = {};
             prepare.materialMode = 240;
             require(drawGltfSceneAsset(renderer,*interiorAsset_,interiorPose_,prepare,stats,&error),error);
             prepare.materialMode = 2;
@@ -323,6 +355,15 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         std::copy_n(glm::value_ptr(transform),16,options.instanceTransform.begin()); GltfSceneDrawStats stats;std::string error;
         require(drawGltfSceneAsset(renderer,*assets_[color],poses_[color],options,stats,&error),error);
     };
+    if (calibration_) {
+        // Public neutral probes: known face normals, distances and albedo.
+        draw({0,-.25f,0},{25,.25f,25},0,0);
+        const auto player=s.player().center;
+        draw({player.x,1.25f,player.z},{.9f,1.25f,.9f},0,0);
+        draw({-4,1.25f,-8},{.9f,1.25f,.9f},0,0);
+        draw({4,1.25f,-20},{.9f,1.25f,.9f},0,0);
+        return;
+    }
     for(const auto& box:cyberpunk::field::course()) {
         // Sensor volume is authored in course(); its floor projection is the visible membership indicator.
         if(box.sensor) draw({box.center.x,.012f,box.center.z},{box.half.x,.012f,box.half.z},0,s.sensorActive()?7:6);
@@ -340,6 +381,7 @@ void writeHandshake(const std::string& path,const char* host,const std::string& 
         {"state",s.state()},{"imports",presentation.imports()}};
     const auto animation = presentation.animationState();
     if (!animation.is_null()) j["animation"] = animation;
+    if (presentation.environmentState()["enabled"].get<bool>()) j["environment"]=presentation.environmentState();
     std::ofstream out(path); if(!out)throw std::runtime_error("Cannot write exploration handshake");out<<j.dump(2);
 }
 void writeEncounterHandshake(const std::string& path, const char* host, const std::string& requested,
@@ -355,6 +397,8 @@ void writeEncounterHandshake(const std::string& path, const char* host, const st
         {"last_outcome", lastOutcome}, {"exploration", session.state()},
         {"animation", presentation.animationState()},
         {"imports", battle ? battle->imports() : presentation.imports()}};
+    const auto environment = battle ? battle->environmentState() : presentation.environmentState();
+    if (environment["enabled"].get<bool>()) result["environment"]=environment;
     if (battle) result["battle"] = battle->state(battleTick, viewport);
     std::ofstream out(path);
     if (!out) throw std::runtime_error("Cannot write Outskirt encounter handshake");

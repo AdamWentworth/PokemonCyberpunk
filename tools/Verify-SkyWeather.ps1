@@ -1,0 +1,115 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('Debug','RelWithDebInfo','Release')][string]$Configuration = 'RelWithDebInfo',
+    [ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer = '',
+    [ValidateSet('legacy','noon','sunset','night','cycle')][string]$OnlyPreset = '',
+    [ValidateSet('runtime','editor')][string]$OnlyHost = '',
+    [string]$OutputRoot = '',
+    [switch]$Calibration,
+    [switch]$SkyOnly,
+    [switch]$ScriptedBattle,
+    [switch]$Battle,
+    [switch]$Interior,
+    [string]$ReplayPath = '',
+    [double]$CameraPitch = 0.08,
+    [double]$CameraYaw = 0,
+    [switch]$Performance,
+    [double]$CycleSeconds = 120,
+    [ValidateRange(5,10000)][int]$CaptureFrame = 24
+)
+$ErrorActionPreference = 'Stop'
+if ($Performance -and $OnlyHost -ne 'runtime') { throw '-Performance measures a 1920x1080 runtime surface; use -OnlyHost runtime' }
+$projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+. (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
+$paths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Configuration
+$output = if ($OutputRoot) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot) } else { Join-Path $projectRoot 'artifacts/sky-weather' }
+New-Item -ItemType Directory -Force -Path $output | Out-Null
+if ($Battle -and ($Calibration -or $SkyOnly -or $Interior)) { throw '-Battle requires the outdoor encounter' }
+if ($Battle -and -not $PSBoundParameters.ContainsKey('CaptureFrame')) { $CaptureFrame=120 }
+if (-not $ReplayPath) {
+    $ReplayPath = Join-Path $output 'empty-replay.json'
+    if ($Battle) {
+        $replay = Get-Content (Join-Path $projectRoot 'tests/outskirt_encounter_controls_replay.json') -Raw | ConvertFrom-Json
+        $replay.events = @($replay.events | Where-Object { $_.frame -lt 70 })
+        $replay | ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 -LiteralPath $ReplayPath
+    } else { '{"schema":"phlosion-sdl-replay-v1","events":[]}' | Set-Content -LiteralPath $ReplayPath }
+}
+$ReplayPath = (Resolve-Path -LiteralPath $ReplayPath).Path
+$inputs = Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules:(!$ScriptedBattle)
+$inputs.PHLOSION_EXPLORATION_CASE = if ($Calibration -or $SkyOnly) { 'walk' } else { 'outskirt-encounter' }
+$inputs.PHLOSION_EXPLORATION_AUTOMATION = '1'
+$inputs.PHLOSION_ENVIRONMENT_CALIBRATION = if ($SkyOnly) { 'sky' } elseif ($Calibration) { '1' } else { '0' }
+$inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
+$inputs.PHLOSION_WORLD_ENVIRONMENT_TRACE = '1'
+$inputs.PHLOSION_BATTLE_PERFORMANCE_TRACE = if ($Performance) { '1' } else { '0' }
+$inputs.PHLOSION_BATTLE_SKIP_ARRIVAL = '1'
+$inputs.PHLOSION_BATTLE_CAPTURE_WITHOUT_OVERLAY = if ($Battle) { '1' } else { '0' }
+$inputs.PHLOSION_WORLD_HOUR = '-1'
+$inputs.PHLOSION_EXPLORATION_CAMERA_PITCH = $CameraPitch.ToString([Globalization.CultureInfo]::InvariantCulture)
+$inputs.PHLOSION_EXPLORATION_CAMERA_YAW = $CameraYaw.ToString([Globalization.CultureInfo]::InvariantCulture)
+$inputs.PHLOSION_WORLD_CYCLE_SECONDS = $CycleSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
+$inputs.PHLOSION_OUTSKIRT_STORY_JSON = if ($Interior) { $paths.StoryScene } else { $null }
+$inputs.PHLOSION_OUTSKIRT_STORY_ROOT = if ($Interior) { $paths.StoryRoot } else { $null }
+$inputs.PHLOSION_OUTSKIRT_INTERIOR_JSON = if ($Interior) { $paths.InteriorScene } else { $null }
+$inputs.PHLOSION_OUTSKIRT_INTERIOR_ROOT = if ($Interior) { $paths.InteriorRoot } else { $null }
+$inputs.PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM = '0'
+$inputs.PHLOSION_BATTLE_CAPTURE_FAST_FORWARD_UNTIL = '0'
+$names = @($inputs.Keys) + @('PHLOSION_WORLD_ENVIRONMENT','PHLOSION_EXPLORATION_API',
+    'PHLOSION_EXPLORATION_HANDSHAKE','PHLOSION_BACKEND_SCREENSHOT_PATH','PHLOSION_BACKEND_SCREENSHOT_FRAME')
+$previous = @{}
+foreach ($name in $names) { $previous[$name]=[Environment]::GetEnvironmentVariable($name,'Process') }
+try {
+    foreach ($name in $inputs.Keys) { [Environment]::SetEnvironmentVariable($name,$inputs[$name],'Process') }
+    $apis = if ($OnlyRenderer) { @($OnlyRenderer) } else { @('opengl','vulkan','d3d12') }
+    $hosts = if ($OnlyHost) { @($OnlyHost) } else { @('runtime','editor') }
+    $aspects = if ($Performance) { @('16x9') } else { @('16x9','21x9') }
+    $presets = if ($OnlyPreset) { @($OnlyPreset) } else { @('noon','sunset','night') }
+    Push-Location $paths.EngineRoot
+    try {
+        foreach ($preset in $presets) { foreach ($aspect in $aspects) { foreach ($api in $apis) { foreach ($hostName in $hosts) {
+            $label="$aspect-$preset-$api-$hostName"
+            $png=Join-Path $output "$label.png"; $state=Join-Path $output "$label.json"; $log=Join-Path $output "$label.log"
+            $frame=$CaptureFrame+[int]($hostName -eq 'editor')
+            $width=if ($Performance) { 1920 } elseif ($aspect -eq '21x9') { 840 } else { 832 }; $height=if ($Performance) { 1080 } elseif ($aspect -eq '21x9') { 360 } else { 468 }
+            $env:PHLOSION_WORLD_ENVIRONMENT=$preset
+            $env:PHLOSION_EXPLORATION_API=$api
+            $env:PHLOSION_EXPLORATION_HANDSHAKE=$state
+            $env:PHLOSION_BACKEND_SCREENSHOT_PATH=$png
+            $env:PHLOSION_BACKEND_SCREENSHOT_FRAME="$frame"
+            $started=[DateTime]::UtcNow
+            $ErrorActionPreference='Continue'
+            try {
+                if ($hostName -eq 'runtime') {
+                    & "$($paths.ProjectRoot)/build/$Configuration/CyberpunkRuntime.exe" "--api=$api" "--case=$($inputs.PHLOSION_EXPLORATION_CASE)" '--hidden' `
+                        "--frames=$($frame+1)" "--width=$width" "--height=$height" "--input-replay=$ReplayPath" "--handshake=$state" *> $log
+                } else {
+                    & "$($paths.EngineRoot)/build-presentation/$Configuration/PhlosionEditor.exe" "--project=$projectRoot/phlosion.project.json" "--renderer=$api" '--hidden' `
+                        "--state-directory=$output/editor-state-$label" '--fixed-delta=0.016666667' "--frames=$($frame+1)" '--game-preview=exploration' '--play-game-preview' `
+                        "--game-aspect=$($aspect.Replace('x',':'))" "--input-replay=$ReplayPath" *> $log
+                }
+                $nativeExit=$LASTEXITCODE
+            } finally { $ErrorActionPreference='Stop' }
+            if ($nativeExit -ne 0) { throw "$label exited $nativeExit; see $log" }
+            foreach ($file in @($png,$state)) {
+                if (-not (Test-Path -LiteralPath $file -PathType Leaf) -or (Get-Item -LiteralPath $file).LastWriteTimeUtc -lt $started) { throw "Missing/stale $label output: $file" }
+            }
+            $capture=Get-Content -LiteralPath $state -Raw | ConvertFrom-Json
+            if ($capture.api -ne $api -or $capture.host -ne $hostName) { throw "$label renderer/host mismatch" }
+            if ($preset -ne 'legacy' -and -not $capture.exploration.interior.inside -and -not $capture.environment.enabled) { throw "$label did not enable environment lighting" }
+            if ($Battle -and $capture.mode -ne 'battle') { throw "$label did not enter battle" }
+            Write-Host "PASS capture $label"
+        } } } }
+    } finally { Pop-Location }
+} finally {
+    foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name,$previous[$name],'Process') }
+}
+if (-not $OnlyPreset -and -not $OnlyRenderer -and -not $OnlyHost -and -not $Performance) {
+    $ErrorActionPreference='Continue'
+    try {
+        $oracle = if ($Battle) { 'verify_sky_weather_battle.py' } else { 'verify_sky_weather.py' }
+        & py -3.13 (Join-Path $PSScriptRoot $oracle) $output
+        $verifyExit=$LASTEXITCODE
+    }
+    finally { $ErrorActionPreference='Stop' }
+    if ($verifyExit -ne 0) { throw 'Sky/weather expected-content verification failed' }
+}

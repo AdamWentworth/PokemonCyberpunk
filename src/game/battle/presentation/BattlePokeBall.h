@@ -18,7 +18,8 @@ public:
     void render(IRenderBackend&, std::size_t group, std::int64_t ms,
                 const glm::mat4& world, const engine::camera::BattleCameraPose&,
                 const float* viewProjection, int width, int height,
-                bool centered = false) const;
+                bool centered = false,
+                const engine::render::WorldEnvironmentLighting& environment = {}) const;
     const engine::render::gltf::scene::GltfSceneAsset& model() const { return *model_; }
 
 private:

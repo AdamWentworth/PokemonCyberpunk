@@ -570,12 +570,14 @@ void BattlePresentation::sampleFrameCamera(int hostTick, int tick, int width, in
 
 void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int height,
                          bool cameraProbeAllowed,
-                         double presentationRemainderSeconds) {
+                         double presentationRemainderSeconds,
+                         const render::WorldEnvironmentLighting& environment) {
     if (tick < 0 || width <= 0 || height <= 0 ||
         !std::isfinite(presentationRemainderSeconds) ||
         presentationRemainderSeconds < 0.0 ||
         presentationRemainderSeconds > battleFixedDelta)
         throw std::runtime_error("Invalid battle preview frame");
+    environment_ = environment;
     BattlePerformance drawTrace("draw-battle", tick);
     const int hostTick = tick;
     tick = advanceArrival(hostTick);
@@ -609,6 +611,8 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
     if (prewarmed_) return;
     BattlePerformance trace("prewarm-battle");
     ensureScope(renderer);
+    if (!atmosphere_) atmosphere_ = std::make_unique<render::AtmosphereSky>();
+    atmosphere_->prewarm(renderer,scope_);
     const auto previousCamera=cameraPose_;
     cameraPose_=arrival_ ? arrival_->camera(0,16.0f/9.0f) : battleFloorCameraPose(0,16.0f/9.0f,glm::vec3(0));
     drawScene(renderer,0,0,640,360,0,true);
@@ -652,6 +656,12 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     options.resourceScope = scope_;
     options.prewarmOnly = prewarming;
     options.materialMode = 2;
+    options.environment = environment_;
+    if (!prewarming && environment_.enabled) {
+        require(atmosphere_ != nullptr,"Battle atmosphere must be prewarmed");
+        atmosphere_->draw(renderer,scope_,environment_,options.cameraPosition,
+            glm::value_ptr(viewProjection),width,height);
+    }
     const auto trail = animation_->trail(rulesFrame, clock);
     GltfSceneDrawStats stats;
     const auto environment = moveEnvironmentColor(rulesFrame, presentationRemainderSeconds);
@@ -698,7 +708,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
                 // right-hand attachment; its ball orientation is a host binding.
                 const auto hand=placement * pose.global[assets_->heldBallNodes()[index-4]];
                 arrival_->renderHeldBall(renderer,index,arrivalTime,hand,cameraPose_,
-                    glm::value_ptr(viewProjection),width,height);
+                    glm::value_ptr(viewProjection),width,height,environment_);
             }
             if (static_cast<int>(index) == trail.actor) {
                 for (std::size_t i = 0; i < trail.ghosts.size(); ++i) {
@@ -726,6 +736,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             BattlePerformance nativeTrace(prewarming ? "prepare-native" : "draw-native", hostTick, static_cast<int>(index));
             render::ModelRenderFrame frame;
             frame.prewarmOnly = prewarming;
+            frame.environment = environment_;
             frame.groundPlaneEnabled = true;
             frame.groundClearance = 0.0025f;
             frame.lightingPreset = 1;
@@ -824,12 +835,19 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     }
     BattlePerformance effectTrace("draw-effects", hostTick);
     vfxPlugin_.render(effectFrame);
-    if (arriving()) arrival_->render(renderer,arrivalTime,cameraPose_,glm::value_ptr(viewProjection),width,height);
+    if (arriving()) arrival_->render(renderer,arrivalTime,cameraPose_,glm::value_ptr(viewProjection),width,height,environment_);
     if(departing()) arrival_->renderRecall(renderer,recallTick_+presentationRemainderSeconds*60.0,
         {assets_->actors()[0].position,assets_->actors()[1].position},
         {rulesFrame.document["party"][0]["hp"].get<int>()>0,rulesFrame.document["party"][1]["hp"].get<int>()>0},
         cameraPose_,glm::value_ptr(viewProjection),width,height);
     menus_.drawWorld(renderer, width, height);
+}
+
+nlohmann::json BattlePresentation::environmentState() const {
+    return {{"enabled",environment_.enabled},{"sun_direction",environment_.sunDirection},
+        {"sun_radiance",environment_.sunRadiance},{"ambient",environment_.ambientRadiance},
+        {"exposure",environment_.exposure},{"haze_density",environment_.hazeDensity},
+        {"uniforms",render::packWorldEnvironment(environment_)}};
 }
 
 nlohmann::json BattlePresentation::displayedRulesState() const {

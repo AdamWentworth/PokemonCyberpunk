@@ -132,13 +132,14 @@ void BattlePokeBall::prewarm(IRenderBackend& renderer) const {
 
 void BattlePokeBall::render(IRenderBackend& renderer,std::size_t group,std::int64_t ms,
     const glm::mat4& world,const engine::camera::BattleCameraPose& camera,const float* vp,
-    int width,int height,bool centered) const {
+    int width,int height,bool centered,const engine::render::WorldEnvironmentLighting& environment) const {
     GltfSceneDrawOptions options;
     std::copy_n(vp,16,options.viewProjectionMatrix.begin());
     options.surfaceWidth=width;options.surfaceHeight=height;
     std::copy_n(glm::value_ptr(camera.position),3,options.cameraPosition.begin());
     std::copy_n(glm::value_ptr(camera.lookTarget),3,options.cameraTarget.begin());
     std::copy_n(glm::value_ptr(camera.forward),3,options.cameraForward.begin());
+    options.environment=environment;
     for(const auto& transform:placements(group,ms,centered)) {
         const auto placed=world*transform;
         std::copy_n(glm::value_ptr(placed),16,options.instanceTransform.begin());

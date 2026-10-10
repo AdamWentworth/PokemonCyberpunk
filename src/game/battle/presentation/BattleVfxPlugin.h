@@ -10,7 +10,8 @@
 namespace cyberpunk::battle::presentation {
 using namespace engine;
 
-inline constexpr std::uint32_t battleVfxPluginAbi = 10;
+// ABI 11 requires a provider built for the world-environment draw layout.
+inline constexpr std::uint32_t battleVfxPluginAbi = 11;
 
 struct BattleEnvironmentColor {
     bool active = false;

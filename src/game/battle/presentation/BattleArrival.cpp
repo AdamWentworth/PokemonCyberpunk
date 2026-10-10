@@ -115,12 +115,13 @@ void BattleArrival::audioAt(int tick, engine::audio::AudioMixer& mixer) const {
 }
 
 void BattleArrival::render(IRenderBackend& renderer, double tick,
-    const engine::camera::BattleCameraPose& camera, const float* vp, int width, int height) const {
+    const engine::camera::BattleCameraPose& camera, const float* vp, int width, int height,
+    const engine::render::WorldEnvironmentLighting& environment) const {
     const auto draw = [&](const vfx::portable::PortableEffect& effect,int start,float x,std::size_t group) {
         const auto ms=static_cast<std::int64_t>(std::llround((tick-start)*1000.0/60.0));
         if (ms < 0 || ms >= effect.effect().durationMs) return;
         const auto world=glm::translate(glm::mat4(1),glm::vec3(x,0,0));
-        balls_.render(renderer,group,ms,world,camera,vp,width,height);
+        balls_.render(renderer,group,ms,world,camera,vp,width,height,false,environment);
         effect.render(renderer,ms,world,
             camera.right,camera.up,vp,width,height);
     };
@@ -128,12 +129,13 @@ void BattleArrival::render(IRenderBackend& renderer, double tick,
 }
 
 void BattleArrival::renderHeldBall(IRenderBackend& renderer,std::size_t trainer,double tick,
-    const glm::mat4& hand,const engine::camera::BattleCameraPose& camera,const float* vp,int width,int height) const {
+    const glm::mat4& hand,const engine::camera::BattleCameraPose& camera,const float* vp,int width,int height,
+    const engine::render::WorldEnvironmentLighting& environment) const {
     const double age=tick-throwTick(trainer);
     if(age<0 || tick>=flight_[trainer==4?0:2])return;
     if(trainer==4) balls_.render(renderer,2,static_cast<std::int64_t>(std::llround(age*1000.0/60.0)),
-        glm::translate(glm::mat4(1),glm::vec3(-5.6875f,0,0)),camera,vp,width,height);
-    else balls_.render(renderer,2,0,hand,camera,vp,width,height,true);
+        glm::translate(glm::mat4(1),glm::vec3(-5.6875f,0,0)),camera,vp,width,height,false,environment);
+    else balls_.render(renderer,2,0,hand,camera,vp,width,height,true,environment);
 }
 
 glm::vec3 BattleArrival::arenaTint(double tick) const {

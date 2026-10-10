@@ -10,10 +10,15 @@ param(
     [string]$BattleCastRoot,
     [string]$FieldUiRoot,
     [string]$ModelCatalogRoot,
+    [ValidateSet("legacy", "noon", "sunset", "night", "cycle")]
+    [string]$EnvironmentPreset = "noon",
+    [double]$WorldHour = -1,
+    [ValidateRange(1,86400)][double]$DayLengthSeconds = 120,
     [switch]$Probe,
     [string]$ProbeOutputRoot,
     [switch]$SkipBuild,
     [switch]$SkipOpening,
+    [switch]$SkyReview,
     [switch]$Detached
 )
 
@@ -368,6 +373,13 @@ $inputs.PHLOSION_FIELD_PROFILE_JSON = "$($paths.ProjectRoot)/config/scenes/outsk
 $inputs.PHLOSION_FIELD_UI_ROOT = $paths.FieldUiRoot
 $inputs.PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
 $inputs.PHLOSION_EXPLORATION_API = $Renderer
+$inputs.PHLOSION_WORLD_ENVIRONMENT = $EnvironmentPreset
+if ($SkyReview) {
+    $inputs.PHLOSION_EXPLORATION_CAMERA_PITCH = "0.08"
+    $inputs.PHLOSION_EXPLORATION_CAMERA_YAW = "0"
+}
+$inputs.PHLOSION_WORLD_HOUR = $WorldHour.ToString([Globalization.CultureInfo]::InvariantCulture)
+$inputs.PHLOSION_WORLD_CYCLE_SECONDS = $DayLengthSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
 $names = @($inputs.Keys) + @('PHLOSION_EXPLORATION_AUTOMATION', 'PHLOSION_EXPLORATION_HANDSHAKE',
     'PHLOSION_BACKEND_SCREENSHOT_PATH', 'PHLOSION_BACKEND_SCREENSHOT_FRAME', 'PHLOSION_BATTLE_AUDIO_OUTPUT')
 $previous = @{}

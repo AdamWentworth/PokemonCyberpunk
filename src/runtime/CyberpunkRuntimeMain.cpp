@@ -3,6 +3,8 @@
 #include "game/battle/presentation/BattlePerformance.h"
 #include "game/field/presentation/ExplorationPresentation.h"
 #include "engine/input/SdlInputReplay.h"
+#include "game/environment/WorldEnvironmentInput.h"
+#include "game/environment/WorldEnvironmentDiagnostics.h"
 #include "engine/core/Environment.h"
 #include "engine/platform/Window.h"
 #include "engine/render/D3D12RenderBackend.h"
@@ -131,6 +133,8 @@ int main(int argc,char** argv) {
                     !a.hidden || engine::env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("0") == "1");
                 encounter->prewarm(renderer);
             }
+            auto worldEnvironment=cyberpunk::environment::configuredWorldEnvironment();
+            if (presentation) presentation->prewarmAtmosphere(renderer);
             auto* battle = encounter ? encounter->activeBattle() : nullptr;
             engine::editor::EditorSdlGameInputContext context;context.windowId=SDL_GetWindowID(graphics.window->getSDLWindow());
             context.windowFocused=(SDL_GetWindowFlags(graphics.window->getSDLWindow())&SDL_WINDOW_INPUT_FOCUS)!=0;
@@ -161,6 +165,7 @@ int main(int argc,char** argv) {
                         if(e.window.event==SDL_WINDOWEVENT_FOCUS_GAINED)context.windowFocused=true;
                         if(e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED) {graphics.window->getDrawableSize(width,height);width=std::max(1,width);height=std::max(1,height);renderer.onResize(width,height);}
                     }
+                    if (cyberpunk::environment::environmentEvent(worldEnvironment,context,e)) continue;
                     if(battle)battle->menuInputEvent(context,e);
                     if(e.type==SDL_KEYDOWN && !e.key.repeat && e.key.windowID==context.windowId) {
                         if(e.key.keysym.sym==SDLK_ESCAPE) {
@@ -198,6 +203,7 @@ int main(int argc,char** argv) {
                     accumulator+=delta;int ticks=0;
                     const int catchupLimit=battle?120:4;
                     while(accumulator+1e-12>=1.0/60.0&&ticks<catchupLimit) {
+                        worldEnvironment.advance(1.0/60.0,engine::editor::gameInputEnabled(context));
                         if (encounter) {
                             const bool changed = encounter->tick({0,0,width,height});
                             battle = encounter->activeBattle();
@@ -212,20 +218,24 @@ int main(int argc,char** argv) {
                 renderer.beginFrame(.035f,.05f,.085f,1);
                 if (replay && !battle && frame < drawFrom) { renderer.endFrame(); continue; }
                 renderer.beginWorldSceneColorPass(width,height);
+                const auto environment = worldEnvironment.snapshot((replay || a.hidden) ? 0 :
+                    std::clamp(accumulator,0.0,1.0/60.0),engine::editor::gameInputEnabled(context));
                 if(battle && presentation && battle->needsSceneSnapshot()) {
-                    presentation->draw(renderer,*session,width,height);
+                    presentation->draw(renderer,*session,width,height,environment);
                     battle->seedSceneSnapshot(renderer);
                     renderer.beginWorldSceneColorPass(width,height);
                 }
                 if(battle)battle->draw(renderer,encounter->ticks(),width,height,true,
-                    (replay || a.hidden) ? 0.0 : std::clamp(accumulator,0.0,1.0/60.0));
-                else presentation->draw(renderer,*session,width,height);
+                    (replay || a.hidden) ? 0.0 : std::clamp(accumulator,0.0,1.0/60.0),environment);
+                else presentation->draw(renderer,*session,width,height,environment);
                 if(!battle)session->drawFieldMenuWorld(renderer,width,height);
                 if(battle)battle->finishScenePass(renderer,encounter->ticks());
                 else renderer.endWorldSceneColorPass();
                 if(battle)battle->drawOverlay(renderer,width,height);
                 else session->drawFieldOverlay(renderer,width,height);
                 renderer.endFrame();
+                cyberpunk::environment::traceEnvironment(worldEnvironment,renderer,frame,engine::editor::gameInputEnabled(context),
+                    battle ? "battle" : session && session->indoors() ? "interior" : "field");
                 if(frame==capture) {
                     if(encounterMode)cyberpunk::field::presentation::writeEncounterHandshake(a.handshake,"runtime",a.api,
                         *session,*presentation,battle,encounter->ticks(),encounter->count(),encounter->lastOutcome(),
@@ -247,6 +257,10 @@ int main(int argc,char** argv) {
             }
             if(battle)battle->release();
             if(presentation)presentation->release();
+            if (cyberpunk::environment::environmentTraceEnabled()) {
+                renderer.beginFrame(0,0,0,1);renderer.endFrame();
+                cyberpunk::environment::traceEnvironment(worldEnvironment,renderer,frame,false,"released");
+            }
         }
         renderer.shutdown();graphics.renderer.reset();graphics.window.reset();SDL_Quit();return 0;
     }catch(const std::exception& e){std::cerr<<"[Exploration] FAILED "<<e.what()<<'\n';SDL_Quit();return 1;}
