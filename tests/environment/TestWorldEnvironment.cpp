@@ -33,6 +33,26 @@ int main() {
     check(sunset.snapshot().sunDirection[1]>0 && sunset.snapshot().sunDirection[1]<.15f,"Sunset elevation failed");
     check(night.snapshot().sunDirection[1]<0 && night.snapshot().sunRadiance[0]==0,"Night sun remains lit");
     check(noon.snapshot().ambientRadiance[0]>night.snapshot().ambientRadiance[0]*5,"Night is daytime bright");
+    WorldEnvironment dawn;dawn.configure("dawn");
+    check(dawn.hour()==6.5 && dawn.snapshot().sunDirection[1]>0,"Named dawn preview failed");
+    check(std::abs(noon.snapshot().sunAngularRadius/.00465f-1.5f)<1e-5,"Authored sun size changed");
+    check(noon.snapshot().moonRadiance[2]==0 && night.snapshot().moonRadiance[2]>.1f && night.snapshot().moonDirection[1]>0,"Moon daylight fade/night lighting failed");
+    for (double boundary : {0.,5.,6.,6.5,9.,12.,16.,17.5,18.,18.5,20.,24.}) {
+        WorldEnvironment left,right;left.configure("noon",boundary-.0001);right.configure("noon",boundary+.0001);
+        const auto a=engine::render::packWorldEnvironment(left.snapshot()),b=engine::render::packWorldEnvironment(right.snapshot());
+        for (std::size_t i=0;i<a.size();++i) for (int j=0;j<4;++j)
+            check(std::abs(a[i][j]-b[i][j])<.002f,"Celestial/profile loop discontinuity");
+    }
+    engine::render::WorldEnvironmentLighting defaults;defaults.enabled=true;
+    const auto defaultPacket=engine::render::packWorldEnvironment(defaults);
+    check(defaultPacket[8][0]==.00465f && defaultPacket[6][3]==0 && defaultPacket[8][3]==0,"Generic celestial defaults changed existing appearance");
+    auto celestial=night.snapshot();celestial.moonDirection={0,10,0};celestial.moonPhase=2;
+    celestial.sunAngularRadius=1;celestial.moonAngularRadius=1;celestial.starIntensity=4;celestial.sunHaloStrength=4;
+    const auto bounded=engine::render::packWorldEnvironment(celestial);
+    check(bounded[6][1]==1 && bounded[6][3]==.04f && bounded[7][3]==1 && bounded[8][0]==.04f && bounded[8][1]==1 && bounded[8][3]==1,"Celestial bounds failed");
+    celestial.moonDirection={0,0,0};check(engine::render::packWorldEnvironment(celestial)==engine::render::WorldEnvironmentUniforms{},"Invalid lunar direction reached GPU");
+    celestial=night.snapshot();celestial.starIntensity=std::numeric_limits<float>::infinity();
+    check(engine::render::packWorldEnvironment(celestial)==engine::render::WorldEnvironmentUniforms{},"Non-finite celestial input reached GPU");
     auto e=noon.snapshot();e.sunDirection={0,10,0};auto packed=engine::render::packWorldEnvironment(e);
     check(packed[0][1]==1 && packed[0][3]==1,"World sun direction not normalized");
     IRenderBackend::WorldTextureData t;t.environment=e;

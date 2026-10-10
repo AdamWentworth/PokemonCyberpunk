@@ -2,8 +2,9 @@
 param(
     [ValidateSet('Debug','RelWithDebInfo','Release')][string]$Configuration = 'RelWithDebInfo',
     [ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer = '',
-    [ValidateSet('legacy','noon','sunset','night','cycle')][string]$OnlyPreset = '',
+    [ValidateSet('legacy','noon','dawn','sunset','night','cycle')][string]$OnlyPreset = '',
     [ValidateSet('runtime','editor')][string]$OnlyHost = '',
+    [ValidateSet('16x9','21x9')][string]$OnlyAspect = '',
     [string]$OutputRoot = '',
     [switch]$Calibration,
     [switch]$SkyOnly,
@@ -13,12 +14,14 @@ param(
     [string]$ReplayPath = '',
     [double]$CameraPitch = 0.08,
     [double]$CameraYaw = 0,
+    [double]$WorldHour = -1,
     [switch]$Performance,
     [double]$CycleSeconds = 120,
     [ValidateRange(5,10000)][int]$CaptureFrame = 24
 )
 $ErrorActionPreference = 'Stop'
 if ($Performance -and $OnlyHost -ne 'runtime') { throw '-Performance measures a 1920x1080 runtime surface; use -OnlyHost runtime' }
+if ($Performance -and $OnlyAspect -eq '21x9') { throw '-Performance requires the 16x9 surface' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
 $paths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Configuration
@@ -42,9 +45,11 @@ $inputs.PHLOSION_ENVIRONMENT_CALIBRATION = if ($SkyOnly) { 'sky' } elseif ($Cali
 $inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
 $inputs.PHLOSION_WORLD_ENVIRONMENT_TRACE = '1'
 $inputs.PHLOSION_BATTLE_PERFORMANCE_TRACE = if ($Performance) { '1' } else { '0' }
+$inputs.PHLOSION_BATTLE_PERFORMANCE_DEFERRED = if ($Performance) { '1' } else { '0' }
+$inputs.PHLOSION_BATTLE_PERFORMANCE_DIAGNOSTICS = '0'
 $inputs.PHLOSION_BATTLE_SKIP_ARRIVAL = '1'
 $inputs.PHLOSION_BATTLE_CAPTURE_WITHOUT_OVERLAY = if ($Battle) { '1' } else { '0' }
-$inputs.PHLOSION_WORLD_HOUR = '-1'
+$inputs.PHLOSION_WORLD_HOUR = $WorldHour.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_EXPLORATION_CAMERA_PITCH = $CameraPitch.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_EXPLORATION_CAMERA_YAW = $CameraYaw.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_WORLD_CYCLE_SECONDS = $CycleSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
@@ -62,7 +67,7 @@ try {
     foreach ($name in $inputs.Keys) { [Environment]::SetEnvironmentVariable($name,$inputs[$name],'Process') }
     $apis = if ($OnlyRenderer) { @($OnlyRenderer) } else { @('opengl','vulkan','d3d12') }
     $hosts = if ($OnlyHost) { @($OnlyHost) } else { @('runtime','editor') }
-    $aspects = if ($Performance) { @('16x9') } else { @('16x9','21x9') }
+    $aspects = if ($OnlyAspect) { @($OnlyAspect) } elseif ($Performance) { @('16x9') } else { @('16x9','21x9') }
     $presets = if ($OnlyPreset) { @($OnlyPreset) } else { @('noon','sunset','night') }
     Push-Location $paths.EngineRoot
     try {
@@ -103,7 +108,7 @@ try {
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name,$previous[$name],'Process') }
 }
-if (-not $OnlyPreset -and -not $OnlyRenderer -and -not $OnlyHost -and -not $Performance) {
+if (-not $OnlyPreset -and -not $OnlyRenderer -and -not $OnlyHost -and -not $OnlyAspect -and -not $Performance) {
     $ErrorActionPreference='Continue'
     try {
         $oracle = if ($Battle) { 'verify_sky_weather_battle.py' } else { 'verify_sky_weather.py' }

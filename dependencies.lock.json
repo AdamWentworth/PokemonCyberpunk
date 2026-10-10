@@ -5,14 +5,14 @@
       "name": "PhlosionEngine",
       "path": "Phlosion/PhlosionEngine",
       "cmake_variable": "PHLOSION_ENGINE_ROOT",
-      "revision": "bb6663918ee8009cb694b1ed077b35320e7bb2cf",
+      "revision": "951a0d726f8293dd0f33c0a36fb631d75aa74cf2",
       "repository": "https://github.com/AdamWentworth/PhlosionEngine.git"
     },
     {
       "name": "PokemonModelSupport",
       "path": "Phlosion/PokemonModelSupport",
       "cmake_variable": "POKEMON_MODEL_SUPPORT_SOURCE_DIR",
-      "revision": "a6d60c69454bd5c911e0016b6fed41dee1c66522",
+      "revision": "f67dce0ab882b37ec2252e2a5a7740547a1f985c",
       "repository": null
     },
     {

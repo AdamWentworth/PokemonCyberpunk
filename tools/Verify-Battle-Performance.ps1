@@ -2,14 +2,20 @@
 param(
     [ValidateSet('Debug','RelWithDebInfo','Release')][string]$Configuration='RelWithDebInfo',
     [string]$Output='artifacts/battle-performance/full-render',
-    [switch]$Reentry
+    [switch]$Reentry,
+    [switch]$ImmediateTrace,
+    [switch]$DiagnosticCpu
 )
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/..").Path
-$previous=[Environment]::GetEnvironmentVariable('PHLOSION_BATTLE_PERFORMANCE_TRACE','Process')
+$traceNames=@('PHLOSION_BATTLE_PERFORMANCE_TRACE','PHLOSION_BATTLE_PERFORMANCE_DEFERRED','PHLOSION_BATTLE_PERFORMANCE_DIAGNOSTICS')
+$previous=@{}
+foreach($name in $traceNames) { $previous[$name]=[Environment]::GetEnvironmentVariable($name,'Process') }
 Push-Location $root
 try {
     $env:PHLOSION_BATTLE_PERFORMANCE_TRACE='1'
+    $env:PHLOSION_BATTLE_PERFORMANCE_DEFERRED=if($ImmediateTrace){'0'}else{'1'}
+    $env:PHLOSION_BATTLE_PERFORMANCE_DIAGNOSTICS=if($DiagnosticCpu){'1'}else{'0'}
     New-Item -ItemType Directory -Path $Output -Force | Out-Null
     $binaries=@{}
     foreach($binary in @("build/$Configuration/CyberpunkRuntime.exe",
@@ -20,6 +26,7 @@ try {
         $binaries[$binary]=(Get-FileHash -Algorithm SHA256 -LiteralPath $binary).Hash.ToLowerInvariant()
     }
     @{captured_utc=[DateTime]::UtcNow.ToString('o');configuration=$Configuration;reentry=[bool]$Reentry;
+      deferred_trace=(!$ImmediateTrace);cpu_diagnostics=[bool]$DiagnosticCpu;
       binaries=$binaries;dependencies=(Get-Content build/dependency-revisions.txt -Raw)} |
         ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $Output 'manifest.json')
     $replay='tests/outskirt_encounter_replay.json'
@@ -40,9 +47,13 @@ try {
     & "$PSScriptRoot/Verify-Outskirt-Encounter.ps1" -Configuration $Configuration -BattleRules -Arrival -SkipReport `
         -NoFastForward -OnlyAspect 16x9 -OnlyPhase resolving -RulesOverride config/scenes/outskirt_willie_battle_rules.json `
         -ReplayOverride $replay -FrameOverride $frame -OutputOverride $Output
-    & py -3.13 "$PSScriptRoot/verify_battle_performance.py" $Output $(if($Reentry){'--reentry'})
-    if($LASTEXITCODE -ne 0){throw 'Full-render battle timing verification failed'}
+    $ErrorActionPreference='Continue'
+    try {
+        & py -3.13 "$PSScriptRoot/verify_battle_performance.py" $Output $(if($Reentry){'--reentry'})
+        $verifyExit=$LASTEXITCODE
+    } finally { $ErrorActionPreference='Stop' }
+    if($verifyExit -ne 0){throw 'Full-render battle timing verification failed'}
 } finally {
-    [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_PERFORMANCE_TRACE',$previous,'Process')
+    foreach($name in $traceNames) { [Environment]::SetEnvironmentVariable($name,$previous[$name],'Process') }
     Pop-Location
 }

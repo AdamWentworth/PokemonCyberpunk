@@ -190,6 +190,9 @@ nlohmann::json ExplorationPresentation::environmentState() const {
     return {{"enabled",lastEnvironment_.enabled},{"sun_direction",lastEnvironment_.sunDirection},
         {"sun_radiance",lastEnvironment_.sunRadiance},{"ambient",lastEnvironment_.ambientRadiance},
         {"exposure",lastEnvironment_.exposure},{"haze_density",lastEnvironment_.hazeDensity},
+        {"sun_angular_radius",lastEnvironment_.sunAngularRadius},{"moon_direction",lastEnvironment_.moonDirection},
+        {"moon_radiance",lastEnvironment_.moonRadiance},{"moon_angular_radius",lastEnvironment_.moonAngularRadius},
+        {"moon_phase",lastEnvironment_.moonPhase},{"star_intensity",lastEnvironment_.starIntensity},
         {"uniforms",render::packWorldEnvironment(lastEnvironment_)}};
 }
 void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::field::ExplorationSession& s,int width,int height,

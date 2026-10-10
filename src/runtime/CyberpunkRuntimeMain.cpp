@@ -257,11 +257,12 @@ int main(int argc,char** argv) {
             }
             if(battle)battle->release();
             if(presentation)presentation->release();
+            cyberpunk::battle::presentation::BattlePerformance::flush();
             if (cyberpunk::environment::environmentTraceEnabled()) {
                 renderer.beginFrame(0,0,0,1);renderer.endFrame();
                 cyberpunk::environment::traceEnvironment(worldEnvironment,renderer,frame,false,"released");
             }
         }
         renderer.shutdown();graphics.renderer.reset();graphics.window.reset();SDL_Quit();return 0;
-    }catch(const std::exception& e){std::cerr<<"[Exploration] FAILED "<<e.what()<<'\n';SDL_Quit();return 1;}
+    }catch(const std::exception& e){cyberpunk::battle::presentation::BattlePerformance::flush();std::cerr<<"[Exploration] FAILED "<<e.what()<<'\n';SDL_Quit();return 1;}
 }

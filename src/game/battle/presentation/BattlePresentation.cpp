@@ -847,6 +847,9 @@ nlohmann::json BattlePresentation::environmentState() const {
     return {{"enabled",environment_.enabled},{"sun_direction",environment_.sunDirection},
         {"sun_radiance",environment_.sunRadiance},{"ambient",environment_.ambientRadiance},
         {"exposure",environment_.exposure},{"haze_density",environment_.hazeDensity},
+        {"sun_angular_radius",environment_.sunAngularRadius},{"moon_direction",environment_.moonDirection},
+        {"moon_radiance",environment_.moonRadiance},{"moon_angular_radius",environment_.moonAngularRadius},
+        {"moon_phase",environment_.moonPhase},{"star_intensity",environment_.starIntensity},
         {"uniforms",render::packWorldEnvironment(environment_)}};
 }
 

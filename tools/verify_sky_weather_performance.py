@@ -1,8 +1,8 @@
 """Report matched 1080p full-frame W1 cost; this is not an isolated sky timer."""
 import json
+import argparse
 import math
 import statistics
-import sys
 from pathlib import Path
 from verify_sky_weather_clock import rows
 
@@ -15,13 +15,13 @@ def summarize(values):
             "p99_ms": values[int(len(values)*.99)], "max_ms": values[-1]}
 
 
-def verify(root):
+def verify(root, presets=("noon",)):
     report = {"surface": [1920, 1080], "warm_frames": [30, 229],
-              "method": "Full GPU-frame and CPU host-frame measurements; includes all W1 relighting, sky and haze.",
+              "method": "Matched full GPU-frame and CPU host-frame measurements; includes complete environment rendering, not an isolated sky timer.",
               "renderers": {}}
     for api in ("opengl", "vulkan", "d3d12"):
         result, scenes = {}, []
-        for preset in ("legacy", "noon"):
+        for preset in ("legacy", *presets):
             path = root/f"perf-{preset}"/f"16x9-{preset}-{api}-runtime.log"
             state = json.loads(path.with_suffix(".json").read_text(encoding="utf-8-sig"))
             assert (state["width"], state["height"]) == (1920, 1080)
@@ -31,18 +31,23 @@ def verify(root):
             cpu = [r["ms"] for r in rows(path, "[BattlePerformance] ")
                    if r["stage"] == "host-frame" and 30 <= r["tick"] < 230]
             result[preset] = {"gpu": summarize(gpu), "cpu": summarize(cpu)}
-        assert scenes[0] == scenes[1], "performance conditions changed gameplay state"
-        result["gpu_median_delta_ms"] = result["noon"]["gpu"]["median_ms"]-result["legacy"]["gpu"]["median_ms"]
-        result["gpu_p99_delta_ms"] = result["noon"]["gpu"]["p99_ms"]-result["legacy"]["gpu"]["p99_ms"]
-        result["under_provisional_1_5ms_median_target"] = result["gpu_median_delta_ms"] <= 1.5
+        assert all(scene == scenes[0] for scene in scenes[1:]), "performance conditions changed gameplay state"
+        result["preset_deltas"] = {preset: {
+            "gpu_median_delta_ms": result[preset]["gpu"]["median_ms"]-result["legacy"]["gpu"]["median_ms"],
+            "gpu_p99_delta_ms": result[preset]["gpu"]["p99_ms"]-result["legacy"]["gpu"]["p99_ms"]}
+            for preset in presets}
+        result.update(result["preset_deltas"][presets[0]])
+        result["under_provisional_1_5ms_median_target"] = all(r["gpu_median_delta_ms"] <= 1.5 for r in result["preset_deltas"].values())
         report["renderers"][api] = result
-        print(api, "GPU median delta ms", round(result["gpu_median_delta_ms"], 4),
-              "legacy/noon GPU p99", round(result["legacy"]["gpu"]["p99_ms"], 4),
-              round(result["noon"]["gpu"]["p99_ms"], 4))
+        print(api, "GPU median deltas ms", {preset: round(r["gpu_median_delta_ms"],4) for preset,r in result["preset_deltas"].items()})
     (root/"performance-report.json").write_text(json.dumps(report, indent=2)+"\n")
-    assert all(r["under_provisional_1_5ms_median_target"] for r in report["renderers"].values()), "W1 needs performance review"
-    print("PASS matched 1080p W1 median GPU cost target on all three APIs")
+    assert all(r["under_provisional_1_5ms_median_target"] for r in report["renderers"].values()), "Environment needs performance review"
+    print("PASS matched 1080p environment median GPU cost target on all three APIs")
 
 
 if __name__ == "__main__":
-    verify(Path(sys.argv[1]))
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root",type=Path)
+    parser.add_argument("--presets",nargs="+",choices=("noon","dawn","sunset","night"),default=["noon"])
+    args=parser.parse_args()
+    verify(args.root,tuple(args.presets))

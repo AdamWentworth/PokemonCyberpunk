@@ -13,6 +13,7 @@ def verify(root, reentry=False):
         rows=[json.loads(line.split("[BattlePerformance] ",1)[1]) for line in log.splitlines() if "[BattlePerformance] " in line]
         if not rows:
             continue
+        assert not any(r['stage']=='trace-overflow' for r in rows), (path, 'incomplete timing trace')
         assert path.name in expected, path
         api,host=path.stem.split('-')[-2:]
         state=json.loads(path.with_suffix('.json').read_text(encoding='utf-8-sig'))

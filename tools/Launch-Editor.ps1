@@ -10,7 +10,7 @@ param(
     [string]$BattleCastRoot,
     [string]$FieldUiRoot,
     [string]$ModelCatalogRoot,
-    [ValidateSet("legacy", "noon", "sunset", "night", "cycle")]
+    [ValidateSet("legacy", "noon", "dawn", "sunset", "night", "cycle")]
     [string]$EnvironmentPreset = "noon",
     [double]$WorldHour = -1,
     [ValidateRange(1,86400)][double]$DayLengthSeconds = 120,

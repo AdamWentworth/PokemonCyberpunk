@@ -14,7 +14,7 @@ struct Profile {
     float exposure, density, skyIntensity;
 };
 // Art direction is game-owned; radiance values use the engine's scene-linear
-// scale. The moonless night fill preserves silhouettes pending W2 local lights.
+// scale. Night fill preserves silhouettes alongside the bounded lunar key.
 constexpr std::array profiles{
     Profile{0,{0,0,0},{.045f,.060f,.12f},{.015f,.026f,.055f},1.05f,.012f,1},
     Profile{5,{0,0,0},{.050f,.065f,.135f},{.018f,.03f,.06f},1.05f,.012f,1},
@@ -28,12 +28,12 @@ constexpr std::array profiles{
     Profile{24,{0,0,0},{.045f,.060f,.12f},{.015f,.026f,.055f},1.05f,.012f,1}};
 }
 void WorldEnvironment::configure(std::string_view preset, double hour, double cycleSeconds) {
-    if (preset!="legacy" && preset!="noon" && preset!="sunset" && preset!="night" && preset!="cycle")
+    if (preset!="legacy" && preset!="noon" && preset!="dawn" && preset!="sunset" && preset!="night" && preset!="cycle")
         throw std::runtime_error("Unknown world environment preset");
     if (!std::isfinite(hour) || !std::isfinite(cycleSeconds) || cycleSeconds < 1)
         throw std::runtime_error("World hour and cycle seconds must be finite; cycle must be at least one second");
     initialEnabled_=preset!="legacy";initialCycling_=preset=="cycle";
-    initialHour_=wrap(hour==-1 ? (preset=="sunset" ? 17.5 : preset=="night" ? 0 : 12) : hour);
+    initialHour_=wrap(hour==-1 ? (preset=="sunset" ? 17.5 : preset=="dawn" ? 6.5 : preset=="night" ? 0 : 12) : hour);
     cycleSeconds_=cycleSeconds;reset();
 }
 void WorldEnvironment::reset() { hour_=initialHour_;enabled_=initialEnabled_;cycling_=initialCycling_; }
@@ -68,6 +68,22 @@ engine::render::WorldEnvironmentLighting WorldEnvironment::snapshot(double remai
     out.exposure=blend(a.exposure,b.exposure);out.hazeDensity=blend(a.density,b.density);
     out.skyIntensity=blend(a.skyIntensity,b.skyIntensity);out.hazeHeightFalloff=.045f;out.hazeMaxOpacity=.75f;
     out.nightSkyRadiance={.005f,.009f,.020f};
+    out.sunAngularRadius=.006975f; // 1.5x the previous disk, about 0.8 degree diameter.
+    out.sunHaloStrength=.12f;out.sunHaloWidth=.022f;
+    const auto smooth=[](float low,float high,float value) {
+        const float t=std::clamp((value-low)/(high-low),0.f,1.f);return t*t*(3-2*t);
+    };
+    const float sunVisibility=smooth(-.025f,.025f,out.sunDirection[1]);
+    for (auto& channel : out.sunRadiance) channel*=sunVisibility;
+    // An authored opposite orbit, with a lower culmination than the sun. The
+    // lunar calendar is deliberately fixed while the environment is a preview.
+    out.moonDirection={-out.sunDirection[0],-out.sunDirection[1]*.55f,-out.sunDirection[2]};
+    const float moonLength=std::hypot(out.moonDirection[0],out.moonDirection[1],out.moonDirection[2]);
+    for (auto& channel : out.moonDirection) channel/=moonLength;
+    const float moonVisibility=smooth(0.f,.10f,out.moonDirection[1]) *
+        (1-smooth(-.14f,-.025f,out.sunDirection[1]));
+    out.moonRadiance={.13f*moonVisibility,.16f*moonVisibility,.23f*moonVisibility};
+    out.moonAngularRadius=.0105f;out.moonPhase=.82f;out.starIntensity=.5f;
     return out;
 }
 WorldEnvironment configuredWorldEnvironment() {

@@ -270,7 +270,7 @@ private:
     cyberpunk::editor::BattleAssetPreview assetPreview_;
 };
 engine::editor::IEditorProjectRuntime* create(){return new Runtime;}
-void destroy(engine::editor::IEditorProjectRuntime* r){delete r;}
+void destroy(engine::editor::IEditorProjectRuntime* r){delete r;cyberpunk::battle::presentation::BattlePerformance::flush();}
 const engine::editor::EditorProjectPluginContract contract{engine::editor::kEditorProjectPluginAbiVersion,sizeof(engine::editor::EditorProjectPluginContract),engine::editor::kEditorProjectPluginLayoutFingerprint,PHLOSION_EDITOR_BUILD_CONFIGURATION,engine::editor::kEditorProjectPluginCompilerAbi,&create,&destroy};
 const engine::editor::EditorSdlGameInputExtension extension{1,sizeof(engine::editor::EditorSdlGameInputExtension),engine::editor::kEditorSdlGameInputFingerprint,
     [](engine::editor::IEditorProjectRuntime* r,const engine::editor::EditorSdlGameInputContext* c){static_cast<Runtime*>(r)->begin(*c);},
