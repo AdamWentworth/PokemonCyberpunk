@@ -108,10 +108,10 @@ BattleMenus::Intent BattleMenus::tick() {
     return {};
 }
 void BattleMenus::drawWorld(IRenderBackend& renderer, int width, int height) {
-    if (visible()) cyberpunk::field::presentation::drawFieldMenuWorld(renderer, menu_->state(), width, height, model_);
+    if (visible()) cyberpunk::field::presentation::drawFieldMenuWorld(renderer, menu_->state(), width, height, model_,ui_);
 }
 void BattleMenus::drawOverlay(IRenderBackend& renderer, int width, int height) const {
-    if (visible()) cyberpunk::field::presentation::drawFieldMenuOverlay(renderer, menu_->state(), width, height);
+    if (visible()) cyberpunk::field::presentation::drawFieldMenuOverlay(renderer, menu_->state(), width, height,ui_);
 }
 nlohmann::json BattleMenus::state() const {
     return menu_ ? menu_->state() : nlohmann::json{{"screen", ""}, {"blocks_gameplay", false}};

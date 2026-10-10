@@ -2,6 +2,7 @@
 #include "game/field/FieldMenu.h"
 #include "game/field/presentation/FieldMenuAudio.h"
 #include "game/field/presentation/FieldSummaryModel.h"
+#include "game/field/presentation/FieldUiAssets.h"
 #include "engine/input/SdlGameInput.h"
 #include <memory>
 #include <optional>
@@ -35,6 +36,7 @@ private:
     std::unique_ptr<field::FieldMenu> menu_;
     cyberpunk::field::presentation::FieldMenuAudio audio_;
     cyberpunk::field::presentation::FieldSummaryModel model_;
+    mutable cyberpunk::field::presentation::FieldUiResources ui_;
     std::optional<SDL_JoystickID> inheritedController_;
     int previousDirection_ = 0, pointerX_ = -1, pointerY_ = -1;
 };

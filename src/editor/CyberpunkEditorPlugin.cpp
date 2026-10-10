@@ -32,7 +32,10 @@ public:
         battleMode_=caseName=="outskirt-battle";
         encounterMode_=caseName=="outskirt-encounter";
         if(!battleMode_) {
-            session_=std::make_unique<cyberpunk::field::ExplorationSession>(caseName,automation_,cyberpunk::field::configuredCameraSettings());
+            const auto settings = cyberpunk::field::configuredCameraSettings();
+            session_ = encounterMode_ ?
+                std::make_unique<cyberpunk::field::ExplorationSession>(cyberpunk::field::loadOutskirtEncounterScene(), automation_) :
+                std::make_unique<cyberpunk::field::ExplorationSession>(caseName, automation_, settings);
             session_->setTrace(env::get("PHLOSION_EXPLORATION_TRACE").value_or(""));
             presentation_=std::make_unique<cyberpunk::field::presentation::ExplorationPresentation>(
                 session_->caseName()=="outskirt" || encounterMode_, session_->encounterScene());
@@ -179,7 +182,7 @@ public:
                 {"random",state["move_camera_random"]}, {"load_ms",encounter_->activationMilliseconds()}}.dump() << '\n';
         }
         if(battle())battle()->drawOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
-        else session_->drawFieldMenu(*c.renderer,c.surfaceWidth,c.surfaceHeight);
+        else session_->drawFieldOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
         const int capture=std::stoi(env::get("PHLOSION_BACKEND_SCREENSHOT_FRAME").value_or("160"));
         if(frames_==capture) {
             if(encounterMode_)cyberpunk::field::presentation::writeEncounterHandshake(env::get("PHLOSION_EXPLORATION_HANDSHAKE").value_or(""),"editor",

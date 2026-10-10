@@ -117,7 +117,10 @@ int main(int argc,char** argv) {
             std::unique_ptr<cyberpunk::field::ExplorationSession> session;
             std::unique_ptr<cyberpunk::field::presentation::ExplorationPresentation> presentation;
             if (!battleMode) {
-                session = std::make_unique<cyberpunk::field::ExplorationSession>(a.caseName,replay!=nullptr,cyberpunk::field::configuredCameraSettings());
+                const auto settings = cyberpunk::field::configuredCameraSettings();
+                session = encounterMode ?
+                    std::make_unique<cyberpunk::field::ExplorationSession>(cyberpunk::field::loadOutskirtEncounterScene(), replay != nullptr) :
+                    std::make_unique<cyberpunk::field::ExplorationSession>(a.caseName, replay != nullptr, settings);
                 session->setTrace(a.trace);
                 presentation = std::make_unique<cyberpunk::field::presentation::ExplorationPresentation>(
                     a.caseName == "outskirt" || encounterMode, session->encounterScene());
@@ -221,7 +224,7 @@ int main(int argc,char** argv) {
                 if(battle)battle->finishScenePass(renderer,encounter->ticks());
                 else renderer.endWorldSceneColorPass();
                 if(battle)battle->drawOverlay(renderer,width,height);
-                else session->drawFieldMenu(renderer,width,height);
+                else session->drawFieldOverlay(renderer,width,height);
                 renderer.endFrame();
                 if(frame==capture) {
                     if(encounterMode)cyberpunk::field::presentation::writeEncounterHandshake(a.handshake,"runtime",a.api,

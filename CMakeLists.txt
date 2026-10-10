@@ -60,6 +60,9 @@ add_library(cyberpunk_game STATIC
     src/game/field/FieldMenu.cpp
     src/game/field/WorldMapTravel.cpp
     src/game/battle/presentation/BattleMenus.cpp
+    src/game/field/presentation/FieldUiAssets.cpp
+    src/game/field/presentation/DialogueOverlay.cpp
+    src/game/field/presentation/WorldMapOverlay.cpp
     src/game/field/presentation/FieldMenuOverlay.cpp
     src/game/field/presentation/FieldSummaryModel.cpp
     src/game/field/presentation/FieldMenuAudio.cpp
@@ -77,9 +80,12 @@ add_library(cyberpunk_game STATIC
     src/game/battle/presentation/BattleDisplay.cpp
     src/game/battle/presentation/BattleMoveEffects.cpp
     src/game/battle/presentation/BattlePresentation.cpp
+    src/game/battle/presentation/BattleUiAssets.cpp
     src/game/battle/presentation/BattleRulesOverlay.cpp
     src/game/battle/BattleSequence.cpp
     src/game/battle/presentation/BattleVfxPlugin.cpp
+    src/game/field/ExplorationScene.cpp
+    src/game/field/ExplorationCourse.cpp
     src/game/field/ExplorationSession.cpp
     src/game/field/OutskirtStory.cpp
     src/game/field/OutskirtInterior.cpp
@@ -133,6 +139,17 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(CyberpunkUiAssetsTests tests/field/TestUiAssets.cpp)
+    target_link_libraries(CyberpunkUiAssetsTests PRIVATE cyberpunk_game)
+    add_test(NAME CyberpunkUiAssets COMMAND CyberpunkUiAssetsTests)
+    add_executable(CyberpunkFieldFlowTests tests/field/TestFieldFlow.cpp src/game/battle/BattleSession.cpp)
+    target_link_libraries(CyberpunkFieldFlowTests PRIVATE cyberpunk_game)
+    if(EXISTS "D:/ProjectData/Games/PokemonCyberpunk/FieldMenus/field_ui.json")
+        add_test(NAME CyberpunkFieldFlowPrivate COMMAND CyberpunkFieldFlowTests
+            "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/field-flow-tests/$<CONFIG>"
+            "D:/ProjectData/Games/PokemonCyberpunk/FieldMenus" "D:/ProjectData/Research/PokemonColosseum")
+        set_tests_properties(CyberpunkFieldFlowPrivate PROPERTIES TIMEOUT 600)
+    endif()
     add_executable(CyberpunkMoveDefinitionsTests tests/battle/TestMoveDefinitions.cpp)
     target_link_libraries(CyberpunkMoveDefinitionsTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkMoveDefinitions COMMAND CyberpunkMoveDefinitionsTests

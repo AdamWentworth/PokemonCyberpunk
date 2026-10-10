@@ -14,34 +14,34 @@ void require(bool passed, const std::string& error) {
 } // namespace
 void BattleDisplay::prepare(const BattleConstructionInputs& inputs, const nlohmann::json& rules) {
     namespace fs = std::filesystem;
-    paths_.portraits = inputs.portraitRoot.value_or("");
-    require(!paths_.portraits.empty(), "Battle rules need PHLOSION_BATTLE_PORTRAIT_DIR");
-    paths_.statusFont = inputs.battleFontAtlas.value_or("");
-    require(!paths_.statusFont.empty() && fs::exists(paths_.statusFont),
+    ui_.paths.portraits = inputs.portraitRoot.value_or("");
+    require(!ui_.paths.portraits.empty(), "Battle rules need PHLOSION_BATTLE_PORTRAIT_DIR");
+    ui_.paths.statusFont = inputs.battleFontAtlas.value_or("");
+    require(!ui_.paths.statusFont.empty() && fs::exists(ui_.paths.statusFont),
             "Battle rules need PHLOSION_BATTLE_FONT_PNG");
-    paths_.portraitFrame = inputs.portraitFrameAtlas.value_or("");
-    require(!paths_.portraitFrame.empty() && fs::is_regular_file(paths_.portraitFrame),
+    ui_.paths.portraitFrame = inputs.portraitFrameAtlas.value_or("");
+    require(!ui_.paths.portraitFrame.empty() && fs::is_regular_file(ui_.paths.portraitFrame),
             "Battle rules need PHLOSION_BATTLE_PORTRAIT_FRAME_PNG");
-    paths_.statusDetails = inputs.statusDetailAtlas.value_or("");
-    require(!paths_.statusDetails.empty() && fs::is_regular_file(paths_.statusDetails),
+    ui_.paths.statusDetails = inputs.statusDetailAtlas.value_or("");
+    require(!ui_.paths.statusDetails.empty() && fs::is_regular_file(ui_.paths.statusDetails),
             "Battle rules need PHLOSION_BATTLE_STATUS_DETAILS_PNG");
-    paths_.commandFrame = inputs.commandFrameAtlas.value_or("");
-    require(!paths_.commandFrame.empty() && fs::is_regular_file(paths_.commandFrame),
+    ui_.paths.commandFrame = inputs.commandFrameAtlas.value_or("");
+    require(!ui_.paths.commandFrame.empty() && fs::is_regular_file(ui_.paths.commandFrame),
             "Battle rules need PHLOSION_BATTLE_COMMAND_FRAME_PNG");
-    paths_.commandFont = inputs.commandFontAtlas.value_or("");
-    require(!paths_.commandFont.empty() && fs::is_regular_file(paths_.commandFont),
+    ui_.paths.commandFont = inputs.commandFontAtlas.value_or("");
+    require(!ui_.paths.commandFont.empty() && fs::is_regular_file(ui_.paths.commandFont),
             "Battle rules need PHLOSION_BATTLE_COMMAND_FONT_PNG");
-    paths_.moveFont = inputs.moveFontAtlas.value_or("");
-    require(!paths_.moveFont.empty() && fs::is_regular_file(paths_.moveFont),
+    ui_.paths.moveFont = inputs.moveFontAtlas.value_or("");
+    require(!ui_.paths.moveFont.empty() && fs::is_regular_file(ui_.paths.moveFont),
             "Battle rules need PHLOSION_BATTLE_MOVE_FONT_PNG");
-    paths_.messageFont = inputs.messageFontAtlas.value_or("");
-    require(!paths_.messageFont.empty() && fs::is_regular_file(paths_.messageFont),
+    ui_.paths.messageFont = inputs.messageFontAtlas.value_or("");
+    require(!ui_.paths.messageFont.empty() && fs::is_regular_file(ui_.paths.messageFont),
             "Battle rules need PHLOSION_BATTLE_MESSAGE_FONT_PNG");
-    paths_.moveTypes = inputs.moveTypeAtlas.value_or("");
-    require(!paths_.moveTypes.empty() && fs::is_regular_file(paths_.moveTypes),
+    ui_.paths.moveTypes = inputs.moveTypeAtlas.value_or("");
+    require(!ui_.paths.moveTypes.empty() && fs::is_regular_file(ui_.paths.moveTypes),
             "Battle rules need PHLOSION_BATTLE_MOVE_TYPE_PNG");
     for (const auto& member : rules.at("party")) {
-        const auto path = fs::path(paths_.portraits) / member.at("portrait").get<std::string>();
+        const auto path = fs::path(ui_.paths.portraits) / member.at("portrait").get<std::string>();
         require(fs::is_regular_file(path), "Missing Colosseum battle portrait: " + path.string());
     }
 }

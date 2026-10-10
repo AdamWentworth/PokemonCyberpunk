@@ -837,7 +837,6 @@ nlohmann::json BattlePresentation::displayedRulesState() const {
 }
 
 void BattlePresentation::drawOverlay(IRenderBackend& renderer, int width, int height) const {
-    const auto& hud = display_.paths();
     if (captureWithoutOverlay_) return;
     if(departing()) return;
     if (arriving()) {
@@ -857,19 +856,12 @@ void BattlePresentation::drawOverlay(IRenderBackend& renderer, int width, int he
         for (int index : {2,3,0,1}) if (arrivalTick_ >= arrival_->flightTick(index)) {
             opening.visible.fill(false);opening.visible[static_cast<std::size_t>(index)]=true;
         }
-        drawBattleRulesOverlay(renderer,displayedRulesState(),width,height,hud.portraits,hud.statusFont,
-            hud.portraitFrame,hud.statusDetails,hud.commandFrame,hud.commandFont,hud.moveFont,
-            hud.messageFont,hud.moveTypes,&opening);
+        drawBattleRulesOverlay(renderer,displayedRulesState(),width,height,display_.uiAssets(),&opening);
         return;
     }
     if (menus_.visible()) { menus_.drawOverlay(renderer, width, height); return; }
     if (usesRules()) {
-        drawBattleRulesOverlay(renderer, displayedRulesState(), width, height,
-                               hud.portraits, hud.statusFont,
-                               hud.portraitFrame, hud.statusDetails,
-                               hud.commandFrame, hud.commandFont, hud.moveFont,
-                               hud.messageFont,
-                               hud.moveTypes);
+        drawBattleRulesOverlay(renderer, displayedRulesState(), width, height,display_.uiAssets());
         return;
     }
     if (!sequence_.state().hudVisible) return;

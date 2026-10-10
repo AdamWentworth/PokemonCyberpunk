@@ -1,9 +1,11 @@
 #pragma once
-#include "engine/camera/ExplorationCamera.h"
+#include "game/field/ExplorationScene.h"
+#include "game/field/ExplorationCourse.h"
 #include "game/field/FieldMenu.h"
 #include "game/field/WorldMapTravel.h"
 #include "game/field/presentation/FieldMenuAudio.h"
 #include "game/field/presentation/FieldSummaryModel.h"
+#include "game/field/presentation/FieldUiAssets.h"
 #include "game/field/OutskirtStory.h"
 #include "game/field/OutskirtInterior.h"
 #include "engine/input/SdlGameInput.h"
@@ -15,44 +17,11 @@ class IRenderBackend;
 
 namespace cyberpunk::field {
 using namespace engine;
-struct CourseBox {
-    std::string name;
-    glm::vec3 center, half;
-    float pitch = 0;
-    int color = 0;
-    bool sensor = false;
-};
-const std::vector<CourseBox>& course();
-const std::vector<std::string>& cases();
-const std::vector<std::string>& supplementalCases();
-glm::vec3 caseSpawn(const std::string& name);
-camera::ExplorationCameraSettings cameraSettings();
-camera::ExplorationCameraSettings configuredCameraSettings(
-    camera::ExplorationCameraSettings settings = cameraSettings());
-inline constexpr int targetTick = 120;
-inline constexpr float fixedDelta = 1.0f / 60;
-
-struct OutskirtEncounterScene {
-    glm::vec3 playerSpawn{-2.0f, 0.9f, 3.0f};
-    glm::vec3 willieSpawn{-5.0f, 0.9f, 3.0f};
-    float willieYawRadians = 0.0f;
-    float interactionRadius = 2.0f;
-    std::string willieModel;
-    std::string willieIdleAnimation;
-    std::vector<std::string> collisionMeshNodes;
-    std::vector<CourseBox> collisionBoxes;
-    camera::ExplorationCameraSettings camera;
-    float walkSpeed = 2.0f;
-    float runSpeed = 4.5f;
-    std::vector<field::WorldMapTravel::ExitEdge> exitEdges;
-    std::shared_ptr<const OutskirtStoryDefinition> story;
-    std::shared_ptr<const OutskirtInteriorDefinition> interior;
-};
-
 class ExplorationSession {
 public:
     explicit ExplorationSession(std::string caseName = "walk", bool automation = false,
                                 camera::ExplorationCameraSettings settings = cameraSettings());
+    explicit ExplorationSession(OutskirtEncounterScene scene, bool automation = false);
     void begin(const engine::editor::EditorSdlGameInputContext& context);
     void event(const engine::editor::EditorSdlGameInputContext& context, const SDL_Event& event);
     void end(const engine::editor::EditorSdlGameInputContext& context);
@@ -80,9 +49,15 @@ public:
     const OutskirtInterior* interior() const { return interior_.get(); }
     bool indoors() const { return interior_ && interior_->inside(); }
     float playerFacing() const { return playerFacing_; }
-    void drawFieldMenu(IRenderBackend& renderer, int width, int height) const;
+    void drawFieldOverlay(IRenderBackend& renderer, int width, int height) const;
     void drawFieldMenuWorld(IRenderBackend& renderer, int width, int height) const;
 private:
+    ExplorationSession(std::string name, bool automation,
+        camera::ExplorationCameraSettings settings, std::optional<OutskirtEncounterScene> scene);
+    bool tickInteriorModal();
+    bool tickTravel();
+    bool tickStory();
+    bool tickFieldMenu();
     void record(const char* kind);
     void npcTick();
     void placeAtDoor();
@@ -102,6 +77,7 @@ private:
     std::unique_ptr<field::FieldMenu> fieldMenu_;
     cyberpunk::field::presentation::FieldMenuAudio fieldAudio_;
     mutable cyberpunk::field::presentation::FieldSummaryModel fieldSummaryModel_;
+    mutable cyberpunk::field::presentation::FieldUiResources fieldUi_;
     input::InputActions actions_{{128, 32, 32}};
     std::unique_ptr<input::SdlGameInput> input_;
     collision::CollisionWorld world_;
@@ -121,5 +97,4 @@ private:
     float aspect_ = 16.0f / 9;
     std::ofstream trace_;
 };
-nlohmann::json replayScript(const std::string& name);
 } // namespace cyberpunk::field

@@ -1,8 +1,6 @@
 #include "game/battle/presentation/BattleRulesOverlay.h"
 #include "game/presentation/ColosseumMessagePanel.h"
 
-#include <stb_image.h>
-
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -169,43 +167,7 @@ void fallbackTextLabel(std::vector<Quad>& quads, const std::string& value,
     label(quads, value, x, y, color, scale, maxChars);
 }
 
-struct FontAtlas {
-    std::string path;
-    bool retail = false;
-    int cell = 24, columns = 21;
-    std::array<int, 96> advances{};
-    std::vector<unsigned char> alpha;
-    explicit FontAtlas(const std::string& png) : path(png) {
-        std::ifstream file(std::filesystem::path(png).parent_path() / "manifest.json");
-        nlohmann::json manifest;
-        if (!(file >> manifest) ||
-            std::filesystem::path(manifest.at("atlas").get<std::string>()).filename() !=
-                std::filesystem::path(png).filename() ||
-            manifest.at("texture_size") != nlohmann::json::array({512, 512}) ||
-            manifest.at("first_codepoint") != 32 ||
-            manifest.at("advances_ascii").size() != advances.size())
-            throw std::runtime_error("Invalid GameCube battle font manifest");
-        cell = manifest.at("cell").at(0).get<int>();
-        columns = manifest.at("columns").get<int>();
-        if (manifest.at("cell") != nlohmann::json::array({cell,cell}) ||
-            !((cell == 24 && columns == 21) || (cell == 32 && columns == 16)))
-            throw std::runtime_error("Invalid GameCube battle font grid");
-        retail = manifest.contains("source_sha1") && manifest.contains("font_id");
-        for (std::size_t i = 0; i < advances.size(); ++i)
-            advances[i] = manifest.at("advances_ascii").at(i).get<int>();
-        int width = 0, height = 0, channels = 0;
-        unsigned char* rgba = stbi_load(png.c_str(), &width, &height, &channels, 4);
-        if (!rgba || width != 512 || height != 512) {
-            stbi_image_free(rgba);
-            throw std::runtime_error("Invalid GameCube battle font atlas: " + png);
-        }
-        alpha.resize(512 * 512);
-        for (std::size_t i = 0; i < alpha.size(); ++i) alpha[i] = rgba[i * 4 + 3];
-        stbi_image_free(rgba);
-    }
-};
-
-void textLabel(std::vector<Quad>& quads, const FontAtlas& font,
+void textLabel(std::vector<Quad>& quads, const BattleFontAtlas& font,
                const std::string& value,
                float x, float y, Color color, float scale, int maxChars) {
     if (font.path.empty()) {
@@ -250,7 +212,7 @@ void textLabel(std::vector<Quad>& quads, const FontAtlas& font,
     }
 }
 
-float textWidth(const FontAtlas& font, const std::string& value, float scale) {
+float textWidth(const BattleFontAtlas& font, const std::string& value, float scale) {
     if (font.path.empty()) return value.size() * 6.0f * scale;
     float width = 0;
     for (unsigned char c : value)
@@ -259,13 +221,13 @@ float textWidth(const FontAtlas& font, const std::string& value, float scale) {
     return width;
 }
 
-float fittedTextScale(const FontAtlas& font, const std::string& value,
+float fittedTextScale(const BattleFontAtlas& font, const std::string& value,
                       float preferred, float availableWidth) {
     const float width = textWidth(font, value, preferred);
     return width > availableWidth ? preferred * availableWidth / width : preferred;
 }
 
-void statusNumber(std::vector<Quad>& quads, const FontAtlas& font,
+void statusNumber(std::vector<Quad>& quads, const BattleFontAtlas& font,
                   const std::string& value, float anchorX, float y,
                   float preferredScale, Rect field, bool rightAligned) {
     // Logical edges can land a few float ULPs below an exact device pixel.
@@ -306,7 +268,7 @@ void statusNumber(std::vector<Quad>& quads, const FontAtlas& font,
     }
 }
 
-std::pair<float, float> messageInkRows(const FontAtlas& font,
+std::pair<float, float> messageInkRows(const BattleFontAtlas& font,
                                       const std::vector<std::string>& lines,
                                       float scale, float linePitch) {
     const int glyphSize = std::max(1, static_cast<int>(std::round(
@@ -499,27 +461,15 @@ void partyBalls(std::vector<Quad>& quads, float x, float y, float s) {
 
 void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& state,
                             int width, int height,
-                            const std::string& portraitRoot,
-                            const std::string& fontAtlasPath,
-                            const std::string& portraitFrameAtlasPath,
-                            const std::string& statusDetailAtlasPath,
-                            const std::string& commandFrameAtlasPath,
-                            const std::string& commandFontAtlasPath,
-                            const std::string& moveFontAtlasPath,
-                            const std::string& messageFontAtlasPath,
-                            const std::string& moveTypeAtlasPath,
+                            BattleUiAssets& ui,
                             const BattleOpeningOverlay* opening) {
     if (width <= 0 || height <= 0) return;
     const Layout layout(width, height);
     const auto s = layout.s;
-    static std::unordered_map<std::string, FontAtlas> fonts;
-    const auto& font = fonts.try_emplace(fontAtlasPath, fontAtlasPath).first->second;
-    const auto& commandFont = fonts.try_emplace(commandFontAtlasPath,
-        commandFontAtlasPath).first->second;
-    const auto& moveFont = fonts.try_emplace(moveFontAtlasPath,
-        moveFontAtlasPath).first->second;
-    const auto& messageFont = fonts.try_emplace(messageFontAtlasPath,
-        messageFontAtlasPath).first->second;
+    const auto& font = ui.font(ui.paths.statusFont);
+    const auto& commandFont = ui.font(ui.paths.commandFont);
+    const auto& moveFont = ui.font(ui.paths.moveFont);
+    const auto& messageFont = ui.font(ui.paths.messageFont);
     std::vector<Quad> underlay;
     underlay.reserve(48);
     std::vector<Quad> messagePanel;
@@ -542,26 +492,26 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
         const auto& p = party[i];
         box(underlay, bar.x+3*t, bar.y+3*t, bar.w-6*t, bar.h-6*t,
             {.06f,.11f,.15f,1});
-        sprites.push_back(croppedSprite(portraitFrameAtlasPath, bar,
+        sprites.push_back(croppedSprite(ui.paths.portraitFrame, bar,
                                         {61,7,162,50}, 256, 128));
         const bool active = i == highlighted && screen != "resolving" && screen != "target";
-        const auto path = (std::filesystem::path(portraitRoot) /
+        const auto path = (std::filesystem::path(ui.paths.portraits) /
                            party[i].at("portrait").get<std::string>()).string();
         const float faceSize = 42.0f*t;
         sprites.push_back(faceSprite(path,
             {origin.x + (i < 2 ? 173.0f : 10.0f)*t,
              origin.y + 10.0f*t,
              faceSize, faceSize}, i < 2));
-        sprites.push_back(portraitFrameSprite(portraitFrameAtlasPath, portrait));
+        sprites.push_back(portraitFrameSprite(ui.paths.portraitFrame, portrait));
         if (active)
-            sprites.push_back(croppedSprite(statusDetailAtlasPath,
+            sprites.push_back(croppedSprite(ui.paths.statusDetails,
                 {portrait.x-t, portrait.y-t, 60*t, 60*t},
                 {64,67,60,60}, 256, 239));
         const float rowX = origin.x + (i < 2 ? 6.0f : 63.0f)*t;
-        sprites.push_back(croppedSprite(statusDetailAtlasPath,
+        sprites.push_back(croppedSprite(ui.paths.statusDetails,
             {rowX, origin.y+26*t, 156*t, 11*t},
             {2,22,156,11}, 256, 239));
-        sprites.push_back(croppedSprite(statusDetailAtlasPath,
+        sprites.push_back(croppedSprite(ui.paths.statusDetails,
             {origin.x+(i < 2 ? 111.0f : 166.0f)*t,
              origin.y+14*t, 14*t, 9*t},
             {181,26,14,9}, 256, 239));
@@ -571,18 +521,18 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
             const Rect gauge = {origin.x+(i < 2 ? 33.0f : 90.0f)*t,
                 origin.y+28*t, 126.0f*t*hp/maxHp, 7*t};
             const float gaugeX = hp*4 <= maxHp ? 64.0f : hp*2 <= maxHp ? 32.0f : 0.0f;
-            sprites.push_back(croppedSprite(statusDetailAtlasPath, gauge,
+            sprites.push_back(croppedSprite(ui.paths.statusDetails, gauge,
                 // The 31st atlas column is transparent padding. Sampling it
                 // with linear filtering darkens the gauge's rightmost pixels.
                 {gaugeX,36,30,7}, 256, 239));
         }
         if (i < 2) {
-            sprites.push_back(croppedSprite(statusDetailAtlasPath,
+            sprites.push_back(croppedSprite(ui.paths.statusDetails,
                 {origin.x+7*t, origin.y+56*t, 154*t, 8*t},
                 {2,12,154,8}, 256, 239));
             const int expPercent = std::clamp(p.value("exp_percent", 0), 0, 100);
             if (expPercent > 0)
-                sprites.push_back(croppedSprite(statusDetailAtlasPath,
+                sprites.push_back(croppedSprite(ui.paths.statusDetails,
                     {origin.x+33*t, origin.y+58*t,
                      126.0f*t*expPercent/100.0f, 4*t},
                     {96,34,31,4}, 256, 239));
@@ -623,7 +573,7 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
             {72,34,8,88}, {112,34,32,88}}};
         for (std::size_t index = 0; index < destinations.size(); ++index) {
             const auto dest = destinations[index];
-            sprites.push_back(croppedSprite(commandFrameAtlasPath,
+            sprites.push_back(croppedSprite(ui.paths.commandFrame,
                 layout.commandRect(dest.x,dest.y,dest.w,dest.h),
                 sources[index], 240, 200));
         }
@@ -631,9 +581,9 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
         if (cursor >= 0 && cursor < 4) {
             const float x = cursor >= 2 ? 206.0f : 66.0f;
             const float y = cursor % 2 ? 402.0f : 374.0f;
-            sprites.push_back(croppedSprite(commandFrameAtlasPath,
+            sprites.push_back(croppedSprite(ui.paths.commandFrame,
                 layout.commandRect(x,y+3,6,12), {109,127,6,12}, 240, 200));
-            sprites.push_back(croppedSprite(commandFrameAtlasPath,
+            sprites.push_back(croppedSprite(ui.paths.commandFrame,
                 layout.commandRect(x+6,y,10,18), {110,148,10,18}, 240, 200));
         }
     } else if (screen == "move") {
@@ -648,7 +598,7 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
             {112,34,32,88}, {2,122,94,46}}};
         for (std::size_t index = 0; index < sources.size(); ++index) {
             const auto dest = destinations[index];
-            sprites.push_back(croppedSprite(commandFrameAtlasPath,
+            sprites.push_back(croppedSprite(ui.paths.commandFrame,
                 layout.commandRect(dest.x,dest.y,dest.w,dest.h),
                 sources[index], 240, 200));
         }
@@ -656,9 +606,9 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
         if (cursor >= 0 && cursor < 4) {
             const float x = cursor >= 2 ? 234.0f : 66.0f;
             const float y = cursor % 2 ? 402.0f : 374.0f;
-            sprites.push_back(croppedSprite(commandFrameAtlasPath,
+            sprites.push_back(croppedSprite(ui.paths.commandFrame,
                 layout.commandRect(x,y+3,6,12), {109,127,6,12}, 240, 200));
-            sprites.push_back(croppedSprite(commandFrameAtlasPath,
+            sprites.push_back(croppedSprite(ui.paths.commandFrame,
                 layout.commandRect(x+6,y,10,18), {110,148,10,18}, 240, 200));
             const auto& moves = party[state.at("actor").get<int>()].at("moves");
             if (cursor < static_cast<int>(moves.size())) {
@@ -676,7 +626,7 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
                 Rect source{173,38,79,27}; // Retail ??? badge for an unknown type.
                 for (const auto& [name, crop] : badges)
                     if (type == name) { source = crop; break; }
-                sprites.push_back(croppedSprite(moveTypeAtlasPath,
+                sprites.push_back(croppedSprite(ui.paths.moveTypes,
                     layout.commandRect(502,393,79,28), source, 258, 258));
             }
         }
@@ -834,7 +784,7 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
         }
     }
     if (target >= 0) {
-        const auto cursor = targetCursorSprite(statusDetailAtlasPath,layout,target);
+        const auto cursor = targetCursorSprite(ui.paths.statusDetails,layout,target);
         renderer.drawDebugSprites(&cursor,1,width,height);
     }
     for (std::size_t first = 0; first < quads.size(); first += 3500)

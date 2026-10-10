@@ -1,6 +1,6 @@
 #include "game/field/presentation/FieldMenuOverlay.h"
 #include "game/field/presentation/FieldSummaryModel.h"
-#include "game/presentation/ColosseumMessagePanel.h"
+#include "game/field/presentation/FieldUiCanvas.h"
 #include "engine/core/Environment.h"
 #include <algorithm>
 #include <array>
@@ -16,208 +16,7 @@
 namespace cyberpunk::field::presentation {
 namespace {
 using json = nlohmann::json;
-using Color = std::array<float, 4>;
-constexpr Color white{1,1,1,1}, green{.12f,1,0,1}, dark{.12f,.32f,.37f,1};
-struct Assets {
-    std::filesystem::path root;
-    json data, font, condensed, device, cursor;
-    std::string fontPath, condensedPath;
-    mutable json messageFont;
-    mutable std::string messageFontPath;
-    mutable json worldMap;
-    mutable std::string choicePath;
-    explicit Assets(const std::string& path) : root(path) {
-        std::ifstream f(root / "field_ui.json"), g(root / "font/manifest.json");
-        if (!(f >> data) || !(g >> font) || data.at("schema") != "cyberpunk-field-ui-v1" ||
-            data.at("source_sha1") != "870e8b9693ca780782d80f22a6a4572d8ba9458f" ||
-            font.at("source_sha1") != data.at("source_sha1") || font.at("font_id") != 1)
-            throw std::runtime_error("Invalid recovered field-menu assets: " + path);
-        for (const auto& entry : data.at("textures")) {
-            const std::filesystem::path name(entry.at("file").get<std::string>());
-            if (name != name.filename() || !std::filesystem::is_regular_file(root / name))
-                throw std::runtime_error("Missing field-menu texture");
-        }
-        fontPath = (root / "font/font1_ascii.png").generic_string();
-        std::ifstream narrow(root / "font3/manifest.json");
-        if (!(narrow >> condensed) || condensed.at("font_id") != 3 ||
-            condensed.at("source_sha1") != data.at("source_sha1"))
-            throw std::runtime_error("Invalid recovered summary font");
-        condensedPath = (root / "font3/font3_ascii.png").generic_string();
-        std::ifstream clip(root / "device/manifest.json");
-        if (!(clip >> device) || device.at("schema") != "cyberpunk-pda-device-v1" ||
-            device.at("source_sha256") != "f8e50ad88a0e20d7bdb3a7d67eb5adc4cda3f8fed745234922e9d8d6c5ae366b" ||
-            device.at("fps") != 30 || device.at("frames").size() != 30 || device.at("atlases").size() != 3)
-            throw std::runtime_error("Invalid recovered PDA device animation");
-        for (const auto& atlas : device.at("atlases")) {
-            const std::filesystem::path file(atlas.at("file").get<std::string>());
-            if (file != file.filename() || !std::filesystem::is_regular_file(root / "device" / file))
-                throw std::runtime_error("Missing PDA device atlas");
-        }
-        std::ifstream rings(root / "cursor/manifest.json");
-        if (!(rings >> cursor) || cursor.at("schema") != "cyberpunk-pda-cursor-v1" ||
-            cursor.at("source_sha1") != data.at("source_sha1") || cursor.at("frames") != 720 ||
-            cursor.at("cell") != 48 || cursor.at("columns") != 36 || cursor.at("rings").size() != 3)
-            throw std::runtime_error("Invalid recovered PDA cursor");
-        constexpr std::array<float,3> periods{14,-12,10};
-        for (int i=0;i<3;++i) {
-            const auto& ring=cursor.at("rings")[i];
-            const std::filesystem::path file(ring.at("file").get<std::string>());
-            if (file!=file.filename() || !std::filesystem::is_regular_file(root/"cursor"/file) ||
-                ring.at("period")!=periods[i] || ring.at("size")!=json::array({1728,960}))
-                throw std::runtime_error("Invalid PDA cursor atlas");
-        }
-    }
-    void loadChoice() const {
-        if (!choicePath.empty()) return;
-        json manifest;
-        std::ifstream source(root / "choice/manifest.json");
-        if (!(source >> manifest) || manifest.at("schema") != "cyberpunk-field-choice-v1" ||
-            manifest.at("source_sha1") != data.at("source_sha1") ||
-            manifest.at("texture_sha256") != "a6b3f6ca5360367c8ffede8e14a97c549485b451f5e89ecf47926e867f3e7906" ||
-            manifest.at("file") != "choice.png" || manifest.at("size") != json{186,87} ||
-            !std::filesystem::is_regular_file(root / "choice/choice.png"))
-            throw std::runtime_error("Missing recovered field choice UI; see docs/OUTSKIRT_INTERIOR.md");
-        choicePath = (root / "choice/choice.png").generic_string();
-    }
-    void loadMessageFont() const {
-        if (!messageFontPath.empty()) return;
-        std::ifstream message(root / "font0/manifest.json");
-        if (!(message >> messageFont) || messageFont.at("font_id") != 0 ||
-            messageFont.at("source_sha1") != data.at("source_sha1") ||
-            !messageFont.at("glyphs").contains("8241"))
-            throw std::runtime_error("Missing recovered story message font/speaker glyph");
-        messageFontPath = (root / "font0/font0_ascii.png").generic_string();
-    }
-    void loadWorldMap() const {
-        if (!worldMap.is_null()) return;
-        json manifest;
-        std::ifstream source(root / "world-map/manifest.json");
-        if (!(source >> manifest) || manifest.at("schema") != "cyberpunk-world-map-v2" ||
-            manifest.at("source_sha1") != data.at("source_sha1") || manifest.at("menu") != 0xbd ||
-            manifest.at("source_sha256") != "199a6284bc7f7f4eb53855f88ba7058d195dd4c3af23d38c2fc55cd0290315ee")
-            throw std::runtime_error("Missing recovered world map; see docs/WORLD_MAP.md");
-        for (const auto* name : {"menu_039", "menu_038", "mapsnap000"}) {
-            const auto file = manifest.at("textures").at(name).at("file").get<std::string>();
-            const json size = std::string(name) == "menu_039" ? json{640,480} :
-                              std::string(name) == "menu_038" ? json{94,114} : json{134,100};
-            if (std::filesystem::path(file).filename() != file ||
-                manifest["textures"][name]["size"] != size ||
-                !std::filesystem::is_regular_file(root / "world-map" / file))
-                throw std::runtime_error("Invalid recovered world-map texture");
-        }
-        worldMap = std::move(manifest);
-    }
-};
-struct Canvas {
-    IRenderBackend& renderer;
-    const Assets& a;
-    int width, height;
-    float scale, ox, oy, alpha = 1;
-    float clipLeft = -100000, clipRight = 100000;
-    std::vector<IRenderBackend::DebugSprite> sprites;
-    Canvas(IRenderBackend& r, const Assets& assets, int w, int h, bool root)
-        : renderer(r), a(assets), width(w), height(h),
-          scale(std::min(w / 640.0f, h / 480.0f)),
-          ox(root ? w - 640 * scale : (w - 640 * scale) / 2), oy((h - 480 * scale) / 2) {}
-    void flush() {
-        if (!sprites.empty()) renderer.drawDebugSprites(sprites.data(),sprites.size(),width,height);
-        sprites.clear();
-    }
-    void box(float x,float y,float w,float h,Color c) {
-        flush();
-        IRenderBackend::DebugQuad q{ox+x*scale,oy+y*scale,w*scale,h*scale,c[0],c[1],c[2],c[3]*alpha};
-        renderer.drawDebugQuads(&q,1,width,height);
-    }
-    void sprite(const std::string& path,float tw,float th,float x,float y,float w,float h,
-                float u,float v,float uw,float vh,Color c=white) {
-        float u0 = w < 0 ? u+uw : u, u1 = w < 0 ? u : u+uw;
-        const float v0 = h < 0 ? v+vh : v, v1 = h < 0 ? v : v+vh;
-        const bool mirrored = w < 0;
-        w = std::abs(w);
-        const float left = std::max(x,clipLeft), right = std::min(x+w,clipRight);
-        if (right <= left || w <= 0) return;
-        const float span = u1-u0, start = u0;
-        u0 = start+span*(left-x)/w; u1 = start+span*(right-x)/w;
-        x=left; w=right-left;
-        sprites.push_back({ox+x*scale,oy+y*scale,w*scale,std::abs(h)*scale,
-            (u0+(mirrored?-.5f:.5f))/tw,(v0+(h<0?-.5f:.5f))/th,(u1+(mirrored?.5f:-.5f))/tw,(v1+(h<0?.5f:-.5f))/th,c[0],c[1],c[2],c[3]*alpha,path});
-    }
-    void art(const std::string& id,float x,float y,float w,float h,float u,float v,float uw,float vh,Color c=white) {
-        const auto& t=a.data.at("textures").at(id);
-        sprite((a.root/t.at("file").get<std::string>()).generic_string(),t["size"][0],t["size"][1],x,y,w,h,u,v,uw,vh,c);
-    }
-    void strip(const std::string& id,float x,float y,float w,float h,
-               float u,float v,float sw,float sh,float left,float right) {
-        art(id,x,y,left,h,u,v,left,sh);
-        art(id,x+left,y,w-left-right,h,u+left,v,sw-left-right,sh);
-        art(id,x+w-right,y,right,h,u+sw-right,v,right,sh);
-    }
-    void record(int menu,int id,float dx=0,float dy=0,Color color=white) {
-        for (const auto& e:a.data.at("menus").at(std::to_string(menu)).at("sprites")) if(e.at("id")==id) {
-            art(e.at("texture"),e["xy"][0].get<float>()+dx,e["xy"][1].get<float>()+dy,
-                e["size"][0],e["size"][1],e["crop"][0],e["crop"][1],e["crop"][2],e["crop"][3],color); return;
-        }
-        throw std::runtime_error("Missing field-menu layout record");
-    }
-    void menu(int id) { for(const auto& e:a.data.at("menus").at(std::to_string(id)).at("sprites")) record(id,e.at("id")); }
-    float textWidth(const std::string& value,float size=1,bool narrow=false) const {
-        float result=0;
-        for(std::size_t i=0;i<value.size();) {
-            unsigned int cp=static_cast<unsigned char>(value[i++]);
-            if(cp>=0xc0 && cp<0xe0 && i<value.size()) cp=((cp&31)<<6)|(static_cast<unsigned char>(value[i++])&63);
-            else if(cp>=0xe0 && i+1<value.size()) {
-                const auto b=static_cast<unsigned char>(value[i++]);
-                cp=((cp&15)<<12)|((b&63)<<6)|(static_cast<unsigned char>(value[i++])&63);
-            }
-            if(cp=='*') { result+=15*size; continue; }
-            const auto& glyphs=(narrow?a.condensed:a.font).at("glyphs");
-            const auto it=glyphs.find(std::to_string(cp));
-            if(it!=glyphs.end()) result+=it->at("advance").get<float>()*size;
-        }
-        return result;
-    }
-    void text(const std::string& value,float x,float y,Color c=white,float size=1,bool narrow=false,bool message=false,float spaceAdvance=0) {
-        const float start=x;
-        for (std::size_t i=0;i<value.size();) {
-            unsigned int cp=static_cast<unsigned char>(value[i++]);
-            if (cp>=0xc0 && cp<0xe0 && i<value.size()) cp=((cp&31)<<6)|(static_cast<unsigned char>(value[i++])&63);
-            else if (cp>=0xe0 && i+1<value.size()) {
-                const auto b=static_cast<unsigned char>(value[i++]);
-                cp=((cp&15)<<12)|((b&63)<<6)|(static_cast<unsigned char>(value[i++])&63);
-            }
-            if (cp=='\n') { x=start; y+=(message?33:24)*size; continue; }
-            if (cp=='*') {
-                // Five-point star adapter for the P-star-DA wordmark.
-                constexpr std::array<unsigned int,13> rows{64,64,224,224,8191,4094,2044,1016,1016,1848,3608,3084,2052};
-                for(int row=0;row<13;++row) for(int col=0;col<13;++col)
-                    if(rows[row]&(1u<<(12-col))) box(x+col*size,y+(row+3)*size,size,size,c);
-                x+=15*size;continue;
-            }
-            const auto& glyphs=(message?a.messageFont:narrow?a.condensed:a.font).at("glyphs");
-            const auto it=glyphs.find(std::to_string(cp));
-            if(it==glyphs.end()) continue;
-            const int slot=it->at("slot"), advance=it->at("advance");
-            const int cell=message?32:24, columns=message?16:21;
-            const float u=static_cast<float>((slot%columns)*cell), v=static_cast<float>((slot/columns)*cell);
-            if(cp!=32) {
-                const auto& path=message?a.messageFontPath:narrow?a.condensedPath:a.fontPath;
-                const float pixels=static_cast<float>(cell);
-                sprite(path,512,512,x+size,y+size,pixels*size,pixels*size,u,v,pixels,pixels,{0,0,0,.75f*c[3]});
-                sprite(path,512,512,x,y,pixels*size,pixels*size,u,v,pixels,pixels,c);
-            }
-            x+=(cp==32 && spaceAdvance>0 ? spaceAdvance : advance)*size;
-        }
-    }
-    void panel(float x,float y,float w,float h) {
-        box(x,y,w,h,{.55f,.62f,.61f,1}); box(x+3,y+3,w-6,h-6,{.04f,.12f,.1f,.98f});
-    }
-    void options(const json& state,float x,float y,float step=29,Color selected=green) {
-        int i=0;for(const auto& label:state.at("options")) {
-            text(label,x,y+i*step,i==state.at("cursor").get<int>()?selected:white);
-            if(i==state.at("cursor").get<int>()) text(">",x-20,y+i*step,selected); ++i;
-        }
-    }
-};
+using namespace detail;
 std::string number(const json& p,const char* name) { return std::to_string(p.at(name).get<int>()); }
 std::string upper(std::string s) {
     for(auto& ch:s) if(static_cast<unsigned char>(ch)<128) ch=static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
@@ -428,7 +227,7 @@ float pdaOffset(float start,float seconds) {
 }
 }
 void drawFieldMenuLayer(IRenderBackend& renderer,const json& state,int width,int height,
-                        Assets& assets,float alpha,float slide,float seconds,
+                        FieldUiAssets& assets,float alpha,float slide,float seconds,
                         float selectionAge,int previousCursor,float pdaAge=1,bool shadeWorld=true,float pdaSeconds=0) {
     const auto screen=state.at("screen").get<std::string>(); if(screen.empty()||width<=0||height<=0)return;
     Canvas c(renderer,assets,width,height,screen=="root");
@@ -593,14 +392,7 @@ int fieldMenuOptionAt(const json& state,int x,int y,int width,int height) {
     }
     return -1;
 }
-Assets& fieldAssets() {
-    const auto root=engine::env::get("PHLOSION_FIELD_UI_ROOT");
-    if(!root) throw std::runtime_error("Field menu requires PHLOSION_FIELD_UI_ROOT");
-    static std::unordered_map<std::string,std::unique_ptr<Assets>> cache;
-    auto& assets=cache[*root];if(!assets) assets=std::make_unique<Assets>(*root);
-    return *assets;
-}
-void drawFieldMenuWorld(IRenderBackend& renderer,const json& state,int width,int height,FieldSummaryModel& model) {
+void drawFieldMenuWorld(IRenderBackend& renderer,const json& state,int width,int height,FieldSummaryModel& model,FieldUiResources& resources) {
     if(width<=0 || height<=0) return;
     const auto& p=state.at("presentation");
     const json* shown=&state;float alpha=p.at("progress");
@@ -608,16 +400,16 @@ void drawFieldMenuWorld(IRenderBackend& renderer,const json& state,int width,int
         if(!p.at("from").is_object() || p["from"]["screen"]!="summary")return;
         shown=&p.at("from");alpha=1-alpha;
     }
-    Canvas c(renderer,fieldAssets(),width,height,false);c.alpha=alpha;
+    Canvas c(renderer,resources.assets(),width,height,false);c.alpha=alpha;
     c.box(19,116,195,177,{0,0,0,1});
     for(int id=0xda;id<=0xe6;++id)c.record(83,id);
     c.flush();
     model.draw(renderer,shown->at("party").at(shown->at("pokemon").get<int>()).at("name"),
         p.at("model_seconds"),width,height,c.ox+116.5f*c.scale,c.oy+204.5f*c.scale,alpha);
 }
-void drawFieldMenuOverlay(IRenderBackend& renderer,const json& state,int width,int height) {
+void drawFieldMenuOverlay(IRenderBackend& renderer,const json& state,int width,int height,FieldUiResources& resources) {
     if(width<=0 || height<=0) return;
-    auto* assets=&fieldAssets();
+    auto* assets=&resources.assets();
     const auto& p=state.at("presentation");
     const float t=p.at("progress"), seconds=p.at("seconds");
     const auto kind=p.value("kind",std::string());
@@ -661,88 +453,5 @@ void drawFieldMenuOverlay(IRenderBackend& renderer,const json& state,int width,i
     drawFieldMenuLayer(renderer,state,width,height,*assets,t,
         rootTo?160*(1-std::sqrt(t)):12*(1-t),seconds,
         p.at("selection_age"),p.at("previous_cursor"),1,true,p.at("pda_seconds"));
-}
-void drawWorldMap(IRenderBackend& renderer, const json& state, int width, int height) {
-    if (state.at("visible")) {
-        Canvas c(renderer, fieldAssets(), width, height, false);
-        c.a.loadWorldMap();
-        c.a.loadMessageFont();
-        IRenderBackend::DebugQuad background{0,0,static_cast<float>(width),static_cast<float>(height),.035f,.065f,.06f,1};
-        renderer.drawDebugQuads(&background,1,width,height);
-        const int age = state.at("map_age");
-        // Retail callbacks 80024308/80024cdc clamp and reverse at the limits.
-        const int spreadTick = age%34, alphaTick = age%48;
-        const float spread = spreadTick<=17 ? 12+.5f*std::min(spreadTick,16) :
-                                             20-.5f*std::min(spreadTick-17,16);
-        const float centerAlpha = (alphaTick<=24 ? std::max(64,255-8*alphaTick) :
-                                                   std::min(255,64+8*(alphaTick-24)))/255.0f;
-        for (const auto& record : c.a.worldMap.at("records")) {
-            const int id = std::stoi(record.at("id").get<std::string>(),nullptr,16);
-            float x=record["xy"][0], y=record["xy"][1];
-            if (!record.contains("texture")) {
-                const std::string text = id==0x91c ? c.a.worldMap.at("description").at("text").get<std::string>() :
-                                         id==0xca9 ? "Select" : id==0xcaa ? "Cancel" : "";
-                c.text(text,x,y,white,1,false,id==0x91c,
-                       id==0x91c ? c.a.worldMap.at("description").at("space_advance").get<float>() : 0.0f);
-                continue;
-            }
-            Color color{1,1,1,record.at("alpha").get<float>()};
-            if (id==0x91a) { x=517; y=259; color[3]=centerAlpha; }
-            else if (id==0x935) y=266;
-            else if (id==0x936) x=524;
-            else if (id>=0x931 && id<=0x934) {
-                x=std::trunc(518+(id>=0x933 ? spread : -spread));
-                y=std::trunc(260+(id==0x932 || id==0x934 ? spread : -spread));
-            }
-            const auto& t = c.a.worldMap.at("textures").at(record.at("texture").get<std::string>());
-            c.sprite((c.a.root/"world-map"/t.at("file").get<std::string>()).generic_string(),
-                     t["size"][0],t["size"][1],x,y,record["size"][0],record["size"][1],
-                     record["source_rect"][0],record["source_rect"][1],
-                     record["source_rect"][2],record["source_rect"][3],color);
-        }
-        c.flush();
-    }
-    const float fade=state.at("fade");
-    if (fade>0) {
-        IRenderBackend::DebugQuad black{0,0,static_cast<float>(width),static_cast<float>(height),0,0,0,fade};
-        renderer.drawDebugQuads(&black,1,width,height);
-    }
-}
-void drawStoryDialogue(IRenderBackend& renderer, const std::string& text, bool waiting, int width, int height) {
-    if (text.empty()) return;
-    Canvas canvas(renderer, fieldAssets(), width, height, false);
-    canvas.a.loadMessageFont();
-    canvas.ox = 0;
-    const float panelWidth = width / canvas.scale - 106;
-    std::vector<IRenderBackend::DebugQuad> panel;
-    cyberpunk::presentation::appendColosseumMessagePanel(panel, 53*canvas.scale, canvas.oy+303*canvas.scale,
-        panelWidth*canvas.scale, 121*canvas.scale, canvas.scale);
-    for (std::size_t first=0; first<panel.size(); first+=3500)
-        renderer.drawDebugQuads(panel.data()+first,std::min<std::size_t>(3500,panel.size()-first),width,height);
-    canvas.text(text, 53, 303, white, 1.0f, false, true);
-    if (waiting) for (int row=0;row<6;++row)
-        canvas.box(53+panelWidth-14+row, 415.0f+row, 12.0f-2*row, 1, white);
-    canvas.flush();
-}
-void drawInteriorOverlay(IRenderBackend& renderer, const std::string& text, bool waiting,
-    int choice, float fade, int width, int height) {
-    drawStoryDialogue(renderer,text,waiting && choice < 0,width,height);
-    Canvas canvas(renderer,fieldAssets(),width,height,false);
-    if (choice >= 0) {
-        canvas.a.loadChoice();
-        // Retail menu 0x12, anchored beside the full-width dialogue margin.
-        canvas.ox = 0;
-        const auto& atlas = canvas.a.choicePath;
-        canvas.sprite(atlas,186,87,68,210,121,66,155,28,29,29,{1,1,1,179.0f/255});
-        canvas.sprite(atlas,186,87,52,202,151,83,2,2,151,83);
-        canvas.text("YES",113,217);
-        canvas.text("NO",113,246);
-        canvas.sprite(atlas,186,87,78,217.0f+choice*29,30,23,155,1,30,23);
-    }
-    if (fade > 0) {
-        canvas.ox=0; canvas.oy=0;
-        canvas.box(0,0,width/canvas.scale,height/canvas.scale,{0,0,0,fade});
-    }
-    canvas.flush();
 }
 } // namespace cyberpunk::field::presentation
