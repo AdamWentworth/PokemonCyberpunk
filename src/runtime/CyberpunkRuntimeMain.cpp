@@ -5,6 +5,7 @@
 #include "engine/input/SdlInputReplay.h"
 #include "game/environment/WorldEnvironmentInput.h"
 #include "game/environment/WorldEnvironmentDiagnostics.h"
+#include "game/environment/WeatherAudio.h"
 #include "engine/core/Environment.h"
 #include "engine/platform/Window.h"
 #include "engine/render/D3D12RenderBackend.h"
@@ -134,6 +135,7 @@ int main(int argc,char** argv) {
                 encounter->prewarm(renderer);
             }
             auto worldEnvironment=cyberpunk::environment::configuredWorldEnvironment();
+            cyberpunk::environment::WeatherAudio weatherAudio(engine::env::get("PHLOSION_WEATHER_AUDIO_OUTPUT").value_or(a.hidden?"0":"1")!="0");
             if (presentation) presentation->prewarmAtmosphere(renderer);
             auto* battle = encounter ? encounter->activeBattle() : nullptr;
             engine::editor::EditorSdlGameInputContext context;context.windowId=SDL_GetWindowID(graphics.window->getSDLWindow());
@@ -199,11 +201,15 @@ int main(int argc,char** argv) {
                 if(session&&!battle)session->end(context);
                 if(battle)battle->endMenuInput(context);
                 if(battle)battle->navigationFrame(static_cast<float>(std::min(.05, delta)));
+                if(!engine::editor::gameInputEnabled(context))weatherAudio.suspend();
                 if(context.playing&&!context.paused) {
                     accumulator+=delta;int ticks=0;
                     const int catchupLimit=battle?120:4;
                     while(accumulator+1e-12>=1.0/60.0&&ticks<catchupLimit) {
                         worldEnvironment.advance(1.0/60.0,engine::editor::gameInputEnabled(context));
+                        const float shelter=session && session->indoors()?1.f: battle?battle->weatherShelter():
+                            presentation && session?presentation->weatherShelter(session->cameraPose().position):0.f;
+                        weatherAudio.advance(1.0/60.0,worldEnvironment.snapshot(),shelter,engine::editor::gameInputEnabled(context));
                         if (encounter) {
                             const bool changed = encounter->tick({0,0,width,height});
                             battle = encounter->activeBattle();
@@ -235,13 +241,13 @@ int main(int argc,char** argv) {
                 else session->drawFieldOverlay(renderer,width,height);
                 renderer.endFrame();
                 cyberpunk::environment::traceEnvironment(worldEnvironment,renderer,frame,engine::editor::gameInputEnabled(context),
-                    battle ? "battle" : session && session->indoors() ? "interior" : "field");
+                    battle ? "battle" : session && session->indoors() ? "interior" : "field",&weatherAudio);
                 if(frame==capture) {
                     if(encounterMode)cyberpunk::field::presentation::writeEncounterHandshake(a.handshake,"runtime",a.api,
                         *session,*presentation,battle,encounter->ticks(),encounter->count(),encounter->lastOutcome(),
-                        renderer,width,height,frame,{0,0,width,height});
-                    else if(battle)cyberpunk::battle::presentation::writeBattleHandshake(a.handshake,"runtime",a.api,*battle,renderer,encounter->ticks(),width,height,frame,{0,0,width,height});
-                    else cyberpunk::field::presentation::writeHandshake(a.handshake,"runtime",a.api,*session,*presentation,renderer,width,height,frame);
+                        renderer,width,height,frame,{0,0,width,height},weatherAudio.state());
+                    else if(battle)cyberpunk::battle::presentation::writeBattleHandshake(a.handshake,"runtime",a.api,*battle,renderer,encounter->ticks(),width,height,frame,{0,0,width,height},weatherAudio.state());
+                    else cyberpunk::field::presentation::writeHandshake(a.handshake,"runtime",a.api,*session,*presentation,renderer,width,height,frame,weatherAudio.state());
                 }
                 if(!renderer.handlesPresentation())graphics.window->swapBuffers();
                 // Loading and the first present precede the new world's clock.

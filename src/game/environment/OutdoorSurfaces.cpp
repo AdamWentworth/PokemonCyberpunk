@@ -1,0 +1,103 @@
+#include "game/environment/OutdoorSurfaces.h"
+#include "engine/core/Environment.h"
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+namespace cyberpunk::environment {
+namespace {
+void check(bool ok) { if (!ok) throw std::runtime_error("Surface weather resource scope failed"); }
+}
+OutdoorSurfaces::OutdoorSurfaces(const OutdoorRain& cover,const std::string& identity)
+    : key_("outskirt-weather-water-v2-"+identity) {
+    // The retained field and battle have different stand/train placements.
+    // Accept only candidates whose probes meet solid overhead geometry.
+    constexpr std::array<std::array<float,4>,4> footprints{{
+        {-3.05f,-6.45f,.15f,-3.65f},{.5f,-6.25f,7.9f,-4.15f},
+        {-3.25f,-30.1f,-1.6f,-27.7f},{.5f,-29.85f,5.8f,-28.1f}}};
+    for (const auto& bounds : footprints) {
+        float height=100;bool valid=true;
+        for (float x : {bounds[0],(bounds[0]+bounds[2])*.5f,bounds[2]})
+            for (float z : {bounds[1],(bounds[1]+bounds[3])*.5f,bounds[3]}) {
+                const auto hit=cover.query({x,60,z},{0,-120,0});
+                if (!hit || hit->point.y<2) valid=false;
+                else height=std::min(height,hit->point.y);
+            }
+        if (valid) shelters_[shelterCount_++]={bounds,height};
+    }
+    // Authored pockets on the playable ground, not random camera-local decals.
+    constexpr std::array<std::array<float,4>,8> pockets{{
+        {-6,5,.9f,.6f},{0,3.8f,1.2f,.75f},{3.2f,5,1.3f,.6f},{-7.5f,-.5f,.85f,.6f},
+        {5,2.5f,.65f,.5f},{-.5f,7.4f,.9f,.55f},{9.8f,1,.6f,.4f},{-4,-6,.5f,.7f}}};
+    for (const auto& p : pockets) {
+        const auto center=cover.query({p[0],60,p[1]},{0,-120,0});
+        bool valid=center && std::abs(center->point.y)<.5f && std::abs(center->normal.y)>.985f;
+        if (valid) for (int z=-1;z<=1;++z) for (int x=-1;x<=1;++x) {
+            const auto hit=cover.query({p[0]+x*p[2],60,p[1]+z*p[3]},{0,-120,0});
+            if (!hit || std::abs(hit->normal.y)<.985f || std::abs(hit->point.y-center->point.y)>.035f) valid=false;
+        }
+        if (!valid) { ++rejected_;continue; }
+        const auto first=static_cast<std::uint32_t>(vertices_.size());
+        const float angle=static_cast<float>(first/4)*2.39996323f;
+        const float cosine=std::cos(angle),sine=std::sin(angle);
+        for (auto corner : {glm::vec2(-1,-1),glm::vec2(-1,1),glm::vec2(1,1),glm::vec2(1,-1)}) {
+            IRenderBackend::WorldMeshVertex v;
+            v.x=p[0]+corner.x*p[2];v.y=center->point.y+.018f;v.z=p[1]+corner.y*p[3];
+            v.u=(corner.x*cosine-corner.y*sine+1)*.5f;
+            v.v=(corner.x*sine+corner.y*cosine+1)*.5f;
+            v.r=.18f;v.g=.22f;v.b=.24f;v.ny=1;v.tx=1;
+            vertices_.push_back(v);
+        }
+        for (auto i : {0u,1u,2u,0u,2u,3u}) indices_.push_back(first+i);
+    }
+    for (int y=0;y<64;++y) for (int x=0;x<64;++x) {
+        const float u=(x+.5f)/32-1,v=(y+.5f)/32-1;
+        const float radius=std::hypot(u,v);
+        const float angle=std::atan2(v,u);
+        const float shore=.78f+.11f*std::sin(angle*3+.8f)+.07f*std::cos(angle*5-.4f)+.035f*std::sin(angle*7+1.2f);
+        const float edge=std::clamp((shore-radius)/.12f,0.f,1.f);
+        const auto i=static_cast<std::size_t>(y*64+x)*4;
+        pixels_[i]=pixels_[i+1]=pixels_[i+2]=255;
+        pixels_[i+3]=static_cast<unsigned char>(std::lround(edge*edge*(3-2*edge)*255));
+    }
+}
+engine::render::WorldEnvironmentLighting OutdoorSurfaces::materialEnvironment(
+    const engine::render::WorldEnvironmentLighting& e) const {
+    auto out=e;out.surfaceWeatherEnabled=e.enabled && !engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER");
+    out.weatherShelters=shelters_;
+    return out;
+}
+IRenderBackend::WorldTextureData OutdoorSurfaces::texture(const engine::render::WorldEnvironmentLighting& e) const {
+    IRenderBackend::WorldTextureData t;
+    t.key=t.cacheKey="outskirt-weather-water-mask-v2";t.width=t.height=64;t.rgba=pixels_.data();
+    t.wrapS=t.wrapT=33071;t.alphaMode=2;t.materialMode=2;t.textureSrgb=0;
+    t.metallicFactor=0;t.roughnessFactor=.16f;
+    t.environment=materialEnvironment(e);t.environment.waterSurface=true;
+    t.environment.surfaceWetness=1;t.environment.surfaceAbsorption=0;
+    t.vertexColorMulA=std::clamp((e.puddleAmount-.02f)/.45f,0.f,1.f)*.60f;
+    return t;
+}
+void OutdoorSurfaces::prewarm(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope) const {
+    if (vertices_.empty()) return;
+    auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);check(scopes && scopes->beginWorldResourceScope(scope));
+    const auto t=texture();renderer.prewarmWorldTextureData(&t);
+    renderer.prewarmWorldIndexedMeshCached(key_.c_str(),vertices_.data(),vertices_.size(),indices_.data(),indices_.size());
+    check(scopes->endWorldResourceScope());
+}
+void OutdoorSurfaces::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
+    const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp,int width,int height) {
+    amount_=e.enabled && !engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER") &&
+        !engine::env::flagEnabled("PHLOSION_DISABLE_PUDDLES") ? e.puddleAmount : 0;
+    if (amount_<=.02f || vertices_.empty()) return;
+    auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);check(scopes && scopes->beginWorldResourceScope(scope));
+    auto t=texture(e);t.cameraPosX=camera.x;t.cameraPosY=camera.y;t.cameraPosZ=camera.z;
+    renderer.drawWorldIndexedMeshTexturedCached(key_.c_str(),vertices_.data(),vertices_.size(),indices_.data(),indices_.size(),&t,vp,width,height);
+    check(scopes->endWorldResourceScope());
+}
+nlohmann::json OutdoorSurfaces::state() const {
+    return {{"enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER")},
+        {"puddles_enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_PUDDLES")},
+        {"puddles",vertices_.size()/4},{"rejected_puddles",rejected_},{"shelters",shelterCount_},
+        {"visible_amount",amount_}};
+}
+} // namespace cyberpunk::environment

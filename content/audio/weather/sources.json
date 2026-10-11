@@ -1,0 +1,51 @@
+{
+  "schema": "cyberpunk.weather-recordings/v1",
+  "sources": [
+    {
+      "file": "source/rain-window-alxl.wav",
+      "title": "Rain on Window Loop",
+      "author": "alxl",
+      "page": "https://opengameart.org/content/rain-on-window-loop",
+      "download": "https://opengameart.org/sites/default/files/rain_on_window_loop.wav",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_date": "2026-10-11",
+      "sha256": "97b9405025e5ed7ed8a58d24dd7146d06e925519b1f718efda94bb85dcd1a61a"
+    },
+    {
+      "file": "source/rain-ylmir-2.ogg",
+      "title": "Rain (loopable), recording 2",
+      "author": "Ylmir",
+      "page": "https://opengameart.org/content/rain-loopable",
+      "download": "https://opengameart.org/sites/default/files/Rain%20OGG.zip",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_date": "2026-10-11",
+      "sha256": "204bbdba67bd69f744bbb07d81155d0ee775960b979abd0a9b662b23dbc124fd"
+    }
+  ],
+  "loops": [
+    {
+      "file": "patter.wav",
+      "source": "source/rain-window-alxl.wav",
+      "offset_seconds": 0,
+      "highpass_hz": 180,
+      "lowpass_hz": 2100,
+      "frames": 480000,
+      "rms_target": 0.018,
+      "peak_limit": 0.14,
+      "sha256": "9dcdd49fd027d175c4bd6f9c37e0c937cb669e58f31a944a4abfca988de91614"
+    },
+    {
+      "file": "wash.wav",
+      "source": "source/rain-ylmir-2.ogg",
+      "offset_seconds": 8,
+      "highpass_hz": 65,
+      "lowpass_hz": 650,
+      "frames": 480000,
+      "rms_target": 0.024,
+      "peak_limit": 0.1,
+      "sha256": "38466e87325a883eebf36e2f332de00e4413a402047189b6f65a3d6698e162da"
+    }
+  ]
+}

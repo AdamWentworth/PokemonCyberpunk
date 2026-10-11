@@ -1,0 +1,61 @@
+"""Rebuild the checked-in CC0 rain loops; needs ffmpeg only during authoring."""
+import hashlib
+import json
+import math
+import subprocess
+import wave
+from array import array
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1] / 'content/audio/weather'
+RATE, FRAMES, OVERLAP = 48000, 480000, 24000
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def prepare(source, output, offset, highpass, lowpass, rms_target, peak_limit):
+    pcm = subprocess.check_output([
+        'ffmpeg', '-v', 'error', '-i', str(ROOT / source), '-ss', str(offset),
+        '-t', '10.5', '-ar', str(RATE), '-ac', '2',
+        '-af', f'highpass=f={highpass},lowpass=f={lowpass}', '-f', 'f32le', 'pipe:1'])
+    samples = array('f', pcm)
+    if len(samples) != (FRAMES + OVERLAP) * 2:
+        raise ValueError(f'Incomplete recording: {source}')
+    # Retain the recordings' stereo detail, gently bringing the sides together.
+    for i in range(0, len(samples), 2):
+        left, right = samples[i:i + 2]
+        samples[i], samples[i + 1] = .85 * left + .15 * right, .85 * right + .15 * left
+    for frame in range(OVERLAP):
+        weight = .5 - .5 * math.cos(math.pi * frame / OVERLAP)
+        for channel in range(2):
+            i = frame * 2 + channel
+            samples[i] = samples[i] * weight + samples[FRAMES * 2 + i] * (1 - weight)
+    del samples[FRAMES * 2:]
+    for channel in range(2):
+        dc = sum(samples[channel::2]) / FRAMES
+        for i in range(channel, len(samples), 2):
+            samples[i] -= dc
+    rms = math.sqrt(sum(v * v for v in samples) / len(samples))
+    scale = min(rms_target / rms, peak_limit / max(abs(v) for v in samples))
+    encoded = array('h', (round(v * scale * 32767) for v in samples))
+    with wave.open(str(ROOT / output), 'wb') as wav:
+        wav.setparams((2, 2, RATE, FRAMES, 'NONE', 'not compressed'))
+        wav.writeframes(encoded.tobytes())
+    return {'file': output, 'source': source, 'offset_seconds': offset,
+            'highpass_hz': highpass, 'lowpass_hz': lowpass, 'frames': FRAMES,
+            'rms_target': rms_target, 'peak_limit': peak_limit,
+            'sha256': digest(ROOT / output)}
+
+
+if __name__ == '__main__':
+    manifest = json.loads((ROOT / 'sources.json').read_text())
+    for source in manifest['sources']:
+        if digest(ROOT / source['file']) != source['sha256']:
+            raise ValueError(f"Source changed: {source['file']}")
+    manifest['loops'] = [
+        prepare('source/rain-window-alxl.wav', 'patter.wav', 0, 180, 2100, .018, .14),
+        prepare('source/rain-ylmir-2.ogg', 'wash.wav', 8, 65, 650, .024, .10)]
+    (ROOT / 'sources.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    print('Prepared two ten-second stereo rain recordings with half-second loop blends.')

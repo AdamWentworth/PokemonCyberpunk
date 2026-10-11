@@ -20,6 +20,11 @@ param(
     [switch]$DisableDirectionalShadows,
     [switch]$DisableCloudLayers,
     [switch]$DisableRain,
+    [switch]$DisableSurfaceWeather,
+    [switch]$DisablePuddles,
+    [ValidateRange(0,60)][double]$WetnessReviewSeconds = 0,
+    [switch]$WeatherAudioOutput,
+    [switch]$CaptureWeatherAudio,
     [ValidateSet('','opaque','caster-off','receiver-off','masked','skinned','blend','unlit')][string]$ShadowCalibration='',
     [string]$ReplayPath = '',
     [double]$CameraPitch = 0.08,
@@ -64,6 +69,11 @@ $inputs.PHLOSION_DISABLE_NIGHT_LIGHTS = if ($DisableNightLights) { '1' } else { 
 $inputs.PHLOSION_DISABLE_DIRECTIONAL_SHADOWS = if ($DisableDirectionalShadows) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_CLOUD_LAYERS = if ($DisableCloudLayers) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_RAIN = if ($DisableRain) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_SURFACE_WEATHER = if ($DisableSurfaceWeather) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_PUDDLES = if ($DisablePuddles) { '1' } else { '0' }
+$inputs.PHLOSION_WORLD_WETNESS_REVIEW_SECONDS = $WetnessReviewSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
+$inputs.PHLOSION_WEATHER_AUDIO_OUTPUT = if ($WeatherAudioOutput) { '1' } else { '0' }
+$inputs.PHLOSION_WEATHER_AUDIO_CAPTURE = $null
 $inputs.PHLOSION_SHADOW_CALIBRATION = $ShadowCalibration
 $inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
 $inputs.PHLOSION_WORLD_ENVIRONMENT_TRACE = '1'
@@ -99,6 +109,7 @@ try {
     try {
         foreach ($preset in $presets) { foreach ($aspect in $aspects) { foreach ($api in $apis) { foreach ($hostName in $hosts) {
             $label="$aspect-$preset-$api-$hostName"
+            $env:PHLOSION_WEATHER_AUDIO_CAPTURE = if ($CaptureWeatherAudio) { Join-Path $output "$label.wav" } else { $null }
             $png=Join-Path $output "$label.png"; $state=Join-Path $output "$label.json"; $log=Join-Path $output "$label.log"
             $frame=$CaptureFrame+[int]($hostName -eq 'editor')
             $width=if ($Performance) { 1920 } elseif ($aspect -eq '21x9') { 840 } else { 832 }; $height=if ($Performance) { 1080 } elseif ($aspect -eq '21x9') { 360 } else { 468 }

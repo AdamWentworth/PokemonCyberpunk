@@ -65,6 +65,7 @@ void WorldEnvironment::configureWeather(std::string_view preset, std::uint32_t s
 }
 void WorldEnvironment::resetWeather() {
     precipitationSeconds_ = 0;
+    surfaceWetness_ = puddleAmount_ = 0;
     weatherPreset_ = initialWeatherPreset_;
     weatherCycling_ = weatherPreset_ == WeatherPreset::Cycle;
     weatherCyclePosition_ = weatherCycling_ ? weatherCycleSeconds_*.15 : 0;
@@ -114,6 +115,26 @@ void WorldEnvironment::advance(double seconds, bool activePlay) {
     if (!std::isfinite(seconds) || seconds<0) throw std::runtime_error("Invalid environment update seconds");
     if (enabled_ && cycling_ && activePlay) hour_=wrap(hour_+(std::fmod(seconds,cycleSeconds_)/cycleSeconds_)*24);
     if (!enabled_ || !activePlay) return;
+    // Integrate changing rain with short midpoint steps. The exponential update
+    // also bounds long/offline updates without an unbounded catch-up loop.
+    const int steps = seconds>60 ? 1 : std::max(1,static_cast<int>(std::ceil(seconds*120)));
+    const double step=seconds/steps;
+    for (int i=0;i<steps;++i) {
+        const double offset=(i+.5)*step;
+        const double cloud=weatherCycling_
+            ? .93*(.5-.5*std::cos(std::fmod(weatherCyclePosition_+std::fmod(offset,weatherCycleSeconds_),weatherCycleSeconds_)/weatherCycleSeconds_*6.283185307179586))
+            : transitionFrom_+(transitionTo_-transitionFrom_)*smooth(transitionSeconds_>0?
+                std::min(1.,(transitionElapsed_+std::min(offset,transitionSeconds_))/transitionSeconds_):1);
+        const double rain=smooth(std::clamp((cloud-.60)/.33,0.,1.));
+        const auto integrate=[step](double value,double fill,double drain) {
+            const double rate=fill+drain;
+            if (rate==0) return value;
+            const double target=fill/rate;
+            return std::clamp(target+(value-target)*std::exp(-rate*step),0.,1.);
+        };
+        surfaceWetness_=integrate(surfaceWetness_,rain/8.,(1-rain)/45.);
+        puddleAmount_=integrate(puddleAmount_,rain*std::max(0.,surfaceWetness_-.55)/18.,(1-rain)/75.);
+    }
     precipitationSeconds_ = std::fmod(precipitationSeconds_+std::fmod(seconds,8192.),8192.);
     if (weatherCycling_)
         weatherCyclePosition_ = std::fmod(weatherCyclePosition_+std::fmod(seconds,weatherCycleSeconds_),weatherCycleSeconds_);
@@ -171,6 +192,8 @@ engine::render::WorldEnvironmentLighting WorldEnvironment::snapshot(double remai
     const float cloud = static_cast<float>(weatherCoverage());
     out.cloudCoverage = cloud;
     out.rainIntensity = static_cast<float>(rainIntensity());
+    out.surfaceWetness = static_cast<float>(surfaceWetness_);
+    out.puddleAmount = static_cast<float>(puddleAmount_);
     out.precipitationSeconds = precipitationSeconds_;
     out.precipitationWind = windMetresPerSecond();
     out.precipitationSeed = weatherSeed_;
@@ -205,6 +228,10 @@ WorldEnvironment configuredWorldEnvironment() {
         throw std::runtime_error("Weather seed must be an unsigned 32-bit integer");
     state.configureWeather(engine::env::get("PHLOSION_WORLD_WEATHER").value_or("clear"),seed,
         std::stod(engine::env::get("PHLOSION_WORLD_WEATHER_CYCLE_SECONDS").value_or("180")));
+    const double reviewSeconds=std::stod(engine::env::get("PHLOSION_WORLD_WETNESS_REVIEW_SECONDS").value_or("0"));
+    if (!std::isfinite(reviewSeconds) || reviewSeconds<0 || reviewSeconds>60)
+        throw std::runtime_error("Wetness review conditioning must be between zero and sixty seconds");
+    if (reviewSeconds>0) state.advance(reviewSeconds,true);
     return state;
 }
 } // namespace cyberpunk::environment

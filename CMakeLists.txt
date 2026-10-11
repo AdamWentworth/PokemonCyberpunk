@@ -59,6 +59,8 @@ set(CYBERPUNK_GAME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src")
 add_library(cyberpunk_game STATIC
     src/game/environment/WorldEnvironment.cpp
     src/game/environment/OutdoorRain.cpp
+    src/game/environment/OutdoorSurfaces.cpp
+    src/game/environment/WeatherAudio.cpp
     src/game/environment/OutskirtLighting.cpp
     src/game/field/FieldMenu.cpp
     src/game/field/WorldMapTravel.cpp
@@ -94,6 +96,7 @@ add_library(cyberpunk_game STATIC
     src/game/field/OutskirtInterior.cpp
     src/game/field/presentation/ExplorationPresentation.cpp)
 target_include_directories(cyberpunk_game PUBLIC "${CYBERPUNK_GAME_ROOT}")
+target_compile_definitions(cyberpunk_game PRIVATE CYBERPUNK_PROJECT_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(cyberpunk_game PUBLIC Engine Phlosion::UI Phlosion::Camera Phlosion::AudioSdl Phlosion::VfxLibraryBridge engine_sdl_replay)
 target_link_libraries(cyberpunk_game PUBLIC Phlosion::Narrative Phlosion::Collision)
 add_executable(CyberpunkRuntime src/runtime/CyberpunkRuntimeMain.cpp)
@@ -150,6 +153,11 @@ if(BUILD_TESTING)
     add_executable(CyberpunkWorldEnvironmentTests tests/environment/TestWorldEnvironment.cpp)
     target_link_libraries(CyberpunkWorldEnvironmentTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkWorldEnvironment COMMAND CyberpunkWorldEnvironmentTests)
+    add_executable(CyberpunkWeatherSurfacesTests tests/environment/TestWeatherSurfaces.cpp)
+    target_link_libraries(CyberpunkWeatherSurfacesTests PRIVATE cyberpunk_game)
+    add_test(NAME CyberpunkWeatherSurfaces COMMAND CyberpunkWeatherSurfacesTests)
+    set_tests_properties(CyberpunkWeatherSurfaces PROPERTIES
+        ENVIRONMENT "PHLOSION_BATTLE_POKEMON_ROOT=${CMAKE_CURRENT_SOURCE_DIR}")
     add_executable(CyberpunkUiAssetsTests tests/field/TestUiAssets.cpp)
     target_link_libraries(CyberpunkUiAssetsTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkUiAssets COMMAND CyberpunkUiAssetsTests)

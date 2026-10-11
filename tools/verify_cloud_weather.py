@@ -21,11 +21,11 @@ def check_weather(environment, clear, weather):
     assert environment["sun_direction"] == clear["sun_direction"], "weather moved the sun"
     assert environment["moon_direction"] == clear["moon_direction"], "weather moved the moon"
     packet = environment["uniforms"]
-    assert len(packet) == 12 and all(len(row) == 4 for row in packet), "obsolete cloud packet"
+    assert len(packet) in (12, 19) and all(len(row) == 4 for row in packet), "obsolete cloud packet"
     assert all(math.isfinite(v) for row in packet for v in row), "non-finite weather packet"
     assert all(v == 0 for row in environment["point_lights"] for v in row), "unplaced fixtures returned"
     if weather == "clear":
-        assert packet[9:] == [[0, 0, 0, 0]]*3, "clear sky retained cloud layers"
+        assert packet[9:12] == [[0, 0, 0, 0]]*3, "clear sky retained cloud layers"
     else:
         assert 0 < packet[9][0] <= 1 and 0 < packet[9][1] <= 4
         assert all(0 <= value < 1 for value in packet[10]), "wind displacement lost periodic bounds"

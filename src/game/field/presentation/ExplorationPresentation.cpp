@@ -51,6 +51,7 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
         require(loadGltfSceneAsset(*environment, outskirt_, &error), error);
         atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*outskirt_);
         rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*outskirt_,atmosphereBackdropNodes_);
+        surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,outskirt_->sourceIdentity);
         require(sampleGltfScenePose(outskirt_, 0, kBindPoseClip, outskirtPose_, &error), error);
         require(loadGltfSceneAsset(*character, wes_, &error), error);
         if (encounter) {
@@ -189,6 +190,7 @@ void ExplorationPresentation::prewarmAtmosphere(IRenderBackend& renderer) {
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
     atmosphere_->prewarm(renderer,scope_);
     if (rain_) rain_->prewarm(renderer,scope_);
+    if (surfaces_) surfaces_->prewarm(renderer,scope_);
     if (outskirtMode_ || calibration_) {
         auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
         require(shadows != nullptr, "Directional-shadow renderer required");
@@ -207,6 +209,7 @@ nlohmann::json ExplorationPresentation::environmentState() const {
         {"cloud_coverage",lastEnvironment_.cloudCoverage},{"cloud_density",lastEnvironment_.cloudDensity},
         {"cloud_offsets",lastEnvironment_.cloudOffsets},{"cloud_tint",lastEnvironment_.cloudTint},
         {"rain_intensity",lastEnvironment_.rainIntensity},{"precipitation_seconds",lastEnvironment_.precipitationSeconds},
+        {"surface_wetness",lastEnvironment_.surfaceWetness},{"puddle_amount",lastEnvironment_.puddleAmount},
         {"precipitation_wind",lastEnvironment_.precipitationWind},{"precipitation_seed",lastEnvironment_.precipitationSeed},
         {"cloud_layers_enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_CLOUD_LAYERS")},
         {"uniforms",render::packWorldEnvironment(lastEnvironment_)},
@@ -275,9 +278,11 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         }
         options.materialMode = s.indoors() ? 240 : 2;
         if (lastEnvironment_.enabled) options.excludedNodes = atmosphereBackdropNodes_;
+        if (surfaces_) options.environment=surfaces_->materialEnvironment(lastEnvironment_);
         require(drawGltfSceneAsset(renderer, s.indoors() ? *interiorAsset_ : *outskirt_,
             s.indoors() ? interiorPose_ : outskirtPose_, options, stats, &error), error);
         options.excludedNodes = {};
+        options.environment=lastEnvironment_;
         options.materialMode = 2;
         const glm::vec3 center = s.player().center;
         const glm::vec3 velocity = s.player().velocity;
@@ -388,6 +393,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             require(shadows->endWorldDirectionalShadow(), "Field shadow pass close failed");
         }
         drawGeometry();
+        if (surfaces_) surfaces_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height);
         if (rain_) rain_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height);
         return;
     }
@@ -476,7 +482,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     draw(s.player().center,{.3f,.9f,.3f},0,s.sensorActive()?7:8);
 }
 void writeHandshake(const std::string& path,const char* host,const std::string& requested,const cyberpunk::field::ExplorationSession& s,
-    const ExplorationPresentation& presentation,IRenderBackend& renderer,int width,int height,int renderFrame) {
+    const ExplorationPresentation& presentation,IRenderBackend& renderer,int width,int height,int renderFrame,const nlohmann::json& weatherAudio) {
     if(path.empty())return;
     nlohmann::json j={{"schema","phlosion-exploration-v1"},{"host",host},{"requested_api",requested},{"api",renderer.backendId()},
         {"gpu",renderer.activeGpuName()},{"gpu_discrete",renderer.activeGpuIsDiscrete()},
@@ -486,12 +492,14 @@ void writeHandshake(const std::string& path,const char* host,const std::string& 
     if (!animation.is_null()) j["animation"] = animation;
     if (presentation.environmentState()["enabled"].get<bool>()) j["environment"]=presentation.environmentState();
     j["precipitation"]=presentation.rainState();
+    j["surfaces"]=presentation.surfaceState();
+    j["weather_audio"]=weatherAudio;
     std::ofstream out(path); if(!out)throw std::runtime_error("Cannot write exploration handshake");out<<j.dump(2);
 }
 void writeEncounterHandshake(const std::string& path, const char* host, const std::string& requested,
     const cyberpunk::field::ExplorationSession& session, const ExplorationPresentation& presentation,
     const cyberpunk::battle::presentation::BattlePresentation* battle, int battleTick, int encounterCount, const std::string& lastOutcome,
-    IRenderBackend& renderer, int width, int height, int renderFrame, std::array<int,4> viewport) {
+    IRenderBackend& renderer, int width, int height, int renderFrame, std::array<int,4> viewport,const nlohmann::json& weatherAudio) {
     if (path.empty()) return;
     nlohmann::json result{{"schema", "phlosion-outskirt-encounter-v1"}, {"host", host},
         {"requested_api", requested}, {"api", renderer.backendId()},
@@ -503,6 +511,8 @@ void writeEncounterHandshake(const std::string& path, const char* host, const st
         {"imports", battle ? battle->imports() : presentation.imports()}};
     const auto environment = battle ? battle->environmentState() : presentation.environmentState();
     result["precipitation"]=battle?battle->rainState():presentation.rainState();
+    result["surfaces"]=battle?battle->surfaceState():presentation.surfaceState();
+    result["weather_audio"]=weatherAudio;
     if (environment["enabled"].get<bool>()) result["environment"]=environment;
     if (battle) result["battle"] = battle->state(battleTick, viewport);
     std::ofstream out(path);

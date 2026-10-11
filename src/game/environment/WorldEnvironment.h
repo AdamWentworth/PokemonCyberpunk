@@ -19,6 +19,8 @@ public:
     double weatherCoverage() const;
     double rainIntensity() const;
     double precipitationSeconds() const { return precipitationSeconds_; }
+    double surfaceWetness() const { return surfaceWetness_; }
+    double puddleAmount() const { return puddleAmount_; }
     std::string_view weatherPreset() const;
     bool weatherCycling() const { return weatherCycling_; }
     bool weatherTransitioning() const { return transitionElapsed_ < transitionSeconds_; }
@@ -41,6 +43,7 @@ private:
     bool weatherCycling_ = false;
     std::array<double, 4> cloudOffsets_{};
     double precipitationSeconds_ = 0;
+    double surfaceWetness_ = 0, puddleAmount_ = 0;
 };
 WorldEnvironment configuredWorldEnvironment();
 } // namespace cyberpunk::environment

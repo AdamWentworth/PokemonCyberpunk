@@ -5,6 +5,7 @@
 #include "engine/core/Environment.h"
 #include "game/environment/WorldEnvironmentInput.h"
 #include "game/environment/WorldEnvironmentDiagnostics.h"
+#include "game/environment/WeatherAudio.h"
 #include "engine/editor/EditorProjectPlugin.h"
 #include "engine/vfx/portable/PortableEffect.h"
 
@@ -29,6 +30,7 @@ public:
         assetPreview_.configure(env::get("PHLOSION_VFX_LIBRARY_ROOT").value_or(""),
             env::get("PHLOSION_COLOSSEUM_MODEL_ROOT").value_or(""));
         worldEnvironment_=cyberpunk::environment::configuredWorldEnvironment();
+        weatherAudio_=std::make_unique<cyberpunk::environment::WeatherAudio>(env::get("PHLOSION_WEATHER_AUDIO_OUTPUT").value_or(env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1"))!="0");
         automation_=env::get("PHLOSION_EXPLORATION_AUTOMATION").value_or("0")=="1";
         traceBattleClock_=automation_ && env::get("PHLOSION_BATTLE_STARTUP_TRACE").value_or("0")=="1";
         const auto caseName=env::get("PHLOSION_EXPLORATION_CASE").value_or("walk");
@@ -142,6 +144,7 @@ public:
     void renderAssetPreview(const engine::editor::EditorProjectRenderContext& context) override { assetPreview_.render(context); }
     void resetGamePreview() override {
         worldEnvironment_.reset();
+        weatherAudio_->reset();
         gameTimeReset_ = true;
         if (encounter_) {
             encounter_->resetPreview();
@@ -151,6 +154,9 @@ public:
     void fixedUpdateGamePreview(float dt) override {
         if(std::abs(dt-cyberpunk::field::fixedDelta)>.00001f)throw std::runtime_error("Fixture requires 60 Hz ticks");
         worldEnvironment_.advance(dt,environmentActive_);
+        const float shelter=session_ && session_->indoors()?1.f: battle()?battle()->weatherShelter():
+            presentation_ && session_?presentation_->weatherShelter(session_->cameraPose().position):0.f;
+        weatherAudio_->advance(dt,worldEnvironment_.snapshot(),shelter,environmentActive_);
         if (encounter_) {
             if (encounter_->tick(battleViewport_)) {
                 cameraUpdateTime_={};
@@ -191,20 +197,21 @@ public:
         if(battle())battle()->drawOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
         else session_->drawFieldOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
         cyberpunk::environment::traceEnvironment(worldEnvironment_,*c.renderer,frames_,environmentActive_,
-            battle() ? "battle" : session_ && session_->indoors() ? "interior" : "field");
+            battle() ? "battle" : session_ && session_->indoors() ? "interior" : "field",weatherAudio_.get());
         const int capture=std::stoi(env::get("PHLOSION_BACKEND_SCREENSHOT_FRAME").value_or("160"));
         if(frames_==capture) {
             if(encounterMode_)cyberpunk::field::presentation::writeEncounterHandshake(env::get("PHLOSION_EXPLORATION_HANDSHAKE").value_or(""),"editor",
                 env::get("PHLOSION_EXPLORATION_API").value_or(c.renderer->backendId()),*session_,*presentation_,
-                battle(),encounter_->ticks(),encounter_->count(),encounter_->lastOutcome(),*c.renderer,c.surfaceWidth,c.surfaceHeight,frames_,battleViewport_);
+                battle(),encounter_->ticks(),encounter_->count(),encounter_->lastOutcome(),*c.renderer,c.surfaceWidth,c.surfaceHeight,frames_,battleViewport_,weatherAudio_->state());
             else if(battle())cyberpunk::battle::presentation::writeBattleHandshake(env::get("PHLOSION_EXPLORATION_HANDSHAKE").value_or(""),"editor",
-                env::get("PHLOSION_EXPLORATION_API").value_or(c.renderer->backendId()),*battle(),*c.renderer,encounter_->ticks(),c.surfaceWidth,c.surfaceHeight,frames_,battleViewport_);
+                env::get("PHLOSION_EXPLORATION_API").value_or(c.renderer->backendId()),*battle(),*c.renderer,encounter_->ticks(),c.surfaceWidth,c.surfaceHeight,frames_,battleViewport_,weatherAudio_->state());
             else cyberpunk::field::presentation::writeHandshake(env::get("PHLOSION_EXPLORATION_HANDSHAKE").value_or(""),"editor",
-                env::get("PHLOSION_EXPLORATION_API").value_or(c.renderer->backendId()),*session_,*presentation_,*c.renderer,c.surfaceWidth,c.surfaceHeight,frames_);
+                env::get("PHLOSION_EXPLORATION_API").value_or(c.renderer->backendId()),*session_,*presentation_,*c.renderer,c.surfaceWidth,c.surfaceHeight,frames_,weatherAudio_->state());
         }
     }
     void begin(const engine::editor::EditorSdlGameInputContext& c){
         environmentActive_=engine::editor::gameInputEnabled(c);
+        if(!environmentActive_ && weatherAudio_)weatherAudio_->suspend();
         if(battle()){
             battle()->beginMenuInput(c);
             battleViewport_={c.viewport.x,c.viewport.y,c.viewport.width,c.viewport.height};
@@ -254,6 +261,7 @@ public:
     }
 private:
     cyberpunk::environment::WorldEnvironment worldEnvironment_;
+    std::unique_ptr<cyberpunk::environment::WeatherAudio> weatherAudio_;
     bool environmentActive_=false;
     bool gameTimeReset_=false;
     bool traceBattleClock_=false;

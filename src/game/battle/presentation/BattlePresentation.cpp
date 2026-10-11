@@ -67,6 +67,7 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
     assets_ = std::make_unique<BattleAssets>(inputs, plugins_, cameraDirector_);
     atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*assets_->field());
     rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*assets_->field(),atmosphereBackdropNodes_);
+    surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,assets_->field()->sourceIdentity);
     animation_ = std::make_unique<BattleAnimation>(*assets_);
     audio_.prepare();
     const auto rulesPath = inputs.rulesPlugin;
@@ -618,6 +619,7 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
     if (!atmosphere_) atmosphere_ = std::make_unique<render::AtmosphereSky>();
     atmosphere_->prewarm(renderer,scope_);
     rain_->prewarm(renderer,scope_);
+    surfaces_->prewarm(renderer,scope_);
     auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
     require(shadows != nullptr, "Directional-shadow renderer required");
     shadows->prewarmWorldDirectionalShadow(2048);
@@ -683,10 +685,12 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     auto options = baseOptions;
     { BattlePerformance fieldTrace(prewarming ? "prepare-field" : shadowPass ? "shadow-field" : "draw-field", hostTick);
     if (environment_.enabled) options.excludedNodes = atmosphereBackdropNodes_;
+    options.environment=surfaces_->materialEnvironment(environment_);
     const bool drewField = drawGltfSceneAsset(renderer, *assets_->field(), assets_->fieldPose(),
                                                options, stats, &error);
     require(drewField, error); }
     options.excludedNodes = {};
+    options.environment=environment_;
     options.tint={1,1,1,1};
     if (!prewarming && !shadowPass && (vfxPlugin_.activeCount() > 0 || arriving())) {
         // Compose actors and effects over the arena color. Actors then write
@@ -821,6 +825,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         return;
     }
     BattleVfxFrame effectFrame;
+    surfaces_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height);
     rain_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height);
     effectFrame.renderer = &renderer;
     effectFrame.viewProjection = glm::value_ptr(viewProjection);
@@ -878,6 +883,7 @@ nlohmann::json BattlePresentation::environmentState() const {
         {"cloud_coverage",environment_.cloudCoverage},{"cloud_density",environment_.cloudDensity},
         {"cloud_offsets",environment_.cloudOffsets},{"cloud_tint",environment_.cloudTint},
         {"rain_intensity",environment_.rainIntensity},{"precipitation_seconds",environment_.precipitationSeconds},
+        {"surface_wetness",environment_.surfaceWetness},{"puddle_amount",environment_.puddleAmount},
         {"precipitation_wind",environment_.precipitationWind},{"precipitation_seed",environment_.precipitationSeed},
         {"cloud_layers_enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_CLOUD_LAYERS")},
         {"uniforms",render::packWorldEnvironment(environment_)},
@@ -1070,7 +1076,7 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
 void writeBattleHandshake(const std::string& path, const char* host,
                           const std::string& requested, const BattlePresentation& preview,
                           IRenderBackend& renderer, int tick, int width, int height,
-                          int renderFrame, std::array<int, 4> viewport) {
+                          int renderFrame, std::array<int, 4> viewport,const nlohmann::json& weatherAudio) {
     if (path.empty()) return;
     nlohmann::json result{{"schema", "phlosion-battle-preview-v1"},
                           {"host", host}, {"requested_api", requested},
@@ -1081,6 +1087,8 @@ void writeBattleHandshake(const std::string& path, const char* host,
                           {"render_frame", renderFrame},
                           {"state", preview.state(tick, viewport)},
                           {"imports", preview.imports()}};
+    result["weather_audio"]=weatherAudio;
+    result["surfaces"]=preview.surfaceState();
     std::ofstream output(path);
     if (!output) throw std::runtime_error("Cannot write battle handshake");
     output << result.dump(2);

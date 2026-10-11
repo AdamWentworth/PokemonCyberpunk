@@ -14,6 +14,7 @@
 #include "engine/render/ModelRenderPlugin.h"
 #include "engine/render/AtmosphereSky.h"
 #include "game/environment/OutdoorRain.h"
+#include "game/environment/OutdoorSurfaces.h"
 #include "engine/camera/BattleCamera.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
 
@@ -73,6 +74,8 @@ public:
                                                          : !sequence_.state().active; }
     nlohmann::json environmentState() const;
     nlohmann::json rainState() const { return rain_->state(); }
+    nlohmann::json surfaceState() const { return surfaces_->state(); }
+    float weatherShelter() const { return rain_->query(cameraPose_.position+glm::vec3(0,.05f,0),{0,96,0})?1.f:0.f; }
     nlohmann::json imports() const;
     nlohmann::json state(int tick, std::array<int, 4> viewport) const;
 
@@ -85,6 +88,7 @@ private:
     bool prewarmed_ = false;
     std::unique_ptr<render::AtmosphereSky> atmosphere_;
     std::unique_ptr<cyberpunk::environment::OutdoorRain> rain_;
+    std::unique_ptr<cyberpunk::environment::OutdoorSurfaces> surfaces_;
     render::WorldEnvironmentLighting environment_;
     std::vector<int> atmosphereBackdropNodes_;
     BattleAnimationClock animationClock(const BattleRulesView& rules, int hostTick,
@@ -144,6 +148,6 @@ private:
 void writeBattleHandshake(const std::string& path, const char* host,
                           const std::string& requested, const BattlePresentation& preview,
                           IRenderBackend& renderer, int tick, int width, int height,
-                          int renderFrame, std::array<int, 4> viewport);
+                          int renderFrame, std::array<int, 4> viewport,const nlohmann::json& weatherAudio = {});
 
 } // namespace cyberpunk::battle::presentation

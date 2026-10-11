@@ -1,5 +1,6 @@
 #pragma once
 #include "game/environment/WorldEnvironment.h"
+#include "game/environment/WeatherAudio.h"
 #include "engine/core/Environment.h"
 #include "engine/render/IRenderBackend.h"
 #include "engine/render/IWorldResourceScope.h"
@@ -12,7 +13,7 @@ inline bool environmentTraceEnabled() {
     return enabled;
 }
 inline void traceEnvironment(const WorldEnvironment& world, IRenderBackend& renderer,
-    int frame, bool activePlay, const char* phase="draw") {
+    int frame, bool activePlay, const char* phase="draw",const WeatherAudio* audio=nullptr) {
     if (!environmentTraceEnabled()) return;
     IRenderBackend::BackendFrameTimings timings;
     const bool hasTimings=renderer.getLastFrameTimings(timings);
@@ -23,6 +24,7 @@ inline void traceEnvironment(const WorldEnvironment& world, IRenderBackend& rend
         {"cloud_coverage",world.weatherCoverage()},{"weather_seed",world.weatherSeed()},
         {"rain_intensity",world.enabled()?world.rainIntensity():0},
         {"precipitation_seconds",world.precipitationSeconds()},
+        {"surface_wetness",world.surfaceWetness()},{"puddle_amount",world.puddleAmount()},
         {"wind_metres_per_second",world.windMetresPerSecond()},
         {"gpu_ms",timings.gpuFrameMs},{"gpu_valid",hasTimings && timings.gpuFrameValid}};
     if (const auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer)) {
@@ -31,6 +33,7 @@ inline void traceEnvironment(const WorldEnvironment& world, IRenderBackend& rend
         data["retained_bytes"]=stats.retained.payloadBytes;data["reclaimed_bytes"]=stats.reclaimed.payloadBytes;
         data["allocation_failures"]=stats.allocationFailures;
     }
+    if (audio) data["weather_audio"]=audio->state();
     std::cout<<"[WorldEnvironment] "<<data.dump()<<'\n';
 }
 } // namespace cyberpunk::environment
