@@ -28,6 +28,7 @@ private:
     std::array<render::gltf::scene::GltfScenePose,10> poses_;
     std::shared_ptr<const render::gltf::scene::GltfSceneAsset> outskirt_, wes_, willie_;
     render::gltf::scene::GltfScenePose outskirtPose_;
+    std::vector<int> atmosphereBackdropNodes_;
     std::shared_ptr<const render::gltf::scene::GltfSceneAsset> interiorAsset_;
     render::gltf::scene::GltfScenePose interiorPose_;
     std::vector<std::shared_ptr<const render::gltf::scene::GltfSceneAsset>> residents_;

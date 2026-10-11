@@ -1,8 +1,12 @@
 #define SDL_MAIN_HANDLED
 #include "game/environment/WorldEnvironmentInput.h"
+#include "game/environment/OutskirtLighting.h"
+#include "engine/render/gltf/GltfSceneAsset.h"
 #include "engine/render/AtmosphereSky.h"
 #include "engine/render/vulkan/VulkanWorldViewState.h"
 #include <cmath>
+#include "engine/render/WorldDirectionalShadowPolicy.h"
+#include <glm/gtc/type_ptr.hpp>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -33,6 +37,70 @@ int main() {
     check(sunset.snapshot().sunDirection[1]>0 && sunset.snapshot().sunDirection[1]<.15f,"Sunset elevation failed");
     check(night.snapshot().sunDirection[1]<0 && night.snapshot().sunRadiance[0]==0,"Night sun remains lit");
     check(noon.snapshot().ambientRadiance[0]>night.snapshot().ambientRadiance[0]*5,"Night is daytime bright");
+    const auto naturalNight=cyberpunk::environment::outskirtLighting(night.snapshot());
+    check(engine::render::packWorldPointLights(naturalNight)==engine::render::WorldPointLightUniforms{},"Unplaced fixtures enabled by default");
+    check(naturalNight.moonRadiance==night.snapshot().moonRadiance && naturalNight.ambientRadiance==night.snapshot().ambientRadiance,
+        "Shelving local fixtures changed moonlight or sky fill");
+    const auto nightFixtures=cyberpunk::environment::outskirtLighting(night.snapshot(),true);
+    const auto pointPacket=engine::render::packWorldPointLights(nightFixtures);
+    check(pointPacket[0]==std::array<float,4>{-1,3.8f,-1.8f,11} && pointPacket[1]==std::array<float,4>{22,11,4,0},"Authored fixture packing failed");
+    check(pointPacket[6]==std::array<float,4>{} && pointPacket[7]==std::array<float,4>{},"Unused fixture slot was not reset");
+    check(engine::render::packWorldPointLights(cyberpunk::environment::outskirtLighting(legacy.snapshot(),true))==engine::render::WorldPointLightUniforms{},"Legacy received fixtures");
+    check(engine::render::packWorldPointLights(cyberpunk::environment::outskirtLighting(night.snapshot(),false))==engine::render::WorldPointLightUniforms{},"Disabled fixtures remained lit");
+    const auto dayFixtures=cyberpunk::environment::outskirtLighting(noon.snapshot(),true);
+    for (const auto& light : dayFixtures.pointLights) check(light.intensity==std::array<float,3>{},"Daytime fixtures remained lit");
+    auto invalidFixtures=nightFixtures;
+    invalidFixtures.pointLights[1].radius=-1;
+    check(engine::render::packWorldPointLights(invalidFixtures)==engine::render::WorldPointLightUniforms{},"Negative fixture radius reached GPU");
+    invalidFixtures=nightFixtures;invalidFixtures.pointLights[0].position[0]=std::numeric_limits<float>::infinity();
+    check(engine::render::packWorldPointLights(invalidFixtures)==engine::render::WorldPointLightUniforms{},"Infinite fixture position reached GPU");
+    invalidFixtures=nightFixtures;invalidFixtures.pointLights[2].intensity[0]=std::numeric_limits<float>::quiet_NaN();
+    check(engine::render::packWorldPointLights(invalidFixtures)==engine::render::WorldPointLightUniforms{},"NaN fixture intensity reached GPU");
+    IRenderBackend::WorldTextureData fixtureTexture;fixtureTexture.environment=nightFixtures;
+    check(engine::render::vulkan_backend::makeWorldViewState(&fixtureTexture).pointLights==pointPacket,"Vulkan point-light layout differs");
+    const auto solarShadow=cyberpunk::environment::outskirtDirectionalShadow(noon.snapshot());
+    {
+        engine::render::gltf::scene::GltfSceneAsset scene;
+        for (const auto* name : {"S1_out_mesh_00", "S1_out_mesh_01", "S1_out_mesh_04", "S1_out_mesh_32",
+                "S1_out_bf_mesh_00.001", "S1_out_bf_mesh_01.001", "S1_out_bf_mesh_30.001",
+                "S1_out_bf_mesh_31.001", "S1_out_bf_mesh_01", "S1_out_mesh_01.001", "Wes", "S1_out_mesh_33"}) {
+            engine::render::gltf::scene::GltfSceneNode node;node.name=name;scene.nodes.push_back(node);
+        }
+        check(cyberpunk::environment::outskirtAtmosphereBackdropNodes(scene)==std::vector<int>{1,2,3,5,6},
+            "Atmosphere backdrop selection hid ground/actors or missed recovered sky/billboards");
+    }
+    const auto lunarShadow=cyberpunk::environment::outskirtDirectionalShadow(night.snapshot());
+    check(solarShadow.enabled && lunarShadow.enabled && solarShadow.resolution==2048,"Sun/moon shadow source unavailable");
+    check(!cyberpunk::environment::outskirtDirectionalShadow(legacy.snapshot()).enabled &&
+        !cyberpunk::environment::outskirtDirectionalShadow(noon.snapshot(),false).enabled,"Disabled scene retained shadow source");
+    const auto solarMatrix=glm::make_mat4(solarShadow.viewProjection.data());
+    const glm::vec3 sun(noon.snapshot().sunDirection[0],noon.snapshot().sunDirection[1],noon.snapshot().sunDirection[2]);
+    const auto ground=solarMatrix*glm::vec4(0,2,-3,1);
+    const auto caster=solarMatrix*glm::vec4(glm::vec3(0,2,-3)+sun*2.f,1);
+    check(std::abs(caster.x-ground.x)<1e-5 && std::abs(caster.y-ground.y)<1e-5 && caster.z<ground.z,"Shadow matrix does not project toward its key");
+    const auto packedShadow=engine::render::packWorldDirectionalShadow(solarShadow);
+    check(packedShadow.parameters[3]==1.f/2048 && packedShadow.viewProjection==solarShadow.viewProjection,"Shadow uniform packing failed");
+    auto badShadow=solarShadow;badShadow.viewProjection[4]=std::numeric_limits<float>::quiet_NaN();
+    check(engine::render::packWorldDirectionalShadow(badShadow).parameters==std::array<float,4>{},"NaN shadow matrix reached GPU");
+    badShadow=solarShadow;badShadow.resolution=1000;
+    check(!engine::render::validWorldDirectionalShadowView(badShadow),"Non-power-of-two shadow target accepted");
+    badShadow=solarShadow;badShadow.depthBias=-1;
+    check(!engine::render::validWorldDirectionalShadowView(badShadow),"Negative shadow bias accepted");
+    IRenderBackend::WorldTextureData casterMaterial;casterMaterial.materialMode=2;
+    check(engine::render::worldDirectionalShadowCaster(&casterMaterial),"Opaque surface lost shadow casting");
+    casterMaterial.alphaMode=1;check(engine::render::worldDirectionalShadowCaster(&casterMaterial),"Masked surface lost shadow casting");
+    casterMaterial.alphaMode=2;check(!engine::render::worldDirectionalShadowCaster(&casterMaterial),"Blended surface became a solid caster");
+    casterMaterial.alphaMode=0;casterMaterial.directionalShadowCaster=0;
+    check(!engine::render::worldDirectionalShadowCaster(&casterMaterial),"Disabled caster flag ignored");
+    casterMaterial.directionalShadowCaster=1;casterMaterial.materialMode=27;
+    check(!engine::render::worldDirectionalShadowCaster(&casterMaterial),"Unlit source effect became a caster");
+    IRenderBackend::WorldSceneMaterial source;
+    using namespace engine::render::backend;
+    check(engine::render::worldSceneShadowSwitch(source,WorldSceneSourceMaterialSwitchCastShadow),"Absent source switch disabled casting");
+    source.sourceSwitchMask=WorldSceneSourceMaterialSwitchCastShadow | WorldSceneSourceMaterialSwitchReceiveShadow;
+    source.sourceEnabledSwitchMask=WorldSceneSourceMaterialSwitchReceiveShadow;
+    check(!engine::render::worldSceneShadowSwitch(source,WorldSceneSourceMaterialSwitchCastShadow) &&
+        engine::render::worldSceneShadowSwitch(source,WorldSceneSourceMaterialSwitchReceiveShadow),"Source shadow switches conflated");
     WorldEnvironment dawn;dawn.configure("dawn");
     check(dawn.hour()==6.5 && dawn.snapshot().sunDirection[1]>0,"Named dawn preview failed");
     check(std::abs(noon.snapshot().sunAngularRadius/.00465f-1.5f)<1e-5,"Authored sun size changed");
@@ -42,6 +110,11 @@ int main() {
         const auto a=engine::render::packWorldEnvironment(left.snapshot()),b=engine::render::packWorldEnvironment(right.snapshot());
         for (std::size_t i=0;i<a.size();++i) for (int j=0;j<4;++j)
             check(std::abs(a[i][j]-b[i][j])<.002f,"Celestial/profile loop discontinuity");
+        const auto pa=engine::render::packWorldPointLights(cyberpunk::environment::outskirtLighting(left.snapshot(),true));
+        const auto pb=engine::render::packWorldPointLights(cyberpunk::environment::outskirtLighting(right.snapshot(),true));
+        for (std::size_t i=0;i<pa.size();++i) for (int j=0;j<4;++j)
+            check(std::abs(pa[i][j]-pb[i][j]) < .002f * (i%2 ? 22.f : 1.f),
+                "Fixture dusk/dawn fade discontinuity");
     }
     engine::render::WorldEnvironmentLighting defaults;defaults.enabled=true;
     const auto defaultPacket=engine::render::packWorldEnvironment(defaults);

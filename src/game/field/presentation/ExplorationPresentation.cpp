@@ -1,5 +1,6 @@
 #include "game/field/presentation/ExplorationPresentation.h"
 #include "game/field/OutskirtLocomotion.h"
+#include "game/environment/OutskirtLighting.h"
 #include "game/battle/presentation/BattlePresentation.h"
 #include "engine/core/IAssetStore.h"
 #include "engine/core/Environment.h"
@@ -48,6 +49,7 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
                 "Outskirt preview requires PHLOSION_OUTSKIRT_ENVIRONMENT_GLB and PHLOSION_OUTSKIRT_WES_GLB");
         std::string error;
         require(loadGltfSceneAsset(*environment, outskirt_, &error), error);
+        atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*outskirt_);
         require(sampleGltfScenePose(outskirt_, 0, kBindPoseClip, outskirtPose_, &error), error);
         require(loadGltfSceneAsset(*character, wes_, &error), error);
         if (encounter) {
@@ -185,15 +187,24 @@ void ExplorationPresentation::prewarmAtmosphere(IRenderBackend& renderer) {
     }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
     atmosphere_->prewarm(renderer,scope_);
+    if (outskirtMode_ || calibration_) {
+        auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
+        require(shadows != nullptr, "Directional-shadow renderer required");
+        shadows->prewarmWorldDirectionalShadow(2048);
+    }
 }
 nlohmann::json ExplorationPresentation::environmentState() const {
+    const auto shadow=render::packWorldDirectionalShadow(cyberpunk::environment::outskirtDirectionalShadow(lastEnvironment_,
+        !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS")));
     return {{"enabled",lastEnvironment_.enabled},{"sun_direction",lastEnvironment_.sunDirection},
         {"sun_radiance",lastEnvironment_.sunRadiance},{"ambient",lastEnvironment_.ambientRadiance},
         {"exposure",lastEnvironment_.exposure},{"haze_density",lastEnvironment_.hazeDensity},
         {"sun_angular_radius",lastEnvironment_.sunAngularRadius},{"moon_direction",lastEnvironment_.moonDirection},
         {"moon_radiance",lastEnvironment_.moonRadiance},{"moon_angular_radius",lastEnvironment_.moonAngularRadius},
         {"moon_phase",lastEnvironment_.moonPhase},{"star_intensity",lastEnvironment_.starIntensity},
-        {"uniforms",render::packWorldEnvironment(lastEnvironment_)}};
+        {"uniforms",render::packWorldEnvironment(lastEnvironment_)},
+        {"point_lights",render::packWorldPointLights(lastEnvironment_)},
+        {"directional_shadow",{{"matrix",shadow.viewProjection},{"parameters",shadow.parameters}}}};
 }
 void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::field::ExplorationSession& s,int width,int height,
     const render::WorldEnvironmentLighting& environment) {
@@ -202,6 +213,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     if(!scope_) { scopes_=dynamic_cast<IWorldResourceScope*>(&renderer); require(scopes_!=nullptr,"Managed world resources required"); scope_=scopes_->createWorldResourceScope(outskirtMode_ ? 256u*1024u*1024u : 16u*1024u*1024u); require(scope_!=0,"Could not create exploration GPU scope"); }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
     lastEnvironment_ = (outskirtMode_ || calibration_) && !s.indoors() ? environment : render::WorldEnvironmentLighting{};
+    if (outskirtMode_ || (calibration_ && engine::env::flagEnabled("PHLOSION_NIGHT_LIGHT_CALIBRATION")))
+        lastEnvironment_ = cyberpunk::environment::outskirtLighting(lastEnvironment_,
+            cyberpunk::environment::outskirtFixturePreviewEnabled());
     // Opaque sky covers the whole offscreen surface, also on reset/resize.
     std::array<IRenderBackend::WorldMeshVertex,4> sky{};
     for(std::size_t i=0;i<4;++i) {
@@ -231,6 +245,11 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     // Public color-coded course, using the existing unlit material mode.
     options.materialMode=calibration_ ? 2 : 0;
     if (outskirtMode_) {
+        const auto baseOptions = options;
+        auto drawGeometry = [&] {
+        auto options = baseOptions;
+        storyFrame_ = nlohmann::json::array();
+        residentFrame_ = nlohmann::json::array();
         GltfSceneDrawStats stats;
         std::string error;
         if (interiorAsset_ && !interiorPrepared_) {
@@ -248,8 +267,10 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             interiorPrepared_ = true;
         }
         options.materialMode = s.indoors() ? 240 : 2;
+        if (lastEnvironment_.enabled) options.excludedNodes = atmosphereBackdropNodes_;
         require(drawGltfSceneAsset(renderer, s.indoors() ? *interiorAsset_ : *outskirt_,
             s.indoors() ? interiorPose_ : outskirtPose_, options, stats, &error), error);
+        options.excludedNodes = {};
         options.materialMode = 2;
         const glm::vec3 center = s.player().center;
         const glm::vec3 velocity = s.player().velocity;
@@ -351,20 +372,91 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             for (const auto& actor : frames) if (actor.actor == "truck") drawActor(actor);
             for (const auto& actor : frames) if (actor.actor != "truck") drawActor(actor);
         }
+        };
+        auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
+        const auto shadowView = cyberpunk::environment::outskirtDirectionalShadow(lastEnvironment_,
+            !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
+        if (shadows && shadows->beginWorldDirectionalShadow(shadowView)) {
+            drawGeometry();
+            require(shadows->endWorldDirectionalShadow(), "Field shadow pass close failed");
+        }
+        drawGeometry();
         return;
     }
     auto draw=[&](glm::vec3 center,glm::vec3 half,float pitch,int color) {
         const glm::mat4 transform=glm::translate(glm::mat4(1),center)*glm::rotate(glm::mat4(1),pitch,glm::vec3(1,0,0))*glm::scale(glm::mat4(1),half);
         std::copy_n(glm::value_ptr(transform),16,options.instanceTransform.begin()); GltfSceneDrawStats stats;std::string error;
-        require(drawGltfSceneAsset(renderer,*assets_[color],poses_[color],options,stats,&error),error);
+        const auto shadowControl = calibration_ ? env::get("PHLOSION_SHADOW_CALIBRATION").value_or("") : std::string();
+        if (!shadowControl.empty()) {
+            require(shadowControl=="opaque" || shadowControl=="caster-off" || shadowControl=="receiver-off" ||
+                shadowControl=="masked" || shadowControl=="skinned" || shadowControl=="blend" || shadowControl=="unlit",
+                "Unknown public shadow calibration");
+            const bool ground = half.y < .5f;
+            const bool player = !ground && std::abs(center.x-s.player().center.x)<.01f &&
+                std::abs(center.z-s.player().center.z)<.01f;
+            std::array<unsigned char,8*8*4> mask{};
+            for (int y=0;y<8;++y) for (int x=0;x<8;++x) {
+                const auto i=static_cast<std::size_t>((y*8+x)*4);
+                mask[i]=mask[i+1]=mask[i+2]=255;
+                mask[i+3]=((x/2+y/2)%2)==0 ? 255 : 0;
+            }
+            static const std::array<unsigned char,4> calibrationWhite{255,255,255,255};
+            IRenderBackend::WorldTextureData material;
+            material.key=material.cacheKey=player && shadowControl=="masked" ? "shadow-calibration-mask" : "shadow-calibration-white";
+            material.rgba=player && shadowControl=="masked" ? mask.data() : calibrationWhite.data();
+            material.width=material.height=player && shadowControl=="masked" ? 8 : 1;
+            material.wrapS=material.wrapT=33071;
+            material.materialMode=player && shadowControl=="unlit" ? 255 : 2;
+            material.alphaMode=player && shadowControl=="masked" ? 1 : player && shadowControl=="blend" ? 2 : 0;
+            material.alphaCutoff=.5f; material.metallicFactor=0; material.roughnessFactor=1;
+            material.vertexColorMulR=material.vertexColorMulG=material.vertexColorMulB=.45f;
+            material.environment=lastEnvironment_;
+            material.cameraPosX=p.position.x;material.cameraPosY=p.position.y;material.cameraPosZ=p.position.z;
+            material.cameraForwardX=p.forward.x;material.cameraForwardY=p.forward.y;material.cameraForwardZ=p.forward.z;
+            material.cameraTargetX=p.lookTarget.x;material.cameraTargetY=p.lookTarget.y;material.cameraTargetZ=p.lookTarget.z;
+            material.directionalShadowCaster=!(player && shadowControl=="caster-off");
+            material.directionalShadowReceiver=!(ground && shadowControl=="receiver-off");
+            std::copy_n(glm::value_ptr(transform),16,material.modelMatrix.begin());
+            const glm::mat4 skin=glm::translate(glm::mat4(1),glm::vec3(1.5f,0,0));
+            if (player && shadowControl=="skinned") {
+                material.gpuSkinning=1;material.skinMatrixCount=1;material.skinMatrices=glm::value_ptr(skin);
+            }
+            require(scopes_->beginWorldResourceScope(scope_),"Shadow calibration scope admission failed");
+            for (const auto& primitive : assets_[color]->primitives) {
+                auto vertices=primitive.vertices;
+                for (std::size_t i=0;i<vertices.size();++i) {
+                    vertices[i].u=(i%4==1 || i%4==2) ? 1.f : 0.f;
+                    vertices[i].v=i%4>=2 ? 1.f : 0.f;
+                    if (material.gpuSkinning) {vertices[i].joint0=0;vertices[i].weight0=1;}
+                }
+                const auto key=primitive.geometryKey+"/public-shadow-uv"+(material.gpuSkinning ? "/skin" : "/static");
+                renderer.drawWorldIndexedMeshTexturedCached(key.c_str(),vertices.data(),vertices.size(),
+                    primitive.indices.data(),primitive.indices.size(),&material,glm::value_ptr(vp),width,height);
+            }
+            require(scopes_->endWorldResourceScope(),"Shadow calibration scope close failed");
+        } else {
+            require(drawGltfSceneAsset(renderer,*assets_[color],poses_[color],options,stats,&error),error);
+        }
     };
     if (calibration_) {
+        const auto baseOptions = options;
+        auto drawGeometry = [&] {
+        options = baseOptions;
         // Public neutral probes: known face normals, distances and albedo.
         draw({0,-.25f,0},{25,.25f,25},0,0);
         const auto player=s.player().center;
         draw({player.x,1.25f,player.z},{.9f,1.25f,.9f},0,0);
         draw({-4,1.25f,-8},{.9f,1.25f,.9f},0,0);
         draw({4,1.25f,-20},{.9f,1.25f,.9f},0,0);
+        };
+        auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
+        const auto shadowView = cyberpunk::environment::outskirtDirectionalShadow(lastEnvironment_,
+            !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
+        if (shadows && shadows->beginWorldDirectionalShadow(shadowView)) {
+            drawGeometry();
+            require(shadows->endWorldDirectionalShadow(), "Calibration shadow pass close failed");
+        }
+        drawGeometry();
         return;
     }
     for(const auto& box:cyberpunk::field::course()) {

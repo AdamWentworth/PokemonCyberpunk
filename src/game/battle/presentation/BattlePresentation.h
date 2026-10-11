@@ -83,6 +83,7 @@ private:
     bool prewarmed_ = false;
     std::unique_ptr<render::AtmosphereSky> atmosphere_;
     render::WorldEnvironmentLighting environment_;
+    std::vector<int> atmosphereBackdropNodes_;
     BattleAnimationClock animationClock(const BattleRulesView& rules, int hostTick,
         int battleTick, double remainder = 0.0) const;
     void frameCamera(int tick, float aspect, double extraSeconds = 0.0);

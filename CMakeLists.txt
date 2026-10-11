@@ -58,6 +58,7 @@ configure_file("${POKEMON_MODEL_SUPPORT_SOURCE_DIR}/config/character_materials.j
 set(CYBERPUNK_GAME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src")
 add_library(cyberpunk_game STATIC
     src/game/environment/WorldEnvironment.cpp
+    src/game/environment/OutskirtLighting.cpp
     src/game/field/FieldMenu.cpp
     src/game/field/WorldMapTravel.cpp
     src/game/battle/presentation/BattleMenus.cpp

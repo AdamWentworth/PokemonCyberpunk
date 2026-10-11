@@ -11,7 +11,7 @@ param(
     [string]$FieldUiRoot,
     [string]$ModelCatalogRoot,
     [ValidateSet("legacy", "noon", "dawn", "sunset", "night", "cycle")]
-    [string]$EnvironmentPreset = "noon",
+    [string]$EnvironmentPreset = "cycle",
     [double]$WorldHour = -1,
     [ValidateRange(1,86400)][double]$DayLengthSeconds = 120,
     [switch]$Probe,
@@ -19,6 +19,7 @@ param(
     [switch]$SkipBuild,
     [switch]$SkipOpening,
     [switch]$SkyReview,
+    [switch]$NightLightsPreview,
     [switch]$Detached
 )
 
@@ -374,6 +375,7 @@ $inputs.PHLOSION_FIELD_UI_ROOT = $paths.FieldUiRoot
 $inputs.PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
 $inputs.PHLOSION_EXPLORATION_API = $Renderer
 $inputs.PHLOSION_WORLD_ENVIRONMENT = $EnvironmentPreset
+$inputs.PHLOSION_ENABLE_NIGHT_LIGHTS = if ($NightLightsPreview) { '1' } else { '0' }
 if ($SkyReview) {
     $inputs.PHLOSION_EXPLORATION_CAMERA_PITCH = "0.08"
     $inputs.PHLOSION_EXPLORATION_CAMERA_YAW = "0"

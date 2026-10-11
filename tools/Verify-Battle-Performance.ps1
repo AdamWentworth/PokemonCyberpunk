@@ -4,15 +4,17 @@ param(
     [string]$Output='artifacts/battle-performance/full-render',
     [switch]$Reentry,
     [switch]$ImmediateTrace,
+    [ValidateSet('','legacy','noon','dawn','sunset','night')][string]$EnvironmentPreset='',
     [switch]$DiagnosticCpu
 )
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/..").Path
-$traceNames=@('PHLOSION_BATTLE_PERFORMANCE_TRACE','PHLOSION_BATTLE_PERFORMANCE_DEFERRED','PHLOSION_BATTLE_PERFORMANCE_DIAGNOSTICS')
+$traceNames=@('PHLOSION_BATTLE_PERFORMANCE_TRACE','PHLOSION_BATTLE_PERFORMANCE_DEFERRED','PHLOSION_BATTLE_PERFORMANCE_DIAGNOSTICS','PHLOSION_WORLD_ENVIRONMENT')
 $previous=@{}
 foreach($name in $traceNames) { $previous[$name]=[Environment]::GetEnvironmentVariable($name,'Process') }
 Push-Location $root
 try {
+    if ($EnvironmentPreset) {$env:PHLOSION_WORLD_ENVIRONMENT=$EnvironmentPreset}
     $env:PHLOSION_BATTLE_PERFORMANCE_TRACE='1'
     $env:PHLOSION_BATTLE_PERFORMANCE_DEFERRED=if($ImmediateTrace){'0'}else{'1'}
     $env:PHLOSION_BATTLE_PERFORMANCE_DIAGNOSTICS=if($DiagnosticCpu){'1'}else{'0'}

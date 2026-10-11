@@ -10,8 +10,8 @@
 namespace cyberpunk::battle::presentation {
 using namespace engine;
 
-// ABI 12 requires a provider built for the celestial world-environment layout.
-inline constexpr std::uint32_t battleVfxPluginAbi = 12;
+// ABI 14 requires the directional-shadow world-texture layout.
+inline constexpr std::uint32_t battleVfxPluginAbi = 14;
 
 struct BattleEnvironmentColor {
     bool active = false;

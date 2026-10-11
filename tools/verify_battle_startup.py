@@ -10,7 +10,7 @@ from verify_outskirt_encounter import (
 )
 
 
-def verify(root: Path, aspects: list[str], apis: list[str]) -> None:
+def verify(root: Path, aspects: list[str], apis: list[str], clock_only=False) -> None:
     report = []
     for aspect, api in product(aspects, apis):
         ticks = []
@@ -60,12 +60,13 @@ def verify(root: Path, aspects: list[str], apis: list[str]) -> None:
             if phase == "startup-running":
                 assert (width, height) == ASPECTS[aspect], label
                 data = pixels(root / f"{label}.png", state["viewport"])
-                visible = {actor["display_name"]: cast_pixels(
-                    data, width, height, state["camera"], actor) for actor in state["actors"]}
+                if not clock_only:
+                    visible = {actor["display_name"]: cast_pixels(
+                        data, width, height, state["camera"], actor) for actor in state["actors"]}
             ticks.append(state["tick"])
             report.append({"capture": label, "tick": state["tick"], "actor_pixels": visible, 'trace':trace})
         assert ticks[1] > ticks[0], (aspect, api, "clock did not resume", ticks)
-    (root / "report.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    (root / ("clock-report.json" if clock_only else "report.json")).write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"PASS {len(report)} real-time startup captures: no loading debt, initial shot retained, clock advancing")
 
 
@@ -74,5 +75,6 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("--aspects", nargs="+", choices=ASPECTS, default=list(ASPECTS))
     parser.add_argument("--apis", nargs="+", choices=APIS, default=list(APIS))
+    parser.add_argument("--clock-only", action="store_true", help="Check original clock/pose/state limits; qualify a new atmosphere's pixels with its separate visual matrix")
     args = parser.parse_args()
-    verify(args.root, args.aspects, args.apis)
+    verify(args.root, args.aspects, args.apis, args.clock_only)

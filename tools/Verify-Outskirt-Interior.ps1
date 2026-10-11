@@ -2,9 +2,10 @@
 param([ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer='',
       [string]$OnlyPhase='entry',
       [ValidateSet('16x9','21x9')][string]$Aspect='16x9',
-      [switch]$RuntimeOnly,[switch]$EditorOnly)
+      [switch]$RuntimeOnly,[switch]$EditorOnly,[string]$OutputRoot='')
 $ErrorActionPreference='Stop'
 $gameRoot=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$output=if($OutputRoot){[IO.Path]::GetFullPath($OutputRoot)}else{"$gameRoot/artifacts/outskirt-interior"}
 $phases=Get-Content "$gameRoot/tests/outskirt_interior_phases.json" -Raw | ConvertFrom-Json
 $phase=$phases.$OnlyPhase
 if(-not $phase){throw "Unknown interior phase: $OnlyPhase"}
@@ -29,9 +30,9 @@ try {
         -OnlyPhase resolving -SkipReport -NoFastForward `
         -RulesOverride "$gameRoot/config/scenes/outskirt_willie_battle_rules.json" `
         -ReplayOverride "$gameRoot/tests/$($phase.replay)" -FrameOverride $phase.frame `
-        -OutputOverride "$gameRoot/artifacts/outskirt-interior/$OnlyPhase" @options
+        -OutputOverride "$output/$OnlyPhase" @options
     if($LASTEXITCODE -ne 0){throw "Interior capture failed: $OnlyPhase"}
-    $verify=@("$gameRoot/artifacts/outskirt-interior/$OnlyPhase",'--phase',$OnlyPhase,'--aspect',$Aspect)
+    $verify=@("$output/$OnlyPhase",'--phase',$OnlyPhase,'--aspect',$Aspect)
     if($OnlyRenderer){$verify+=@('--apis',$OnlyRenderer)}
     if($RuntimeOnly){$verify+=@('--hosts','runtime')}
     if($EditorOnly){$verify+=@('--hosts','editor')}

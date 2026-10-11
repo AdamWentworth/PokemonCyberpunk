@@ -4,6 +4,7 @@
 #include "engine/render/IWorldDepthControl.h"
 #include "game/battle/MovePresentation.h"
 #include "game/battle/MoveEnvironment.h"
+#include "game/environment/OutskirtLighting.h"
 #include "game/battle/presentation/BattleMoveEffects.h"
 
 #include "engine/render/Camera3D.h"
@@ -64,6 +65,7 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
     captureWithoutOverlay_ = inputs.automation.value_or("0") == "1" &&
         inputs.captureWithoutOverlay.value_or("0") == "1";
     assets_ = std::make_unique<BattleAssets>(inputs, plugins_, cameraDirector_);
+    atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*assets_->field());
     animation_ = std::make_unique<BattleAnimation>(*assets_);
     audio_.prepare();
     const auto rulesPath = inputs.rulesPlugin;
@@ -577,7 +579,8 @@ void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int
         presentationRemainderSeconds < 0.0 ||
         presentationRemainderSeconds > battleFixedDelta)
         throw std::runtime_error("Invalid battle preview frame");
-    environment_ = environment;
+    environment_ = cyberpunk::environment::outskirtLighting(environment,
+        cyberpunk::environment::outskirtFixturePreviewEnabled());
     BattlePerformance drawTrace("draw-battle", tick);
     const int hostTick = tick;
     tick = advanceArrival(hostTick);
@@ -613,6 +616,9 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
     ensureScope(renderer);
     if (!atmosphere_) atmosphere_ = std::make_unique<render::AtmosphereSky>();
     atmosphere_->prewarm(renderer,scope_);
+    auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
+    require(shadows != nullptr, "Directional-shadow renderer required");
+    shadows->prewarmWorldDirectionalShadow(2048);
     const auto previousCamera=cameraPose_;
     cameraPose_=arrival_ ? arrival_->camera(0,16.0f/9.0f) : battleFloorCameraPose(0,16.0f/9.0f,glm::vec3(0));
     drawScene(renderer,0,0,640,360,0,true);
@@ -670,12 +676,17 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         const auto tint=arrival_->arenaTint(arrivalTime);
         options.tint={tint.r,tint.g,tint.b,1};
     }
-    { BattlePerformance fieldTrace(prewarming ? "prepare-field" : "draw-field", hostTick);
+    const auto baseOptions = options;
+    auto drawGeometry = [&](bool shadowPass) {
+    auto options = baseOptions;
+    { BattlePerformance fieldTrace(prewarming ? "prepare-field" : shadowPass ? "shadow-field" : "draw-field", hostTick);
+    if (environment_.enabled) options.excludedNodes = atmosphereBackdropNodes_;
     const bool drewField = drawGltfSceneAsset(renderer, *assets_->field(), assets_->fieldPose(),
                                                options, stats, &error);
     require(drewField, error); }
+    options.excludedNodes = {};
     options.tint={1,1,1,1};
-    if (!prewarming && (vfxPlugin_.activeCount() > 0 || arriving())) {
+    if (!prewarming && !shadowPass && (vfxPlugin_.activeCount() > 0 || arriving())) {
         // Compose actors and effects over the arena color. Actors then write
         // fresh depth, so their bodies still occlude depth-tested particles.
         auto* depth = dynamic_cast<IWorldDepthControl*>(&renderer);
@@ -692,7 +703,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             if (!assets_->actors()[index].nativeObject.empty() || arrivalScale(index)<=0) continue;
             if (animation_->hidden(index, rulesFrame, castMotions[index], clock)) continue;
             const auto& actor = assets_->actors()[index];
-            BattlePerformance actorTrace(prewarming ? "prepare-actor" : "draw-actor", hostTick, static_cast<int>(index));
+            BattlePerformance actorTrace(prewarming ? "prepare-actor" : shadowPass ? "shadow-actor" : "draw-actor", hostTick, static_cast<int>(index));
             const auto& pose = animation_->castPose(index);
             const auto modelOffset = animation_->modelOffset(index, castMotions[index], pose);
             const glm::mat4 placement = glm::translate(glm::mat4(1.0f), animation_->actorPosition(index, trail)) *
@@ -703,14 +714,14 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             std::copy_n(glm::value_ptr(placement), 16, options.instanceTransform.begin());
             require(drawGltfSceneAsset(renderer, *assets_->models()[index], pose,
                                        options, stats, &error), error);
-            if (!prewarming && arriving() && index>=4) {
+            if (!prewarming && !shadowPass && arriving() && index>=4) {
                 // Willie retains his skeletal throw. Bone_20 is the terminal
                 // right-hand attachment; its ball orientation is a host binding.
                 const auto hand=placement * pose.global[assets_->heldBallNodes()[index-4]];
                 arrival_->renderHeldBall(renderer,index,arrivalTime,hand,cameraPose_,
                     glm::value_ptr(viewProjection),width,height,environment_);
             }
-            if (static_cast<int>(index) == trail.actor) {
+            if (!shadowPass && static_cast<int>(index) == trail.actor) {
                 for (std::size_t i = 0; i < trail.ghosts.size(); ++i) {
                     if (trail.ghosts[i].alpha <= 0) continue;
                     const auto& ghostPose = animation_->sampleTrailPose(trail, i);
@@ -733,7 +744,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             const auto& actor = assets_->actors()[index];
             if (actor.nativeObject.empty() || arrivalScale(index)<=0) continue;
             if (animation_->hidden(index, rulesFrame, castMotions[index], clock)) continue;
-            BattlePerformance nativeTrace(prewarming ? "prepare-native" : "draw-native", hostTick, static_cast<int>(index));
+            BattlePerformance nativeTrace(prewarming ? "prepare-native" : shadowPass ? "shadow-native" : "draw-native", hostTick, static_cast<int>(index));
             render::ModelRenderFrame frame;
             frame.prewarmOnly = prewarming;
             frame.environment = environment_;
@@ -764,7 +775,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
                         plugins_.model().lastError(plugins_.model().context));
             };
             drawModel();
-            if (static_cast<int>(index) == trail.actor) {
+            if (!shadowPass && static_cast<int>(index) == trail.actor) {
                 frame.translucent = true;
                 frame.unlit = true;
                 frame.animation = trail.attack.animation->c_str();
@@ -794,6 +805,15 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
                                        options, stats, &error), error);
         }
     }
+    };
+    auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
+    const auto shadowView = cyberpunk::environment::outskirtDirectionalShadow(environment_,
+        !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
+    if (!prewarming && shadows && shadows->beginWorldDirectionalShadow(shadowView)) {
+        drawGeometry(true);
+        require(shadows->endWorldDirectionalShadow(), "Battle shadow pass close failed");
+    }
+    drawGeometry(false);
     if(prewarming) {
         if(arrival_)arrival_->prewarm(renderer);
         return;
@@ -844,13 +864,17 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
 }
 
 nlohmann::json BattlePresentation::environmentState() const {
+    const auto shadow=render::packWorldDirectionalShadow(cyberpunk::environment::outskirtDirectionalShadow(environment_,
+        !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS")));
     return {{"enabled",environment_.enabled},{"sun_direction",environment_.sunDirection},
         {"sun_radiance",environment_.sunRadiance},{"ambient",environment_.ambientRadiance},
         {"exposure",environment_.exposure},{"haze_density",environment_.hazeDensity},
         {"sun_angular_radius",environment_.sunAngularRadius},{"moon_direction",environment_.moonDirection},
         {"moon_radiance",environment_.moonRadiance},{"moon_angular_radius",environment_.moonAngularRadius},
         {"moon_phase",environment_.moonPhase},{"star_intensity",environment_.starIntensity},
-        {"uniforms",render::packWorldEnvironment(environment_)}};
+        {"uniforms",render::packWorldEnvironment(environment_)},
+        {"point_lights",render::packWorldPointLights(environment_)},
+        {"directional_shadow",{{"matrix",shadow.viewProjection},{"parameters",shadow.parameters}}}};
 }
 
 nlohmann::json BattlePresentation::displayedRulesState() const {

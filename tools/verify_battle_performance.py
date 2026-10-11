@@ -33,6 +33,13 @@ def verify(root, reentry=False):
             assert native and native[0]["tick"]=={0:1094,1:1290,2:557,3:753}[actor], (path,actor)
             assert native[0]["ms"]<16.667, (path,native[0])
             first.append(native[0])
+        first_shadow=[]
+        if stage("shadow-native") or stage("shadow-actor"):
+            for actor in (0,1,2,3):
+                native=[r for r in stage("shadow-actor" if actor==2 else "shadow-native") if r["actor"]==actor]
+                assert native and native[0]["tick"]=={0:1094,1:1290,2:557,3:753}[actor], (path,"first shadow pose",actor)
+                assert native[0]["ms"]<16.667, (path,"first shadow pose",native[0])
+                first_shadow.append(native[0])
         frames=stage("host-frame") or stage("host-render")
         # Exclude startup and the terminal screenshot/JSON readback frame.
         frames=[r for r in frames if 45<=r["tick"]<(1830 if reentry else 1490)]
@@ -49,7 +56,7 @@ def verify(root, reentry=False):
         report={"log":path.name,"activation_ms":[r["ms"] for r in activation],
             "scene_load_ms":stage("load-battle")[0]["ms"],"preparation_ms":stage("prewarm-battle")[0]["ms"],
             "maximum_battle_draw_ms":max(r["ms"] for r in draw),"frame_p99_ms":values[int(len(values)*.99)],
-            "frame_max_ms":values[-1],"frames_over_16_667_ms":sum(v>16.667 for v in values),"first_pokemon_draws":first}
+            "frame_max_ms":values[-1],"frames_over_16_667_ms":sum(v>16.667 for v in values),"first_pokemon_draws":first,"first_pokemon_shadow_draws":first_shadow}
         reports.append(report)
         print("PASS",path.name,"activation",report["activation_ms"],"p99",report["frame_p99_ms"],"max",report["frame_max_ms"])
     assert {r["log"] for r in reports}==expected,("expected all APIs and hosts",len(reports))

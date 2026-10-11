@@ -10,6 +10,7 @@ param(
     [switch]$Confusion,
     [switch]$PacedBattle,
     [switch]$BattleStartup,
+    [switch]$StartupClockOnly,
     [switch]$Gamepad,
     [switch]$M2Scene,
     [ValidateSet('compact', 'expanded')][string]$StatusViewport = '',
@@ -29,6 +30,7 @@ param(
     [string]$BattleCastRoot
 )
 $ErrorActionPreference = 'Stop'
+if ($StartupClockOnly -and -not $BattleStartup) {throw '-StartupClockOnly requires -BattleStartup'}
 if ($Arrival -and (-not $BattleRules -or -not $FrameOverride -or -not $SkipReport)) {
     throw 'Use Verify-Battle-Arrival.ps1 for opening captures, or provide custom frame/rules/replay/output and SkipReport.'
 }
@@ -104,7 +106,7 @@ if ($OnlyPhase -in @('bite-lethal', 'bite-faint')) {
 }
 if ($PacedBattle -or $BattleStartup) { $inputs.PHLOSION_EXPLORATION_CASE = 'outskirt-battle' }
 if ($BattleStartup) {
-    $output = Join-Path $projectRoot 'artifacts/battle-startup'
+    if (-not $OutputRoot) {$output = Join-Path $projectRoot 'artifacts/battle-startup'}
     $inputs.PHLOSION_BATTLE_STARTUP_TRACE = '1'
 }
 $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON = $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON.Replace('\', '/')
@@ -332,8 +334,12 @@ if ($BattleStartup -and -not $SkipReport) {
     $reportArgs = @($output)
     if ($OnlyAspect) { $reportArgs += @('--aspects', $OnlyAspect) }
     if ($OnlyRenderer) { $reportArgs += @('--apis', $OnlyRenderer) }
+    if ($StartupClockOnly) {$reportArgs+='--clock-only'}
+    $ErrorActionPreference='Continue'
     & py -3.13 (Join-Path $PSScriptRoot 'verify_battle_startup.py') @reportArgs
-    if ($LASTEXITCODE -ne 0) { throw 'Battle startup clock verification failed' }
+    $verifyExit=$LASTEXITCODE
+    $ErrorActionPreference='Stop'
+    if ($verifyExit -ne 0) { throw 'Battle startup clock verification failed' }
 } elseif ($Confusion -and -not $SkipReport -and $OnlyPhase -in @('confusion-return', 'confusion-reaction-last', 'confusion-reaction-end', 'confusion-handoff')) {
     $reportArgs = @($output, '--phases', $OnlyPhase)
     if ($OnlyAspect) { $reportArgs += @('--aspects', $OnlyAspect) }

@@ -1,9 +1,10 @@
 [CmdletBinding()]
 param([ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer='',
       [ValidateSet('16x9','21x9')][string]$OnlyAspect='', [string]$OnlyScreen='',
-      [switch]$RuntimeOnly,[switch]$EditorOnly,[switch]$SkipReport)
+      [switch]$RuntimeOnly,[switch]$EditorOnly,[switch]$SkipReport,[string]$OutputRoot='')
 $ErrorActionPreference='Stop'
 $gameRoot=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$output=if($OutputRoot){[IO.Path]::GetFullPath($OutputRoot)}else{"$gameRoot/artifacts/field-summary"}
 $frames=[ordered]@{'party-entering'=121;party=130;action=150;info=195;moves=230;detail=250;swapping=305;reordered=325;
     'espeon-moves'=365;'espeon-detail'=390;ribbons=425;paused=438;'espeon-info'=485;switched=650}
 if($OnlyScreen -and -not $frames.Contains($OnlyScreen)){throw "Unknown summary phase: $OnlyScreen"}
@@ -22,11 +23,11 @@ try {
             -OnlyPhase resolving -SkipReport -NoFastForward `
             -RulesOverride "$gameRoot/config/scenes/outskirt_willie_battle_rules.json" `
             -ReplayOverride "$gameRoot/tests/field_summary_replay.json" -FrameOverride $frames[$screen] `
-            -OutputOverride "$gameRoot/artifacts/field-summary/$screen" @options
+            -OutputOverride "$output/$screen" @options
         if($LASTEXITCODE -ne 0){throw "Summary capture failed: $screen"}
     }
     if(-not $SkipReport) {
-        $verify=@("$gameRoot/artifacts/field-summary")
+        $verify=@($output)
         if($OnlyScreen){$verify+=@('--screens',$OnlyScreen)}
         if($OnlyRenderer){$verify+=@('--apis',$OnlyRenderer)}
         if($OnlyAspect){$verify+=@('--aspects',$OnlyAspect)}

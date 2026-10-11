@@ -11,6 +11,11 @@ param(
     [switch]$ScriptedBattle,
     [switch]$Battle,
     [switch]$Interior,
+    [switch]$NightLightCalibration,
+    [switch]$NightLightsPreview,
+    [switch]$DisableNightLights,
+    [switch]$DisableDirectionalShadows,
+    [ValidateSet('','opaque','caster-off','receiver-off','masked','skinned','blend','unlit')][string]$ShadowCalibration='',
     [string]$ReplayPath = '',
     [double]$CameraPitch = 0.08,
     [double]$CameraYaw = 0,
@@ -28,7 +33,13 @@ $paths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Con
 $output = if ($OutputRoot) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot) } else { Join-Path $projectRoot 'artifacts/sky-weather' }
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 if ($Battle -and ($Calibration -or $SkyOnly -or $Interior)) { throw '-Battle requires the outdoor encounter' }
-if ($Battle -and -not $PSBoundParameters.ContainsKey('CaptureFrame')) { $CaptureFrame=120 }
+if ($ShadowCalibration -and -not $Calibration) { throw '-ShadowCalibration requires -Calibration' }
+if ($NightLightCalibration -and -not $Calibration) { throw '-NightLightCalibration requires -Calibration' }
+if (-not $PSBoundParameters.ContainsKey('CaptureFrame')) {
+    if ($Performance) { $CaptureFrame=240 }
+    elseif ($Battle) { $CaptureFrame=120 }
+}
+if ($Performance -and $CaptureFrame -lt 240) { throw '-Performance requires at least 240 frames for the warm timing window' }
 if (-not $ReplayPath) {
     $ReplayPath = Join-Path $output 'empty-replay.json'
     if ($Battle) {
@@ -42,6 +53,11 @@ $inputs = Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules:(!$ScriptedB
 $inputs.PHLOSION_EXPLORATION_CASE = if ($Calibration -or $SkyOnly) { 'walk' } else { 'outskirt-encounter' }
 $inputs.PHLOSION_EXPLORATION_AUTOMATION = '1'
 $inputs.PHLOSION_ENVIRONMENT_CALIBRATION = if ($SkyOnly) { 'sky' } elseif ($Calibration) { '1' } else { '0' }
+$inputs.PHLOSION_NIGHT_LIGHT_CALIBRATION = if ($NightLightCalibration) { '1' } else { '0' }
+$inputs.PHLOSION_ENABLE_NIGHT_LIGHTS = if ($NightLightsPreview) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_NIGHT_LIGHTS = if ($DisableNightLights) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_DIRECTIONAL_SHADOWS = if ($DisableDirectionalShadows) { '1' } else { '0' }
+$inputs.PHLOSION_SHADOW_CALIBRATION = $ShadowCalibration
 $inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
 $inputs.PHLOSION_WORLD_ENVIRONMENT_TRACE = '1'
 $inputs.PHLOSION_BATTLE_PERFORMANCE_TRACE = if ($Performance) { '1' } else { '0' }
@@ -100,6 +116,12 @@ try {
             }
             $capture=Get-Content -LiteralPath $state -Raw | ConvertFrom-Json
             if ($capture.api -ne $api -or $capture.host -ne $hostName) { throw "$label renderer/host mismatch" }
+            if ($capture.environment.enabled -and (-not $NightLightsPreview -or $DisableNightLights)) {
+                $pointValues = @($capture.environment.point_lights | ForEach-Object { $_ })
+                if ($pointValues.Count -ne 32 -or @($pointValues | Where-Object { $_ -ne 0 }).Count) {
+                    throw "$label retained unplaced local lights"
+                }
+            }
             if ($preset -ne 'legacy' -and -not $capture.exploration.interior.inside -and -not $capture.environment.enabled) { throw "$label did not enable environment lighting" }
             if ($Battle -and $capture.mode -ne 'battle') { throw "$label did not enter battle" }
             Write-Host "PASS capture $label"
