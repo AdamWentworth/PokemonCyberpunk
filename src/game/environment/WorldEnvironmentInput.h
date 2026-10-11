@@ -14,6 +14,10 @@ inline bool environmentEvent(WorldEnvironment& world,
     case SDLK_PAGEUP: world.scrub(.25);return true;
     case SDLK_PAGEDOWN: world.scrub(-.25);return true;
     case SDLK_HOME: world.toggleCycle();return true;
+    case SDLK_END:
+        world.transitionWeather(world.weatherPreset() == "clear" ? "cloudy" :
+            world.weatherPreset() == "cloudy" ? "overcast" : "clear");return true;
+    case SDLK_INSERT: world.toggleWeatherCycle();return true;
     default:return false;
     }
 }

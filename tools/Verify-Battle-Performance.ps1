@@ -5,16 +5,18 @@ param(
     [switch]$Reentry,
     [switch]$ImmediateTrace,
     [ValidateSet('','legacy','noon','dawn','sunset','night')][string]$EnvironmentPreset='',
+    [ValidateSet('','clear','cloudy','overcast','cycle')][string]$WeatherPreset='',
     [switch]$DiagnosticCpu
 )
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/..").Path
-$traceNames=@('PHLOSION_BATTLE_PERFORMANCE_TRACE','PHLOSION_BATTLE_PERFORMANCE_DEFERRED','PHLOSION_BATTLE_PERFORMANCE_DIAGNOSTICS','PHLOSION_WORLD_ENVIRONMENT')
+$traceNames=@('PHLOSION_BATTLE_PERFORMANCE_TRACE','PHLOSION_BATTLE_PERFORMANCE_DEFERRED','PHLOSION_BATTLE_PERFORMANCE_DIAGNOSTICS','PHLOSION_WORLD_ENVIRONMENT','PHLOSION_WORLD_WEATHER')
 $previous=@{}
 foreach($name in $traceNames) { $previous[$name]=[Environment]::GetEnvironmentVariable($name,'Process') }
 Push-Location $root
 try {
     if ($EnvironmentPreset) {$env:PHLOSION_WORLD_ENVIRONMENT=$EnvironmentPreset}
+    if ($WeatherPreset) {$env:PHLOSION_WORLD_WEATHER=$WeatherPreset}
     $env:PHLOSION_BATTLE_PERFORMANCE_TRACE='1'
     $env:PHLOSION_BATTLE_PERFORMANCE_DEFERRED=if($ImmediateTrace){'0'}else{'1'}
     $env:PHLOSION_BATTLE_PERFORMANCE_DIAGNOSTICS=if($DiagnosticCpu){'1'}else{'0'}
@@ -28,7 +30,7 @@ try {
         $binaries[$binary]=(Get-FileHash -Algorithm SHA256 -LiteralPath $binary).Hash.ToLowerInvariant()
     }
     @{captured_utc=[DateTime]::UtcNow.ToString('o');configuration=$Configuration;reentry=[bool]$Reentry;
-      deferred_trace=(!$ImmediateTrace);cpu_diagnostics=[bool]$DiagnosticCpu;
+      deferred_trace=(!$ImmediateTrace);cpu_diagnostics=[bool]$DiagnosticCpu;weather=$env:PHLOSION_WORLD_WEATHER;
       binaries=$binaries;dependencies=(Get-Content build/dependency-revisions.txt -Raw)} |
         ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $Output 'manifest.json')
     $replay='tests/outskirt_encounter_replay.json'

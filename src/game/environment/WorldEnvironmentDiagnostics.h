@@ -18,6 +18,10 @@ inline void traceEnvironment(const WorldEnvironment& world, IRenderBackend& rend
     const bool hasTimings=renderer.getLastFrameTimings(timings);
     nlohmann::json data{{"frame",frame},{"hour",world.hour()},{"enabled",world.enabled()},
         {"cycling",world.cycling()},{"active",activePlay},{"phase",phase},
+        {"weather",world.weatherPreset()},{"weather_cycling",world.weatherCycling()},
+        {"weather_transitioning",world.weatherTransitioning()},
+        {"cloud_coverage",world.weatherCoverage()},{"weather_seed",world.weatherSeed()},
+        {"wind_metres_per_second",world.windMetresPerSecond()},
         {"gpu_ms",timings.gpuFrameMs},{"gpu_valid",hasTimings && timings.gpuFrameValid}};
     if (const auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer)) {
         const auto stats=scopes->getWorldResourceStats();

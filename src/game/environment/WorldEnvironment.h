@@ -1,8 +1,10 @@
 #pragma once
 #include "engine/render/WorldEnvironmentLighting.h"
+#include <cstdint>
 #include <string_view>
 
 namespace cyberpunk::environment {
+enum class WeatherPreset { Clear, Cloudy, Overcast, Cycle };
 class WorldEnvironment {
 public:
     void configure(std::string_view preset, double hour = -1, double cycleSeconds = 120);
@@ -10,6 +12,16 @@ public:
     void advance(double acceptedSeconds, bool activePlay);
     void scrub(double hours);
     void toggleCycle() { cycling_ = !cycling_; enabled_ = true; }
+    void configureWeather(std::string_view preset, std::uint32_t seed = 417,
+        double cycleSeconds = 180);
+    void transitionWeather(std::string_view preset, double seconds = 12);
+    void toggleWeatherCycle();
+    double weatherCoverage() const;
+    std::string_view weatherPreset() const;
+    bool weatherCycling() const { return weatherCycling_; }
+    bool weatherTransitioning() const { return transitionElapsed_ < transitionSeconds_; }
+    std::uint32_t weatherSeed() const { return weatherSeed_; }
+    std::array<float, 2> windMetresPerSecond() const { return {18, 5}; }
     engine::render::WorldEnvironmentLighting snapshot(double remainderSeconds = 0, bool activePlay = false) const;
     double hour() const { return hour_; }
     bool enabled() const { return enabled_; }
@@ -17,6 +29,15 @@ public:
 private:
     double hour_ = 12, initialHour_ = 12, cycleSeconds_ = 120;
     bool enabled_ = false, cycling_ = false, initialEnabled_ = false, initialCycling_ = false;
+    void resetWeather();
+    WeatherPreset initialWeatherPreset_ = WeatherPreset::Clear;
+    WeatherPreset weatherPreset_ = WeatherPreset::Clear;
+    std::uint32_t weatherSeed_ = 417;
+    double weatherCycleSeconds_ = 180, weatherCyclePosition_ = 0;
+    double transitionFrom_ = 0, transitionTo_ = 0;
+    double transitionSeconds_ = 0, transitionElapsed_ = 0;
+    bool weatherCycling_ = false;
+    std::array<double, 4> cloudOffsets_{};
 };
 WorldEnvironment configuredWorldEnvironment();
 } // namespace cyberpunk::environment

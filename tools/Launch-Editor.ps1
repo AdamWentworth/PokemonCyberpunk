@@ -14,6 +14,9 @@ param(
     [string]$EnvironmentPreset = "cycle",
     [double]$WorldHour = -1,
     [ValidateRange(1,86400)][double]$DayLengthSeconds = 120,
+    [ValidateSet('clear','cloudy','overcast','cycle')][string]$WeatherPreset = 'cycle',
+    [ValidateRange(1,86400)][double]$WeatherCycleSeconds = 180,
+    [uint32]$WeatherSeed = 417,
     [switch]$Probe,
     [string]$ProbeOutputRoot,
     [switch]$SkipBuild,
@@ -382,6 +385,10 @@ if ($SkyReview) {
 }
 $inputs.PHLOSION_WORLD_HOUR = $WorldHour.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_WORLD_CYCLE_SECONDS = $DayLengthSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
+$inputs.PHLOSION_WORLD_WEATHER = $WeatherPreset
+$inputs.PHLOSION_DISABLE_CLOUD_LAYERS = '0'
+$inputs.PHLOSION_WORLD_WEATHER_CYCLE_SECONDS = $WeatherCycleSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
+$inputs.PHLOSION_WORLD_WEATHER_SEED = $WeatherSeed.ToString([Globalization.CultureInfo]::InvariantCulture)
 $names = @($inputs.Keys) + @('PHLOSION_EXPLORATION_AUTOMATION', 'PHLOSION_EXPLORATION_HANDSHAKE',
     'PHLOSION_BACKEND_SCREENSHOT_PATH', 'PHLOSION_BACKEND_SCREENSHOT_FRAME', 'PHLOSION_BATTLE_AUDIO_OUTPUT')
 $previous = @{}

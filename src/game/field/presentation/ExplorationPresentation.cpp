@@ -202,6 +202,9 @@ nlohmann::json ExplorationPresentation::environmentState() const {
         {"sun_angular_radius",lastEnvironment_.sunAngularRadius},{"moon_direction",lastEnvironment_.moonDirection},
         {"moon_radiance",lastEnvironment_.moonRadiance},{"moon_angular_radius",lastEnvironment_.moonAngularRadius},
         {"moon_phase",lastEnvironment_.moonPhase},{"star_intensity",lastEnvironment_.starIntensity},
+        {"cloud_coverage",lastEnvironment_.cloudCoverage},{"cloud_density",lastEnvironment_.cloudDensity},
+        {"cloud_offsets",lastEnvironment_.cloudOffsets},{"cloud_tint",lastEnvironment_.cloudTint},
+        {"cloud_layers_enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_CLOUD_LAYERS")},
         {"uniforms",render::packWorldEnvironment(lastEnvironment_)},
         {"point_lights",render::packWorldPointLights(lastEnvironment_)},
         {"directional_shadow",{{"matrix",shadow.viewProjection},{"parameters",shadow.parameters}}}};

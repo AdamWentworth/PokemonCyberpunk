@@ -2,12 +2,29 @@
 #include "engine/core/Environment.h"
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <stdexcept>
 
 namespace cyberpunk::environment {
 namespace {
 double wrap(double hour) { return hour-std::floor(hour/24)*24; }
+WeatherPreset parseWeather(std::string_view name) {
+    if (name == "clear") return WeatherPreset::Clear;
+    if (name == "cloudy") return WeatherPreset::Cloudy;
+    if (name == "overcast") return WeatherPreset::Overcast;
+    if (name == "cycle") return WeatherPreset::Cycle;
+    throw std::runtime_error("Unknown world weather preset");
+}
+double coverage(WeatherPreset preset) {
+    return preset == WeatherPreset::Overcast ? .93 : preset == WeatherPreset::Cloudy ? .50 : 0;
+}
+double smooth(double t) { return t*t*(3-2*t); }
+std::uint32_t seedHash(std::uint32_t value) {
+    value ^= value >> 16u; value *= 2146121005u;
+    value ^= value >> 15u; value *= 2221713035u;
+    return value ^ (value >> 16u);
+}
 struct Profile {
     double hour;
     std::array<float,3> sun, ambient, haze;
@@ -36,17 +53,77 @@ void WorldEnvironment::configure(std::string_view preset, double hour, double cy
     initialHour_=wrap(hour==-1 ? (preset=="sunset" ? 17.5 : preset=="dawn" ? 6.5 : preset=="night" ? 0 : 12) : hour);
     cycleSeconds_=cycleSeconds;reset();
 }
-void WorldEnvironment::reset() { hour_=initialHour_;enabled_=initialEnabled_;cycling_=initialCycling_; }
+void WorldEnvironment::reset() {
+    hour_=initialHour_;enabled_=initialEnabled_;cycling_=initialCycling_;resetWeather();
+}
+void WorldEnvironment::configureWeather(std::string_view preset, std::uint32_t seed, double cycleSeconds) {
+    const auto selected = parseWeather(preset);
+    if (!std::isfinite(cycleSeconds) || cycleSeconds < 1 || cycleSeconds > 86400)
+        throw std::runtime_error("Weather cycle must be finite and between one second and one day");
+    initialWeatherPreset_ = selected;weatherSeed_ = seed;weatherCycleSeconds_ = cycleSeconds;
+    resetWeather();
+}
+void WorldEnvironment::resetWeather() {
+    weatherPreset_ = initialWeatherPreset_;
+    weatherCycling_ = weatherPreset_ == WeatherPreset::Cycle;
+    weatherCyclePosition_ = weatherCycling_ ? weatherCycleSeconds_*.15 : 0;
+    transitionFrom_ = transitionTo_ = coverage(weatherPreset_);
+    transitionSeconds_ = transitionElapsed_ = 0;
+    for (std::size_t i = 0; i < cloudOffsets_.size(); ++i)
+        cloudOffsets_[i] = static_cast<double>(seedHash(weatherSeed_ + static_cast<std::uint32_t>(i)*17161u) & 65535u)/65536;
+}
+double WorldEnvironment::weatherCoverage() const {
+    if (weatherCycling_)
+        return .93*(.5-.5*std::cos(weatherCyclePosition_/weatherCycleSeconds_*6.283185307179586));
+    const double t = transitionSeconds_ > 0 ? std::min(1.,transitionElapsed_/transitionSeconds_) : 1;
+    return transitionFrom_ + (transitionTo_-transitionFrom_)*smooth(t);
+}
+std::string_view WorldEnvironment::weatherPreset() const {
+    switch (weatherPreset_) {
+    case WeatherPreset::Clear:return "clear";
+    case WeatherPreset::Cloudy:return "cloudy";
+    case WeatherPreset::Overcast:return "overcast";
+    default:return "cycle";
+    }
+}
+void WorldEnvironment::transitionWeather(std::string_view preset, double seconds) {
+    const auto selected = parseWeather(preset);
+    if (selected == WeatherPreset::Cycle || !std::isfinite(seconds) || seconds < 0 || seconds > 86400)
+        throw std::runtime_error("Weather transition needs a fixed preset and a finite duration up to one day");
+    transitionFrom_ = weatherCoverage();transitionTo_ = coverage(selected);
+    transitionSeconds_ = seconds;transitionElapsed_ = 0;
+    weatherCycling_ = false;weatherPreset_ = selected;enabled_ = true;
+}
+void WorldEnvironment::toggleWeatherCycle() {
+    const double current = weatherCoverage();
+    weatherCycling_ = !weatherCycling_;enabled_ = true;
+    transitionFrom_ = transitionTo_ = current;
+    transitionSeconds_ = transitionElapsed_ = 0;
+    if (weatherCycling_) {
+        weatherPreset_ = WeatherPreset::Cycle;
+        weatherCyclePosition_ = std::acos(std::clamp(1-2*current/.93,-1.,1.)) / 6.283185307179586 * weatherCycleSeconds_;
+    }
+}
 void WorldEnvironment::advance(double seconds, bool activePlay) {
     if (!std::isfinite(seconds) || seconds<0) throw std::runtime_error("Invalid environment update seconds");
     if (enabled_ && cycling_ && activePlay) hour_=wrap(hour_+(std::fmod(seconds,cycleSeconds_)/cycleSeconds_)*24);
+    if (!enabled_ || !activePlay) return;
+    if (weatherCycling_)
+        weatherCyclePosition_ = std::fmod(weatherCyclePosition_+std::fmod(seconds,weatherCycleSeconds_),weatherCycleSeconds_);
+    else transitionElapsed_ = std::min(transitionSeconds_,transitionElapsed_+std::min(seconds,transitionSeconds_));
+    const auto wind = windMetresPerSecond();
+    const std::array<double,4> speeds{wind[0]*.11/600.,wind[1]*.11/600.,wind[0]*.065/1400.,wind[1]*.065/1400.};
+    for (std::size_t i = 0; i < cloudOffsets_.size(); ++i) {
+        const double period = 1/std::abs(speeds[i]);
+        cloudOffsets_[i] = std::fmod(cloudOffsets_[i]+std::fmod(seconds,period)*speeds[i],1.);
+    }
 }
 void WorldEnvironment::scrub(double hours) {
     if (!std::isfinite(hours)) throw std::runtime_error("Invalid environment scrub");
     hour_=wrap(hour_+hours);enabled_=true;cycling_=false;
 }
 engine::render::WorldEnvironmentLighting WorldEnvironment::snapshot(double remainderSeconds, bool activePlay) const {
-    if (remainderSeconds!=0 && activePlay && enabled_ && cycling_) {
+    if (remainderSeconds!=0 && activePlay && enabled_) {
         auto interpolated=*this;interpolated.advance(remainderSeconds,true);
         return interpolated.snapshot();
     }
@@ -84,6 +161,25 @@ engine::render::WorldEnvironmentLighting WorldEnvironment::snapshot(double remai
         (1-smooth(-.14f,-.025f,out.sunDirection[1]));
     out.moonRadiance={.13f*moonVisibility,.16f*moonVisibility,.23f*moonVisibility};
     out.moonAngularRadius=.0105f;out.moonPhase=.82f;out.starIntensity=.5f;
+    const float cloud = static_cast<float>(weatherCoverage());
+    out.cloudCoverage = cloud;
+    if (cloud > 0) {
+        out.cloudDensity = 1.15f+cloud*.7f;
+        out.cloudTint = {1,.98f,.96f};
+        for (std::size_t i = 0; i < cloudOffsets_.size(); ++i)
+            out.cloudOffsets[i] = std::min(static_cast<float>(cloudOffsets_[i]),std::nextafter(1.f,0.f));
+        const float direct = 1-cloud*.70f;
+        const auto luma = [](const auto& c) { return c[0]*.2126f+c[1]*.7152f+c[2]*.0722f; };
+        const float ambient = luma(out.ambientRadiance)*1.15f, haze = luma(out.hazeRadiance);
+        for (std::size_t i = 0; i < 3; ++i) {
+            out.sunRadiance[i] *= direct;out.moonRadiance[i] *= direct;
+            out.ambientRadiance[i] += (ambient-out.ambientRadiance[i])*cloud*.65f;
+            out.hazeRadiance[i] += (haze-out.hazeRadiance[i])*cloud*.65f;
+            out.nightSkyRadiance[i] *= 1-cloud*.45f;
+        }
+        out.hazeDensity *= 1+cloud*.65f;
+        out.skyIntensity *= 1-cloud*.25f;
+    }
     return out;
 }
 WorldEnvironment configuredWorldEnvironment() {
@@ -91,6 +187,13 @@ WorldEnvironment configuredWorldEnvironment() {
     state.configure(engine::env::get("PHLOSION_WORLD_ENVIRONMENT").value_or("legacy"),
         std::stod(engine::env::get("PHLOSION_WORLD_HOUR").value_or("-1")),
         std::stod(engine::env::get("PHLOSION_WORLD_CYCLE_SECONDS").value_or("120")));
+    const auto seedText = engine::env::get("PHLOSION_WORLD_WEATHER_SEED").value_or("417");
+    std::uint32_t seed = 0;
+    const auto result = std::from_chars(seedText.data(),seedText.data()+seedText.size(),seed);
+    if (result.ec != std::errc{} || result.ptr != seedText.data()+seedText.size())
+        throw std::runtime_error("Weather seed must be an unsigned 32-bit integer");
+    state.configureWeather(engine::env::get("PHLOSION_WORLD_WEATHER").value_or("clear"),seed,
+        std::stod(engine::env::get("PHLOSION_WORLD_WEATHER_CYCLE_SECONDS").value_or("180")));
     return state;
 }
 } // namespace cyberpunk::environment

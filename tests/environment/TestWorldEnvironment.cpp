@@ -33,6 +33,97 @@ int main() {
     }
     WorldEnvironment noon,sunset,night;
     noon.configure("noon");sunset.configure("sunset");night.configure("night");
+    WorldEnvironment cloudy,overcast;
+    cloudy.configure("noon");cloudy.configureWeather("cloudy");
+    overcast.configure("noon");overcast.configureWeather("overcast");
+    check(noon.weatherCoverage()==0 && cloudy.weatherCoverage()==.5 && overcast.weatherCoverage()==.93,
+        "Weather presets do not provide distinct coverage");
+    check(overcast.snapshot().sunRadiance[0] < cloudy.snapshot().sunRadiance[0] &&
+        cloudy.snapshot().sunRadiance[0] < noon.snapshot().sunRadiance[0],"Clouds did not attenuate sunlight");
+    check(overcast.snapshot().hazeDensity > noon.snapshot().hazeDensity &&
+        overcast.snapshot().sunDirection == noon.snapshot().sunDirection,"Weather changed solar position or omitted haze");
+    const auto clearPacket = engine::render::packWorldEnvironment(noon.snapshot());
+    for (int i = 9; i < 12; ++i) check(clearPacket[i]==std::array<float,4>{},"Clear sky retained cloud uniforms");
+    const auto seededInitial = cloudy.snapshot();
+    cloudy.advance(10,false);
+    check(cloudy.snapshot().cloudOffsets==seededInitial.cloudOffsets,"Inactive wind advanced");
+    cloudy.advance(10,true);
+    check(cloudy.hour()==12 && cloudy.snapshot().cloudOffsets!=seededInitial.cloudOffsets,
+        "Wind depends on the day/night cycle");
+    const auto beforeInterpolation = cloudy.snapshot();
+    check(cloudy.snapshot(.5,true).cloudOffsets!=beforeInterpolation.cloudOffsets &&
+        cloudy.snapshot().cloudOffsets==beforeInterpolation.cloudOffsets,"Weather interpolation mutated state or froze at fixed hour");
+    cloudy.reset();
+    check(cloudy.snapshot().cloudOffsets==seededInitial.cloudOffsets && cloudy.weatherCoverage()==.5,
+        "Stop did not restore weather and wind seed");
+    WorldEnvironment differentlySeeded;differentlySeeded.configure("noon");differentlySeeded.configureWeather("cloudy",418);
+    check(differentlySeeded.snapshot().cloudOffsets!=seededInitial.cloudOffsets,"Weather seed did not change cloud placement");
+    WorldEnvironment nearWindWrap;nearWindWrap.configure("noon");nearWindWrap.configureWeather("cloudy");
+    const double untilWindWrap=(1-nearWindWrap.snapshot().cloudOffsets[0])/(18*.11/600);
+    nearWindWrap.advance(untilWindWrap-1e-6,true);
+    const auto nearWrap=nearWindWrap.snapshot();
+    check(nearWrap.cloudOffsets[0]<1 && engine::render::packWorldEnvironment(nearWrap)[10]==nearWrap.cloudOffsets,
+        "Float rounding broke the periodic wind packet at wrap");
+    WorldEnvironment cycleReference;cycleReference.configure("noon");cycleReference.configureWeather("cycle",417,180);
+    cycleReference.advance(17,true);
+    for (int rate : {15,30,60,144}) {
+        WorldEnvironment weather;weather.configure("noon");weather.configureWeather("cycle",417,180);
+        for (int i = 0; i < rate*17; ++i) weather.advance(1./rate,true);
+        check(std::abs(weather.weatherCoverage()-cycleReference.weatherCoverage())<1e-9,
+            "Weather cycle is update-rate dependent");
+        const auto expected = cycleReference.snapshot(),actual = weather.snapshot();
+        for (int i = 0; i < 4; ++i) check(std::abs(actual.cloudOffsets[i]-expected.cloudOffsets[i])<1e-6f,
+            "Wind is update-rate dependent");
+        const double beforePause = weather.weatherCoverage();weather.advance(120,false);
+        check(weather.weatherCoverage()==beforePause,"Inactive weather cycle advanced");
+        weather.toggleWeatherCycle();check(!weather.weatherCycling() && std::abs(weather.weatherCoverage()-beforePause)<1e-12,
+            "Freezing weather jumped coverage");
+        weather.advance(10,true);check(weather.weatherCoverage()==beforePause,"Frozen weather coverage changed");
+        weather.toggleWeatherCycle();check(std::abs(weather.weatherCoverage()-beforePause)<1e-12,
+            "Resuming weather jumped coverage");
+    }
+    WorldEnvironment transition;transition.configure("noon");transition.configureWeather("clear");
+    transition.transitionWeather("overcast",12);transition.advance(6,true);
+    check(std::abs(transition.weatherCoverage()-.465)<1e-12 && transition.weatherTransitioning(),
+        "Weather transition midpoint is discontinuous");
+    const double interrupted = transition.weatherCoverage();transition.transitionWeather("clear",12);
+    check(transition.weatherCoverage()==interrupted,"Interrupting weather jumped coverage");
+    transition.advance(6,false);check(transition.weatherCoverage()==interrupted,"Paused weather transition advanced");
+    transition.advance(12,true);check(transition.weatherCoverage()==0 && !transition.weatherTransitioning(),
+        "Weather transition did not settle");
+    transition.transitionWeather("overcast",0);check(transition.weatherCoverage()==.93,"Immediate authored weather failed");
+    transition.reset();check(transition.weatherCoverage()==0 && !transition.weatherCycling(),"Stop retained a weather override");
+    WorldEnvironment weatherLoop;weatherLoop.configure("cycle",12);weatherLoop.configureWeather("cycle");
+    const double initialCoverage = weatherLoop.weatherCoverage();weatherLoop.advance(180,true);
+    check(std::abs(weatherLoop.weatherCoverage()-initialCoverage)<1e-12,"Weather cycle does not loop");
+    weatherLoop.advance(std::numeric_limits<double>::max(),true);
+    check(std::isfinite(weatherLoop.weatherCoverage()),"Large accepted time overflowed weather");
+    auto cloudInput = overcast.snapshot();cloudInput.cloudOffsets={-.25f,1.25f,2.5f,0};
+    cloudInput.cloudCoverage=2;cloudInput.cloudDensity=20;cloudInput.cloudLightResponse=20;
+    const auto cloudBounds=engine::render::packWorldEnvironment(cloudInput);
+    check(cloudBounds[9]==std::array<float,4>{1,4,0,0} &&
+        cloudBounds[10]==std::array<float,4>{.75f,.25f,.5f,0} && cloudBounds[11][3]==2,
+        "Cloud packet bounds or periodic displacement failed");
+    IRenderBackend::WorldTextureData cloudTexture;cloudTexture.environment=cloudInput;
+    check(engine::render::vulkan_backend::makeWorldViewState(&cloudTexture).environment==cloudBounds,
+        "Vulkan cloud packet differs");
+    cloudInput.cloudOffsets[0]=std::numeric_limits<float>::quiet_NaN();
+    check(engine::render::packWorldEnvironment(cloudInput)==engine::render::WorldEnvironmentUniforms{},"NaN wind reached the GPU");
+    cloudInput=overcast.snapshot();cloudInput.cloudDensity=-1;
+    check(engine::render::packWorldEnvironment(cloudInput)==engine::render::WorldEnvironmentUniforms{},"Negative cloud thickness reached the GPU");
+    rejected([&]{transition.configureWeather("rain");});rejected([&]{transition.configureWeather("cycle",417,0);});
+    rejected([&]{transition.configureWeather("cycle",417,std::numeric_limits<double>::infinity());});
+    rejected([&]{transition.transitionWeather("cycle");});rejected([&]{transition.transitionWeather("clear",-1);});
+    const auto cloudReference = engine::render::AtmosphereSky::referenceCloudDensity(.125f,.375f);
+    check(cloudReference==engine::render::AtmosphereSky::referenceCloudDensity(1.125f,-.625f),
+        "Cloud density is not periodic");
+    check(cloudReference!=engine::render::AtmosphereSky::referenceCloudDensity(.625f,.875f),"Cloud density is flat");
+    for (float value : cloudReference) check(std::isfinite(value) && value>=0 && value<=1,"Invalid reference cloud density");
+    for (float value : engine::render::AtmosphereSky::referenceCloudDensity(
+        std::numeric_limits<float>::max(),std::numeric_limits<float>::max()))
+        check(std::isfinite(value) && value>=0 && value<=1,"Finite cloud coordinates overflowed the atlas reference");
+    check(engine::render::AtmosphereSky::referenceCloudDensity(std::numeric_limits<float>::infinity(),0)==std::array<float,2>{},
+        "Non-finite cloud atlas input accepted");
     check(noon.snapshot().sunDirection[1]>.8f,"Noon sun is below the scene");
     check(sunset.snapshot().sunDirection[1]>0 && sunset.snapshot().sunDirection[1]<.15f,"Sunset elevation failed");
     check(night.snapshot().sunDirection[1]<0 && night.snapshot().sunRadiance[0]==0,"Night sun remains lit");
@@ -143,6 +234,12 @@ int main() {
     check(cyberpunk::environment::environmentEvent(noon,c,event) && noon.hour()==12.25,"Paused authoring scrub failed");
     c.textEditing=true;check(!cyberpunk::environment::environmentEvent(noon,c,event),"Authoring stole text input");
     c.textEditing=false;c.windowFocused=false;check(!cyberpunk::environment::environmentEvent(noon,c,event),"Unfocused authoring input accepted");
+    c.windowFocused=true;event.key.keysym.sym=SDLK_END;
+    check(cyberpunk::environment::environmentEvent(noon,c,event) && noon.weatherPreset()=="cloudy" &&
+        noon.weatherTransitioning(),"Weather authoring selection failed");
+    noon.advance(6,true);const double selectedCoverage=noon.weatherCoverage();event.key.keysym.sym=SDLK_INSERT;
+    check(cyberpunk::environment::environmentEvent(noon,c,event) && noon.weatherCycling() &&
+        std::abs(noon.weatherCoverage()-selectedCoverage)<1e-12,"Weather authoring cycle jumped coverage");
     for (float elevation : {0.f,.1f,.5f,1.5f}) {
         const auto radiance=engine::render::AtmosphereSky::referenceRadiance(.8f,elevation,1.f);
         for (float channel : radiance) check(std::isfinite(channel) && channel>=0,"Atmosphere reference is non-finite");

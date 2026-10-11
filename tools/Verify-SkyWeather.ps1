@@ -5,6 +5,9 @@ param(
     [ValidateSet('legacy','noon','dawn','sunset','night','cycle')][string]$OnlyPreset = '',
     [ValidateSet('runtime','editor')][string]$OnlyHost = '',
     [ValidateSet('16x9','21x9')][string]$OnlyAspect = '',
+    [ValidateSet('clear','cloudy','overcast','cycle')][string]$WeatherPreset = 'clear',
+    [ValidateRange(1,86400)][double]$WeatherCycleSeconds = 180,
+    [uint32]$WeatherSeed = 417,
     [string]$OutputRoot = '',
     [switch]$Calibration,
     [switch]$SkyOnly,
@@ -15,6 +18,7 @@ param(
     [switch]$NightLightsPreview,
     [switch]$DisableNightLights,
     [switch]$DisableDirectionalShadows,
+    [switch]$DisableCloudLayers,
     [ValidateSet('','opaque','caster-off','receiver-off','masked','skinned','blend','unlit')][string]$ShadowCalibration='',
     [string]$ReplayPath = '',
     [double]$CameraPitch = 0.08,
@@ -57,6 +61,7 @@ $inputs.PHLOSION_NIGHT_LIGHT_CALIBRATION = if ($NightLightCalibration) { '1' } e
 $inputs.PHLOSION_ENABLE_NIGHT_LIGHTS = if ($NightLightsPreview) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_NIGHT_LIGHTS = if ($DisableNightLights) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_DIRECTIONAL_SHADOWS = if ($DisableDirectionalShadows) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_CLOUD_LAYERS = if ($DisableCloudLayers) { '1' } else { '0' }
 $inputs.PHLOSION_SHADOW_CALIBRATION = $ShadowCalibration
 $inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
 $inputs.PHLOSION_WORLD_ENVIRONMENT_TRACE = '1'
@@ -69,6 +74,9 @@ $inputs.PHLOSION_WORLD_HOUR = $WorldHour.ToString([Globalization.CultureInfo]::I
 $inputs.PHLOSION_EXPLORATION_CAMERA_PITCH = $CameraPitch.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_EXPLORATION_CAMERA_YAW = $CameraYaw.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_WORLD_CYCLE_SECONDS = $CycleSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
+$inputs.PHLOSION_WORLD_WEATHER = $WeatherPreset
+$inputs.PHLOSION_WORLD_WEATHER_CYCLE_SECONDS = $WeatherCycleSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
+$inputs.PHLOSION_WORLD_WEATHER_SEED = $WeatherSeed.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_OUTSKIRT_STORY_JSON = if ($Interior) { $paths.StoryScene } else { $null }
 $inputs.PHLOSION_OUTSKIRT_STORY_ROOT = if ($Interior) { $paths.StoryRoot } else { $null }
 $inputs.PHLOSION_OUTSKIRT_INTERIOR_JSON = if ($Interior) { $paths.InteriorScene } else { $null }
@@ -130,7 +138,7 @@ try {
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name,$previous[$name],'Process') }
 }
-if (-not $OnlyPreset -and -not $OnlyRenderer -and -not $OnlyHost -and -not $OnlyAspect -and -not $Performance) {
+if ($WeatherPreset -eq 'clear' -and -not $OnlyPreset -and -not $OnlyRenderer -and -not $OnlyHost -and -not $OnlyAspect -and -not $Performance) {
     $ErrorActionPreference='Continue'
     try {
         $oracle = if ($Battle) { 'verify_sky_weather_battle.py' } else { 'verify_sky_weather.py' }
