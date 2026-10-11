@@ -17,6 +17,8 @@ public:
     void transitionWeather(std::string_view preset, double seconds = 12);
     void toggleWeatherCycle();
     double weatherCoverage() const;
+    double rainIntensity() const;
+    double precipitationSeconds() const { return precipitationSeconds_; }
     std::string_view weatherPreset() const;
     bool weatherCycling() const { return weatherCycling_; }
     bool weatherTransitioning() const { return transitionElapsed_ < transitionSeconds_; }
@@ -38,6 +40,7 @@ private:
     double transitionSeconds_ = 0, transitionElapsed_ = 0;
     bool weatherCycling_ = false;
     std::array<double, 4> cloudOffsets_{};
+    double precipitationSeconds_ = 0;
 };
 WorldEnvironment configuredWorldEnvironment();
 } // namespace cyberpunk::environment

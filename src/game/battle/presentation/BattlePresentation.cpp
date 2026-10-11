@@ -66,6 +66,7 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
         inputs.captureWithoutOverlay.value_or("0") == "1";
     assets_ = std::make_unique<BattleAssets>(inputs, plugins_, cameraDirector_);
     atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*assets_->field());
+    rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*assets_->field(),atmosphereBackdropNodes_);
     animation_ = std::make_unique<BattleAnimation>(*assets_);
     audio_.prepare();
     const auto rulesPath = inputs.rulesPlugin;
@@ -616,6 +617,7 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
     ensureScope(renderer);
     if (!atmosphere_) atmosphere_ = std::make_unique<render::AtmosphereSky>();
     atmosphere_->prewarm(renderer,scope_);
+    rain_->prewarm(renderer,scope_);
     auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
     require(shadows != nullptr, "Directional-shadow renderer required");
     shadows->prewarmWorldDirectionalShadow(2048);
@@ -819,6 +821,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         return;
     }
     BattleVfxFrame effectFrame;
+    rain_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height);
     effectFrame.renderer = &renderer;
     effectFrame.viewProjection = glm::value_ptr(viewProjection);
     effectFrame.cameraPosition[0] = cameraPose_.position.x;
@@ -874,6 +877,8 @@ nlohmann::json BattlePresentation::environmentState() const {
         {"moon_phase",environment_.moonPhase},{"star_intensity",environment_.starIntensity},
         {"cloud_coverage",environment_.cloudCoverage},{"cloud_density",environment_.cloudDensity},
         {"cloud_offsets",environment_.cloudOffsets},{"cloud_tint",environment_.cloudTint},
+        {"rain_intensity",environment_.rainIntensity},{"precipitation_seconds",environment_.precipitationSeconds},
+        {"precipitation_wind",environment_.precipitationWind},{"precipitation_seed",environment_.precipitationSeed},
         {"cloud_layers_enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_CLOUD_LAYERS")},
         {"uniforms",render::packWorldEnvironment(environment_)},
         {"point_lights",render::packWorldPointLights(environment_)},

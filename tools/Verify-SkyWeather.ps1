@@ -19,6 +19,7 @@ param(
     [switch]$DisableNightLights,
     [switch]$DisableDirectionalShadows,
     [switch]$DisableCloudLayers,
+    [switch]$DisableRain,
     [ValidateSet('','opaque','caster-off','receiver-off','masked','skinned','blend','unlit')][string]$ShadowCalibration='',
     [string]$ReplayPath = '',
     [double]$CameraPitch = 0.08,
@@ -62,6 +63,7 @@ $inputs.PHLOSION_ENABLE_NIGHT_LIGHTS = if ($NightLightsPreview) { '1' } else { '
 $inputs.PHLOSION_DISABLE_NIGHT_LIGHTS = if ($DisableNightLights) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_DIRECTIONAL_SHADOWS = if ($DisableDirectionalShadows) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_CLOUD_LAYERS = if ($DisableCloudLayers) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_RAIN = if ($DisableRain) { '1' } else { '0' }
 $inputs.PHLOSION_SHADOW_CALIBRATION = $ShadowCalibration
 $inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
 $inputs.PHLOSION_WORLD_ENVIRONMENT_TRACE = '1'

@@ -1,0 +1,26 @@
+#pragma once
+#include "engine/collision/CollisionWorld.h"
+#include "engine/render/RainVolume.h"
+#include "engine/render/gltf/GltfSceneAsset.h"
+#include <nlohmann/json.hpp>
+
+namespace cyberpunk::environment {
+class OutdoorRain {
+public:
+    OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset&,std::span<const int> excludedNodes);
+    void prewarm(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope) const {
+        rain_.prewarm(renderer,scope);
+    }
+    void draw(IRenderBackend&,engine::render::WorldResourceScopeId,
+        const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,
+        const float* viewProjection,int width,int height);
+    nlohmann::json state() const;
+    std::optional<engine::render::RainHit> query(glm::vec3 origin,glm::vec3 displacement) const;
+private:
+    engine::collision::CollisionWorld cover_;
+    engine::render::RainVolume rain_;
+    engine::render::RainVolumeStats stats_;
+    std::size_t triangles_ = 0;
+    std::size_t degenerateTriangles_ = 0;
+};
+} // namespace cyberpunk::environment

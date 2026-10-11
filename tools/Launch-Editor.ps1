@@ -387,6 +387,7 @@ $inputs.PHLOSION_WORLD_HOUR = $WorldHour.ToString([Globalization.CultureInfo]::I
 $inputs.PHLOSION_WORLD_CYCLE_SECONDS = $DayLengthSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_WORLD_WEATHER = $WeatherPreset
 $inputs.PHLOSION_DISABLE_CLOUD_LAYERS = '0'
+$inputs.PHLOSION_DISABLE_RAIN = '0'
 $inputs.PHLOSION_WORLD_WEATHER_CYCLE_SECONDS = $WeatherCycleSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_WORLD_WEATHER_SEED = $WeatherSeed.ToString([Globalization.CultureInfo]::InvariantCulture)
 $names = @($inputs.Keys) + @('PHLOSION_EXPLORATION_AUTOMATION', 'PHLOSION_EXPLORATION_HANDSHAKE',

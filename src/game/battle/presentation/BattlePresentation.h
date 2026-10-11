@@ -13,6 +13,7 @@
 #include "game/battle/MovePresentation.h"
 #include "engine/render/ModelRenderPlugin.h"
 #include "engine/render/AtmosphereSky.h"
+#include "game/environment/OutdoorRain.h"
 #include "engine/camera/BattleCamera.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
 
@@ -71,6 +72,7 @@ public:
         (!arrival_ || cancelled_ || recallTick_ >= arrival_->recallDuration())
                                                          : !sequence_.state().active; }
     nlohmann::json environmentState() const;
+    nlohmann::json rainState() const { return rain_->state(); }
     nlohmann::json imports() const;
     nlohmann::json state(int tick, std::array<int, 4> viewport) const;
 
@@ -82,6 +84,7 @@ private:
                    double presentationRemainderSeconds, bool prewarming = false);
     bool prewarmed_ = false;
     std::unique_ptr<render::AtmosphereSky> atmosphere_;
+    std::unique_ptr<cyberpunk::environment::OutdoorRain> rain_;
     render::WorldEnvironmentLighting environment_;
     std::vector<int> atmosphereBackdropNodes_;
     BattleAnimationClock animationClock(const BattleRulesView& rules, int hostTick,

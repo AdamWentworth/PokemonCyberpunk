@@ -1,6 +1,7 @@
 #define SDL_MAIN_HANDLED
 #include "game/environment/WorldEnvironmentInput.h"
 #include "game/environment/OutskirtLighting.h"
+#include "game/environment/OutdoorRain.h"
 #include "engine/render/gltf/GltfSceneAsset.h"
 #include "engine/render/AtmosphereSky.h"
 #include "engine/render/vulkan/VulkanWorldViewState.h"
@@ -249,6 +250,54 @@ int main() {
     const auto warm=engine::render::AtmosphereSky::referenceRadiance(.02f,.03f,0.f);
     check(warm[0]>warm[2],"Sunset horizon lacks attenuation");
     std::cout<<"PASS world environment ownership, time, authoring, GPU packing and atmosphere reference\n";
+    WorldEnvironment rain;rain.configure("noon");rain.configureWeather("clear");
+    check(rain.rainIntensity()==0&&rain.snapshot().rainIntensity==0,"Clear weather rains");
+    rain.configureWeather("cloudy");check(rain.rainIntensity()==0,"Light cloud rains");
+    rain.configureWeather("overcast");check(rain.rainIntensity()==1&&rain.snapshot().rainIntensity==1,"Dense overcast is dry");
+    rain.advance(12,true);const auto frozenRain=rain.snapshot();
+    rain.advance(10,false);check(rain.snapshot().precipitationSeconds==frozenRain.precipitationSeconds,"Paused rain moved");
+    check(rain.snapshot(.25,false).precipitationSeconds==frozenRain.precipitationSeconds,"Inactive interpolation moved rain");
+    check(rain.snapshot(.25,true).precipitationSeconds==12.25&&rain.precipitationSeconds()==12,"Rain remainder mutated owner");
+    rain.transitionWeather("clear",12);
+    double lastRain=1;
+    for (int i=0;i<720;++i) { rain.advance(1./60,true);check(rain.rainIntensity()<=lastRain,"Clearing clouds increased rain");lastRain=rain.rainIntensity(); }
+    check(rain.rainIntensity()==0,"Clear transition retained rain");
+    rain.reset();check(rain.precipitationSeconds()==0&&rain.rainIntensity()==1,"Rain reset lost initial profile");
+    for (int rate : {15,30,60,144}) {
+        WorldEnvironment cycle;cycle.configure("noon");cycle.configureWeather("cycle",417,12);
+        double minimum=1,maximum=0;
+        for (int i=0;i<rate*12;++i) {
+            cycle.advance(1./rate,true);const double coverage=cycle.weatherCoverage(),amount=cycle.rainIntensity();
+            check(amount>=0&&amount<=1&&std::isfinite(amount),"Rain intensity is unbounded");
+            check(coverage>.60||amount==0,"Rain under sparse clouds");
+            check(coverage<.90||amount>.97,"Dense cloud without rain");
+            minimum=std::min(minimum,amount);maximum=std::max(maximum,amount);
+        }
+        check(minimum==0&&maximum>.99&&std::abs(cycle.precipitationSeconds()-12)<1e-9,"Rain cycle/rate contract failed");
+    }
+    rain.advance(8192,true);check(rain.precipitationSeconds()==0,"Rain clock did not loop");
+    rain.advance(std::numeric_limits<double>::max(),true);
+    check(std::isfinite(rain.snapshot().precipitationSeconds),"Rain clock overflowed");
+    std::cout<<"PASS cloud-correlated rain, transition, pause/reset/interpolation and rate independence\n";
+    engine::render::gltf::scene::GltfSceneAsset cover;
+    cover.nodes.resize(5);cover.materials.resize(2);cover.materials[1].alphaMode=1;
+    for (int i=0;i<5;++i) {
+        engine::render::gltf::scene::GltfScenePrimitive primitive;
+        primitive.nodeIndex=i;primitive.materialIndex=i==3?1:0;primitive.skinIndex=i==4?0:-1;
+        for (const auto& point : {glm::vec3(-20,0,-20),glm::vec3(20,0,-20),glm::vec3(20,0,20),glm::vec3(-20,0,20)}) {
+            IRenderBackend::WorldMeshVertex vertex;vertex.x=point.x;vertex.z=point.z;primitive.vertices.push_back(vertex);
+        }
+        primitive.indices={0,2,1,0,3,2,0,0,1};cover.primitives.push_back(primitive);
+        cover.nodes[i].defaultGlobal=glm::translate(glm::mat4(1),glm::vec3(0,i*4,0));
+    }
+    const std::array excludedRoof{2};
+    cyberpunk::environment::OutdoorRain coveredRain(cover,excludedRoof);
+    const auto roof=coveredRain.query({0,30,0},{0,-40,0});
+    check(roof&&std::abs(roof->point.y-4)<.001f&&coveredRain.state()["cover_triangles"]==4&&
+        coveredRain.state()["degenerate_triangles"]==2,
+        "Rain cover ignored transforms or included backdrop/cutout/skinned geometry");
+    const auto groundHit=coveredRain.query({0,3,0},{0,-5,0});
+    check(groundHit&&std::abs(groundHit->point.y)<.001f,"Rain cover omitted terrain");
     return 0;
     } catch (const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }

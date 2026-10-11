@@ -64,6 +64,7 @@ void WorldEnvironment::configureWeather(std::string_view preset, std::uint32_t s
     resetWeather();
 }
 void WorldEnvironment::resetWeather() {
+    precipitationSeconds_ = 0;
     weatherPreset_ = initialWeatherPreset_;
     weatherCycling_ = weatherPreset_ == WeatherPreset::Cycle;
     weatherCyclePosition_ = weatherCycling_ ? weatherCycleSeconds_*.15 : 0;
@@ -85,6 +86,11 @@ std::string_view WorldEnvironment::weatherPreset() const {
     case WeatherPreset::Overcast:return "overcast";
     default:return "cycle";
     }
+}
+double WorldEnvironment::rainIntensity() const {
+    // Light cloud stays dry. Dense clouds develop showers; the current overcast
+    // preview always rains. Dry overcast can become a separate authored profile.
+    return smooth(std::clamp((weatherCoverage()-.60)/(.93-.60),0.,1.));
 }
 void WorldEnvironment::transitionWeather(std::string_view preset, double seconds) {
     const auto selected = parseWeather(preset);
@@ -108,6 +114,7 @@ void WorldEnvironment::advance(double seconds, bool activePlay) {
     if (!std::isfinite(seconds) || seconds<0) throw std::runtime_error("Invalid environment update seconds");
     if (enabled_ && cycling_ && activePlay) hour_=wrap(hour_+(std::fmod(seconds,cycleSeconds_)/cycleSeconds_)*24);
     if (!enabled_ || !activePlay) return;
+    precipitationSeconds_ = std::fmod(precipitationSeconds_+std::fmod(seconds,8192.),8192.);
     if (weatherCycling_)
         weatherCyclePosition_ = std::fmod(weatherCyclePosition_+std::fmod(seconds,weatherCycleSeconds_),weatherCycleSeconds_);
     else transitionElapsed_ = std::min(transitionSeconds_,transitionElapsed_+std::min(seconds,transitionSeconds_));
@@ -163,6 +170,10 @@ engine::render::WorldEnvironmentLighting WorldEnvironment::snapshot(double remai
     out.moonAngularRadius=.0105f;out.moonPhase=.82f;out.starIntensity=.5f;
     const float cloud = static_cast<float>(weatherCoverage());
     out.cloudCoverage = cloud;
+    out.rainIntensity = static_cast<float>(rainIntensity());
+    out.precipitationSeconds = precipitationSeconds_;
+    out.precipitationWind = windMetresPerSecond();
+    out.precipitationSeed = weatherSeed_;
     if (cloud > 0) {
         out.cloudDensity = 1.15f+cloud*.7f;
         out.cloudTint = {1,.98f,.96f};

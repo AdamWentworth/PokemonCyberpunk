@@ -21,6 +21,8 @@ inline void traceEnvironment(const WorldEnvironment& world, IRenderBackend& rend
         {"weather",world.weatherPreset()},{"weather_cycling",world.weatherCycling()},
         {"weather_transitioning",world.weatherTransitioning()},
         {"cloud_coverage",world.weatherCoverage()},{"weather_seed",world.weatherSeed()},
+        {"rain_intensity",world.enabled()?world.rainIntensity():0},
+        {"precipitation_seconds",world.precipitationSeconds()},
         {"wind_metres_per_second",world.windMetresPerSecond()},
         {"gpu_ms",timings.gpuFrameMs},{"gpu_valid",hasTimings && timings.gpuFrameValid}};
     if (const auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer)) {

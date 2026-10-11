@@ -2,6 +2,7 @@
 #include "game/field/ExplorationSession.h"
 #include "engine/render/AnimationStateMachine.h"
 #include "engine/render/AtmosphereSky.h"
+#include "game/environment/OutdoorRain.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
 
 namespace cyberpunk::battle::presentation { class BattlePresentation; }
@@ -18,11 +19,13 @@ public:
         const engine::render::WorldEnvironmentLighting& environment = {});
     void prewarmAtmosphere(IRenderBackend& renderer);
     nlohmann::json environmentState() const;
+    nlohmann::json rainState() const { return rain_?rain_->state():nlohmann::json(); }
     void release();
     nlohmann::json imports() const;
     nlohmann::json animationState() const;
 private:
     std::unique_ptr<render::AtmosphereSky> atmosphere_;
+    std::unique_ptr<cyberpunk::environment::OutdoorRain> rain_;
     render::WorldEnvironmentLighting lastEnvironment_;
     std::array<std::shared_ptr<const render::gltf::scene::GltfSceneAsset>,10> assets_;
     std::array<render::gltf::scene::GltfScenePose,10> poses_;

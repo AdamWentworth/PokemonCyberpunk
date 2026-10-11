@@ -58,6 +58,7 @@ configure_file("${POKEMON_MODEL_SUPPORT_SOURCE_DIR}/config/character_materials.j
 set(CYBERPUNK_GAME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src")
 add_library(cyberpunk_game STATIC
     src/game/environment/WorldEnvironment.cpp
+    src/game/environment/OutdoorRain.cpp
     src/game/environment/OutskirtLighting.cpp
     src/game/field/FieldMenu.cpp
     src/game/field/WorldMapTravel.cpp
@@ -94,7 +95,7 @@ add_library(cyberpunk_game STATIC
     src/game/field/presentation/ExplorationPresentation.cpp)
 target_include_directories(cyberpunk_game PUBLIC "${CYBERPUNK_GAME_ROOT}")
 target_link_libraries(cyberpunk_game PUBLIC Engine Phlosion::UI Phlosion::Camera Phlosion::AudioSdl Phlosion::VfxLibraryBridge engine_sdl_replay)
-target_link_libraries(cyberpunk_game PUBLIC Phlosion::Narrative)
+target_link_libraries(cyberpunk_game PUBLIC Phlosion::Narrative Phlosion::Collision)
 add_executable(CyberpunkRuntime src/runtime/CyberpunkRuntimeMain.cpp)
 target_link_libraries(CyberpunkRuntime PRIVATE cyberpunk_game)
 add_library(CyberpunkEditorPlugin MODULE src/editor/CyberpunkEditorPlugin.cpp

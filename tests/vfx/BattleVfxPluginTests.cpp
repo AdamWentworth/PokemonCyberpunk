@@ -46,6 +46,7 @@ int main() try {
     require(!phlosionBattleVfxPluginCreate(11, &api));
     require(!phlosionBattleVfxPluginCreate(13, &api));
     require(!phlosionBattleVfxPluginCreate(14, &api));
+    require(!phlosionBattleVfxPluginCreate(15, &api));
     require(!phlosionBattleVfxPluginCreate(12, &api));
     require(!phlosionBattleVfxPluginCreate(battleVfxPluginAbi, nullptr));
     require(phlosionBattleVfxPluginCreate(battleVfxPluginAbi, &api));
