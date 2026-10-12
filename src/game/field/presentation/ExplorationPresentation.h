@@ -17,7 +17,8 @@ public:
     explicit ExplorationPresentation(bool outskirt = false, const cyberpunk::field::OutskirtEncounterScene* encounter = nullptr);
     ~ExplorationPresentation();
     void draw(IRenderBackend& renderer, const cyberpunk::field::ExplorationSession& session, int width, int height,
-        const engine::render::WorldEnvironmentLighting& environment = {});
+        const engine::render::WorldEnvironmentLighting& environment = {},
+        const cyberpunk::environment::RainPresentation& rain = {});
     void prewarmAtmosphere(IRenderBackend& renderer);
     nlohmann::json environmentState() const;
     nlohmann::json rainState() const { return rain_?rain_->state():nlohmann::json(); }

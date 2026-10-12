@@ -1,6 +1,7 @@
 #pragma once
 #include "engine/audio/SdlAudioOutput.h"
 #include "engine/render/WorldEnvironmentLighting.h"
+#include "game/environment/RainPresets.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
 
@@ -10,7 +11,8 @@ class WeatherAudio {
 public:
     explicit WeatherAudio(bool outputRequested);
     ~WeatherAudio();
-    void advance(double seconds,const engine::render::WorldEnvironmentLighting&,float shelter,bool active);
+    void advance(double seconds,const engine::render::WorldEnvironmentLighting&,float shelter,bool active,
+        const RainAudioSettings& = {});
     void suspend();
     void reset();
     nlohmann::json state() const;

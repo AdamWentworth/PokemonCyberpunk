@@ -22,7 +22,8 @@ void capturePath(const std::string& path) {
 }
 int deviceProbe() {
     WorldEnvironment world;world.configure("noon");world.configureWeather("overcast");
-    WeatherAudio audio(true);audio.advance(1./60,world.snapshot(),0,true);
+    world.configureRain("heavy");
+    WeatherAudio audio(true);audio.advance(1./60,world.snapshot(),0,true,world.rainSnapshot().profile.audio);
     CHECK(audio.state()["device_ready"]);
     CHECK(std::string(SDL_GetCurrentAudioDriver())!="dummy");
     std::size_t maximumQueue=0;
@@ -34,7 +35,7 @@ int deviceProbe() {
         }
         SDL_Delay(tick==60?60:tick==180?90:16);
         const auto current=SDL_GetPerformanceCounter();
-        audio.advance((current-previous)/frequency,world.snapshot(),tick>=180?1.f:0.f,true);
+        audio.advance((current-previous)/frequency,world.snapshot(),tick>=180?1.f:0.f,true,world.rainSnapshot().profile.audio);
         previous=current;
         maximumQueue=std::max(maximumQueue,audio.state()["queued_frames"].get<std::size_t>());
     }

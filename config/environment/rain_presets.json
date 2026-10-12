@@ -1,0 +1,267 @@
+{
+  "schema": "cyberpunk.rain-presets/v2",
+  "assets": {
+    "streak": "cyberpunk-rain-streak-atlas-v2",
+    "impact": "phlosion-rain-impact-v1",
+    "detail": "content/audio/weather/patter.wav",
+    "body": "content/audio/weather/wash.wav"
+  },
+  "limits": {
+    "drop_candidates": 1215,
+    "impact_candidates": 81,
+    "cover_queries": 1296,
+    "draw_batches": 2,
+    "audio_voices": 5
+  },
+  "presets": {
+    "light": {
+      "visual": {
+        "density_scale": 0.22,
+        "opacity": 0.55,
+        "half_width": 0.018,
+        "width_variation": 0.01,
+        "length": 0.45,
+        "length_variation": 0.25,
+        "fall_speed": 22,
+        "wind_response": 0.25,
+        "horizontal_range": 32,
+        "horizontal_fade": 8,
+        "vertical_range": 16,
+        "vertical_fade": 5,
+        "near_distance": 0.6,
+        "near_fade": 1.4,
+        "tint_r": 0.72,
+        "tint_g": 0.82,
+        "tint_b": 1,
+        "ambient_scale": 2,
+        "ambient_bias": 0.15,
+        "brightness_min": 0.18,
+        "brightness_max": 0.85,
+        "impact_rate_scale": 1,
+        "impact_lifetime": 0.55,
+        "impact_opacity": 0.18,
+        "impact_radius": 0.035,
+        "impact_growth": 0.25
+      },
+      "audio": {
+        "detail_gain": 0.07,
+        "muffled_detail_gain": 0.02,
+        "body_gain": 0.12,
+        "muffled_body_gain": 0.036,
+        "detail_exponent": 1,
+        "body_exponent": 1.5,
+        "shelter_seconds": 0.45,
+        "wind_scale": 1,
+        "mix_gain": 2
+      },
+      "surfaces": {
+        "wetting_scale": 0.65,
+        "puddle_scale": 0.5
+      },
+      "layers": {
+        "near": {
+          "density": 1,
+          "width": 0.45,
+          "length": 0.65,
+          "opacity": 0.9,
+          "speed": 0.75,
+          "near_distance": 0,
+          "near_fade": 1,
+          "far_distance": 8,
+          "far_fade": 2,
+          "cell_size": 2
+        },
+        "middle": {
+          "density": 1,
+          "width": 0.75,
+          "length": 1,
+          "opacity": 0.85,
+          "speed": 1,
+          "near_distance": 4,
+          "near_fade": 2,
+          "far_distance": 16,
+          "far_fade": 4,
+          "cell_size": 4
+        },
+        "far": {
+          "density": 1,
+          "width": 0.45,
+          "length": 1.4,
+          "opacity": 0.65,
+          "speed": 1.25,
+          "near_distance": 10,
+          "near_fade": 6,
+          "far_distance": 32,
+          "far_fade": 8,
+          "cell_size": 8
+        }
+      }
+    },
+    "steady": {
+      "visual": {
+        "density_scale": 0.58,
+        "opacity": 0.68,
+        "half_width": 0.028,
+        "width_variation": 0.014,
+        "length": 0.65,
+        "length_variation": 0.4,
+        "fall_speed": 22,
+        "wind_response": 0.25,
+        "horizontal_range": 32,
+        "horizontal_fade": 8,
+        "vertical_range": 16,
+        "vertical_fade": 5,
+        "near_distance": 0.6,
+        "near_fade": 1.4,
+        "tint_r": 0.72,
+        "tint_g": 0.82,
+        "tint_b": 1,
+        "ambient_scale": 2,
+        "ambient_bias": 0.15,
+        "brightness_min": 0.18,
+        "brightness_max": 0.85,
+        "impact_rate_scale": 1,
+        "impact_lifetime": 0.55,
+        "impact_opacity": 0.3,
+        "impact_radius": 0.035,
+        "impact_growth": 0.25
+      },
+      "audio": {
+        "detail_gain": 0.09,
+        "muffled_detail_gain": 0.03,
+        "body_gain": 0.23,
+        "muffled_body_gain": 0.076,
+        "detail_exponent": 1,
+        "body_exponent": 1.5,
+        "shelter_seconds": 0.45,
+        "wind_scale": 1,
+        "mix_gain": 4
+      },
+      "surfaces": {
+        "wetting_scale": 1,
+        "puddle_scale": 1
+      },
+      "layers": {
+        "near": {
+          "density": 1,
+          "width": 0.45,
+          "length": 0.65,
+          "opacity": 0.9,
+          "speed": 0.75,
+          "near_distance": 0,
+          "near_fade": 1,
+          "far_distance": 8,
+          "far_fade": 2,
+          "cell_size": 2
+        },
+        "middle": {
+          "density": 1,
+          "width": 0.75,
+          "length": 1,
+          "opacity": 0.85,
+          "speed": 1,
+          "near_distance": 4,
+          "near_fade": 2,
+          "far_distance": 16,
+          "far_fade": 4,
+          "cell_size": 4
+        },
+        "far": {
+          "density": 1,
+          "width": 0.45,
+          "length": 1.4,
+          "opacity": 0.65,
+          "speed": 1.25,
+          "near_distance": 10,
+          "near_fade": 6,
+          "far_distance": 32,
+          "far_fade": 8,
+          "cell_size": 8
+        }
+      }
+    },
+    "heavy": {
+      "visual": {
+        "density_scale": 1,
+        "opacity": 0.85,
+        "half_width": 0.038,
+        "width_variation": 0.014,
+        "length": 0.85,
+        "length_variation": 0.6,
+        "fall_speed": 22,
+        "wind_response": 0.25,
+        "horizontal_range": 32,
+        "horizontal_fade": 8,
+        "vertical_range": 16,
+        "vertical_fade": 5,
+        "near_distance": 0.6,
+        "near_fade": 1.4,
+        "tint_r": 0.72,
+        "tint_g": 0.82,
+        "tint_b": 1,
+        "ambient_scale": 2,
+        "ambient_bias": 0.15,
+        "brightness_min": 0.18,
+        "brightness_max": 0.85,
+        "impact_rate_scale": 1,
+        "impact_lifetime": 0.55,
+        "impact_opacity": 0.4,
+        "impact_radius": 0.035,
+        "impact_growth": 0.25
+      },
+      "audio": {
+        "detail_gain": 0.09,
+        "muffled_detail_gain": 0.032,
+        "body_gain": 0.24,
+        "muffled_body_gain": 0.088,
+        "detail_exponent": 1,
+        "body_exponent": 1.5,
+        "shelter_seconds": 0.45,
+        "wind_scale": 1,
+        "mix_gain": 6
+      },
+      "surfaces": {
+        "wetting_scale": 1.35,
+        "puddle_scale": 1.4
+      },
+      "layers": {
+        "near": {
+          "density": 1,
+          "width": 0.45,
+          "length": 0.65,
+          "opacity": 0.9,
+          "speed": 0.75,
+          "near_distance": 0,
+          "near_fade": 1,
+          "far_distance": 8,
+          "far_fade": 2,
+          "cell_size": 2
+        },
+        "middle": {
+          "density": 1,
+          "width": 0.75,
+          "length": 1,
+          "opacity": 0.85,
+          "speed": 1,
+          "near_distance": 4,
+          "near_fade": 2,
+          "far_distance": 16,
+          "far_fade": 4,
+          "cell_size": 4
+        },
+        "far": {
+          "density": 1,
+          "width": 0.45,
+          "length": 1.4,
+          "opacity": 0.65,
+          "speed": 1.25,
+          "near_distance": 10,
+          "near_fade": 6,
+          "far_distance": 32,
+          "far_fade": 8,
+          "cell_size": 8
+        }
+      }
+    }
+  }
+}

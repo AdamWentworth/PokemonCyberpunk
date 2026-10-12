@@ -15,11 +15,14 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def prepare(source, output, offset, highpass, lowpass, rms_target, peak_limit):
+def prepare(source, output, offset, highpass, lowpass, rms_target, peak_limit, compression=None):
+    filters = f'highpass=f={highpass},lowpass=f={lowpass}'
+    if compression:
+        filters += ',' + compression
     pcm = subprocess.check_output([
         'ffmpeg', '-v', 'error', '-i', str(ROOT / source), '-ss', str(offset),
         '-t', '10.5', '-ar', str(RATE), '-ac', '2',
-        '-af', f'highpass=f={highpass},lowpass=f={lowpass}', '-f', 'f32le', 'pipe:1'])
+        '-af', filters, '-f', 'f32le', 'pipe:1'])
     samples = array('f', pcm)
     if len(samples) != (FRAMES + OVERLAP) * 2:
         raise ValueError(f'Incomplete recording: {source}')
@@ -45,7 +48,7 @@ def prepare(source, output, offset, highpass, lowpass, rms_target, peak_limit):
         wav.writeframes(encoded.tobytes())
     return {'file': output, 'source': source, 'offset_seconds': offset,
             'highpass_hz': highpass, 'lowpass_hz': lowpass, 'frames': FRAMES,
-            'rms_target': rms_target, 'peak_limit': peak_limit,
+            'rms_target': rms_target, 'peak_limit': peak_limit, 'compression': compression,
             'sha256': digest(ROOT / output)}
 
 
@@ -55,7 +58,8 @@ if __name__ == '__main__':
         if digest(ROOT / source['file']) != source['sha256']:
             raise ValueError(f"Source changed: {source['file']}")
     manifest['loops'] = [
-        prepare('source/rain-window-alxl.wav', 'patter.wav', 0, 180, 2100, .018, .14),
+        prepare('source/rain-ground-andron827-hq.mp3', 'patter.wav', 20, 180, 3000, .018, .10,
+                'acompressor=threshold=.003:ratio=4:attack=.5:release=80:detection=peak:link=maximum'),
         prepare('source/rain-ylmir-2.ogg', 'wash.wav', 8, 65, 650, .024, .10)]
     (ROOT / 'sources.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print('Prepared two ten-second stereo rain recordings with half-second loop blends.')

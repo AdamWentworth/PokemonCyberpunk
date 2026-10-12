@@ -57,6 +57,8 @@ configure_file("${POKEMON_MODEL_SUPPORT_SOURCE_DIR}/config/character_materials.j
 
 set(CYBERPUNK_GAME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src")
 add_library(cyberpunk_game STATIC
+    src/game/environment/RainPresets.cpp
+    src/game/environment/RainArt.cpp
     src/game/environment/WorldEnvironment.cpp
     src/game/environment/OutdoorRain.cpp
     src/game/environment/OutdoorSurfaces.cpp
@@ -153,6 +155,9 @@ if(BUILD_TESTING)
     add_executable(CyberpunkWorldEnvironmentTests tests/environment/TestWorldEnvironment.cpp)
     target_link_libraries(CyberpunkWorldEnvironmentTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkWorldEnvironment COMMAND CyberpunkWorldEnvironmentTests)
+    add_executable(CyberpunkRainPresetsTests tests/environment/TestRainPresets.cpp)
+    target_link_libraries(CyberpunkRainPresetsTests PRIVATE cyberpunk_game)
+    add_test(NAME CyberpunkRainPresets COMMAND CyberpunkRainPresetsTests)
     add_executable(CyberpunkWeatherSurfacesTests tests/environment/TestWeatherSurfaces.cpp)
     target_link_libraries(CyberpunkWeatherSurfacesTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkWeatherSurfaces COMMAND CyberpunkWeatherSurfacesTests)

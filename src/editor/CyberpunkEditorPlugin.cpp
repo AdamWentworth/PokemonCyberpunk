@@ -14,6 +14,7 @@
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <glm/glm.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
@@ -29,7 +30,7 @@ public:
         try {
         assetPreview_.configure(env::get("PHLOSION_VFX_LIBRARY_ROOT").value_or(""),
             env::get("PHLOSION_COLOSSEUM_MODEL_ROOT").value_or(""));
-        worldEnvironment_=cyberpunk::environment::configuredWorldEnvironment();
+        worldEnvironment_.emplace(cyberpunk::environment::configuredWorldEnvironment());
         weatherAudio_=std::make_unique<cyberpunk::environment::WeatherAudio>(env::get("PHLOSION_WEATHER_AUDIO_OUTPUT").value_or(env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1"))!="0");
         automation_=env::get("PHLOSION_EXPLORATION_AUTOMATION").value_or("0")=="1";
         traceBattleClock_=automation_ && env::get("PHLOSION_BATTLE_STARTUP_TRACE").value_or("0")=="1";
@@ -74,8 +75,8 @@ public:
     void render(const engine::editor::EditorProjectRenderContext& c) override {
         if(!c.renderer)return;
         if(battle())battle()->draw(*c.renderer,encounter_->ticks(),c.surfaceWidth,c.surfaceHeight,false,
-            c.fixedUpdateRemainderSeconds,worldEnvironment_.snapshot());
-        else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,worldEnvironment_.snapshot());
+            c.fixedUpdateRemainderSeconds,worldEnvironment_->snapshot(),worldEnvironment_->rainSnapshot());
+        else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,worldEnvironment_->snapshot(),worldEnvironment_->rainSnapshot());
     }
     engine::editor::EditorProjectStats stats() const override {
         if(battle() || (session_ && (session_->caseName()=="outskirt" || encounterMode_))) {
@@ -143,7 +144,7 @@ public:
     void updateAssetPreview(float seconds) override { assetPreview_.update(seconds); }
     void renderAssetPreview(const engine::editor::EditorProjectRenderContext& context) override { assetPreview_.render(context); }
     void resetGamePreview() override {
-        worldEnvironment_.reset();
+        worldEnvironment_->reset();
         weatherAudio_->reset();
         gameTimeReset_ = true;
         if (encounter_) {
@@ -153,10 +154,10 @@ public:
     }
     void fixedUpdateGamePreview(float dt) override {
         if(std::abs(dt-cyberpunk::field::fixedDelta)>.00001f)throw std::runtime_error("Fixture requires 60 Hz ticks");
-        worldEnvironment_.advance(dt,environmentActive_);
+        worldEnvironment_->advance(dt,environmentActive_);
         const float shelter=session_ && session_->indoors()?1.f: battle()?battle()->weatherShelter():
             presentation_ && session_?presentation_->weatherShelter(session_->cameraPose().position):0.f;
-        weatherAudio_->advance(dt,worldEnvironment_.snapshot(),shelter,environmentActive_);
+        weatherAudio_->advance(dt,worldEnvironment_->snapshot(),shelter,environmentActive_,worldEnvironment_->rainSnapshot().profile.audio);
         if (encounter_) {
             if (encounter_->tick(battleViewport_)) {
                 cameraUpdateTime_={};
@@ -175,15 +176,16 @@ public:
         if (automation_ && !battle() && frames_ < std::stoi(env::get("PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM").value_or("0"))) {
             c.renderer->endWorldSceneColorPass(); return;
         }
-        const auto environment = worldEnvironment_.snapshot(c.fixedUpdateRemainderSeconds,environmentActive_);
+        const auto environment = worldEnvironment_->snapshot(c.fixedUpdateRemainderSeconds,environmentActive_);
+        const auto rain = worldEnvironment_->rainSnapshot(c.fixedUpdateRemainderSeconds,environmentActive_);
         if(battle() && presentation_ && battle()->needsSceneSnapshot()) {
-            presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment);
+            presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,rain);
             battle()->seedSceneSnapshot(*c.renderer);
             c.renderer->beginWorldSceneColorPass(c.surfaceWidth,c.surfaceHeight);
         }
         if(battle())battle()->draw(*c.renderer,encounter_->ticks(),c.surfaceWidth,c.surfaceHeight,true,
-            c.fixedUpdateRemainderSeconds,environment);
-        else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment);
+            c.fixedUpdateRemainderSeconds,environment,rain);
+        else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,rain);
         if(!battle())session_->drawFieldMenuWorld(*c.renderer,c.surfaceWidth,c.surfaceHeight);
         if(battle())battle()->finishScenePass(*c.renderer,encounter_->ticks());
         else c.renderer->endWorldSceneColorPass();
@@ -196,7 +198,7 @@ public:
         }
         if(battle())battle()->drawOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
         else session_->drawFieldOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
-        cyberpunk::environment::traceEnvironment(worldEnvironment_,*c.renderer,frames_,environmentActive_,
+        cyberpunk::environment::traceEnvironment(*worldEnvironment_,*c.renderer,frames_,environmentActive_,
             battle() ? "battle" : session_ && session_->indoors() ? "interior" : "field",weatherAudio_.get());
         const int capture=std::stoi(env::get("PHLOSION_BACKEND_SCREENSHOT_FRAME").value_or("160"));
         if(frames_==capture) {
@@ -221,7 +223,7 @@ public:
         else session_->begin(c);
     }
     void event(const engine::editor::EditorSdlGameInputContext& c,const SDL_Event& e){
-        if(cyberpunk::environment::environmentEvent(worldEnvironment_,c,e))return;
+        if(cyberpunk::environment::environmentEvent(*worldEnvironment_,c,e))return;
         if(session_ && !battle()){session_->event(c,e);return;}
         if(!battle())return;
         battle()->menuInputEvent(c,e);
@@ -260,7 +262,7 @@ public:
             (!battle()->usesRules() || engine::editor::gameInputEnabled(c)));
     }
 private:
-    cyberpunk::environment::WorldEnvironment worldEnvironment_;
+    std::optional<cyberpunk::environment::WorldEnvironment> worldEnvironment_;
     std::unique_ptr<cyberpunk::environment::WeatherAudio> weatherAudio_;
     bool environmentActive_=false;
     bool gameTimeReset_=false;

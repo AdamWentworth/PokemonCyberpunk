@@ -40,7 +40,8 @@ public:
     void draw(IRenderBackend& renderer, int tick, int width, int height,
               bool cameraProbeAllowed = true,
               double presentationRemainderSeconds = 0.0,
-              const render::WorldEnvironmentLighting& environment = {});
+              const render::WorldEnvironmentLighting& environment = {},
+              const cyberpunk::environment::RainPresentation& rain = {});
     void drawOverlay(IRenderBackend& renderer, int width, int height) const;
     void reset();
     void setFieldState(const nlohmann::json& state);
@@ -90,6 +91,7 @@ private:
     std::unique_ptr<cyberpunk::environment::OutdoorRain> rain_;
     std::unique_ptr<cyberpunk::environment::OutdoorSurfaces> surfaces_;
     render::WorldEnvironmentLighting environment_;
+    cyberpunk::environment::RainPresentation rainPresentation_;
     std::vector<int> atmosphereBackdropNodes_;
     BattleAnimationClock animationClock(const BattleRulesView& rules, int hostTick,
         int battleTick, double remainder = 0.0) const;

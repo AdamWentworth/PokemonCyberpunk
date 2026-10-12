@@ -1,4 +1,5 @@
 #pragma once
+#include "game/environment/RainPresets.h"
 #include "engine/collision/CollisionWorld.h"
 #include "engine/render/RainVolume.h"
 #include "engine/render/gltf/GltfSceneAsset.h"
@@ -13,12 +14,13 @@ public:
     }
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,
         const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,
-        const float* viewProjection,int width,int height);
+        const float* viewProjection,int width,int height,const RainPresentation& = {});
     nlohmann::json state() const;
     std::optional<engine::render::RainHit> query(glm::vec3 origin,glm::vec3 displacement) const;
 private:
     engine::collision::CollisionWorld cover_;
     engine::render::RainVolume rain_;
+    RainPresentation lastRain_;
     engine::render::RainVolumeStats stats_;
     std::size_t triangles_ = 0;
     std::size_t degenerateTriangles_ = 0;

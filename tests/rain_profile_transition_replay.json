@@ -1,0 +1,16 @@
+{
+  "schema": "phlosion-sdl-replay-v1",
+  "events": [
+    {"frame": 5, "type": "state", "text": true},
+    {"frame": 6, "type": "key", "key": "Delete", "down": true, "mod": 64},
+    {"frame": 7, "type": "state", "text": false},
+    {"frame": 10, "type": "key", "key": "Delete", "down": true, "mod": 64},
+    {"frame": 11, "type": "key", "key": "Delete", "down": false, "mod": 64},
+    {"frame": 20, "type": "key", "key": "Delete", "down": true, "mod": 64, "repeat": true},
+    {"frame": 80, "type": "state", "focus": false},
+    {"frame": 81, "type": "key", "key": "Delete", "down": true, "mod": 64},
+    {"frame": 110, "type": "state", "focus": true},
+    {"frame": 140, "type": "state", "paused": true},
+    {"frame": 170, "type": "state", "paused": false}
+  ]
+}

@@ -18,6 +18,8 @@ inline bool environmentEvent(WorldEnvironment& world,
         world.transitionWeather(world.weatherPreset() == "clear" ? "cloudy" :
             world.weatherPreset() == "cloudy" ? "overcast" : "clear");return true;
     case SDLK_INSERT: world.toggleWeatherCycle();return true;
+    case SDLK_DELETE:
+        world.transitionRain(world.rainPreset()=="light"?"steady":world.rainPreset()=="steady"?"heavy":"light");return true;
     default:return false;
     }
 }

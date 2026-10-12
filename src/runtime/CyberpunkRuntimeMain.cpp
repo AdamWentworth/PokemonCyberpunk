@@ -209,7 +209,7 @@ int main(int argc,char** argv) {
                         worldEnvironment.advance(1.0/60.0,engine::editor::gameInputEnabled(context));
                         const float shelter=session && session->indoors()?1.f: battle?battle->weatherShelter():
                             presentation && session?presentation->weatherShelter(session->cameraPose().position):0.f;
-                        weatherAudio.advance(1.0/60.0,worldEnvironment.snapshot(),shelter,engine::editor::gameInputEnabled(context));
+                        weatherAudio.advance(1.0/60.0,worldEnvironment.snapshot(),shelter,engine::editor::gameInputEnabled(context),worldEnvironment.rainSnapshot().profile.audio);
                         if (encounter) {
                             const bool changed = encounter->tick({0,0,width,height});
                             battle = encounter->activeBattle();
@@ -226,14 +226,16 @@ int main(int argc,char** argv) {
                 renderer.beginWorldSceneColorPass(width,height);
                 const auto environment = worldEnvironment.snapshot((replay || a.hidden) ? 0 :
                     std::clamp(accumulator,0.0,1.0/60.0),engine::editor::gameInputEnabled(context));
+                const auto rain = worldEnvironment.rainSnapshot((replay || a.hidden) ? 0 :
+                    std::clamp(accumulator,0.0,1.0/60.0),engine::editor::gameInputEnabled(context));
                 if(battle && presentation && battle->needsSceneSnapshot()) {
-                    presentation->draw(renderer,*session,width,height,environment);
+                    presentation->draw(renderer,*session,width,height,environment,rain);
                     battle->seedSceneSnapshot(renderer);
                     renderer.beginWorldSceneColorPass(width,height);
                 }
                 if(battle)battle->draw(renderer,encounter->ticks(),width,height,true,
-                    (replay || a.hidden) ? 0.0 : std::clamp(accumulator,0.0,1.0/60.0),environment);
-                else presentation->draw(renderer,*session,width,height,environment);
+                    (replay || a.hidden) ? 0.0 : std::clamp(accumulator,0.0,1.0/60.0),environment,rain);
+                else presentation->draw(renderer,*session,width,height,environment,rain);
                 if(!battle)session->drawFieldMenuWorld(renderer,width,height);
                 if(battle)battle->finishScenePass(renderer,encounter->ticks());
                 else renderer.endWorldSceneColorPass();

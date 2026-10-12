@@ -575,7 +575,8 @@ void BattlePresentation::sampleFrameCamera(int hostTick, int tick, int width, in
 void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int height,
                          bool cameraProbeAllowed,
                          double presentationRemainderSeconds,
-                         const render::WorldEnvironmentLighting& environment) {
+                         const render::WorldEnvironmentLighting& environment,const cyberpunk::environment::RainPresentation& rain) {
+    rainPresentation_=rain;
     if (tick < 0 || width <= 0 || height <= 0 ||
         !std::isfinite(presentationRemainderSeconds) ||
         presentationRemainderSeconds < 0.0 ||
@@ -826,7 +827,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     }
     BattleVfxFrame effectFrame;
     surfaces_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height);
-    rain_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height);
+    rain_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height,rainPresentation_);
     effectFrame.renderer = &renderer;
     effectFrame.viewProjection = glm::value_ptr(viewProjection);
     effectFrame.cameraPosition[0] = cameraPose_.position.x;

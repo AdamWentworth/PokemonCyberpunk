@@ -8,6 +8,8 @@ param(
     [ValidateSet('clear','cloudy','overcast','cycle')][string]$WeatherPreset = 'clear',
     [ValidateRange(1,86400)][double]$WeatherCycleSeconds = 180,
     [uint32]$WeatherSeed = 417,
+    [ValidateSet('light','steady','heavy')][string]$RainPreset = 'steady',
+    [switch]$SkipIntermediateDraws,
     [string]$OutputRoot = '',
     [switch]$Calibration,
     [switch]$SkyOnly,
@@ -35,6 +37,8 @@ param(
     [ValidateRange(5,10000)][int]$CaptureFrame = 24
 )
 $ErrorActionPreference = 'Stop'
+if ($Performance -and $SkipIntermediateDraws) { throw 'Performance requires every draw' }
+if ($Battle -and $SkipIntermediateDraws) { throw 'Battle captures require every exploration and battle draw' }
 if ($Performance -and $OnlyHost -ne 'runtime') { throw '-Performance measures a 1920x1080 runtime surface; use -OnlyHost runtime' }
 if ($Performance -and $OnlyAspect -eq '21x9') { throw '-Performance requires the 16x9 surface' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -87,13 +91,15 @@ $inputs.PHLOSION_EXPLORATION_CAMERA_PITCH = $CameraPitch.ToString([Globalization
 $inputs.PHLOSION_EXPLORATION_CAMERA_YAW = $CameraYaw.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_WORLD_CYCLE_SECONDS = $CycleSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_WORLD_WEATHER = $WeatherPreset
+$inputs.PHLOSION_RAIN_PRESET = $RainPreset
 $inputs.PHLOSION_WORLD_WEATHER_CYCLE_SECONDS = $WeatherCycleSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_WORLD_WEATHER_SEED = $WeatherSeed.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_OUTSKIRT_STORY_JSON = if ($Interior) { $paths.StoryScene } else { $null }
 $inputs.PHLOSION_OUTSKIRT_STORY_ROOT = if ($Interior) { $paths.StoryRoot } else { $null }
 $inputs.PHLOSION_OUTSKIRT_INTERIOR_JSON = if ($Interior) { $paths.InteriorScene } else { $null }
 $inputs.PHLOSION_OUTSKIRT_INTERIOR_ROOT = if ($Interior) { $paths.InteriorRoot } else { $null }
-$inputs.PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM = '0'
+$inputs.PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM = if ($SkipIntermediateDraws) { [string][Math]::Max(0,$CaptureFrame-4) } else { '0' }
+# Battle draw skipping uses time since encounter activation, not the host capture frame.
 $inputs.PHLOSION_BATTLE_CAPTURE_FAST_FORWARD_UNTIL = '0'
 $names = @($inputs.Keys) + @('PHLOSION_WORLD_ENVIRONMENT','PHLOSION_EXPLORATION_API',
     'PHLOSION_EXPLORATION_HANDSHAKE','PHLOSION_BACKEND_SCREENSHOT_PATH','PHLOSION_BACKEND_SCREENSHOT_FRAME')

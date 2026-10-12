@@ -217,7 +217,7 @@ nlohmann::json ExplorationPresentation::environmentState() const {
         {"directional_shadow",{{"matrix",shadow.viewProjection},{"parameters",shadow.parameters}}}};
 }
 void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::field::ExplorationSession& s,int width,int height,
-    const render::WorldEnvironmentLighting& environment) {
+    const render::WorldEnvironmentLighting& environment,const cyberpunk::environment::RainPresentation& rain) {
     storyFrame_ = nlohmann::json::array();
     residentFrame_ = nlohmann::json::array();
     if(!scope_) { scopes_=dynamic_cast<IWorldResourceScope*>(&renderer); require(scopes_!=nullptr,"Managed world resources required"); scope_=scopes_->createWorldResourceScope(outskirtMode_ ? 256u*1024u*1024u : 16u*1024u*1024u); require(scope_!=0,"Could not create exploration GPU scope"); }
@@ -394,7 +394,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         }
         drawGeometry();
         if (surfaces_) surfaces_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height);
-        if (rain_) rain_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height);
+        if (rain_) rain_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height,rain);
         return;
     }
     auto draw=[&](glm::vec3 center,glm::vec3 half,float pitch,int color) {

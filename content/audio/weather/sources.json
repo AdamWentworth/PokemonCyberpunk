@@ -22,19 +22,33 @@
       "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
       "verified_date": "2026-10-11",
       "sha256": "204bbdba67bd69f744bbb07d81155d0ee775960b979abd0a9b662b23dbc124fd"
+    },
+    {
+      "file": "source/rain-ground-andron827-hq.mp3",
+      "title": "rain rws natural 3-23-2019 151am.wav (public HQ MP3 preview)",
+      "author": "Andron827",
+      "page": "https://freesound.org/people/Andron827/sounds/464334/",
+      "download": "https://cdn.freesound.org/previews/464/464334_1504845-hq.mp3",
+      "license": "CC0-1.0",
+      "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "verified_date": "2026-10-11",
+      "sha256": "ebf3ab59c140a5d44f939f3f871a58ed205377dcccb02fe6d0147d29535fcadb",
+      "format_note": "Public HQ MP3 preview; the original WAV is not included.",
+      "recording_context": "Rain on earthen ground, fallen logs and large plant leaves; Redwood Shores, California."
     }
   ],
   "loops": [
     {
       "file": "patter.wav",
-      "source": "source/rain-window-alxl.wav",
-      "offset_seconds": 0,
+      "source": "source/rain-ground-andron827-hq.mp3",
+      "offset_seconds": 20,
       "highpass_hz": 180,
-      "lowpass_hz": 2100,
+      "lowpass_hz": 3000,
       "frames": 480000,
       "rms_target": 0.018,
-      "peak_limit": 0.14,
-      "sha256": "9dcdd49fd027d175c4bd6f9c37e0c937cb669e58f31a944a4abfca988de91614"
+      "peak_limit": 0.1,
+      "compression": "acompressor=threshold=.003:ratio=4:attack=.5:release=80:detection=peak:link=maximum",
+      "sha256": "0f5cc5d2e2b675ca3b9dfb88cb0dd2ea0b82e383f6dc4949865840e918b046d1"
     },
     {
       "file": "wash.wav",
@@ -45,6 +59,7 @@
       "frames": 480000,
       "rms_target": 0.024,
       "peak_limit": 0.1,
+      "compression": null,
       "sha256": "38466e87325a883eebf36e2f332de00e4413a402047189b6f65a3d6698e162da"
     }
   ]

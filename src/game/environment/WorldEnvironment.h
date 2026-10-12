@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/render/WorldEnvironmentLighting.h"
+#include "game/environment/RainPresets.h"
 #include <cstdint>
 #include <string_view>
 
@@ -7,6 +8,7 @@ namespace cyberpunk::environment {
 enum class WeatherPreset { Clear, Cloudy, Overcast, Cycle };
 class WorldEnvironment {
 public:
+    WorldEnvironment();
     void configure(std::string_view preset, double hour = -1, double cycleSeconds = 120);
     void reset();
     void advance(double acceptedSeconds, bool activePlay);
@@ -16,6 +18,11 @@ public:
         double cycleSeconds = 180);
     void transitionWeather(std::string_view preset, double seconds = 12);
     void toggleWeatherCycle();
+    void configureRain(std::string_view preset);
+    void transitionRain(std::string_view preset,double seconds=4);
+    std::string_view rainPreset() const { return rainSelected_; }
+    bool rainTransitioning() const { return rainTransitionElapsed_<rainTransitionSeconds_; }
+    RainPresentation rainSnapshot(double remainderSeconds=0,bool activePlay=false) const;
     double weatherCoverage() const;
     double rainIntensity() const;
     double precipitationSeconds() const { return precipitationSeconds_; }
@@ -31,6 +38,14 @@ public:
     bool enabled() const { return enabled_; }
     bool cycling() const { return cycling_; }
 private:
+    double rainWeight(double offset=0) const;
+    RainProfile resolvedRain(double offset=0) const;
+    std::shared_ptr<const RainPresets> rainPresets_;
+    RainProfile rainFrom_,rainTo_;
+    std::string initialRainSelected_="steady",rainSelected_="steady";
+    double rainTransitionSeconds_=0,rainTransitionElapsed_=0;
+    engine::render::RainMotion rainMotion_;
+    bool integratedRainMotion_=false;
     double hour_ = 12, initialHour_ = 12, cycleSeconds_ = 120;
     bool enabled_ = false, cycling_ = false, initialEnabled_ = false, initialCycling_ = false;
     void resetWeather();
