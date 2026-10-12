@@ -6,6 +6,7 @@ param([string]$OutputRoot='artifacts/agent-work/rain-quality/r1-presets',
     [ValidateSet('field','battle')][string]$OnlyView='',
     [switch]$SkipIntermediateDraws)
 $ErrorActionPreference='Stop'
+if ($SkipIntermediateDraws) { throw 'Drop-contact qualification requires every draw to retain splash lifetimes' }
 $output=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot)
 $profiles=if ($OnlyProfile) { @($OnlyProfile) } else { @('light','steady','heavy') }
 $options=@{}

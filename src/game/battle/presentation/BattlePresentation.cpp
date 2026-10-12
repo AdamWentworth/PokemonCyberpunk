@@ -68,6 +68,7 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
     atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*assets_->field());
     rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*assets_->field(),atmosphereBackdropNodes_);
     surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,assets_->field()->sourceIdentity);
+    acoustics_=std::make_unique<cyberpunk::environment::WeatherAcoustics>(*rain_,true);
     animation_ = std::make_unique<BattleAnimation>(*assets_);
     audio_.prepare();
     const auto rulesPath = inputs.rulesPlugin;
@@ -827,7 +828,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     }
     BattleVfxFrame effectFrame;
     surfaces_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height);
-    rain_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height,rainPresentation_);
+    rain_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height,rainPresentation_,surfaces_.get());
     effectFrame.renderer = &renderer;
     effectFrame.viewProjection = glm::value_ptr(viewProjection);
     effectFrame.cameraPosition[0] = cameraPose_.position.x;

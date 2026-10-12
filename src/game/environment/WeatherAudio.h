@@ -2,6 +2,7 @@
 #include "engine/audio/SdlAudioOutput.h"
 #include "engine/render/WorldEnvironmentLighting.h"
 #include "game/environment/RainPresets.h"
+#include "game/environment/WeatherAcoustics.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
 
@@ -12,17 +13,24 @@ public:
     explicit WeatherAudio(bool outputRequested);
     ~WeatherAudio();
     void advance(double seconds,const engine::render::WorldEnvironmentLighting&,float shelter,bool active,
-        const RainAudioSettings& = {});
+        const RainAudioSettings& = {},const WeatherAudioFrame& = {});
     void suspend();
     void reset();
     nlohmann::json state() const;
 private:
     void voices();
     void capture(std::size_t frames);
+    void locals(double seconds,float rain,const RainAudioSettings&,const WeatherAudioFrame&,std::uint32_t fadeFrames);
     engine::audio::AudioMixer mixer_;
     engine::audio::SdlAudioOutput output_{mixer_};
     std::array<std::shared_ptr<const engine::audio::AudioClip>,5> clips_;
     std::array<engine::audio::AudioVoiceId,5> voices_{};
+    std::array<std::shared_ptr<const engine::audio::AudioClip>,4> localClips_;
+    std::array<engine::audio::AudioVoiceId,4> localVoices_{},captureLocalVoices_{};
+    std::array<RainSoundSource,4> localSources_{};
+    std::array<float,4> localGains_{};
+    glm::vec3 listenerPosition_{},listenerRight_{1,0,0};
+    float localExposure_=1;
     // Review PCM follows simulation exactly; device playback may read ahead 125 ms.
     std::unique_ptr<engine::audio::AudioMixer> captureMixer_;
     std::array<engine::audio::AudioVoiceId,5> captureVoices_{};
@@ -32,5 +40,6 @@ private:
     double sampleRemainder_=0;
     float shelter_=0,rainGain_=0,muffledGain_=0,windGain_=0,washGain_=0,muffledWashGain_=0,peak_=0;
     bool requested_=false, attempted_=false, active_=false;
+    bool localEnabled_=true;
 };
 } // namespace cyberpunk::environment

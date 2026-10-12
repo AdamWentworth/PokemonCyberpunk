@@ -52,6 +52,7 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
         atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*outskirt_);
         rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*outskirt_,atmosphereBackdropNodes_);
         surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,outskirt_->sourceIdentity);
+        acoustics_=std::make_unique<cyberpunk::environment::WeatherAcoustics>(*rain_,false);
         require(sampleGltfScenePose(outskirt_, 0, kBindPoseClip, outskirtPose_, &error), error);
         require(loadGltfSceneAsset(*character, wes_, &error), error);
         if (encounter) {
@@ -394,7 +395,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         }
         drawGeometry();
         if (surfaces_) surfaces_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height);
-        if (rain_) rain_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height,rain);
+        if (rain_) rain_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height,rain,surfaces_.get());
         return;
     }
     auto draw=[&](glm::vec3 center,glm::vec3 half,float pitch,int color) {

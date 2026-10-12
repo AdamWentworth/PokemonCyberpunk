@@ -1,4 +1,5 @@
 """Wetness, authored puddles, shared audio/clock and original renderer/cost gates."""
+from verify_weather_audio import check_audio_voices
 import argparse
 import json
 import math
@@ -28,7 +29,8 @@ def check_surfaces(state, variant='on', dry=False):
     assert surface['shelters'] == 2, 'missing validated field/battle stand shelter'
     expected = e['puddle_amount'] if variant == 'on' and not dry else 0
     assert abs(surface['visible_amount']-expected) < 1e-6, 'puddle control mismatch'
-    assert audio['active'] and audio['voices'] == audio['max_voices'] == 5, 'audio was reset at transition'
+    assert audio['active'], 'audio was reset at transition'
+    check_audio_voices(audio)
     assert audio['sample_frames'] > 0 and 0 < audio['peak'] < 1, 'invalid audio timeline/range'
 
 
@@ -108,7 +110,8 @@ def clock(root):
         drying=0
         for previous,current in zip(trace,trace[1:]):
             a,b=previous['weather_audio'],current['weather_audio']
-            assert b['voices']==5 and 0<=b['peak']<1
+            check_audio_voices(b)
+            assert 0<=b['peak']<1
             assert b['source']=='recorded-rain/v1' and b['queue_mode']=='buffered'
             assert 0<=b['queued_frames']<=8000, 'unbounded playback latency'
             delta=current['precipitation_seconds']-previous['precipitation_seconds']
@@ -176,7 +179,8 @@ def interior(root):
     for phase,api,host in product(('entry','returned'),APIS,HOSTS):
         path=root/phase/f'16x9-resolving-{api}-{host}'
         state,_=load(path);a=state['weather_audio'];inside=state['exploration']['interior']['inside']
-        assert inside==(phase=='entry') and a['voices']==5 and a['sample_frames']>0
+        check_audio_voices(a)
+        assert inside==(phase=='entry') and a['sample_frames']>0
         assert abs(a['rain_gain']-(1-a['shelter'])*.25)<1e-6
         assert abs(a['muffled_gain']-a['shelter']*.09)<1e-6
         assert abs(a['wash_gain']-(1-a['shelter'])*.18)<1e-6

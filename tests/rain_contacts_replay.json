@@ -1,0 +1,12 @@
+{
+  "schema": "phlosion-sdl-replay-v1",
+  "events": [
+    {"frame": 10, "type": "mouse", "down": true},
+    {"frame": 11, "type": "motion", "x": 40, "y": -20},
+    {"frame": 12, "type": "mouse", "down": false},
+    {"frame": 20, "type": "key", "key": "D", "down": true},
+    {"frame": 50, "type": "key", "key": "D", "down": false},
+    {"frame": 120, "type": "state", "paused": true},
+    {"frame": 150, "type": "state", "paused": false}
+  ]
+}

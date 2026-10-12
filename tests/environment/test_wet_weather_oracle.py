@@ -16,7 +16,7 @@ class WetOracle(unittest.TestCase):
         return {'environment':{'uniforms':[[0]*4]*19,'surface_wetness':.99,'puddle_amount':.5},
             'surfaces':{'enabled':True,'puddles_enabled':True,'puddles':7,'rejected_puddles':1,
                         'shelters':2,'visible_amount':.5},
-            'weather_audio':{'active':True,'voices':5,'max_voices':5,'sample_frames':96000,'peak':.1}}
+            'weather_audio':{'active':True,'voices':9,'max_voices':9,'bed_voices':5,'local_voices':4,'sample_frames':96000,'peak':.1}}
 
     def test_valid_controls(self):
         check_surfaces(self.sample())
@@ -37,7 +37,7 @@ class WetOracle(unittest.TestCase):
     def test_actor_opt_in_and_audio_reset(self):
         state=deepcopy(self.sample());state['environment']['uniforms'][12][0]=1
         with self.assertRaises(AssertionError): check_surfaces(state)
-        for key,value in (('voices',1),('sample_frames',0),('peak',1)):
+        for key,value in (('voices',1),('bed_voices',10),('local_voices',5),('max_voices',10),('sample_frames',0),('peak',1)):
             state=self.sample();state['weather_audio'][key]=value
             with self.assertRaises(AssertionError): check_surfaces(state)
 

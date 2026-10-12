@@ -15,6 +15,7 @@
 #include "engine/render/AtmosphereSky.h"
 #include "game/environment/OutdoorRain.h"
 #include "game/environment/OutdoorSurfaces.h"
+#include "game/environment/WeatherAcoustics.h"
 #include "engine/camera/BattleCamera.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
 
@@ -77,6 +78,9 @@ public:
     nlohmann::json rainState() const { return rain_->state(); }
     nlohmann::json surfaceState() const { return surfaces_->state(); }
     float weatherShelter() const { return rain_->query(cameraPose_.position+glm::vec3(0,.05f,0),{0,96,0})?1.f:0.f; }
+    cyberpunk::environment::WeatherAudioFrame weatherAudioFrame() const {
+        return {cameraPose_.position,cameraPose_.right,acoustics_->sources(),false};
+    }
     nlohmann::json imports() const;
     nlohmann::json state(int tick, std::array<int, 4> viewport) const;
 
@@ -118,6 +122,7 @@ private:
     std::unique_ptr<BattleAnimation> animation_;
     BattleDisplay display_;
     camera::BattleCameraPose cameraPose_;
+    std::unique_ptr<cyberpunk::environment::WeatherAcoustics> acoustics_;
     BattleFreeCamera freeCamera_;
     std::array<bool, 7> navigationKeys_{};
     glm::vec2 pendingLook_{0.0f};

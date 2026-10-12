@@ -62,5 +62,31 @@
       "compression": null,
       "sha256": "38466e87325a883eebf36e2f332de00e4413a402047189b6f65a3d6698e162da"
     }
+  ],
+  "local_loops": [
+    {
+      "file": "roof.wav",
+      "source": "source/rain-window-alxl.wav",
+      "offset_seconds": 0,
+      "highpass_hz": 220,
+      "lowpass_hz": 2200,
+      "frames": 480000,
+      "rms_target": 0.045,
+      "peak_limit": 0.2,
+      "compression": null,
+      "sha256": "cc4be6bf30465722e86b6aeffdcf8995f453f7dc12a1a19112b54bf15170ec60"
+    },
+    {
+      "file": "drip.wav",
+      "source": "source/rain-ground-andron827-hq.mp3",
+      "offset_seconds": 42,
+      "highpass_hz": 450,
+      "lowpass_hz": 3200,
+      "frames": 480000,
+      "rms_target": 0.035,
+      "peak_limit": 0.22,
+      "compression": "agate=threshold=.008:ratio=6:attack=.5:release=100:range=.03",
+      "sha256": "d1139da041cbbba30785b268a70f74d38882cf853171bd4caf984a0b7912f19a"
+    }
   ]
 }

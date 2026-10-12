@@ -58,6 +58,7 @@ void header(std::ostream& out,std::uint32_t frames) {
 }
 }
 WeatherAudio::WeatherAudio(bool requested) : requested_(requested) {
+    localEnabled_=!engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_RAIN_AUDIO");
     const auto projectRoot=engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT);
     const auto root=std::filesystem::path(projectRoot)/"content/audio/weather";
     clips_[0]=vfx::portable::loadPcmWav(root/"patter.wav");
@@ -68,6 +69,17 @@ WeatherAudio::WeatherAudio(bool requested) : requested_(requested) {
         clips_[i]=mastered(*clips_[i]);
     }
     clips_[1]=muffled(*clips_[0]);clips_[2]=makeWindClip();clips_[4]=muffled(*clips_[3]);
+    localClips_[0]=vfx::portable::loadPcmWav(root/"roof.wav");
+    localClips_[2]=vfx::portable::loadPcmWav(root/"drip.wav");
+    for (const auto i : {0,2}) {
+        check(localClips_[i]->channels()==1 && localClips_[i]->frameCount()==loopFrames,
+            "Local rain recording must be ten-second 48 kHz mono PCM");
+        // Stagger paired sources without extra voices or correlated mono doubling.
+        auto samples=std::vector<float>(localClips_[i]->samples().begin(),localClips_[i]->samples().end());
+        std::rotate(samples.begin(),samples.begin()+engine::audio::sampleRate*3,samples.end());
+        std::string error;
+        check(engine::audio::AudioClip::create(engine::audio::sampleRate,1,samples,localClips_[i+1],&error),error);
+    }
     if (const auto path=engine::env::get("PHLOSION_WEATHER_AUDIO_CAPTURE");path && !path->empty()) {
         capture_.open(std::filesystem::path(*path),std::ios::binary|std::ios::trunc);
         check(capture_.good(),"Cannot open weather PCM capture");header(capture_,0);
@@ -85,10 +97,11 @@ void WeatherAudio::voices() {
     }
 }
 void WeatherAudio::advance(double seconds,const engine::render::WorldEnvironmentLighting& e,float shelter,bool active,
-    const RainAudioSettings& settings) {
+    const RainAudioSettings& settings,const WeatherAudioFrame& frame) {
     if (!std::isfinite(seconds) || seconds<0 || seconds>1 || !std::isfinite(shelter))
         throw std::runtime_error("Invalid weather audio update");
     if (!active || !e.enabled) { suspend();return; }
+    if (seconds==0) return;
     active_=true;voices();
     shelter_=std::clamp(shelter,0.f,1.f)+(shelter_-std::clamp(shelter,0.f,1.f))*static_cast<float>(std::exp(-seconds/(settings.shelterSeconds==.45f?.45:settings.shelterSeconds)));
     const float rain=std::clamp(e.rainIntensity,0.f,1.f);
@@ -99,14 +112,16 @@ void WeatherAudio::advance(double seconds,const engine::render::WorldEnvironment
     washGain_=body*(1-shelter_)*settings.bodyGain*settings.mixGain;muffledWashGain_=body*shelter_*settings.muffledBodyGain*settings.mixGain;
     windGain_=std::clamp(std::hypot(e.precipitationWind[0],e.precipitationWind[1])/20.f,0.f,1.f)*
         (.025f+e.cloudCoverage*.025f)*(1-shelter_*.92f)*settings.windScale;
-    if (requested_ && !attempted_ && rainGain_+muffledGain_+windGain_+washGain_+muffledWashGain_>.001f) {
-        attempted_=true;std::string error;
-        if (!output_.start(&error)) std::cerr<<"[WeatherAudio] Null sink: "<<error<<'\n';
-    }
     const double frames=sampleRemainder_+seconds*engine::audio::sampleRate;
     auto remaining=static_cast<std::size_t>(frames+1.e-8);sampleRemainder_=frames-remaining;
     const std::array gains{rainGain_,muffledGain_,windGain_,washGain_,muffledWashGain_};std::string error;
     const auto fadeFrames=static_cast<std::uint32_t>(std::min<std::size_t>(remaining,800));
+    locals(seconds,rain,settings,frame,fadeFrames);
+    if (requested_ && !attempted_ && rainGain_+muffledGain_+windGain_+washGain_+muffledWashGain_+
+        localGains_[0]+localGains_[1]+localGains_[2]+localGains_[3]>.001f) {
+        attempted_=true;
+        if (!output_.start(&error)) std::cerr<<"[WeatherAudio] Null sink: "<<error<<'\n';
+    }
     for (std::size_t i=0;i<voices_.size();++i) {
         const float voiceGain=i==2?gains[i]:gains[i]/recordingMasterGain;
         check(mixer_.fadeVoice(voices_[i],voiceGain,fadeFrames,&error),error);
@@ -116,6 +131,38 @@ void WeatherAudio::advance(double seconds,const engine::render::WorldEnvironment
         const auto chunk=std::min<std::size_t>(remaining,4096);
         if (!output_.pump(chunk,&error) && !error.starts_with("SDL audio queue failed:")) throw std::runtime_error(error);
         frames_+=chunk;remaining-=chunk;peak_=output_.lastPeak();capture(chunk);
+    }
+}
+void WeatherAudio::locals(double seconds,float rain,const RainAudioSettings& settings,
+    const WeatherAudioFrame& frame,std::uint32_t fadeFrames) {
+    check(frame.sources.size()<=4,"Too many local rain sources");
+    std::string error;
+    check(mixer_.setListener(frame.position,frame.right,&error),error);
+    if (captureMixer_) check(captureMixer_->setListener(frame.position,frame.right,&error),error);
+    listenerPosition_=frame.position;listenerRight_=glm::normalize(frame.right);
+    if (!localEnabled_) return;
+    if (!frame.sources.empty() && !localVoices_[0]) for (std::size_t i=0;i<4;++i) {
+        engine::audio::AudioPlayOptions options;options.bus=engine::audio::AudioBus::Ambient;
+        options.loop=true;options.gain=0;options.retainWhenSilent=true;options.spatial=true;
+        options.spatialFadeFrames=2400;
+        check(mixer_.play(localClips_[i],options,localVoices_[i],&error),error);
+        if (captureMixer_) check(captureMixer_->play(localClips_[i],options,captureLocalVoices_[i],&error),error);
+    }
+    const float target=frame.indoors?0.f:1.f;
+    localExposure_=target+(localExposure_-target)*static_cast<float>(std::exp(-seconds/.15));
+    for (std::size_t i=0;i<4;++i) {
+        const auto source=i<frame.sources.size()?frame.sources[i]:RainSoundSource{};
+        const auto kind=i<2?RainSound::Roof:RainSound::Drip;
+        check(!source.id || source.kind==kind,"Local rain source in wrong clip slot");
+        localSources_[i]=source;
+        localGains_[i]=source.id?rain*localExposure_*(kind==RainSound::Roof?settings.roofGain:settings.dripGain):0;
+        if (!localVoices_[i]) continue;
+        if (source.id) {
+            check(mixer_.setEmitter(localVoices_[i],source.position,source.radius,&error),error);
+            if (captureMixer_) check(captureMixer_->setEmitter(captureLocalVoices_[i],source.position,source.radius,&error),error);
+        }
+        check(mixer_.fadeVoice(localVoices_[i],localGains_[i],fadeFrames,&error),error);
+        if (captureMixer_) check(captureMixer_->fadeVoice(captureLocalVoices_[i],localGains_[i],fadeFrames,&error),error);
     }
 }
 void WeatherAudio::capture(std::size_t frames) {
@@ -133,14 +180,27 @@ void WeatherAudio::reset() {
     output_.shutdown();mixer_.reset();voices_={};frames_=0;sampleRemainder_=0;
     if (captureMixer_) captureMixer_->reset();
     captureVoices_={};captureBlock_.clear();
+    localVoices_={};captureLocalVoices_={};localSources_={};localGains_={};localExposure_=1;
+    listenerPosition_={};listenerRight_={1,0,0};
     shelter_=rainGain_=muffledGain_=windGain_=washGain_=muffledWashGain_=peak_=0;active_=attempted_=false;
 }
 nlohmann::json WeatherAudio::state() const {
+    auto sources=nlohmann::json::array();
+    for (std::size_t i=0;i<4;++i) {
+        const auto& s=localSources_[i];
+        sources.push_back({{"id",s.id},{"kind",i<2?"roof":"drip"},
+            {"position",{s.position.x,s.position.y,s.position.z}},{"radius",s.radius},{"gain",localGains_[i]}});
+    }
     return {{"active",active_},{"rain_gain",rainGain_},{"muffled_gain",muffledGain_},{"wind_gain",windGain_},
         {"wash_gain",washGain_},{"muffled_wash_gain",muffledWashGain_},
         {"shelter",shelter_},{"sample_frames",frames_},{"peak",peak_},{"voices",mixer_.activeVoices()},
         {"output_requested",requested_},{"device_ready",output_.deviceReady()},{"queued_frames",output_.queuedFrames()},
         {"source","recorded-rain/v1"},{"queue_mode","buffered"},{"queue_underruns",output_.underrunCount()},
-        {"clip_frames",loopFrames},{"max_voices",clips_.size()},{"captured_frames",capturedFrames_}};
+        {"clip_frames",loopFrames},{"max_voices",9},{"bed_voices",voices_[0]?5:0},
+        {"local_voices",localVoices_[0]?4:0},{"local_sources",sources},{"local_exposure",localExposure_},
+        {"local_enabled",localEnabled_},
+        {"listener_position",{listenerPosition_.x,listenerPosition_.y,listenerPosition_.z}},
+        {"listener_right",{listenerRight_.x,listenerRight_.y,listenerRight_.z}},
+        {"captured_frames",capturedFrames_}};
 }
 } // namespace cyberpunk::environment

@@ -157,7 +157,9 @@ public:
         worldEnvironment_->advance(dt,environmentActive_);
         const float shelter=session_ && session_->indoors()?1.f: battle()?battle()->weatherShelter():
             presentation_ && session_?presentation_->weatherShelter(session_->cameraPose().position):0.f;
-        weatherAudio_->advance(dt,worldEnvironment_->snapshot(),shelter,environmentActive_,worldEnvironment_->rainSnapshot().profile.audio);
+        const auto acousticFrame=battle()?battle()->weatherAudioFrame():
+            presentation_ && session_?presentation_->weatherAudioFrame(session_->cameraPose(),session_->indoors()):cyberpunk::environment::WeatherAudioFrame{};
+        weatherAudio_->advance(dt,worldEnvironment_->snapshot(),shelter,environmentActive_,worldEnvironment_->rainSnapshot().profile.audio,acousticFrame);
         if (encounter_) {
             if (encounter_->tick(battleViewport_)) {
                 cameraUpdateTime_={};

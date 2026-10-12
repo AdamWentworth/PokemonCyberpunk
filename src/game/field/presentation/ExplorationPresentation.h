@@ -4,6 +4,7 @@
 #include "engine/render/AtmosphereSky.h"
 #include "game/environment/OutdoorRain.h"
 #include "game/environment/OutdoorSurfaces.h"
+#include "game/environment/WeatherAcoustics.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
 
 namespace cyberpunk::battle::presentation { class BattlePresentation; }
@@ -24,6 +25,9 @@ public:
     nlohmann::json rainState() const { return rain_?rain_->state():nlohmann::json(); }
     nlohmann::json surfaceState() const { return surfaces_?surfaces_->state():nlohmann::json(); }
     float weatherShelter(glm::vec3 camera) const { return rain_ && rain_->query(camera+glm::vec3(0,.05f,0),{0,96,0})?1.f:0.f; }
+    cyberpunk::environment::WeatherAudioFrame weatherAudioFrame(const camera::ExplorationCameraPose& pose,bool indoors) const {
+        return {pose.position,glm::cross(pose.forward,pose.up),acoustics_?acoustics_->sources():std::span<const cyberpunk::environment::RainSoundSource>{},indoors};
+    }
     void release();
     nlohmann::json imports() const;
     nlohmann::json animationState() const;
@@ -31,6 +35,7 @@ private:
     std::unique_ptr<render::AtmosphereSky> atmosphere_;
     std::unique_ptr<cyberpunk::environment::OutdoorRain> rain_;
     std::unique_ptr<cyberpunk::environment::OutdoorSurfaces> surfaces_;
+    std::unique_ptr<cyberpunk::environment::WeatherAcoustics> acoustics_;
     render::WorldEnvironmentLighting lastEnvironment_;
     std::array<std::shared_ptr<const render::gltf::scene::GltfSceneAsset>,10> assets_;
     std::array<render::gltf::scene::GltfScenePose,10> poses_;

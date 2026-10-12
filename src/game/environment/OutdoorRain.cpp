@@ -1,5 +1,6 @@
 #include "game/environment/OutdoorRain.h"
 #include "game/environment/RainArt.h"
+#include "game/environment/OutdoorSurfaces.h"
 #include "engine/core/Environment.h"
 #include <algorithm>
 #include <stdexcept>
@@ -40,21 +41,33 @@ std::optional<engine::render::RainHit> OutdoorRain::query(glm::vec3 origin,glm::
 }
 void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
     const engine::render::WorldEnvironmentLighting& environment,glm::vec3 camera,
-    const float* vp,int width,int height,const RainPresentation& settings) {
+    const float* vp,int width,int height,const RainPresentation& settings,const OutdoorSurfaces* surfaces) {
     lastRain_=settings;
     auto visible=environment;
     if (engine::env::flagEnabled("PHLOSION_DISABLE_RAIN")) visible.rainIntensity=0;
-    stats_=rain_.build(visible,camera,[this](glm::vec3 p,glm::vec3 d) { return query(p,d); },settings.profile.visual,
+    stats_=rain_.build(visible,camera,[this,surfaces,&visible](glm::vec3 p,glm::vec3 d) {
+        auto hit=query(p,d);
+        if (hit&&surfaces) hit->water=surfaces->impactWater(hit->point,hit->normal,visible);
+        return hit;
+    },settings.profile.visual,
         settings.motion?&*settings.motion:nullptr,settings.profile.layers?&*settings.profile.layers:nullptr);
     rain_.draw(renderer,scope,vp,width,height);
 }
 nlohmann::json OutdoorRain::state() const {
+    nlohmann::json contacts=nlohmann::json::array();
+    for (const auto& hit : rain_.visibleImpacts()) contacts.push_back({{"id",hit.id},{"age",hit.age},{"water",hit.water},
+        {"point",{hit.point.x,hit.point.y,hit.point.z}},{"normal",{hit.normal.x,hit.normal.y,hit.normal.z}}});
     return {{"enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_RAIN")},
         {"preset",lastRain_.selected},{"resolved",rainProfileState(lastRain_.profile)},
         {"drops",stats_.drops},{"impacts",stats_.impacts},{"covered",stats_.covered},
+        {"solid_impacts",stats_.solidImpacts},{"water_impacts",stats_.waterImpacts},
+        {"impact_quads",stats_.impactQuads},{"new_impacts",stats_.newImpacts},
+        {"impact_atlas","cyberpunk-rain-impact-atlas-v3"},{"impact_model","drop-contacts/v1"},
+        {"contacts",contacts},
         {"band_drops",stats_.bandDrops},{"streak_atlas","cyberpunk-rain-streak-atlas-v2"},
         {"queries",stats_.queries},{"cover_triangles",triangles_},
         {"degenerate_triangles",degenerateTriangles_},
-        {"max_drops",engine::render::RainVolume::maxDrops},{"max_impacts",engine::render::RainVolume::maxImpacts}};
+        {"max_drops",engine::render::RainVolume::maxDrops},{"max_impacts",engine::render::RainVolume::maxImpacts},
+        {"max_impact_quads",engine::render::RainVolume::maxImpactQuads}};
 }
 } // namespace cyberpunk::environment

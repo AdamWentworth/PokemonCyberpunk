@@ -6,6 +6,7 @@
 #include <nlohmann/json.hpp>
 
 namespace cyberpunk::environment {
+class OutdoorSurfaces;
 class OutdoorRain {
 public:
     OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset&,std::span<const int> excludedNodes);
@@ -14,7 +15,7 @@ public:
     }
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,
         const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,
-        const float* viewProjection,int width,int height,const RainPresentation& = {});
+        const float* viewProjection,int width,int height,const RainPresentation& = {},const OutdoorSurfaces* = nullptr);
     nlohmann::json state() const;
     std::optional<engine::render::RainHit> query(glm::vec3 origin,glm::vec3 displacement) const;
 private:

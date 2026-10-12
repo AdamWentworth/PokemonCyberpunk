@@ -45,6 +45,7 @@ private:
     std::string initialRainSelected_="steady",rainSelected_="steady";
     double rainTransitionSeconds_=0,rainTransitionElapsed_=0;
     engine::render::RainMotion rainMotion_;
+    std::uint64_t rainGeneration_=0;
     bool integratedRainMotion_=false;
     double hour_ = 12, initialHour_ = 12, cycleSeconds_ = 120;
     bool enabled_ = false, cycling_ = false, initialEnabled_ = false, initialCycling_ = false;

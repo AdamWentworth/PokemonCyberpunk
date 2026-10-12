@@ -74,16 +74,27 @@ int main(int argc,char** argv) try {
     world.transitionRain("heavy",4);world.advance(2,true);
     CHECK(world.rainTransitioning());
     const auto midpoint=world.rainSnapshot();
+    const auto generation=midpoint.motion->generation;
     const auto expected=blendRainProfiles(presets.at("light"),presets.at("heavy"),.5);
     CHECK(rainProfileState(midpoint.profile)==rainProfileState(expected));
     world.transitionRain("steady",4);
     CHECK(rainProfileState(world.rainSnapshot().profile)==rainProfileState(midpoint.profile));
     const auto frozen=rainProfileState(world.rainSnapshot().profile);world.advance(100,false);
     CHECK(rainProfileState(world.rainSnapshot().profile)==frozen);
+    CHECK(world.rainSnapshot().motion->generation==generation);
     CHECK(rainProfileState(world.rainSnapshot(.25,true).profile)!=frozen);
     CHECK(rainProfileState(world.rainSnapshot().profile)==frozen);
     world.advance(4,true);CHECK(!world.rainTransitioning());CHECK(rainProfileState(world.rainSnapshot().profile)==defaults);
     world.reset();CHECK(world.rainPreset()=="light" && world.precipitationSeconds()==0);
+    CHECK(world.rainSnapshot().motion->generation>generation);
+    WorldEnvironment wrapping;wrapping.configure("noon");wrapping.configureWeather("overcast");
+    const auto wrapGeneration=wrapping.rainSnapshot().motion->generation;
+    wrapping.advance(8191.99,true);
+    CHECK(wrapping.rainSnapshot().motion->generation==wrapGeneration);
+    CHECK(wrapping.rainSnapshot(.02,true).motion->generation>wrapGeneration);
+    CHECK(wrapping.rainSnapshot().motion->generation==wrapGeneration);
+    wrapping.advance(.02,true);
+    CHECK(wrapping.rainSnapshot().motion->generation>wrapGeneration);
     engine::editor::EditorSdlGameInputContext context;
     context.windowId=7;context.windowFocused=true;context.activeGameViewport=true;context.viewportFocused=true;
     SDL_Event key{};key.type=SDL_KEYDOWN;key.key.windowID=7;key.key.keysym.sym=SDLK_DELETE;
@@ -103,10 +114,10 @@ int main(int argc,char** argv) try {
     const auto temp=std::filesystem::temp_directory_path()/"cyberpunk-rain-presets-contract";
     std::filesystem::create_directories(temp);const auto file=temp/"presets.json";
     nlohmann::json document;
-    document["schema"]="cyberpunk.rain-presets/v2";
-    document["assets"]={{"streak","cyberpunk-rain-streak-atlas-v2"},{"impact","phlosion-rain-impact-v1"},
-        {"detail","content/audio/weather/patter.wav"},{"body","content/audio/weather/wash.wav"}};
-    document["limits"]={{"drop_candidates",1215},{"impact_candidates",81},{"cover_queries",1296},{"draw_batches",2},{"audio_voices",5}};
+    document["schema"]="cyberpunk.rain-presets/v4";
+    document["assets"]={{"streak","cyberpunk-rain-streak-atlas-v2"},{"impact","cyberpunk-rain-impact-atlas-v3"},
+        {"detail","content/audio/weather/patter.wav"},{"body","content/audio/weather/wash.wav"},{"roof","content/audio/weather/roof.wav"},{"drip","content/audio/weather/drip.wav"}};
+    document["limits"]={{"drop_candidates",1215},{"impact_candidates",81},{"impact_quads",162},{"cover_queries",1296},{"draw_batches",2},{"audio_voices",9}};
     for (const auto& [name,profile] : presets) document["presets"][name]=rainProfileState(profile);
     const auto write=[&](const nlohmann::json& data) {std::ofstream out(file);out<<data.dump();};
     write(document);CHECK(loadRainPresets(file).size()==3);
@@ -126,6 +137,8 @@ int main(int argc,char** argv) try {
     bad=document;bad["presets"]["steady"]["visual"]["brightness_min"]=1;reject(bad,"brightness_min");
     bad=document;bad["presets"]["steady"]["visual"].erase("near_fade");reject(bad,"near_fade");
     bad=document;bad["limits"]["drop_candidates"]=2430;reject(bad,"drop_candidates");
+    bad=document;bad["limits"]["impact_quads"]=324;reject(bad,"impact_quads");
+    bad=document;bad["schema"]="cyberpunk.rain-presets/v2";reject(bad,"schema");
     bad=document;bad["assets"]["detail"]="../missing.wav";reject(bad,"detail");
     bad=document;bad["schema"]="v2";reject(bad,"schema");
     bad=document;bad["presets"]["heavy"]["audio"]["shelter_seconds"]=0;reject(bad,"shelter_seconds");

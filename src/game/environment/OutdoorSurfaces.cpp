@@ -7,6 +7,12 @@
 namespace cyberpunk::environment {
 namespace {
 void check(bool ok) { if (!ok) throw std::runtime_error("Surface weather resource scope failed"); }
+float waterMask(float u,float v) {
+    const float radius=std::hypot(u,v),angle=std::atan2(v,u);
+    const float shore=.78f+.11f*std::sin(angle*3+.8f)+.07f*std::cos(angle*5-.4f)+.035f*std::sin(angle*7+1.2f);
+    const float edge=std::clamp((shore-radius)/.12f,0.f,1.f);
+    return edge*edge*(3-2*edge);
+}
 }
 OutdoorSurfaces::OutdoorSurfaces(const OutdoorRain& cover,const std::string& identity)
     : key_("outskirt-weather-water-v2-"+identity) {
@@ -40,6 +46,7 @@ OutdoorSurfaces::OutdoorSurfaces(const OutdoorRain& cover,const std::string& ide
         const auto first=static_cast<std::uint32_t>(vertices_.size());
         const float angle=static_cast<float>(first/4)*2.39996323f;
         const float cosine=std::cos(angle),sine=std::sin(angle);
+        pockets_.push_back({center->point,{p[2],p[3]},cosine,sine});
         for (auto corner : {glm::vec2(-1,-1),glm::vec2(-1,1),glm::vec2(1,1),glm::vec2(1,-1)}) {
             IRenderBackend::WorldMeshVertex v;
             v.x=p[0]+corner.x*p[2];v.y=center->point.y+.018f;v.z=p[1]+corner.y*p[3];
@@ -52,14 +59,23 @@ OutdoorSurfaces::OutdoorSurfaces(const OutdoorRain& cover,const std::string& ide
     }
     for (int y=0;y<64;++y) for (int x=0;x<64;++x) {
         const float u=(x+.5f)/32-1,v=(y+.5f)/32-1;
-        const float radius=std::hypot(u,v);
-        const float angle=std::atan2(v,u);
-        const float shore=.78f+.11f*std::sin(angle*3+.8f)+.07f*std::cos(angle*5-.4f)+.035f*std::sin(angle*7+1.2f);
-        const float edge=std::clamp((shore-radius)/.12f,0.f,1.f);
         const auto i=static_cast<std::size_t>(y*64+x)*4;
         pixels_[i]=pixels_[i+1]=pixels_[i+2]=255;
-        pixels_[i+3]=static_cast<unsigned char>(std::lround(edge*edge*(3-2*edge)*255));
+        pixels_[i+3]=static_cast<unsigned char>(std::lround(waterMask(u,v)*255));
     }
+}
+float OutdoorSurfaces::impactWater(glm::vec3 point,glm::vec3 normal,const engine::render::WorldEnvironmentLighting& e) const {
+    if (!e.enabled || engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER") ||
+        engine::env::flagEnabled("PHLOSION_DISABLE_PUDDLES") || !std::isfinite(e.puddleAmount)||
+        e.puddleAmount<=.02f || !std::isfinite(point.x)||!std::isfinite(point.y)||!std::isfinite(point.z)||
+        !std::isfinite(normal.y)||std::abs(normal.y)<.985f) return 0;
+    for (const auto& pocket : pockets_) {
+        const float x=(point.x-pocket.center.x)/pocket.extent.x,z=(point.z-pocket.center.z)/pocket.extent.y;
+        if (std::abs(x)>1||std::abs(z)>1||std::abs(point.y-pocket.center.y)>.035f) continue;
+        return waterMask(x*pocket.cosine-z*pocket.sine,x*pocket.sine+z*pocket.cosine)*
+            std::clamp((e.puddleAmount-.02f)/.45f,0.f,1.f);
+    }
+    return 0;
 }
 engine::render::WorldEnvironmentLighting OutdoorSurfaces::materialEnvironment(
     const engine::render::WorldEnvironmentLighting& e) const {

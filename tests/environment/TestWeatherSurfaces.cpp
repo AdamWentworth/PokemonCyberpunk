@@ -23,7 +23,10 @@ void capturePath(const std::string& path) {
 int deviceProbe() {
     WorldEnvironment world;world.configure("noon");world.configureWeather("overcast");
     world.configureRain("heavy");
-    WeatherAudio audio(true);audio.advance(1./60,world.snapshot(),0,true,world.rainSnapshot().profile.audio);
+    std::array<RainSoundSource,4> sources{{{1,RainSound::Roof,{4,3,0},16},{2,RainSound::Roof,{-4,3,0},16},
+        {3,RainSound::Drip,{3,0,0},12},{4,RainSound::Drip,{-3,0,0},12}}};
+    WeatherAudioFrame frame{{},{1,0,0},sources};
+    WeatherAudio audio(true);audio.advance(1./60,world.snapshot(),0,true,world.rainSnapshot().profile.audio,frame);
     CHECK(audio.state()["device_ready"]);
     CHECK(std::string(SDL_GetCurrentAudioDriver())!="dummy");
     std::size_t maximumQueue=0;
@@ -35,13 +38,14 @@ int deviceProbe() {
         }
         SDL_Delay(tick==60?60:tick==180?90:16);
         const auto current=SDL_GetPerformanceCounter();
-        audio.advance((current-previous)/frequency,world.snapshot(),tick>=180?1.f:0.f,true,world.rainSnapshot().profile.audio);
+        frame.right=tick>=60?glm::vec3(-1,0,0):glm::vec3(1,0,0);frame.indoors=tick>=180;
+        audio.advance((current-previous)/frequency,world.snapshot(),tick>=180?1.f:0.f,true,world.rainSnapshot().profile.audio,frame);
         previous=current;
         maximumQueue=std::max(maximumQueue,audio.state()["queued_frames"].get<std::size_t>());
     }
     auto report=audio.state();report["driver"]=SDL_GetCurrentAudioDriver();report["maximum_queue_frames"]=maximumQueue;
     std::cout<<report.dump()<<'\n';
-    CHECK(report["queue_underruns"]==0 && maximumQueue<=8000);
+    CHECK(report["queue_underruns"]==0 && maximumQueue<=8000 && report["voices"]==9);
     audio.reset();return 0;
 }
 int main(int argc,char** argv) try {
@@ -84,6 +88,19 @@ int main(int argc,char** argv) try {
     }
     const std::array excluded{1};OutdoorRain exposed(scene,excluded);OutdoorSurfaces puddlesOnGround(exposed,"ground");
     CHECK(puddlesOnGround.state()["puddles"]==8 && puddlesOnGround.state()["shelters"]==0);
+    auto waterEnvironment=before;waterEnvironment.puddleAmount=.8f;
+    CHECK(puddlesOnGround.impactWater({-6,0,5},{0,1,0},waterEnvironment)>.99f);
+    CHECK(puddlesOnGround.impactWater({-6.9f,0,4.4f},{0,1,0},waterEnvironment)==0);
+    CHECK(puddlesOnGround.impactWater({12,0,5},{0,1,0},waterEnvironment)==0);
+    CHECK(puddlesOnGround.impactWater({-6,3,5},{0,1,0},waterEnvironment)==0);
+    CHECK(puddlesOnGround.impactWater({-6,0,5},{.5f,.8f,0},waterEnvironment)==0);
+    waterEnvironment.puddleAmount=0;
+    CHECK(puddlesOnGround.impactWater({-6,0,5},{0,1,0},waterEnvironment)==0);
+    waterEnvironment.puddleAmount=.1f;
+    const float filling=puddlesOnGround.impactWater({-6,0,5},{0,1,0},waterEnvironment);
+    CHECK(filling>0 && filling<.2f);
+    waterEnvironment.enabled=false;
+    CHECK(puddlesOnGround.impactWater({-6,0,5},{0,1,0},waterEnvironment)==0);
     OutdoorRain roof(scene,{});OutdoorSurfaces covered(roof,"roof");
     CHECK(covered.state()["puddles"]==0 && covered.state()["rejected_puddles"]==8 && covered.state()["shelters"]==2);
     for (auto& primitive : scene.primitives) for (auto& vertex : primitive.vertices) vertex.z*=2;

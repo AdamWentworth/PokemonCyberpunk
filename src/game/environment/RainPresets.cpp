@@ -18,7 +18,9 @@ constexpr std::array audioFields{
     AudioField{"body_exponent",&RainAudioSettings::bodyExponent,.25f,4},
     AudioField{"shelter_seconds",&RainAudioSettings::shelterSeconds,.05f,5},
     AudioField{"wind_scale",&RainAudioSettings::windScale,0,2},
-    AudioField{"mix_gain",&RainAudioSettings::mixGain,.25f,6}
+    AudioField{"mix_gain",&RainAudioSettings::mixGain,.25f,6},
+    AudioField{"roof_gain",&RainAudioSettings::roofGain,0,.5f},
+    AudioField{"drip_gain",&RainAudioSettings::dripGain,0,.5f}
 };
 float number(const nlohmann::json& object,std::string_view name,float minimum,float maximum) {
     const auto& value=object.at(std::string(name));
@@ -46,25 +48,26 @@ RainPresets loadRainPresets(const std::filesystem::path& path) {
         if (!input) throw std::runtime_error("cannot open file");
         const auto document=nlohmann::json::parse(input);
         keys(document,{"schema","assets","limits","presets"});
-        if (document.at("schema")!="cyberpunk.rain-presets/v2") throw std::runtime_error("schema: expected cyberpunk.rain-presets/v2");
+        if (document.at("schema")!="cyberpunk.rain-presets/v4") throw std::runtime_error("schema: expected cyberpunk.rain-presets/v4");
         context="assets";
         const auto& assets=document.at("assets");
-        keys(assets,{"streak","impact","detail","body"});
+        keys(assets,{"streak","impact","detail","body","roof","drip"});
         for (const auto& [key,expected] : std::array{
-            std::pair{"streak","cyberpunk-rain-streak-atlas-v2"},std::pair{"impact","phlosion-rain-impact-v1"},
-            std::pair{"detail","content/audio/weather/patter.wav"},std::pair{"body","content/audio/weather/wash.wav"}}) {
+            std::pair{"streak","cyberpunk-rain-streak-atlas-v2"},std::pair{"impact","cyberpunk-rain-impact-atlas-v3"},
+            std::pair{"detail","content/audio/weather/patter.wav"},std::pair{"body","content/audio/weather/wash.wav"},
+            std::pair{"roof","content/audio/weather/roof.wav"},std::pair{"drip","content/audio/weather/drip.wav"}}) {
             if (assets.at(key)!=expected) throw std::runtime_error(std::string(key)+": unsupported rain asset");
-            if ((std::string_view(key)=="detail"||std::string_view(key)=="body") &&
+            if ((std::string_view(key)!="streak"&&std::string_view(key)!="impact") &&
                 !std::filesystem::is_regular_file(std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT))/expected))
                 throw std::runtime_error(std::string(key)+": recording does not exist");
         }
         context="limits";
         const auto& limits=document.at("limits");
-        keys(limits,{"drop_candidates","impact_candidates","cover_queries","draw_batches","audio_voices"});
+        keys(limits,{"drop_candidates","impact_candidates","impact_quads","cover_queries","draw_batches","audio_voices"});
         for (const auto& [key,expected] : std::array{std::pair{"drop_candidates",1215},std::pair{"impact_candidates",81},
-            std::pair{"cover_queries",1296},std::pair{"draw_batches",2},std::pair{"audio_voices",5}})
+            std::pair{"impact_quads",162},std::pair{"cover_queries",1296},std::pair{"draw_batches",2},std::pair{"audio_voices",9}})
             if (!limits.at(key).is_number_integer()||limits.at(key)!=expected)
-                throw std::runtime_error(std::string(key)+": must equal the R1 aggregate cap");
+                throw std::runtime_error(std::string(key)+": must equal the declared aggregate cap");
         context="presets";const auto& profiles=document.at("presets");
         keys(profiles,{"light","steady","heavy"});
         RainPresets result;

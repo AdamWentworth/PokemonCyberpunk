@@ -209,7 +209,9 @@ int main(int argc,char** argv) {
                         worldEnvironment.advance(1.0/60.0,engine::editor::gameInputEnabled(context));
                         const float shelter=session && session->indoors()?1.f: battle?battle->weatherShelter():
                             presentation && session?presentation->weatherShelter(session->cameraPose().position):0.f;
-                        weatherAudio.advance(1.0/60.0,worldEnvironment.snapshot(),shelter,engine::editor::gameInputEnabled(context),worldEnvironment.rainSnapshot().profile.audio);
+                        const auto acousticFrame=battle?battle->weatherAudioFrame():
+                            presentation && session?presentation->weatherAudioFrame(session->cameraPose(),session->indoors()):cyberpunk::environment::WeatherAudioFrame{};
+                        weatherAudio.advance(1.0/60.0,worldEnvironment.snapshot(),shelter,engine::editor::gameInputEnabled(context),worldEnvironment.rainSnapshot().profile.audio,acousticFrame);
                         if (encounter) {
                             const bool changed = encounter->tick({0,0,width,height});
                             battle = encounter->activeBattle();

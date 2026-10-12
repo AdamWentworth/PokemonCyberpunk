@@ -39,6 +39,9 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($Performance -and $SkipIntermediateDraws) { throw 'Performance requires every draw' }
 if ($Battle -and $SkipIntermediateDraws) { throw 'Battle captures require every exploration and battle draw' }
+if ($SkipIntermediateDraws -and !$DisableRain -and $WeatherPreset -ne 'clear') {
+    throw 'Drop-contact rain requires every draw to retain splash lifetimes'
+}
 if ($Performance -and $OnlyHost -ne 'runtime') { throw '-Performance measures a 1920x1080 runtime surface; use -OnlyHost runtime' }
 if ($Performance -and $OnlyAspect -eq '21x9') { throw '-Performance requires the 16x9 surface' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path

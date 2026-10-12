@@ -1,6 +1,8 @@
 """Validate resolved rain presets, gameplay content, dry controls and renderer parity."""
+from verify_weather_audio import check_audio_voices
 import argparse
 import json
+import math
 from itertools import product
 from pathlib import Path
 from verify_outskirt_encounter import APIS, ASPECTS, HOSTS, BATTLE_IMPORTS, OVERWORLD_IMPORTS, compare
@@ -17,6 +19,24 @@ def check_resolved(actual, expected):
             check_resolved(actual[field], value)
         else:
             assert abs(actual[field]-value) < 1e-6, (field, actual[field], value)
+
+
+def check_contacts(rain):
+    assert rain['impact_model'] == 'drop-contacts/v1'
+    assert rain['impact_atlas'] == 'cyberpunk-rain-impact-atlas-v3'
+    assert rain['max_impact_quads'] == 162
+    assert rain['solid_impacts'] + rain['water_impacts'] == rain['impacts']
+    assert rain['impacts'] <= rain['impact_quads'] <= rain['impacts']*2 <= 162
+    assert 0 <= rain['new_impacts'] <= 81
+    contacts = rain['contacts']
+    assert len(contacts) == rain['impacts'] and len({hit['id'] for hit in contacts}) == len(contacts)
+    assert sum(hit['water'] > 0 for hit in contacts) == rain['water_impacts']
+    for hit in contacts:
+        assert 0 <= hit['age'] < rain['resolved']['visual']['impact_lifetime']
+        assert 0 <= hit['water'] <= 1
+        assert len(hit['point']) == len(hit['normal']) == 3
+        assert all(math.isfinite(n) for n in (*hit['point'], *hit['normal']))
+        assert abs(sum(n*n for n in hit['normal'])-1) < .001 and hit['normal'][1] >= .4
 
 
 def verify(root, times=("noon", "sunset", "night"), profiles=("light", "steady", "heavy")):
@@ -36,10 +56,11 @@ def verify(root, times=("noon", "sunset", "night"), profiles=("light", "steady",
         # C++ floats are compared numerically against authored JSON decimal values.
         check_resolved(rain["resolved"],config["presets"][expected])
         check_rain(state, "clear" if profile == "dry" else "overcast")
+        check_contacts(rain)
         bands=rain["band_drops"]
         assert len(bands)==3 and sum(bands)==rain["drops"] and all(0<=n<=405 for n in bands)
         assert rain["streak_atlas"]=="cyberpunk-rain-streak-atlas-v2"
-        assert state["weather_audio"]["voices"] == 5, "ambience duplicated or absent"
+        check_audio_voices(state["weather_audio"])
         assert state["weather_audio"]["sample_frames"] > 0
         if view == "battle":
             assert state["mode"] == "battle"
@@ -111,7 +132,7 @@ def state_cases(root, profile="heavy", interior=False):
             if a["sample_frames"] == 0:
                 assert a["voices"] == 0 and a["rain_gain"] == a["wash_gain"] == 0
                 continue
-            assert a["voices"] == 5
+            check_audio_voices(a)
             assert abs(a["rain_gain"]-rain**expected["detail_exponent"]*(1-shelter)*expected["detail_gain"]*expected["mix_gain"]) < 1e-6
             assert abs(a["wash_gain"]-rain**expected["body_exponent"]*(1-shelter)*expected["body_gain"]*expected["mix_gain"]) < 1e-6
             assert abs(a["muffled_gain"]-rain**expected["detail_exponent"]*shelter*expected["muffled_detail_gain"]*expected["mix_gain"]) < 1e-6
@@ -165,7 +186,8 @@ def transitions(root):
                 frozen+=1
                 assert a["rain_resolved"]==b["rain_resolved"] and a["precipitation_seconds"]==b["precipitation_seconds"]
             audio=b["weather_audio"];settings=b["rain_resolved"]["audio"]
-            assert audio["voices"] in (0,5) and 0<=audio["peak"]<.4
+            check_audio_voices(audio, allow_stopped=True)
+            assert 0<=audio["peak"]<.4
             if audio["active"]:
                 assert abs(audio["rain_gain"]-(1-audio["shelter"])*settings["detail_gain"]*settings["mix_gain"])<1e-6
         assert frozen>=60 and state["precipitation"]["preset"]=="heavy"
@@ -176,7 +198,7 @@ def transitions(root):
     return report
 
 
-def profile_cost(root, preserve_steady=False):
+def profile_cost(root, preserve_steady=False, baseline_phase="w4"):
     failures, reports = [], {}
     # Read raw captures on every run; a failed rerun must not reuse an older pass report.
     for profile in ("committed-steady", "light", "steady", "heavy"):
@@ -215,6 +237,9 @@ def profile_cost(root, preserve_steady=False):
     config = json.loads((Path(__file__).resolve().parents[1]/"config/environment/rain_presets.json").read_text())["presets"]
     result = {"baseline": "committed W4 steady", "engine": "5c14320233c043c078db99cd056747135472c9bd",
               "game": "2fb2bff35e9c37f4ab9fed6a53e11283700256b7", "profiles": {}, "steady_calibration": {}, "gpu_budget_ms": 1.5, "cpu_budget_ms": 2}
+    if baseline_phase == "r2":
+        result.update(baseline="committed R2 steady", engine="01dee02546ca5ff2fdcf3a67e932525529941b49",
+                      game="2688c84c658bd8bd587702e592df97cd13f6e6c3")
     result.update(captures=48, warm_frames=[30, 229], hitch_budget_ms=50,
                   preserve_steady=preserve_steady,
                   method="Raw matched full GPU-frame and CPU host-frame captures; reports are regenerated even when timing gates fail.")
@@ -246,7 +271,7 @@ def profile_cost(root, preserve_steady=False):
     result["passed"], result["failures"] = not failures, failures
     (root/"rain-profile-cost-report.json").write_text(json.dumps(result,indent=2)+"\n")
     assert not failures, ("Rain timing qualification failed; see rain-profile-cost-report.json", failures)
-    print("PASS all profile increments against committed W4 steady, on/off budgets and 50 ms warm-frame hitch gate")
+    print(f"PASS all profile increments against {result['baseline']}, on/off budgets and 50 ms warm-frame hitch gate")
     return result
 
 
@@ -262,9 +287,11 @@ if __name__ == "__main__":
     group.add_argument("--transitions", action="store_true")
     parser.add_argument("--profile", choices=("light", "steady", "heavy"), default="heavy")
     parser.add_argument("--preserve-steady", action="store_true", help="Require exact W4 steady pixels/audio for the initial R1 calibration")
+    parser.add_argument("--baseline-phase", choices=("w4", "r2"), default="w4",
+                        help="Committed source baseline used for the matched performance captures")
     args = parser.parse_args()
     if args.performance:
-        profile_cost(args.root,args.preserve_steady)
+        profile_cost(args.root,args.preserve_steady,args.baseline_phase)
     elif args.transitions:
         transitions(args.root)
     elif args.clock or args.interior:

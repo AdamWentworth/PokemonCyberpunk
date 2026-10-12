@@ -56,6 +56,7 @@ void WorldEnvironment::configureRain(std::string_view preset) {
     if (!rainPresets_->contains(preset)) throw std::runtime_error("Unknown rain preset: "+std::string(preset));
     initialRainSelected_=preset;rainSelected_=preset;rainFrom_=rainTo_=rainPresets_->at(std::string(preset));
     rainTransitionSeconds_=rainTransitionElapsed_=0;rainMotion_={};
+    rainMotion_.generation=++rainGeneration_;
     const auto& v=rainTo_.visual;
     integratedRainMotion_=rainTo_.layers.has_value()||v.fallSpeed!=22||v.windResponse!=.25f||v.impactRateScale!=1;
 }
@@ -192,6 +193,8 @@ void WorldEnvironment::advance(double seconds, bool activePlay) {
         rainMotion_.impactSeconds=std::fmod(rainMotion_.impactSeconds+std::fmod(seconds,8192/v.impactRateScale)*v.impactRateScale,8192.);
     }
     rainTransitionElapsed_=std::min(rainTransitionSeconds_,rainTransitionElapsed_+std::min(seconds,rainTransitionSeconds_));
+    if (seconds>=8192 || precipitationSeconds_+std::fmod(seconds,8192.)>=8192)
+        rainMotion_.generation=++rainGeneration_;
     precipitationSeconds_ = std::fmod(precipitationSeconds_+std::fmod(seconds,8192.),8192.);
     if (weatherCycling_)
         weatherCyclePosition_ = std::fmod(weatherCyclePosition_+std::fmod(seconds,weatherCycleSeconds_),weatherCycleSeconds_);

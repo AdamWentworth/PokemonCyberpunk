@@ -1,17 +1,20 @@
 {
-  "schema": "cyberpunk.rain-presets/v2",
+  "schema": "cyberpunk.rain-presets/v4",
   "assets": {
     "streak": "cyberpunk-rain-streak-atlas-v2",
-    "impact": "phlosion-rain-impact-v1",
+    "impact": "cyberpunk-rain-impact-atlas-v3",
     "detail": "content/audio/weather/patter.wav",
-    "body": "content/audio/weather/wash.wav"
+    "body": "content/audio/weather/wash.wav",
+    "roof": "content/audio/weather/roof.wav",
+    "drip": "content/audio/weather/drip.wav"
   },
   "limits": {
     "drop_candidates": 1215,
     "impact_candidates": 81,
+    "impact_quads": 162,
     "cover_queries": 1296,
     "draw_batches": 2,
-    "audio_voices": 5
+    "audio_voices": 9
   },
   "presets": {
     "light": {
@@ -52,7 +55,9 @@
         "body_exponent": 1.5,
         "shelter_seconds": 0.45,
         "wind_scale": 1,
-        "mix_gain": 2
+        "mix_gain": 2,
+        "roof_gain": 0.1,
+        "drip_gain": 0.07
       },
       "surfaces": {
         "wetting_scale": 0.65,
@@ -135,7 +140,9 @@
         "body_exponent": 1.5,
         "shelter_seconds": 0.45,
         "wind_scale": 1,
-        "mix_gain": 4
+        "mix_gain": 4,
+        "roof_gain": 0.22,
+        "drip_gain": 0.16
       },
       "surfaces": {
         "wetting_scale": 1,
@@ -218,7 +225,9 @@
         "body_exponent": 1.5,
         "shelter_seconds": 0.45,
         "wind_scale": 1,
-        "mix_gain": 6
+        "mix_gain": 6,
+        "roof_gain": 0.32,
+        "drip_gain": 0.24
       },
       "surfaces": {
         "wetting_scale": 1.35,
