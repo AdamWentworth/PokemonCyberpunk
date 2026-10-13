@@ -61,13 +61,15 @@ def verify(root):
         audio=state['weather_audio']
         if case=='interior/entry': assert audio['local_exposure']<.01
         elif case=='interior/returned':
-            assert audio['local_exposure']>trace[0]['weather_audio']['local_exposure'], 'returned local audio did not recover'
+            sheltered=[r for r in trace if r['phase']=='interior']
+            before_return=(sheltered[-1] if sheltered else trace[0])['weather_audio']['local_exposure']
+            assert audio['local_exposure']>before_return, 'returned local audio did not recover'
         if case=='transitions':
             camera=state['exploration']['camera']['position']
             assert math.dist(audio['listener_position'],camera)<.01, 'listener does not match settled field camera'
         report[f'{case}/{api}/{host}']={'frames':len(trace),'paused':paused,'source_ids':[s['id'] for s in audio['local_sources']]}
     (root/'local-native-report.json').write_text(json.dumps(report,indent=2)+'\n')
-    print('PASS 24 native cases: authored sources, nine-voice ownership, listener motion, local gains, shelter and pause')
+    print('PASS 24 native cases: authored sources, eleven-voice ownership, listener motion, local gains, shelter and pause')
 
 
 def cost(root):
@@ -78,7 +80,7 @@ def cost(root):
             path=root/variant/f'16x9-{time}-{api}-runtime'
             state=json.loads(path.with_suffix('.json').read_text(encoding='utf-8-sig'));states.append(state)
             assert state['api']==api and state['host']=='runtime' and (state['width'],state['height'])==(1920,1080)
-            assert state['weather_audio']['voices']==(9 if variant=='on' else 5)
+            assert state['weather_audio']['voices']==(11 if variant=='on' else 7)
             assert state['weather_audio']['local_enabled']==(variant=='on')
             gpu=[r['gpu_ms'] for r in rows(path.with_suffix('.log')) if r['gpu_valid'] and 30<=r['frame']<230]
             cpu=[r['ms'] for r in rows(path.with_suffix('.log'),'[BattlePerformance] ') if r['stage']=='host-frame' and 30<=r['tick']<230]

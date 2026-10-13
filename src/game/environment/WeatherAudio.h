@@ -23,8 +23,9 @@ private:
     void locals(double seconds,float rain,const RainAudioSettings&,const WeatherAudioFrame&,std::uint32_t fadeFrames);
     engine::audio::AudioMixer mixer_;
     engine::audio::SdlAudioOutput output_{mixer_};
-    std::array<std::shared_ptr<const engine::audio::AudioClip>,5> clips_;
-    std::array<engine::audio::AudioVoiceId,5> voices_{};
+    std::array<std::shared_ptr<const engine::audio::AudioClip>,7> clips_;
+    std::array<engine::audio::AudioVoiceId,7> voices_{};
+    std::array<float,3> profileGains_{},muffledProfileGains_{};
     std::array<std::shared_ptr<const engine::audio::AudioClip>,4> localClips_;
     std::array<engine::audio::AudioVoiceId,4> localVoices_{},captureLocalVoices_{};
     std::array<RainSoundSource,4> localSources_{};
@@ -33,7 +34,7 @@ private:
     float localExposure_=1;
     // Review PCM follows simulation exactly; device playback may read ahead 125 ms.
     std::unique_ptr<engine::audio::AudioMixer> captureMixer_;
-    std::array<engine::audio::AudioVoiceId,5> captureVoices_{};
+    std::array<engine::audio::AudioVoiceId,7> captureVoices_{};
     std::vector<float> captureBlock_;
     std::ofstream capture_;
     std::uint64_t frames_=0, capturedFrames_=0;

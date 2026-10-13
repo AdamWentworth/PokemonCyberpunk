@@ -21,6 +21,7 @@ inline void traceEnvironment(const WorldEnvironment& world, IRenderBackend& rend
         {"cycling",world.cycling()},{"active",activePlay},{"phase",phase},
         {"weather",world.weatherPreset()},{"weather_cycling",world.weatherCycling()},
         {"weather_transitioning",world.weatherTransitioning()},
+        {"weather_cycle_seconds",world.weatherCycleSeconds()},{"weather_cycle_position",world.weatherCyclePosition()},
         {"cloud_coverage",world.weatherCoverage()},{"weather_seed",world.weatherSeed()},
         {"rain_intensity",world.enabled()?world.rainIntensity():0},
         {"rain_preset",world.rainPreset()},{"rain_transitioning",world.rainTransitioning()},

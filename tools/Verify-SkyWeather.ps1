@@ -8,7 +8,7 @@ param(
     [ValidateSet('clear','cloudy','overcast','cycle')][string]$WeatherPreset = 'clear',
     [ValidateRange(1,86400)][double]$WeatherCycleSeconds = 180,
     [uint32]$WeatherSeed = 417,
-    [ValidateSet('light','steady','heavy')][string]$RainPreset = 'steady',
+    [ValidateSet('cycle','light','steady','heavy')][string]$RainPreset = 'steady',
     [switch]$SkipIntermediateDraws,
     [string]$OutputRoot = '',
     [switch]$Calibration,

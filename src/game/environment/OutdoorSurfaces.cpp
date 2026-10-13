@@ -65,13 +65,16 @@ OutdoorSurfaces::OutdoorSurfaces(const OutdoorRain& cover,const std::string& ide
     }
 }
 float OutdoorSurfaces::impactWater(glm::vec3 point,glm::vec3 normal,const engine::render::WorldEnvironmentLighting& e) const {
-    if (!e.enabled || engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER") ||
-        engine::env::flagEnabled("PHLOSION_DISABLE_PUDDLES") || !std::isfinite(e.puddleAmount)||
+    if (!e.enabled || !std::isfinite(e.puddleAmount)||
         e.puddleAmount<=.02f || !std::isfinite(point.x)||!std::isfinite(point.y)||!std::isfinite(point.z)||
         !std::isfinite(normal.y)||std::abs(normal.y)<.985f) return 0;
     for (const auto& pocket : pockets_) {
         const float x=(point.x-pocket.center.x)/pocket.extent.x,z=(point.z-pocket.center.z)/pocket.extent.y;
         if (std::abs(x)>1||std::abs(z)>1||std::abs(point.y-pocket.center.y)>.035f) continue;
+        // Most cover rays never touch a puddle. Avoid process-environment reads
+        // for those hits; the flags only affect a possible water response.
+        if (engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER") ||
+            engine::env::flagEnabled("PHLOSION_DISABLE_PUDDLES")) return 0;
         return waterMask(x*pocket.cosine-z*pocket.sine,x*pocket.sine+z*pocket.cosine)*
             std::clamp((e.puddleAmount-.02f)/.45f,0.f,1.f);
     }

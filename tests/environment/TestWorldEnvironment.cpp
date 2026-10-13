@@ -269,8 +269,8 @@ int main() {
         for (int i=0;i<rate*12;++i) {
             cycle.advance(1./rate,true);const double coverage=cycle.weatherCoverage(),amount=cycle.rainIntensity();
             check(amount>=0&&amount<=1&&std::isfinite(amount),"Rain intensity is unbounded");
-            check(coverage>.60||amount==0,"Rain under sparse clouds");
-            check(coverage<.90||amount>.97,"Dense cloud without rain");
+            check(std::abs(amount-coverage/.93)<1e-12,"Cycling rain does not follow the full weather envelope");
+            check(coverage<.90||amount>=.90/.93,"Dense cloud without rain");
             minimum=std::min(minimum,amount);maximum=std::max(maximum,amount);
         }
         check(minimum==0&&maximum>.99&&std::abs(cycle.precipitationSeconds()-12)<1e-9,"Rain cycle/rate contract failed");

@@ -12,6 +12,7 @@ struct RainAudioSettings {
     float detailGain=.25f, muffledDetailGain=.09f, bodyGain=.18f, muffledBodyGain=.06f;
     float detailExponent=1, bodyExponent=2, shelterSeconds=.45f, windScale=1, mixGain=1;
     float roofGain=0,dripGain=0;
+    float lightWeight=0,steadyWeight=1,heavyWeight=0;
 };
 struct RainProfile {
     engine::render::RainVisualSettings visual;

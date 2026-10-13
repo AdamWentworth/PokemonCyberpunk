@@ -11,7 +11,7 @@ class LocalRainOracle(unittest.TestCase):
         sources=[{'id':i+1 if i<3 else 0,'kind':'roof' if i<2 else 'drip',
                   'position':[0,3 if i<2 else .1,0],'gain':.1 if i<3 else 0} for i in range(4)]
         return {'rain_intensity':1,'rain_resolved':{'audio':{'roof_gain':.1,'drip_gain':.1}},
-                'weather_audio':{'voices':9,'bed_voices':5,'local_voices':4,'max_voices':9,
+                'weather_audio':{'voices':11,'bed_voices':7,'local_voices':4,'max_voices':11,
                     'local_enabled':True,'peak':.1,'sample_frames':800,'local_sources':sources,
                     'local_exposure':1,'listener_position':[0,0,0],'listener_right':[1,0,0]}}
 

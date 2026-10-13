@@ -4,15 +4,17 @@ param([string]$OutputRoot='artifacts/agent-work/rain-quality/r1-presets',
     [ValidateSet('light','steady','heavy')][string]$OnlyProfile='',
     [ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer='',
     [ValidateSet('field','battle')][string]$OnlyView='',
+    [ValidateSet('16x9','21x9')][string]$OnlyAspect='',
     [switch]$SkipIntermediateDraws)
 $ErrorActionPreference='Stop'
 if ($SkipIntermediateDraws) { throw 'Drop-contact qualification requires every draw to retain splash lifetimes' }
 $output=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot)
-$profiles=if ($OnlyProfile) { @($OnlyProfile) } else { @('light','steady','heavy') }
+[string[]]$profiles=if ($OnlyProfile) { @($OnlyProfile) } else { @('light','steady','heavy') }
 $options=@{}
 if ($OnlyRenderer) { $options.OnlyRenderer=$OnlyRenderer }
-$times=if ($OnlyPreset) { @($OnlyPreset) } else { @('noon','sunset','night') }
-$views=if ($OnlyView) { @($OnlyView) } else { @('field','battle') }
+if ($OnlyAspect) { $options.OnlyAspect=$OnlyAspect }
+[string[]]$times=if ($OnlyPreset) { @($OnlyPreset) } else { @('noon','sunset','night') }
+[string[]]$views=if ($OnlyView) { @($OnlyView) } else { @('field','battle') }
 foreach ($view in $views) {
     $frame=120
     if ($OnlyRenderer) {
@@ -41,7 +43,8 @@ foreach ($view in $views) {
 if ($OnlyRenderer -or $OnlyView) { return }
 $ErrorActionPreference='Continue'
 try {
-    & py -3.13 "$PSScriptRoot/verify_rain_presets.py" $output --times @times --profiles @profiles
+    $aspectOptions=if ($OnlyAspect) { @('--aspects',$OnlyAspect) } else { @() }
+    & py -3.13 "$PSScriptRoot/verify_rain_presets.py" $output --times @times --profiles @profiles @aspectOptions
     $code=$LASTEXITCODE
 } finally { $ErrorActionPreference='Stop' }
 if ($code -ne 0) { throw 'Rain preset qualification failed; see retained captures.' }

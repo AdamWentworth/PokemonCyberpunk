@@ -1,28 +1,34 @@
 {
-  "schema": "cyberpunk.rain-presets/v4",
+  "schema": "cyberpunk.rain-presets/v7",
   "assets": {
-    "streak": "cyberpunk-rain-streak-atlas-v2",
-    "impact": "cyberpunk-rain-impact-atlas-v3",
+    "streak": "cyberpunk-rain-dance-streak-v1",
+    "impact": "cyberpunk-rain-dance-contact-v1",
     "detail": "content/audio/weather/patter.wav",
     "body": "content/audio/weather/wash.wav",
     "roof": "content/audio/weather/roof.wav",
-    "drip": "content/audio/weather/drip.wav"
+    "drip": "content/audio/weather/drip.wav",
+    "mist": "cyberpunk-rain-dance-mist-v1",
+    "profile_audio": "cyberpunk-rain-dance-audio-v1"
   },
   "limits": {
     "drop_candidates": 1215,
     "impact_candidates": 81,
-    "impact_quads": 162,
-    "cover_queries": 1296,
-    "draw_batches": 2,
-    "audio_voices": 9
+    "impact_quads": 1701,
+    "cover_queries": 1345,
+    "draw_batches": 3,
+    "audio_voices": 11,
+    "spray_quads": 648,
+    "total_contact_quads": 2430,
+    "glow_quads": 81,
+    "mist_quads": 784
   },
   "presets": {
     "light": {
       "visual": {
         "density_scale": 0.22,
         "opacity": 0.55,
-        "half_width": 0.018,
-        "width_variation": 0.01,
+        "half_width": 0.028,
+        "width_variation": 0.015,
         "length": 0.45,
         "length_variation": 0.25,
         "fall_speed": 22,
@@ -38,13 +44,21 @@
         "tint_b": 1,
         "ambient_scale": 2,
         "ambient_bias": 0.15,
-        "brightness_min": 0.18,
+        "brightness_min": 0.25,
         "brightness_max": 0.85,
         "impact_rate_scale": 1,
         "impact_lifetime": 0.55,
-        "impact_opacity": 0.18,
-        "impact_radius": 0.035,
-        "impact_growth": 0.25
+        "impact_opacity": 0.38,
+        "impact_radius": 0.075,
+        "impact_growth": 0.18,
+        "spray_opacity": 0,
+        "spray_radius": 0.12,
+        "spray_height": 0.06,
+        "glow_opacity": 0,
+        "glow_radius": 0.06,
+        "mist_opacity": 0,
+        "mist_radius": 1.8,
+        "mist_height": 0.8
       },
       "audio": {
         "detail_gain": 0.07,
@@ -57,7 +71,10 @@
         "wind_scale": 1,
         "mix_gain": 2,
         "roof_gain": 0.1,
-        "drip_gain": 0.07
+        "drip_gain": 0.07,
+        "light_weight": 1,
+        "steady_weight": 0,
+        "heavy_weight": 0
       },
       "surfaces": {
         "wetting_scale": 0.65,
@@ -106,8 +123,8 @@
       "visual": {
         "density_scale": 0.58,
         "opacity": 0.68,
-        "half_width": 0.028,
-        "width_variation": 0.014,
+        "half_width": 0.045,
+        "width_variation": 0.022,
         "length": 0.65,
         "length_variation": 0.4,
         "fall_speed": 22,
@@ -123,13 +140,21 @@
         "tint_b": 1,
         "ambient_scale": 2,
         "ambient_bias": 0.15,
-        "brightness_min": 0.18,
+        "brightness_min": 0.4,
         "brightness_max": 0.85,
         "impact_rate_scale": 1,
         "impact_lifetime": 0.55,
-        "impact_opacity": 0.3,
-        "impact_radius": 0.035,
-        "impact_growth": 0.25
+        "impact_opacity": 0.7,
+        "impact_radius": 0.17,
+        "impact_growth": 0.32,
+        "spray_opacity": 0.12,
+        "spray_radius": 0.42,
+        "spray_height": 0.32,
+        "glow_opacity": 0.06,
+        "glow_radius": 0.1,
+        "mist_opacity": 0.16,
+        "mist_radius": 2.8,
+        "mist_height": 1.5
       },
       "audio": {
         "detail_gain": 0.09,
@@ -142,7 +167,10 @@
         "wind_scale": 1,
         "mix_gain": 4,
         "roof_gain": 0.22,
-        "drip_gain": 0.16
+        "drip_gain": 0.16,
+        "light_weight": 0,
+        "steady_weight": 1,
+        "heavy_weight": 0
       },
       "surfaces": {
         "wetting_scale": 1,
@@ -191,8 +219,8 @@
       "visual": {
         "density_scale": 1,
         "opacity": 0.85,
-        "half_width": 0.038,
-        "width_variation": 0.014,
+        "half_width": 0.065,
+        "width_variation": 0.03,
         "length": 0.85,
         "length_variation": 0.6,
         "fall_speed": 22,
@@ -208,13 +236,21 @@
         "tint_b": 1,
         "ambient_scale": 2,
         "ambient_bias": 0.15,
-        "brightness_min": 0.18,
+        "brightness_min": 0.55,
         "brightness_max": 0.85,
         "impact_rate_scale": 1,
         "impact_lifetime": 0.55,
-        "impact_opacity": 0.4,
-        "impact_radius": 0.035,
-        "impact_growth": 0.25
+        "impact_opacity": 0.95,
+        "impact_radius": 0.29,
+        "impact_growth": 0.45,
+        "spray_opacity": 0.3,
+        "spray_radius": 0.8,
+        "spray_height": 0.7,
+        "glow_opacity": 0.12,
+        "glow_radius": 0.14,
+        "mist_opacity": 0.58,
+        "mist_radius": 4,
+        "mist_height": 3.8
       },
       "audio": {
         "detail_gain": 0.09,
@@ -227,7 +263,10 @@
         "wind_scale": 1,
         "mix_gain": 6,
         "roof_gain": 0.32,
-        "drip_gain": 0.24
+        "drip_gain": 0.24,
+        "light_weight": 0,
+        "steady_weight": 0,
+        "heavy_weight": 1
       },
       "surfaces": {
         "wetting_scale": 1.35,

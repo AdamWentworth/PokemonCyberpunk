@@ -17,7 +17,7 @@ param(
     [ValidateSet('clear','cloudy','overcast','cycle')][string]$WeatherPreset = 'cycle',
     [ValidateRange(1,86400)][double]$WeatherCycleSeconds = 180,
     [uint32]$WeatherSeed = 417,
-    [ValidateSet('light','steady','heavy')][string]$RainPreset = 'steady',
+    [ValidateSet('cycle','light','steady','heavy')][string]$RainPreset = 'cycle',
     [switch]$Probe,
     [string]$ProbeOutputRoot,
     [switch]$SkipBuild,
@@ -28,6 +28,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $PSBoundParameters.ContainsKey('RainPreset') -and $WeatherPreset -ne 'cycle') { $RainPreset = 'steady' }
 function Copy-StagedFile([string]$Source, [string]$Destination) {
     if ((Test-Path -LiteralPath $Destination -PathType Leaf) -and
         (Get-FileHash -LiteralPath $Source).Hash -eq
@@ -105,6 +106,14 @@ foreach ($path in @($project, $field, $outdoor, $wes, $hud, $portraitFrame, $sta
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing project input: $path" }
 }
 $fieldManifestPath = Join-Path $FieldUiRoot 'field_ui.json'
+& py -3.13 (Join-Path $PSScriptRoot 'Prepare-Rain-Audio.py') --library $vfxLibraryRoot
+if ($LASTEXITCODE -ne 0) { throw 'Rain Dance weather audio preparation failed. Restore the verified source export and retry.' }
+foreach ($index in 1..8) {
+    $rainTexture = Join-Path $vfxLibraryRoot "effects/colosseum/rain-dance/textures/attack-$index.png"
+    if (-not (Test-Path -LiteralPath $rainTexture -PathType Leaf)) {
+        throw "Missing Rain Dance weather texture: $rainTexture. Restore the VFXLibrary content."
+    }
+}
 if (-not (Test-Path -LiteralPath $fieldManifestPath -PathType Leaf)) {
     throw "Missing restored field-menu package: $fieldManifestPath. See docs/FIELD_MENUS.md."
 }

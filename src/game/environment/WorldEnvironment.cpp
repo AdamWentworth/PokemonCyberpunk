@@ -50,20 +50,27 @@ double WorldEnvironment::rainWeight(double offset) const {
     return smooth(t);
 }
 RainProfile WorldEnvironment::resolvedRain(double offset) const {
+    if (rainSelected_=="cycle") {
+        const double strength=rainIntensityAt(offset);
+        const auto target=strength<=.5
+            ? blendRainProfiles(rainPresets_->at("light"),rainPresets_->at("steady"),smooth(strength*2))
+            : blendRainProfiles(rainPresets_->at("steady"),rainPresets_->at("heavy"),smooth((strength-.5)*2));
+        return blendRainProfiles(rainFrom_,target,rainWeight(offset));
+    }
     return blendRainProfiles(rainFrom_,rainTo_,rainWeight(offset));
 }
 void WorldEnvironment::configureRain(std::string_view preset) {
-    if (!rainPresets_->contains(preset)) throw std::runtime_error("Unknown rain preset: "+std::string(preset));
-    initialRainSelected_=preset;rainSelected_=preset;rainFrom_=rainTo_=rainPresets_->at(std::string(preset));
+    if (preset!="cycle" && !rainPresets_->contains(preset)) throw std::runtime_error("Unknown rain preset: "+std::string(preset));
+    initialRainSelected_=preset;rainSelected_=preset;rainFrom_=rainTo_=rainPresets_->at(preset=="cycle"?"light":std::string(preset));
     rainTransitionSeconds_=rainTransitionElapsed_=0;rainMotion_={};
     rainMotion_.generation=++rainGeneration_;
     const auto& v=rainTo_.visual;
     integratedRainMotion_=rainTo_.layers.has_value()||v.fallSpeed!=22||v.windResponse!=.25f||v.impactRateScale!=1;
 }
 void WorldEnvironment::transitionRain(std::string_view preset,double seconds) {
-    if (!rainPresets_->contains(preset)) throw std::runtime_error("Unknown rain preset: "+std::string(preset));
+    if (preset!="cycle" && !rainPresets_->contains(preset)) throw std::runtime_error("Unknown rain preset: "+std::string(preset));
     if (!std::isfinite(seconds)||seconds<0||seconds>86400) throw std::runtime_error("Invalid rain transition duration");
-    rainFrom_=resolvedRain();rainTo_=rainPresets_->at(std::string(preset));rainSelected_=preset;
+    rainFrom_=resolvedRain();rainTo_=rainPresets_->at(preset=="cycle"?"light":std::string(preset));rainSelected_=preset;
     rainTransitionSeconds_=seconds;rainTransitionElapsed_=0;
     if (!integratedRainMotion_) {
         rainMotion_.travel=glm::dvec3(4.5,-22,1.25)*precipitationSeconds_;
@@ -105,17 +112,25 @@ void WorldEnvironment::resetWeather() {
     surfaceWetness_ = puddleAmount_ = 0;
     weatherPreset_ = initialWeatherPreset_;
     weatherCycling_ = weatherPreset_ == WeatherPreset::Cycle;
-    weatherCyclePosition_ = weatherCycling_ ? weatherCycleSeconds_*.15 : 0;
+    weatherCyclePosition_ = 0;
     transitionFrom_ = transitionTo_ = coverage(weatherPreset_);
+    weatherRainFrom_ = weatherRainTo_ = weatherPreset_==WeatherPreset::Overcast?1:0;
     transitionSeconds_ = transitionElapsed_ = 0;
     for (std::size_t i = 0; i < cloudOffsets_.size(); ++i)
         cloudOffsets_[i] = static_cast<double>(seedHash(weatherSeed_ + static_cast<std::uint32_t>(i)*17161u) & 65535u)/65536;
 }
-double WorldEnvironment::weatherCoverage() const {
+double WorldEnvironment::weatherWeight(double offset) const {
+    return smooth(transitionSeconds_>0?
+        std::min(1.,(transitionElapsed_+std::min(offset,transitionSeconds_))/transitionSeconds_):1);
+}
+double WorldEnvironment::weatherCoverageAt(double offset) const {
     if (weatherCycling_)
-        return .93*(.5-.5*std::cos(weatherCyclePosition_/weatherCycleSeconds_*6.283185307179586));
-    const double t = transitionSeconds_ > 0 ? std::min(1.,transitionElapsed_/transitionSeconds_) : 1;
-    return transitionFrom_ + (transitionTo_-transitionFrom_)*smooth(t);
+        return .93*(.5-.5*std::cos(std::fmod(weatherCyclePosition_+std::fmod(offset,weatherCycleSeconds_),
+            weatherCycleSeconds_)/weatherCycleSeconds_*6.283185307179586));
+    return transitionFrom_ + (transitionTo_-transitionFrom_)*weatherWeight(offset);
+}
+double WorldEnvironment::weatherCoverage() const {
+    return weatherCoverageAt(0);
 }
 std::string_view WorldEnvironment::weatherPreset() const {
     switch (weatherPreset_) {
@@ -126,26 +141,35 @@ std::string_view WorldEnvironment::weatherPreset() const {
     }
 }
 double WorldEnvironment::rainIntensity() const {
-    // Light cloud stays dry. Dense clouds develop showers; the current overcast
-    // preview always rains. Dry overcast can become a separate authored profile.
-    return smooth(std::clamp((weatherCoverage()-.60)/(.93-.60),0.,1.));
+    return rainIntensityAt(0);
+}
+double WorldEnvironment::rainIntensityAt(double offset) const {
+    const double target=weatherCycling_?weatherCoverageAt(offset)/.93:weatherRainTo_;
+    return std::clamp(weatherRainFrom_+(target-weatherRainFrom_)*weatherWeight(offset),0.,1.);
 }
 void WorldEnvironment::transitionWeather(std::string_view preset, double seconds) {
     const auto selected = parseWeather(preset);
     if (selected == WeatherPreset::Cycle || !std::isfinite(seconds) || seconds < 0 || seconds > 86400)
         throw std::runtime_error("Weather transition needs a fixed preset and a finite duration up to one day");
+    weatherRainFrom_ = rainIntensity();weatherRainTo_ = selected==WeatherPreset::Overcast?1:0;
     transitionFrom_ = weatherCoverage();transitionTo_ = coverage(selected);
     transitionSeconds_ = seconds;transitionElapsed_ = 0;
     weatherCycling_ = false;weatherPreset_ = selected;enabled_ = true;
 }
 void WorldEnvironment::toggleWeatherCycle() {
     const double current = weatherCoverage();
+    const double currentRain = rainIntensity();
+    const bool resuming = weatherPreset_==WeatherPreset::Cycle;
     weatherCycling_ = !weatherCycling_;enabled_ = true;
     transitionFrom_ = transitionTo_ = current;
+    weatherRainFrom_ = weatherRainTo_ = currentRain;
     transitionSeconds_ = transitionElapsed_ = 0;
     if (weatherCycling_) {
         weatherPreset_ = WeatherPreset::Cycle;
-        weatherCyclePosition_ = std::acos(std::clamp(1-2*current/.93,-1.,1.)) / 6.283185307179586 * weatherCycleSeconds_;
+        if (!resuming)
+            weatherCyclePosition_ = std::acos(std::clamp(1-2*current/.93,-1.,1.)) / 6.283185307179586 * weatherCycleSeconds_;
+        // A fixed cloudy preset can have no rain at the same cloud coverage.
+        if (std::abs(currentRain-current/.93)>1e-12) transitionSeconds_=4;
     }
 }
 void WorldEnvironment::advance(double seconds, bool activePlay) {
@@ -156,24 +180,24 @@ void WorldEnvironment::advance(double seconds, bool activePlay) {
     // also bounds long/offline updates without an unbounded catch-up loop.
     const int steps = seconds>60 ? 1 : std::max(1,static_cast<int>(std::ceil(seconds*120)));
     const double step=seconds/steps;
+    double cycleFallSpeed=0,cycleWindResponse=0,cycleImpactRate=0;
     for (int i=0;i<steps;++i) {
         const double offset=(i+.5)*step;
-        const double cloud=weatherCycling_
-            ? .93*(.5-.5*std::cos(std::fmod(weatherCyclePosition_+std::fmod(offset,weatherCycleSeconds_),weatherCycleSeconds_)/weatherCycleSeconds_*6.283185307179586))
-            : transitionFrom_+(transitionTo_-transitionFrom_)*smooth(transitionSeconds_>0?
-                std::min(1.,(transitionElapsed_+std::min(offset,transitionSeconds_))/transitionSeconds_):1);
-        const double rain=smooth(std::clamp((cloud-.60)/.33,0.,1.));
+        const double rain=rainIntensityAt(offset);
         const auto integrate=[step](double value,double fill,double drain) {
             const double rate=fill+drain;
             if (rate==0) return value;
             const double target=fill/rate;
             return std::clamp(target+(value-target)*std::exp(-rate*step),0.,1.);
         };
-        const double weight=rainWeight(offset);
-        const double wettingScale=rainFrom_.wettingScale+(rainTo_.wettingScale-rainFrom_.wettingScale)*weight;
-        const double puddleScale=rainFrom_.puddleScale+(rainTo_.puddleScale-rainFrom_.puddleScale)*weight;
-        surfaceWetness_=integrate(surfaceWetness_,rain*wettingScale/8.,(1-rain)/45.);
-        puddleAmount_=integrate(puddleAmount_,rain*puddleScale*std::max(0.,surfaceWetness_-.55)/18.,(1-rain)/75.);
+        const auto profile=resolvedRain(offset);
+        surfaceWetness_=integrate(surfaceWetness_,rain*profile.wettingScale/8.,(1-rain)/45.);
+        puddleAmount_=integrate(puddleAmount_,rain*profile.puddleScale*std::max(0.,surfaceWetness_-.55)/18.,(1-rain)/75.);
+        if (rainSelected_=="cycle") {
+            cycleFallSpeed+=static_cast<double>(profile.visual.fallSpeed)/steps;
+            cycleWindResponse+=static_cast<double>(profile.visual.windResponse)/steps;
+            cycleImpactRate+=static_cast<double>(profile.visual.impactRateScale)/steps;
+        }
     }
     if (integratedRainMotion_ && seconds>0) {
         // Integral of smoothstep over the transition, followed by its endpoint.
@@ -182,7 +206,11 @@ void WorldEnvironment::advance(double seconds, bool activePlay) {
         const double end=rainTransitionSeconds_>0?std::min(1.,(rainTransitionElapsed_+duration)/rainTransitionSeconds_):1;
         const auto integral=[](double t) { return t*t*t-.5*t*t*t*t; };
         const double weight=duration>0?(integral(end)-integral(start))*rainTransitionSeconds_/seconds+(seconds-duration)/seconds:1;
-        const auto v=blendRainProfiles(rainFrom_,rainTo_,weight).visual;
+        auto v=blendRainProfiles(rainFrom_,rainTo_,weight).visual;
+        if (rainSelected_=="cycle") {
+            v.fallSpeed=static_cast<float>(cycleFallSpeed);v.windResponse=static_cast<float>(cycleWindResponse);
+            v.impactRateScale=static_cast<float>(cycleImpactRate);
+        }
         const auto wind=windMetresPerSecond();
         const glm::dvec3 velocity(wind[0]*v.windResponse,-v.fallSpeed,wind[1]*v.windResponse);
         for (int axis=0;axis<3;++axis) {
@@ -198,7 +226,7 @@ void WorldEnvironment::advance(double seconds, bool activePlay) {
     precipitationSeconds_ = std::fmod(precipitationSeconds_+std::fmod(seconds,8192.),8192.);
     if (weatherCycling_)
         weatherCyclePosition_ = std::fmod(weatherCyclePosition_+std::fmod(seconds,weatherCycleSeconds_),weatherCycleSeconds_);
-    else transitionElapsed_ = std::min(transitionSeconds_,transitionElapsed_+std::min(seconds,transitionSeconds_));
+    transitionElapsed_ = std::min(transitionSeconds_,transitionElapsed_+std::min(seconds,transitionSeconds_));
     const auto wind = windMetresPerSecond();
     const std::array<double,4> speeds{wind[0]*.11/600.,wind[1]*.11/600.,wind[0]*.065/1400.,wind[1]*.065/1400.};
     for (std::size_t i = 0; i < cloudOffsets_.size(); ++i) {
@@ -278,7 +306,7 @@ engine::render::WorldEnvironmentLighting WorldEnvironment::snapshot(double remai
 }
 WorldEnvironment configuredWorldEnvironment() {
     WorldEnvironment state;
-    state.configure(engine::env::get("PHLOSION_WORLD_ENVIRONMENT").value_or("legacy"),
+    state.configure(engine::env::get("PHLOSION_WORLD_ENVIRONMENT").value_or("cycle"),
         std::stod(engine::env::get("PHLOSION_WORLD_HOUR").value_or("-1")),
         std::stod(engine::env::get("PHLOSION_WORLD_CYCLE_SECONDS").value_or("120")));
     const auto seedText = engine::env::get("PHLOSION_WORLD_WEATHER_SEED").value_or("417");
@@ -286,9 +314,9 @@ WorldEnvironment configuredWorldEnvironment() {
     const auto result = std::from_chars(seedText.data(),seedText.data()+seedText.size(),seed);
     if (result.ec != std::errc{} || result.ptr != seedText.data()+seedText.size())
         throw std::runtime_error("Weather seed must be an unsigned 32-bit integer");
-    state.configureWeather(engine::env::get("PHLOSION_WORLD_WEATHER").value_or("clear"),seed,
+    state.configureWeather(engine::env::get("PHLOSION_WORLD_WEATHER").value_or("cycle"),seed,
         std::stod(engine::env::get("PHLOSION_WORLD_WEATHER_CYCLE_SECONDS").value_or("180")));
-    state.configureRain(engine::env::get("PHLOSION_RAIN_PRESET").value_or("steady"));
+    state.configureRain(engine::env::get("PHLOSION_RAIN_PRESET").value_or(state.weatherCycling()?"cycle":"steady"));
     const double reviewSeconds=std::stod(engine::env::get("PHLOSION_WORLD_WETNESS_REVIEW_SECONDS").value_or("0"));
     if (!std::isfinite(reviewSeconds) || reviewSeconds<0 || reviewSeconds>60)
         throw std::runtime_error("Wetness review conditioning must be between zero and sixty seconds");

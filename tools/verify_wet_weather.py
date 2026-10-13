@@ -112,7 +112,7 @@ def clock(root):
             a,b=previous['weather_audio'],current['weather_audio']
             check_audio_voices(b)
             assert 0<=b['peak']<1
-            assert b['source']=='recorded-rain/v1' and b['queue_mode']=='buffered'
+            assert b['source']=='colosseum-rain-dance/v1' and b['queue_mode']=='buffered'
             assert 0<=b['queued_frames']<=8000, 'unbounded playback latency'
             delta=current['precipitation_seconds']-previous['precipitation_seconds']
             assert abs((b['sample_frames']-a['sample_frames'])-delta*48000)<.01,'audio reset/drift'

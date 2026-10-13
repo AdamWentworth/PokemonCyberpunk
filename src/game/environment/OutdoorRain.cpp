@@ -31,6 +31,12 @@ OutdoorRain::OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset& asse
     if (!cover_.addTriangleMesh({},vertices,indices,id,&error))
         throw std::runtime_error("Outdoor rain cover: "+error);
     prepareRainArt(rain_);
+    if (const auto layer=engine::env::get("PHLOSION_RAIN_REVIEW_LAYER")) {
+        if (*layer=="mist") reviewMask_=4;
+        else if (*layer=="impacts") reviewMask_=2;
+        else if (*layer=="streaks") reviewMask_=1;
+        else if (*layer!="all") throw std::runtime_error("PHLOSION_RAIN_REVIEW_LAYER: expected all, mist, impacts or streaks");
+    }
 }
 std::optional<engine::render::RainHit> OutdoorRain::query(glm::vec3 origin,glm::vec3 displacement) const {
     std::optional<engine::collision::Hit> hit;std::string error;
@@ -51,7 +57,7 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
         return hit;
     },settings.profile.visual,
         settings.motion?&*settings.motion:nullptr,settings.profile.layers?&*settings.profile.layers:nullptr);
-    rain_.draw(renderer,scope,vp,width,height);
+    rain_.draw(renderer,scope,vp,width,height,reviewMask_);
 }
 nlohmann::json OutdoorRain::state() const {
     nlohmann::json contacts=nlohmann::json::array();
@@ -62,12 +68,22 @@ nlohmann::json OutdoorRain::state() const {
         {"drops",stats_.drops},{"impacts",stats_.impacts},{"covered",stats_.covered},
         {"solid_impacts",stats_.solidImpacts},{"water_impacts",stats_.waterImpacts},
         {"impact_quads",stats_.impactQuads},{"new_impacts",stats_.newImpacts},
-        {"impact_atlas","cyberpunk-rain-impact-atlas-v3"},{"impact_model","drop-contacts/v1"},
+        {"spray_quads",stats_.sprayQuads},{"glow_quads",stats_.glowQuads},{"mist_quads",stats_.mistQuads},
+        {"total_contact_quads",stats_.impactQuads+stats_.sprayQuads+stats_.glowQuads},
+        {"impact_atlas","cyberpunk-rain-dance-contact-v1"},{"impact_model","drop-contacts/v1"},
+        {"mist_texture","cyberpunk-rain-dance-mist-v1"},{"review_layer_mask",reviewMask_},
+        {"mist_model","density-slices/v1"},{"contact_geometry","ballistic-crowns/v1"},
+        {"mist_slices_per_volume",16},{"spray_slices_per_volume",8},{"mist_wind_fraction",1./64},
         {"contacts",contacts},
-        {"band_drops",stats_.bandDrops},{"streak_atlas","cyberpunk-rain-streak-atlas-v2"},
+        {"band_drops",stats_.bandDrops},{"streak_atlas","cyberpunk-rain-dance-streak-v1"},
         {"queries",stats_.queries},{"cover_triangles",triangles_},
         {"degenerate_triangles",degenerateTriangles_},
         {"max_drops",engine::render::RainVolume::maxDrops},{"max_impacts",engine::render::RainVolume::maxImpacts},
-        {"max_impact_quads",engine::render::RainVolume::maxImpactQuads}};
+        {"max_impact_quads",engine::render::RainVolume::maxImpactQuads},
+        {"max_spray_quads",engine::render::RainVolume::maxSprayQuads},
+        {"max_glow_quads",engine::render::RainVolume::maxGlowQuads},
+        {"max_mist_quads",engine::render::RainVolume::maxMistQuads},
+        {"max_queries",engine::render::RainVolume::maxQueries},
+        {"max_contact_quads",engine::render::RainVolume::maxContactQuads}};
 }
 } // namespace cyberpunk::environment

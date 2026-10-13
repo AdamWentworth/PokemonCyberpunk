@@ -26,7 +26,7 @@ def check_rain(state, weather, disabled=False):
     assert 0 < volume["cover_triangles"] <= 1_000_000, "missing solid cover"
     assert volume["max_drops"] == 1215 and volume["max_impacts"] == 81
     assert 0 <= volume["drops"] <= 1215 and 0 <= volume["impacts"] <= 81, "unbounded precipitation"
-    assert 0 <= volume["queries"] <= 1296, "unbounded cover work"
+    assert 0 <= volume["queries"] <= (1345 if volume.get("mist_texture") == "cyberpunk-rain-dance-mist-v1" else 1296), "unbounded cover work"
     if weather != "overcast" or disabled:
         assert amount == (1 if weather == "overcast" else 0)
         assert volume["drops"] == volume["impacts"] == volume["queries"] == 0, "dry control retained rain"

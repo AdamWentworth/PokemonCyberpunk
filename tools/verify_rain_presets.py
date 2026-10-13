@@ -23,10 +23,24 @@ def check_resolved(actual, expected):
 
 def check_contacts(rain):
     assert rain['impact_model'] == 'drop-contacts/v1'
-    assert rain['impact_atlas'] == 'cyberpunk-rain-impact-atlas-v3'
-    assert rain['max_impact_quads'] == 162
+    assert rain['impact_atlas'] == 'cyberpunk-rain-dance-contact-v1'
+    assert rain['max_impact_quads'] == 1701
+    assert rain['max_spray_quads'] == 648 and rain['max_contact_quads'] == 2430
+    assert rain['max_glow_quads'] == 81 and rain['max_mist_quads'] == 784
+    assert rain['max_queries'] == 1345 and 0 <= rain['queries'] <= 1345
+    assert rain['mist_texture'] == 'cyberpunk-rain-dance-mist-v1'
+    assert 0 <= rain['glow_quads'] <= rain['impacts']
+    assert 0 <= rain['mist_quads'] <= 784
     assert rain['solid_impacts'] + rain['water_impacts'] == rain['impacts']
-    assert rain['impacts'] <= rain['impact_quads'] <= rain['impacts']*2 <= 162
+    assert 0 <= rain['impact_quads'] <= rain['impacts']*21 <= 1701
+    assert 0 <= rain['spray_quads'] <= rain['impacts']*8 <= 648
+    assert rain['total_contact_quads'] == rain['impact_quads'] + rain['spray_quads'] + rain['glow_quads']
+    assert rain['impacts'] <= rain['total_contact_quads'] <= 2430
+    if rain['resolved']['visual']['spray_opacity'] == 0:
+        assert rain['spray_quads'] == 0
+    for role in ('mist', 'glow'):
+        if rain['resolved']['visual'][role+'_opacity'] == 0:
+            assert rain[role+'_quads'] == 0
     assert 0 <= rain['new_impacts'] <= 81
     contacts = rain['contacts']
     assert len(contacts) == rain['impacts'] and len({hit['id'] for hit in contacts}) == len(contacts)
@@ -39,12 +53,12 @@ def check_contacts(rain):
         assert abs(sum(n*n for n in hit['normal'])-1) < .001 and hit['normal'][1] >= .4
 
 
-def verify(root, times=("noon", "sunset", "night"), profiles=("light", "steady", "heavy")):
+def verify(root, times=("noon", "sunset", "night"), profiles=("light", "steady", "heavy"), aspects=ASPECTS):
     config = json.loads((Path(__file__).resolve().parents[1]/"config/environment/rain_presets.json").read_text())
     report = {"captures": 0, "parity": {}, "profile_response": {}}
     states, images = {}, {}
     for view, profile, aspect, time, api, host in product(
-            ("field", "battle"), (*profiles, "dry"), ASPECTS, times, APIS, HOSTS):
+            ("field", "battle"), (*profiles, "dry"), aspects, times, APIS, HOSTS):
         label = f"{aspect}-{time}-{api}-{host}"
         path = root/view/profile/label
         state, image = load(path)
@@ -57,9 +71,13 @@ def verify(root, times=("noon", "sunset", "night"), profiles=("light", "steady",
         check_resolved(rain["resolved"],config["presets"][expected])
         check_rain(state, "clear" if profile == "dry" else "overcast")
         check_contacts(rain)
+        if profile == 'dry':
+            assert rain['mist_quads'] == rain['glow_quads'] == 0
+        elif profile in ('steady', 'heavy'):
+            assert rain['mist_quads'] > 0 and rain['glow_quads'] > 0
         bands=rain["band_drops"]
         assert len(bands)==3 and sum(bands)==rain["drops"] and all(0<=n<=405 for n in bands)
-        assert rain["streak_atlas"]=="cyberpunk-rain-streak-atlas-v2"
+        assert rain["streak_atlas"]=="cyberpunk-rain-dance-streak-v1"
         check_audio_voices(state["weather_audio"])
         assert state["weather_audio"]["sample_frames"] > 0
         if view == "battle":
@@ -72,7 +90,7 @@ def verify(root, times=("noon", "sunset", "night"), profiles=("light", "steady",
         key = (view, profile, aspect, time, api, host)
         states[key], images[key] = state, image
         report["captures"] += 1
-    for view, aspect, time, api, host in product(("field", "battle"), ASPECTS, times, APIS, HOSTS):
+    for view, aspect, time, api, host in product(("field", "battle"), aspects, times, APIS, HOSTS):
         dry = states[view, "dry", aspect, time, api, host]
         for profile in profiles:
             key = (view, profile, aspect, time, api, host)
@@ -86,13 +104,13 @@ def verify(root, times=("noon", "sunset", "night"), profiles=("light", "steady",
             assert counts[0] < counts[1]*.55 and counts[2] > counts[1]*1.4, ("profiles need clearer population contrast", counts)
             difference = compare(images[view, "steady", aspect, time, api, host], images[view, "heavy", aspect, time, api, host])
             assert difference["mae_8bit"] > .005, "heavy profile indistinguishable"
-    for profile, aspect, time, api, host in product((*profiles, "dry"), ASPECTS, times, APIS, HOSTS):
+    for profile, aspect, time, api, host in product((*profiles, "dry"), aspects, times, APIS, HOSTS):
         field = states["field", profile, aspect, time, api, host]
         battle = states["battle", profile, aspect, time, api, host]
         assert field["environment"] == battle["environment"], "field/battle weather differs at equal time"
         assert field["precipitation"]["resolved"] == battle["precipitation"]["resolved"]
     if "noon" in times and "night" in times:
-        for profile, aspect, api, host in product(profiles, ASPECTS, APIS, HOSTS):
+        for profile, aspect, api, host in product(profiles, aspects, APIS, HOSTS):
             state = states["battle", profile, aspect, "noon", api, host]
             width, height = ASPECTS[aspect]
             for actor in state["battle"]["actors"]:
@@ -101,7 +119,7 @@ def verify(root, times=("noon", "sunset", "night"), profiles=("light", "steady",
                 check_actor_response(day, night)
                 if actor["display_name"] in ("Espeon", "Umbreon", "Poochyena"):
                     check_native_response(day, night, actor["display_name"])
-    for view, profile, aspect, time in product(("field", "battle"), (*profiles, "dry"), ASPECTS, times):
+    for view, profile, aspect, time in product(("field", "battle"), (*profiles, "dry"), aspects, times):
         reference = images[view, profile, aspect, time, "opengl", "runtime"]
         for api, host in product(APIS, HOSTS):
             key = (view, profile, aspect, time, api, host)
@@ -111,6 +129,17 @@ def verify(root, times=("noon", "sunset", "night"), profiles=("light", "steady",
     (root/"rain-presets-report.json").write_text(json.dumps(report, indent=2)+"\n")
     print(f"PASS {report['captures']} rain preset captures: configuration, bounds, content, dry controls and API/host parity")
     return report
+
+
+def check_weather_strength(row):
+    if row['weather_cycling']:
+        period, phase = row['weather_cycle_seconds'], row['weather_cycle_position']
+        assert period > 0 and 0 <= phase < period
+        expected = .5-.5*math.cos(phase/period*math.tau)
+        assert abs(row['rain_intensity']-expected) < 1e-9, 'rain cycle strength/phase mismatch'
+        assert abs(row['cloud_coverage']-.93*expected) < 1e-9, 'rain cycle cloud/phase mismatch'
+    else:
+        assert abs(row['rain_intensity']-rain_for_coverage(row['cloud_coverage'])) < 1e-6
 
 
 def state_cases(root, profile="heavy", interior=False):
@@ -123,9 +152,10 @@ def state_cases(root, profile="heavy", interior=False):
         trace = [r for r in rows(path.with_suffix(".log")) if r["phase"] != "released"]
         assert trace and all(r["rain_preset"] == profile for r in trace), "selection lost across phases"
         assert state["precipitation"]["preset"] == profile
+        check_contacts(state["precipitation"])
         for row in trace:
             check_resolved(row["rain_resolved"],config)
-            assert abs(row["rain_intensity"]-rain_for_coverage(row["cloud_coverage"])) < 1e-6
+            check_weather_strength(row)
             assert 0 <= row["surface_wetness"] <= 1 and 0 <= row["puddle_amount"] <= 1
             a = row["weather_audio"];shelter = a["shelter"];rain = row["rain_intensity"]
             expected = config["audio"]
@@ -149,15 +179,18 @@ def state_cases(root, profile="heavy", interior=False):
             a = state["weather_audio"]
             if inside:
                 assert state["precipitation"]["drops"] == state["precipitation"]["impacts"] == 0
+                assert state["precipitation"]["spray_quads"] == 0
+                assert state["precipitation"]["mist_quads"] == state["precipitation"]["glow_quads"] == 0
                 assert not state.get("environment", {}).get("enabled", False)
                 assert a["muffled_gain"] > a["rain_gain"]
             else:
                 assert state["precipitation"]["drops"] > 0 and state["surfaces"]["visible_amount"] > 0
+                assert state["precipitation"]["mist_quads"] > 0 and state["precipitation"]["glow_quads"] > 0
                 assert a["rain_gain"] > a["muffled_gain"]
         else:
             assert {"field", "battle"} <= {r["phase"] for r in trace}
             assert sum(not r["active"] for r in trace) >= 60, "missing focus/pause cases"
-            assert min(r["rain_intensity"] for r in trace) == 0 and max(r["rain_intensity"] for r in trace) > .99
+            assert min(r["rain_intensity"] for r in trace) < 1e-9 and max(r["rain_intensity"] for r in trace) > 1-1e-9
         report[f"{phase}/{api}/{host}"] = {"frames": len(trace), "profile": profile}
     if not interior:
         verify_clocks(root,120,("field", "battle"),True)
@@ -280,6 +313,7 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("--times", nargs="+", choices=("noon", "sunset", "night"), default=("noon", "sunset", "night"))
     parser.add_argument("--profiles", nargs="+", choices=("light", "steady", "heavy"), default=("light", "steady", "heavy"))
+    parser.add_argument("--aspects", nargs="+", choices=tuple(ASPECTS), default=tuple(ASPECTS))
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--clock", action="store_true")
     group.add_argument("--interior", action="store_true")
@@ -297,4 +331,4 @@ if __name__ == "__main__":
     elif args.clock or args.interior:
         state_cases(args.root, args.profile, args.interior)
     else:
-        verify(args.root, args.times, args.profiles)
+        verify(args.root, args.times, args.profiles, args.aspects)

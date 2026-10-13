@@ -13,13 +13,14 @@
 #include <glm/gtc/matrix_transform.hpp>
 using namespace cyberpunk::environment;
 #define CHECK(x) do {if(!(x))throw std::runtime_error(std::to_string(__LINE__)+": " #x);}while(false)
-void capturePath(const std::string& path) {
+void setEnvironment(const char* name,const std::string& value) {
 #if defined(_MSC_VER)
-    CHECK(_putenv_s("PHLOSION_WEATHER_AUDIO_CAPTURE",path.c_str())==0);
+    CHECK(_putenv_s(name,value.c_str())==0);
 #else
-    CHECK(setenv("PHLOSION_WEATHER_AUDIO_CAPTURE",path.c_str(),1)==0);
+    CHECK(setenv(name,value.c_str(),1)==0);
 #endif
 }
+void capturePath(const std::string& path) { setEnvironment("PHLOSION_WEATHER_AUDIO_CAPTURE",path); }
 int deviceProbe() {
     WorldEnvironment world;world.configure("noon");world.configureWeather("overcast");
     world.configureRain("heavy");
@@ -45,7 +46,7 @@ int deviceProbe() {
     }
     auto report=audio.state();report["driver"]=SDL_GetCurrentAudioDriver();report["maximum_queue_frames"]=maximumQueue;
     std::cout<<report.dump()<<'\n';
-    CHECK(report["queue_underruns"]==0 && maximumQueue<=8000 && report["voices"]==9);
+    CHECK(report["queue_underruns"]==0 && maximumQueue<=8000 && report["voices"]==11);
     audio.reset();return 0;
 }
 int main(int argc,char** argv) try {
@@ -90,6 +91,13 @@ int main(int argc,char** argv) try {
     CHECK(puddlesOnGround.state()["puddles"]==8 && puddlesOnGround.state()["shelters"]==0);
     auto waterEnvironment=before;waterEnvironment.puddleAmount=.8f;
     CHECK(puddlesOnGround.impactWater({-6,0,5},{0,1,0},waterEnvironment)>.99f);
+    for (const auto* flag : {"PHLOSION_DISABLE_SURFACE_WEATHER","PHLOSION_DISABLE_PUDDLES"}) {
+        setEnvironment(flag,"1");
+        CHECK(puddlesOnGround.impactWater({-6,0,5},{0,1,0},waterEnvironment)==0);
+        CHECK(puddlesOnGround.impactWater({12,0,5},{0,1,0},waterEnvironment)==0);
+        setEnvironment(flag,"");
+        CHECK(puddlesOnGround.impactWater({-6,0,5},{0,1,0},waterEnvironment)>.99f);
+    }
     CHECK(puddlesOnGround.impactWater({-6.9f,0,4.4f},{0,1,0},waterEnvironment)==0);
     CHECK(puddlesOnGround.impactWater({12,0,5},{0,1,0},waterEnvironment)==0);
     CHECK(puddlesOnGround.impactWater({-6,3,5},{0,1,0},waterEnvironment)==0);
@@ -109,7 +117,7 @@ int main(int argc,char** argv) try {
     for (int rate : {15,30,60,144}) {
         WeatherAudio audio(false);e=before;
         for(int i=0;i<rate;++i)audio.advance(1./rate,e,0,true);
-        CHECK(audio.state()["sample_frames"]==48000 && audio.state()["voices"]==5 && audio.state()["peak"]>0);
+        CHECK(audio.state()["sample_frames"]==48000 && audio.state()["voices"]==7 && audio.state()["peak"]>0);
         CHECK(audio.state()["peak"]<.06 && audio.state()["rain_gain"]<=.25 && audio.state()["wind_gain"]<=.05);
         const auto frames=audio.state()["sample_frames"];audio.advance(.5,e,1,false);
         CHECK(audio.state()["sample_frames"]==frames && audio.state()["peak"]==0 && audio.state()["queued_frames"]==0);
@@ -122,10 +130,10 @@ int main(int argc,char** argv) try {
       audio.advance(1,e,0,true);const auto light=audio.state();
       e.rainIntensity=1;audio.advance(.1,e,0,true);const auto full=audio.state();
       const auto bodyRatio=[](const auto& state){return state["wash_gain"].template get<float>()/state["rain_gain"].template get<float>();};
-      CHECK(full["sample_frames"]==52800 && full["voices"]==5);
+      CHECK(full["sample_frames"]==52800 && full["voices"]==7);
       CHECK(bodyRatio(full)>bodyRatio(light)*3.9f && full["peak"]<.06);
       e.rainIntensity=0;audio.advance(.1,e,0,true);
-      CHECK(audio.state()["peak"]==0 && audio.state()["voices"]==5 && audio.state()["sample_frames"]==57600);
+      CHECK(audio.state()["peak"]==0 && audio.state()["voices"]==7 && audio.state()["sample_frames"]==57600);
     }
     CHECK(SDL_setenv("SDL_AUDIODRIVER","dummy",1)==0);
     // Device read-ahead must never change the deterministic review recording.
@@ -138,7 +146,7 @@ int main(int argc,char** argv) try {
             WeatherAudio audio(device!=0);
             for(int i=0;i<120;++i) audio.advance(1./60,before,i>=60?1.f:0.f,true);
             CHECK(audio.state()["sample_frames"]==96000 && audio.state()["captured_frames"]==96000);
-            CHECK(audio.state()["source"]=="recorded-rain/v1" && audio.state()["queue_mode"]=="buffered");
+            CHECK(audio.state()["source"]=="colosseum-rain-dance/v1" && audio.state()["queue_mode"]=="buffered");
             audio.suspend();audio.advance(.5,before,0,false);
             CHECK(audio.state()["captured_frames"]==96000 && audio.state()["queued_frames"]==0);
         }
@@ -150,7 +158,7 @@ int main(int argc,char** argv) try {
     CHECK(captures[0].size()==44+96000*4 && captures[0]==captures[1]);
     { WeatherAudio audio(true);audio.advance(1./60,before,0,true);
       CHECK(audio.state()["device_ready"] && audio.state()["queued_frames"]>0);
-      audio.suspend();CHECK(audio.state()["queued_frames"]==0 && audio.state()["voices"]==5);
+      audio.suspend();CHECK(audio.state()["queued_frames"]==0 && audio.state()["voices"]==7);
       audio.advance(1./60,before,0,true);CHECK(audio.state()["queued_frames"]>0);audio.reset(); }
     CHECK(SDL_setenv("SDL_AUDIODRIVER","phlosion-invalid-driver",1)==0);
     { WeatherAudio audio(true);audio.advance(1./60,before,0,true);

@@ -25,5 +25,6 @@ private:
     engine::render::RainVolumeStats stats_;
     std::size_t triangles_ = 0;
     std::size_t degenerateTriangles_ = 0;
+    unsigned reviewMask_=7;
 };
 } // namespace cyberpunk::environment

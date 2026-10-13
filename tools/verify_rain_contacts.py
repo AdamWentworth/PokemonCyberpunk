@@ -19,7 +19,9 @@ def verify(root):
         for state in (a, b, c):
             check_contacts(state["precipitation"])
             assert state["precipitation"]["impacts"] > 0
-            assert state["precipitation"]["queries"] <= 1296
+            assert state["precipitation"]["spray_quads"] > 0, "heavy contact spray absent"
+            assert state["precipitation"]["mist_quads"] > 0 and state["precipitation"]["glow_quads"] > 0
+            assert state["precipitation"]["queries"] <= 1345
         assert a["environment"] == b["environment"], "paused environment advanced"
         # Input polling remains live while simulation and presentation freeze.
         for field in a["exploration"]:

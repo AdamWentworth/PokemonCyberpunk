@@ -69,7 +69,7 @@ int review(const std::filesystem::path& root,bool device) {
                 if(tick==840) {const auto before=audio.state();audio.advance(.5,e,0,false,settings,frame);
                     CHECK(audio.state()["sample_frames"]==before["sample_frames"] && audio.state()["queued_frames"]==0);}
                 audio.advance(1./60,e,frame.indoors?1.f:0.f,true,settings,frame);
-                CHECK(audio.state()["voices"]==9 && audio.state()["bed_voices"]==5 && audio.state()["local_voices"]==4);
+                CHECK(audio.state()["voices"]==11 && audio.state()["bed_voices"]==7 && audio.state()["local_voices"]==4);
                 CHECK(audio.state()["peak"]<.4);
             }
             CHECK(audio.state()["sample_frames"]==960000 && audio.state()["captured_frames"]==960000);

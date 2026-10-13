@@ -31,6 +31,8 @@ public:
     std::string_view weatherPreset() const;
     bool weatherCycling() const { return weatherCycling_; }
     bool weatherTransitioning() const { return transitionElapsed_ < transitionSeconds_; }
+    double weatherCycleSeconds() const { return weatherCycleSeconds_; }
+    double weatherCyclePosition() const { return weatherCyclePosition_; }
     std::uint32_t weatherSeed() const { return weatherSeed_; }
     std::array<float, 2> windMetresPerSecond() const { return {18, 5}; }
     engine::render::WorldEnvironmentLighting snapshot(double remainderSeconds = 0, bool activePlay = false) const;
@@ -39,6 +41,9 @@ public:
     bool cycling() const { return cycling_; }
 private:
     double rainWeight(double offset=0) const;
+    double weatherWeight(double offset=0) const;
+    double weatherCoverageAt(double offset) const;
+    double rainIntensityAt(double offset) const;
     RainProfile resolvedRain(double offset=0) const;
     std::shared_ptr<const RainPresets> rainPresets_;
     RainProfile rainFrom_,rainTo_;
@@ -55,6 +60,7 @@ private:
     std::uint32_t weatherSeed_ = 417;
     double weatherCycleSeconds_ = 180, weatherCyclePosition_ = 0;
     double transitionFrom_ = 0, transitionTo_ = 0;
+    double weatherRainFrom_ = 0, weatherRainTo_ = 0;
     double transitionSeconds_ = 0, transitionElapsed_ = 0;
     bool weatherCycling_ = false;
     std::array<double, 4> cloudOffsets_{};

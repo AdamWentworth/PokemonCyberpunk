@@ -16,7 +16,7 @@ class WetOracle(unittest.TestCase):
         return {'environment':{'uniforms':[[0]*4]*19,'surface_wetness':.99,'puddle_amount':.5},
             'surfaces':{'enabled':True,'puddles_enabled':True,'puddles':7,'rejected_puddles':1,
                         'shelters':2,'visible_amount':.5},
-            'weather_audio':{'active':True,'voices':9,'max_voices':9,'bed_voices':5,'local_voices':4,'sample_frames':96000,'peak':.1}}
+            'weather_audio':{'active':True,'voices':11,'max_voices':11,'bed_voices':7,'local_voices':4,'sample_frames':96000,'peak':.1}}
 
     def test_valid_controls(self):
         check_surfaces(self.sample())

@@ -2,7 +2,7 @@
 param([ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer='',
       [string]$OnlyPhase='entry',
       [ValidateSet('16x9','21x9')][string]$Aspect='16x9',
-      [switch]$RuntimeOnly,[switch]$EditorOnly,[string]$OutputRoot='')
+      [switch]$RuntimeOnly,[switch]$EditorOnly,[switch]$FullDraws,[string]$OutputRoot='')
 $ErrorActionPreference='Stop'
 $gameRoot=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $output=if($OutputRoot){[IO.Path]::GetFullPath($OutputRoot)}else{"$gameRoot/artifacts/outskirt-interior"}
@@ -16,7 +16,7 @@ $environment=@{
     PHLOSION_OUTSKIRT_INTERIOR_ROOT='D:/ProjectData/Research/PokemonColosseum/OutskirtInterior'
     PHLOSION_FIELD_PROFILE_JSON="$gameRoot/config/scenes/outskirt_field_menu.json"
     PHLOSION_FIELD_UI_ROOT='D:/ProjectData/Games/PokemonCyberpunk/FieldMenus'
-    PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM=[string]($phase.frame-8)
+    PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM=$(if ($FullDraws) {'0'} else {[string]($phase.frame-8)})
 }
 $previous=@{}
 foreach($name in $environment.Keys){$previous[$name]=[Environment]::GetEnvironmentVariable($name,'Process')}

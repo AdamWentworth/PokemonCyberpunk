@@ -103,9 +103,11 @@ target_compile_definitions(cyberpunk_game PRIVATE CYBERPUNK_PROJECT_ROOT="${CMAK
 target_link_libraries(cyberpunk_game PUBLIC Engine Phlosion::UI Phlosion::Camera Phlosion::AudioSdl Phlosion::VfxLibraryBridge engine_sdl_replay)
 target_link_libraries(cyberpunk_game PUBLIC Phlosion::Narrative Phlosion::Collision)
 add_executable(CyberpunkRuntime src/runtime/CyberpunkRuntimeMain.cpp)
+add_dependencies(CyberpunkRuntime CyberpunkModelMaterialShaders)
 target_link_libraries(CyberpunkRuntime PRIVATE cyberpunk_game)
 add_library(CyberpunkEditorPlugin MODULE src/editor/CyberpunkEditorPlugin.cpp
     src/editor/BattleAssetPreview.cpp)
+add_dependencies(CyberpunkEditorPlugin CyberpunkModelMaterialShaders)
 target_link_libraries(CyberpunkEditorPlugin PRIVATE cyberpunk_game engine_editor_core Phlosion::VfxLibraryBridge)
 target_compile_definitions(CyberpunkEditorPlugin PRIVATE
     PHLOSION_EDITOR_BUILD_CONFIGURATION="$<CONFIG>")

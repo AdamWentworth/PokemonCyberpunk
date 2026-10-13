@@ -10,6 +10,7 @@
 namespace cyberpunk::environment {
 namespace {
 constexpr std::size_t loopFrames=engine::audio::sampleRate*10, overlap=4800;
+constexpr std::array<std::size_t,3> profileFrames{loopFrames,loopFrames,engine::audio::sampleRate*60};
 constexpr float recordingMasterGain=4;
 void check(bool ok,const std::string& error) { if (!ok) throw std::runtime_error(error); }
 std::shared_ptr<const engine::audio::AudioClip> makeWindClip() {
@@ -61,14 +62,21 @@ WeatherAudio::WeatherAudio(bool requested) : requested_(requested) {
     localEnabled_=!engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_RAIN_AUDIO");
     const auto projectRoot=engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT);
     const auto root=std::filesystem::path(projectRoot)/"content/audio/weather";
-    clips_[0]=vfx::portable::loadPcmWav(root/"patter.wav");
-    clips_[3]=vfx::portable::loadPcmWav(root/"wash.wav");
-    for (const auto i : {0,3}) {
-        check(clips_[i]->channels()==2 && clips_[i]->frameCount()==loopFrames,
-            "Weather recording must be ten-second 48 kHz stereo PCM");
+    const auto prepared=std::filesystem::path(engine::env::get("PHLOSION_RAIN_AUDIO_ROOT").value_or(
+        (std::filesystem::path(projectRoot)/".phlosion/weather/rain-dance/v1").string()));
+    const std::array names{"light.wav","steady.wav","heavy.wav"};
+    const std::array slots{0,3,5};
+    for (std::size_t profile=0;profile<3;++profile) {
+        const auto path=prepared/names[profile];
+        check(std::filesystem::is_regular_file(path),"Missing Rain Dance weather audio: "+path.string()+
+            ". Run py -3.13 tools/Prepare-Rain-Audio.py with the restored source export.");
+        const int i=slots[profile];clips_[i]=vfx::portable::loadPcmWav(path);
+        check(clips_[i]->channels()==2 && clips_[i]->frameCount()==profileFrames[profile],
+            "Weather recording must be 48 kHz stereo PCM: light/steady 10 seconds, heavy 60 seconds");
         clips_[i]=mastered(*clips_[i]);
+        clips_[i+1]=muffled(*clips_[i]);
     }
-    clips_[1]=muffled(*clips_[0]);clips_[2]=makeWindClip();clips_[4]=muffled(*clips_[3]);
+    clips_[2]=makeWindClip();
     localClips_[0]=vfx::portable::loadPcmWav(root/"roof.wav");
     localClips_[2]=vfx::portable::loadPcmWav(root/"drip.wav");
     for (const auto i : {0,2}) {
@@ -102,6 +110,12 @@ void WeatherAudio::advance(double seconds,const engine::render::WorldEnvironment
         throw std::runtime_error("Invalid weather audio update");
     if (!active || !e.enabled) { suspend();return; }
     if (seconds==0) return;
+    const std::array weights{settings.lightWeight,settings.steadyWeight,settings.heavyWeight};
+    float weightSum=0;
+    for (const float weight : weights) {
+        check(std::isfinite(weight)&&weight>=0&&weight<=1,"Invalid rain audio profile weight");weightSum+=weight;
+    }
+    check(std::abs(weightSum-1)<.0001f,"Rain audio profile weights must sum to one");
     active_=true;voices();
     shelter_=std::clamp(shelter,0.f,1.f)+(shelter_-std::clamp(shelter,0.f,1.f))*static_cast<float>(std::exp(-seconds/(settings.shelterSeconds==.45f?.45:settings.shelterSeconds)));
     const float rain=std::clamp(e.rainIntensity,0.f,1.f);
@@ -114,7 +128,12 @@ void WeatherAudio::advance(double seconds,const engine::render::WorldEnvironment
         (.025f+e.cloudCoverage*.025f)*(1-shelter_*.92f)*settings.windScale;
     const double frames=sampleRemainder_+seconds*engine::audio::sampleRate;
     auto remaining=static_cast<std::size_t>(frames+1.e-8);sampleRemainder_=frames-remaining;
-    const std::array gains{rainGain_,muffledGain_,windGain_,washGain_,muffledWashGain_};std::string error;
+    for (std::size_t i=0;i<3;++i) {
+        profileGains_[i]=weights[i]*(rainGain_+washGain_);
+        muffledProfileGains_[i]=weights[i]*(muffledGain_+muffledWashGain_);
+    }
+    const std::array gains{profileGains_[0],muffledProfileGains_[0],windGain_,
+        profileGains_[1],muffledProfileGains_[1],profileGains_[2],muffledProfileGains_[2]};std::string error;
     const auto fadeFrames=static_cast<std::uint32_t>(std::min<std::size_t>(remaining,800));
     locals(seconds,rain,settings,frame,fadeFrames);
     if (requested_ && !attempted_ && rainGain_+muffledGain_+windGain_+washGain_+muffledWashGain_+
@@ -182,6 +201,7 @@ void WeatherAudio::reset() {
     captureVoices_={};captureBlock_.clear();
     localVoices_={};captureLocalVoices_={};localSources_={};localGains_={};localExposure_=1;
     listenerPosition_={};listenerRight_={1,0,0};
+    profileGains_={};muffledProfileGains_={};
     shelter_=rainGain_=muffledGain_=windGain_=washGain_=muffledWashGain_=peak_=0;active_=attempted_=false;
 }
 nlohmann::json WeatherAudio::state() const {
@@ -195,8 +215,9 @@ nlohmann::json WeatherAudio::state() const {
         {"wash_gain",washGain_},{"muffled_wash_gain",muffledWashGain_},
         {"shelter",shelter_},{"sample_frames",frames_},{"peak",peak_},{"voices",mixer_.activeVoices()},
         {"output_requested",requested_},{"device_ready",output_.deviceReady()},{"queued_frames",output_.queuedFrames()},
-        {"source","recorded-rain/v1"},{"queue_mode","buffered"},{"queue_underruns",output_.underrunCount()},
-        {"clip_frames",loopFrames},{"max_voices",9},{"bed_voices",voices_[0]?5:0},
+        {"source","colosseum-rain-dance/v1"},{"queue_mode","buffered"},{"queue_underruns",output_.underrunCount()},
+        {"profile_gains",profileGains_},{"muffled_profile_gains",muffledProfileGains_},
+        {"clip_frames",loopFrames},{"profile_clip_frames",profileFrames},{"max_voices",11},{"bed_voices",voices_[0]?7:0},
         {"local_voices",localVoices_[0]?4:0},{"local_sources",sources},{"local_exposure",localExposure_},
         {"local_enabled",localEnabled_},
         {"listener_position",{listenerPosition_.x,listenerPosition_.y,listenerPosition_.z}},
