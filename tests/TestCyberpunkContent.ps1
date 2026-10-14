@@ -18,6 +18,12 @@ Check ($rules.PHLOSION_BATTLE_RULES_PLUGIN -eq "$project/build/Release/Cyberpunk
 Check ($rules.PHLOSION_BATTLE_RULES_JSON -eq "$project/config/scenes/outskirt_willie_battle_rules.json") 'Wrong normal rules'
 $rules.PHLOSION_BATTLE_RULES_JSON = 'custom-fixture.json'
 Check ((Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules).PHLOSION_BATTLE_RULES_JSON -ne 'custom-fixture.json') 'Override leaked into later launches'
+Check ($null -eq $plain.PHLOSION_OUTDOOR_PROFILE_JSON) 'Normal launch inherited an authored environment profile'
+$blockout = Get-CyberpunkContentPaths -ProjectRoot $project -BlockoutRoot 'D:/Authored Blockout'
+$blockoutInputs = Get-CyberpunkBattleEnvironment -Paths $blockout -BattleRules
+Check ($blockoutInputs.PHLOSION_OUTSKIRT_ENVIRONMENT_GLB -eq $blockoutInputs.PHLOSION_OUTSKIRT_BATTLE_GLB) 'Field/battle blockout geometry diverged'
+Check ($blockoutInputs.PHLOSION_OUTDOOR_PROFILE_JSON -eq 'D:/Authored Blockout/profile.json') 'Missing authored environment profile'
+Check ($blockoutInputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON -eq 'D:/Authored Blockout/encounter.json') 'Blockout collision/spawn input missing'
 foreach ($key in $plain.Keys) { Check ($plain[$key] -eq $rules[$key]) "Rules changed shared input $key" }
 Push-Location $PSScriptRoot
 try {
@@ -30,7 +36,7 @@ try {
 $after = [Environment]::GetEnvironmentVariables('Process')
 Check ($prior.Count -eq $after.Count) 'Path resolution mutated environment'
 foreach ($key in $prior.Keys) { Check ($prior[$key] -eq $after[$key]) "Environment changed: $key" }
-foreach ($file in @('Launch-Editor.ps1','Verify-Outskirt-Encounter.ps1')) {
+foreach ($file in @('Launch-Editor.ps1','Verify-Outskirt-Encounter.ps1','Launch-Outskirt-Blockout.ps1','Prepare-Outskirt-Blockout.ps1','Verify-SkyWeather.ps1')) {
     $tokens=$null; $issues=$null
     [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot "../tools/$file"),[ref]$tokens,[ref]$issues)
     Check ($issues.Count -eq 0) "$file parse errors: $issues"

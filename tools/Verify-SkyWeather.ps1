@@ -16,6 +16,9 @@ param(
     [switch]$ScriptedBattle,
     [switch]$Battle,
     [switch]$Interior,
+    [switch]$OutskirtBlockout,
+    [string]$BlockoutEncounter,
+    [string]$RulesOverride,
     [switch]$NightLightCalibration,
     [switch]$NightLightsPreview,
     [switch]$DisableNightLights,
@@ -46,7 +49,16 @@ if ($Performance -and $OnlyHost -ne 'runtime') { throw '-Performance measures a 
 if ($Performance -and $OnlyAspect -eq '21x9') { throw '-Performance requires the 16x9 surface' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
-$paths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Configuration
+$pathOptions = @{}
+if ($OutskirtBlockout) {
+    if ($Interior -or $Calibration -or $SkyOnly) { throw 'Blockout captures require its authored outdoor scene' }
+    $pathOptions.BlockoutRoot = Join-Path $projectRoot '.phlosion/outskirt-blockout/v1'
+}
+$paths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Configuration @pathOptions
+if ($BlockoutEncounter) {
+    if (!$OutskirtBlockout) { throw '-BlockoutEncounter requires -OutskirtBlockout' }
+    $paths.EncounterScene = (Resolve-Path -LiteralPath $BlockoutEncounter).Path
+}
 $output = if ($OutputRoot) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot) } else { Join-Path $projectRoot 'artifacts/sky-weather' }
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 if ($Battle -and ($Calibration -or $SkyOnly -or $Interior)) { throw '-Battle requires the outdoor encounter' }
@@ -67,6 +79,7 @@ if (-not $ReplayPath) {
 }
 $ReplayPath = (Resolve-Path -LiteralPath $ReplayPath).Path
 $inputs = Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules:(!$ScriptedBattle)
+if ($RulesOverride) { $inputs.PHLOSION_BATTLE_RULES_JSON = (Resolve-Path -LiteralPath $RulesOverride).Path }
 $inputs.PHLOSION_EXPLORATION_CASE = if ($Calibration -or $SkyOnly) { 'walk' } else { 'outskirt-encounter' }
 $inputs.PHLOSION_EXPLORATION_AUTOMATION = '1'
 $inputs.PHLOSION_ENVIRONMENT_CALIBRATION = if ($SkyOnly) { 'sky' } elseif ($Calibration) { '1' } else { '0' }
@@ -146,7 +159,7 @@ try {
             }
             $capture=Get-Content -LiteralPath $state -Raw | ConvertFrom-Json
             if ($capture.api -ne $api -or $capture.host -ne $hostName) { throw "$label renderer/host mismatch" }
-            if ($capture.environment.enabled -and (-not $NightLightsPreview -or $DisableNightLights)) {
+            if ($capture.environment.enabled -and ((-not $NightLightsPreview -and -not $OutskirtBlockout) -or $DisableNightLights)) {
                 $pointValues = @($capture.environment.point_lights | ForEach-Object { $_ })
                 if ($pointValues.Count -ne 32 -or @($pointValues | Where-Object { $_ -ne 0 }).Count) {
                     throw "$label retained unplaced local lights"
@@ -160,7 +173,7 @@ try {
 } finally {
     foreach ($name in $names) { [Environment]::SetEnvironmentVariable($name,$previous[$name],'Process') }
 }
-if ($WeatherPreset -eq 'clear' -and -not $OnlyPreset -and -not $OnlyRenderer -and -not $OnlyHost -and -not $OnlyAspect -and -not $Performance) {
+if (-not $OutskirtBlockout -and $WeatherPreset -eq 'clear' -and -not $OnlyPreset -and -not $OnlyRenderer -and -not $OnlyHost -and -not $OnlyAspect -and -not $Performance) {
     $ErrorActionPreference='Continue'
     try {
         $oracle = if ($Battle) { 'verify_sky_weather_battle.py' } else { 'verify_sky_weather.py' }

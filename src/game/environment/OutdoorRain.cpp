@@ -1,6 +1,7 @@
 #include "game/environment/OutdoorRain.h"
 #include "game/environment/RainArt.h"
 #include "game/environment/OutdoorSurfaces.h"
+#include "game/environment/OutdoorProfile.h"
 #include "engine/core/Environment.h"
 #include <algorithm>
 #include <stdexcept>
@@ -8,6 +9,7 @@
 namespace cyberpunk::environment {
 OutdoorRain::OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset& asset,
     std::span<const int> excludedNodes) {
+    if (const auto* profile=configuredOutdoorProfile()) validateOutdoorProfileGeometry(*profile,asset.sourceIdentity);
     std::vector<glm::vec3> vertices;std::vector<std::uint32_t> indices;
     for (const auto& primitive : asset.primitives) {
         if (primitive.skinIndex>=0 || primitive.nodeIndex<0 ||
@@ -63,7 +65,9 @@ nlohmann::json OutdoorRain::state() const {
     nlohmann::json contacts=nlohmann::json::array();
     for (const auto& hit : rain_.visibleImpacts()) contacts.push_back({{"id",hit.id},{"age",hit.age},{"water",hit.water},
         {"point",{hit.point.x,hit.point.y,hit.point.z}},{"normal",{hit.normal.x,hit.normal.y,hit.normal.z}}});
-    return {{"enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_RAIN")},
+    const auto* profile=configuredOutdoorProfile();
+    return {{"environment_profile",profile?profile->id:"legacy"},
+        {"enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_RAIN")},
         {"preset",lastRain_.selected},{"resolved",rainProfileState(lastRain_.profile)},
         {"drops",stats_.drops},{"impacts",stats_.impacts},{"covered",stats_.covered},
         {"solid_impacts",stats_.solidImpacts},{"water_impacts",stats_.waterImpacts},

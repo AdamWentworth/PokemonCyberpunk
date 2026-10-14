@@ -61,6 +61,7 @@ add_library(cyberpunk_game STATIC
     src/game/environment/RainArt.cpp
     src/game/environment/WorldEnvironment.cpp
     src/game/environment/OutdoorRain.cpp
+    src/game/environment/OutdoorProfile.cpp
     src/game/environment/OutdoorSurfaces.cpp
     src/game/environment/WeatherAudio.cpp
     src/game/environment/WeatherAcoustics.cpp
@@ -150,6 +151,9 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(CyberpunkOutdoorProfileTests tests/environment/TestOutdoorProfile.cpp)
+    target_link_libraries(CyberpunkOutdoorProfileTests PRIVATE cyberpunk_game)
+    add_test(NAME CyberpunkOutdoorProfile COMMAND CyberpunkOutdoorProfileTests)
     add_executable(CyberpunkBattlePerformanceTests tests/battle/TestBattlePerformance.cpp)
     target_link_libraries(CyberpunkBattlePerformanceTests PRIVATE cyberpunk_game)
     foreach(mode IN ITEMS disabled immediate deferred overflow)

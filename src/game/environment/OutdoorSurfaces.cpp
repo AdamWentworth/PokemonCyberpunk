@@ -1,4 +1,5 @@
 #include "game/environment/OutdoorSurfaces.h"
+#include "game/environment/OutdoorProfile.h"
 #include "engine/core/Environment.h"
 #include <algorithm>
 #include <cmath>
@@ -21,7 +22,9 @@ OutdoorSurfaces::OutdoorSurfaces(const OutdoorRain& cover,const std::string& ide
     constexpr std::array<std::array<float,4>,4> footprints{{
         {-3.05f,-6.45f,.15f,-3.65f},{.5f,-6.25f,7.9f,-4.15f},
         {-3.25f,-30.1f,-1.6f,-27.7f},{.5f,-29.85f,5.8f,-28.1f}}};
-    for (const auto& bounds : footprints) {
+    const auto* profile=configuredOutdoorProfile();
+    const auto shelterCandidates=profile?std::span<const std::array<float,4>>(profile->shelters):std::span<const std::array<float,4>>(footprints);
+    for (const auto& bounds : shelterCandidates) {
         float height=100;bool valid=true;
         for (float x : {bounds[0],(bounds[0]+bounds[2])*.5f,bounds[2]})
             for (float z : {bounds[1],(bounds[1]+bounds[3])*.5f,bounds[3]}) {
@@ -35,7 +38,8 @@ OutdoorSurfaces::OutdoorSurfaces(const OutdoorRain& cover,const std::string& ide
     constexpr std::array<std::array<float,4>,8> pockets{{
         {-6,5,.9f,.6f},{0,3.8f,1.2f,.75f},{3.2f,5,1.3f,.6f},{-7.5f,-.5f,.85f,.6f},
         {5,2.5f,.65f,.5f},{-.5f,7.4f,.9f,.55f},{9.8f,1,.6f,.4f},{-4,-6,.5f,.7f}}};
-    for (const auto& p : pockets) {
+    const auto pocketCandidates=profile?std::span<const std::array<float,4>>(profile->puddles):std::span<const std::array<float,4>>(pockets);
+    for (const auto& p : pocketCandidates) {
         const auto center=cover.query({p[0],60,p[1]},{0,-120,0});
         bool valid=center && std::abs(center->point.y)<.5f && std::abs(center->normal.y)>.985f;
         if (valid) for (int z=-1;z<=1;++z) for (int x=-1;x<=1;++x) {

@@ -8,6 +8,7 @@ function Get-CyberpunkContentPaths {
         [string]$DepotRoot = 'D:/ProjectData/Research/PokemonColosseum',
         [string]$BattleCastRoot = 'D:/ProjectData/Games/PokemonCyberpunk/BattlePreview',
         [string]$FieldUiRoot = 'D:/ProjectData/Games/PokemonCyberpunk/FieldMenus',
+        [string]$BlockoutRoot,
         [string]$ModelCatalogRoot = $(if ($env:PHLOSION_POKEMON_CATALOG_ROOT) { $env:PHLOSION_POKEMON_CATALOG_ROOT } else { 'D:/ProjectData/Phlosion/PokemonModels/cooked' })
     )
     # Use PowerShell's location, which can differ from the process working
@@ -56,6 +57,12 @@ function Get-CyberpunkContentPaths {
         InteriorScene = Join-Path $projectPath 'config/scenes/outskirt_interior.json'
         InteriorRoot = Join-Path $depotPath 'OutskirtInterior'
     }
+    if ($BlockoutRoot) {
+        $paths.Field = Join-Path $BlockoutRoot 'station.glb'
+        $paths.Outdoor = $paths.Field
+        $paths.EncounterScene = Join-Path $BlockoutRoot 'encounter.json'
+        $paths.OutdoorProfile = Join-Path $BlockoutRoot 'profile.json'
+    }
     foreach ($key in @($paths.Keys)) { $paths[$key] = (FullPath $paths[$key]).Replace('\','/') }
     return $paths
 }
@@ -91,5 +98,6 @@ function Get-CyberpunkBattleEnvironment {
     foreach ($name in $bindings.Keys) { $inputs[$name] = $Paths[$bindings[$name]] }
     $inputs.PHLOSION_BATTLE_POKEMON_PLUGIN = "$($Paths.PluginDirectory)/PokemonModelRuntime.dll"
     $inputs.PHLOSION_BATTLE_WORLD_MATERIAL_PROFILE = 'config/render/world_materials.json'
+    $inputs.PHLOSION_OUTDOOR_PROFILE_JSON = if ($Paths.ContainsKey('OutdoorProfile')) { $Paths.OutdoorProfile } else { $null }
     return $inputs
 }

@@ -24,6 +24,8 @@ param(
     [switch]$SkipOpening,
     [switch]$SkyReview,
     [switch]$NightLightsPreview,
+    [switch]$OutskirtBlockout,
+    [string]$BlockoutSource,
     [switch]$Detached
 )
 
@@ -45,6 +47,13 @@ $rootOptions = @{}
 foreach ($key in @('DepotRoot','BattleCastRoot','FieldUiRoot','ModelCatalogRoot')) {
     if ($PSBoundParameters.ContainsKey($key)) { $rootOptions[$key] = $PSBoundParameters[$key] }
 }
+if ($OutskirtBlockout) {
+    $prepareOptions = @{}
+    if ($BlockoutSource) { $prepareOptions.SourceBlend = $BlockoutSource }
+    & (Join-Path $PSScriptRoot 'Prepare-Outskirt-Blockout.ps1') @prepareOptions
+    $rootOptions.BlockoutRoot = Join-Path $projectRoot '.phlosion/outskirt-blockout/v1'
+    $SkipOpening = $true
+} elseif ($BlockoutSource) { throw '-BlockoutSource requires -OutskirtBlockout' }
 $paths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Configuration @rootOptions
 $engineRoot = (Resolve-Path -LiteralPath $paths.EngineRoot).Path
 $vfxLibraryRoot = (Resolve-Path -LiteralPath $paths.VfxLibraryRoot).Path

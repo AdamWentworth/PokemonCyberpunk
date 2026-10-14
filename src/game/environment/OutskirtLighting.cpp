@@ -1,4 +1,5 @@
 #include "game/environment/OutskirtLighting.h"
+#include "game/environment/OutdoorProfile.h"
 #include "engine/core/Environment.h"
 #include "engine/render/gltf/GltfSceneAsset.h"
 #include <algorithm>
@@ -7,7 +8,7 @@
 
 namespace cyberpunk::environment {
 bool outskirtFixturePreviewEnabled() {
-    return engine::env::flagEnabled("PHLOSION_ENABLE_NIGHT_LIGHTS") &&
+    return (configuredOutdoorProfile()||engine::env::flagEnabled("PHLOSION_ENABLE_NIGHT_LIGHTS")) &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_NIGHT_LIGHTS");
 }
 std::vector<int> outskirtAtmosphereBackdropNodes(
@@ -37,12 +38,14 @@ engine::render::WorldEnvironmentLighting outskirtLighting(
     if (!fixturesEnabled || packet[0][3] == 0) return result;
     float daylight = std::clamp((packet[0][1] + .12f) / .24f, 0.f, 1.f);
     daylight = daylight * daylight * (3.f - 2.f * daylight);
-    const float gain = 1.f - daylight;
+    const auto* profile=configuredOutdoorProfile();
+    const float gain = 1.f - daylight*(1.f-(profile?profile->daylightLightGain:0.f));
     // Warm train/platform pools and a restrained cyan utility accent. World
     // positions are shared by the field and the Outskirt battle environment.
     result.pointLights[0] = {{-1.f, 3.8f, -1.8f}, 11.f, {22.f, 11.f, 4.f}};
     result.pointLights[1] = {{-8.f, 4.2f, 2.5f}, 10.f, {16.f, 8.f, 3.f}};
     result.pointLights[2] = {{6.5f, 3.3f, -4.f}, 9.f, {2.f, 10.f, 15.f}};
+    if (profile) result.pointLights=profile->lights;
     for (auto& light : result.pointLights)
         for (auto& channel : light.intensity) channel *= gain;
     return result;
