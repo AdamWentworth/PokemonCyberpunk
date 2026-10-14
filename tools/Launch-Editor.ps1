@@ -18,6 +18,8 @@ param(
     [ValidateRange(1,86400)][double]$WeatherCycleSeconds = 180,
     [uint32]$WeatherSeed = 417,
     [ValidateSet('cycle','light','steady','heavy')][string]$RainPreset = 'cycle',
+    [ValidateSet('current','cp2077','cp2077-v2','cp2077-v3')][string]$RainStyle = 'current',
+    [switch]$MuteWeatherAudio,
     [switch]$Probe,
     [string]$ProbeOutputRoot,
     [switch]$SkipBuild,
@@ -406,13 +408,14 @@ $inputs.PHLOSION_WORLD_HOUR = $WorldHour.ToString([Globalization.CultureInfo]::I
 $inputs.PHLOSION_WORLD_CYCLE_SECONDS = $DayLengthSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_WORLD_WEATHER = $WeatherPreset
 $inputs.PHLOSION_RAIN_PRESET = $RainPreset
+$inputs.PHLOSION_RAIN_STYLE = $RainStyle
 $inputs.PHLOSION_DISABLE_CLOUD_LAYERS = '0'
 $inputs.PHLOSION_DISABLE_RAIN = '0'
 $inputs.PHLOSION_DISABLE_SURFACE_WEATHER = '0'
 $inputs.PHLOSION_DISABLE_PUDDLES = '0'
 $inputs.PHLOSION_WORLD_WETNESS_REVIEW_SECONDS = '0'
 $inputs.PHLOSION_WEATHER_AUDIO_CAPTURE = $null
-$inputs.PHLOSION_WEATHER_AUDIO_OUTPUT = if ($Probe) { '0' } else { '1' }
+$inputs.PHLOSION_WEATHER_AUDIO_OUTPUT = if ($Probe -or $MuteWeatherAudio) { '0' } else { '1' }
 $inputs.PHLOSION_WORLD_WEATHER_CYCLE_SECONDS = $WeatherCycleSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_WORLD_WEATHER_SEED = $WeatherSeed.ToString([Globalization.CultureInfo]::InvariantCulture)
 $names = @($inputs.Keys) + @('PHLOSION_EXPLORATION_AUTOMATION', 'PHLOSION_EXPLORATION_HANDSHAKE',

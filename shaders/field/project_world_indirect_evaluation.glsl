@@ -1,3 +1,14 @@
+if (materialMode == 245.0) {
+    vec4 splash=cp2077Splash(baseColorTextures[nonuniformEXT(materialIndex)],vertexUv,vertexSourceUv1.x,vertexColor.rgb,vertexColor.a);
+    writeWorldColor(vec4(encodeWorldSurfaceColor(splash.rgb),splash.a));return;
+}
+if (materialMode >= 241.0 && materialMode <= 244.0) {
+    writeWorldColor(vec4(encodeWorldSurfaceColor(cp2077Rain(baseColorTextures[nonuniformEXT(materialIndex)],
+        lightProjectionTextures[nonuniformEXT(materialIndex)],vertexUv,gl_FragCoord.xy,
+        vertexColor.rgb,vertexSourceUv1,vertexSourceUv2,drawState.specializedRect0.xy,
+        drawState.specializedTimingFlagsAtlas.x,(materialMode==241.0||materialMode==243.0))),1.0));
+    return;
+}
 if (materialMode == 240.0) {
     if (!gl_FrontFacing) discard;
     vec4 surface = sampleWorldMaterialTexture(

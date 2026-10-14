@@ -1,3 +1,13 @@
+#ifndef PHLOSION_WORLD_SURFACE_ONLY
+  if (uMaterialMode == 245.0f) {
+    float4 splash=cp2077Splash(i);
+    outSrgb=resolveWorldSceneColor(splash.rgb);outA=splash.a;
+  }
+  if (uMaterialMode >= 241.0f && uMaterialMode <= 244.0f) {
+    outSrgb = resolveWorldSceneColor(cp2077Rain(i));
+    outA = 1.0f;
+  }
+#endif
   if (uMaterialMode == 240.0f) {
     outSrgb = resolveWorldSceneColor(saturate(tex.rgb) *
         saturate(i.col.rgb * float3(uVertexColorMulR,uVertexColorMulG,uVertexColorMulB)));

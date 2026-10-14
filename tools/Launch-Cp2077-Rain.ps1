@@ -1,0 +1,28 @@
+[CmdletBinding()]
+param(
+    [ValidateSet('current','cp2077','cp2077-v2','cp2077-v3')][string]$RainStyle = 'cp2077',
+    [ValidateSet('opengl','vulkan','d3d12')][string]$Renderer = 'opengl',
+    [ValidateSet('Debug','RelWithDebInfo','Release')][string]$Configuration = 'RelWithDebInfo',
+    [ValidateSet('noon','night','sunset','cycle')][string]$EnvironmentPreset = 'noon',
+    [ValidateSet('clear','cloudy','overcast','cycle')][string]$WeatherPreset = 'overcast',
+    [ValidateSet('muted','current')][string]$Audio = 'muted',
+    [switch]$OutskirtBlockout,
+    [switch]$SkipBuild,
+    [switch]$Detached,
+    [switch]$Probe,
+    [string]$ProbeOutputRoot
+)
+$ErrorActionPreference = 'Stop'
+if ($RainStyle -eq 'cp2077') { & "$PSScriptRoot/Prepare-Cp2077-Rain.ps1" -VerifyOnly }
+if ($RainStyle -eq 'cp2077-v2') { & "$PSScriptRoot/Prepare-Cp2077-RainV2.ps1" -VerifyOnly }
+if ($RainStyle -eq 'cp2077-v3') { & "$PSScriptRoot/Prepare-Cp2077-RainV3.ps1" -VerifyOnly }
+Write-Host "Rain comparison: $RainStyle; weather audio: $Audio. CP2077 is an experimental source-derived reconstruction."
+$options = @{
+    RainStyle=$RainStyle; Renderer=$Renderer; Configuration=$Configuration
+    EnvironmentPreset=$EnvironmentPreset; WeatherPreset=$WeatherPreset
+    RainPreset=$(if ($WeatherPreset -eq 'cycle') { 'cycle' } else { 'heavy' })
+    MuteWeatherAudio=($Audio -eq 'muted'); OutskirtBlockout=[bool]$OutskirtBlockout
+    SkipBuild=[bool]$SkipBuild; Detached=[bool]$Detached; Probe=[bool]$Probe
+}
+if ($ProbeOutputRoot) { $options.ProbeOutputRoot=$ProbeOutputRoot }
+& "$PSScriptRoot/Launch-Editor.ps1" @options

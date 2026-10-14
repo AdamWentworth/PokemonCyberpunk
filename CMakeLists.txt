@@ -34,8 +34,27 @@ pokemon_compose_material_profile(TARGET CyberpunkModelMaterialShaders
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/materials/world"
     FIELD_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field"
     ENGINE_ROOT "${PHLOSION_ENGINE_ROOT}")
-# FXC needs the room color override at the composed shader's final output;
-# another texture-sampling early return corrupts unrelated character pixels.
+# Game-owned recovered rain helpers compose into the shared material profiles.
+include(cmake/ComposeCp2077Rain.cmake)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_rain.glsl" _rain_glsl)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_rain.hlsl" _rain_hlsl)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_splash.glsl" _splash_glsl)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_splash.hlsl" _splash_hlsl)
+string(APPEND _rain_glsl "\n${_splash_glsl}")
+string(APPEND _rain_hlsl "\n${_splash_hlsl}")
+foreach(_declarations IN ITEMS opengl_declarations.glsl project_world_declarations.glsl project_world_indirect_declarations.glsl d3d12_declarations.hlsl)
+    set(_declarations_path "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/materials/world/${_declarations}")
+    file(READ "${_declarations_path}" _declarations_text)
+    if(_declarations STREQUAL "d3d12_declarations.hlsl")
+        set(_rain_math "${_rain_hlsl}")
+    else()
+        set(_rain_math "${_rain_glsl}")
+    endif()
+    file(CONFIGURE OUTPUT "${_declarations_path}" CONTENT "${_rain_math}\n${_declarations_text}" @ONLY)
+endforeach()
+# FXC needs the room color override at the composed shader's final output.
+# Rain shares that output hook only in the constant-material depth-reader path;
+# including its texture samples in the general dispatcher corrupts room pixels.
 # Fail on a changed upstream output contract instead of silently losing it.
 set(_field_d3d12_path "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/materials/world/d3d12_evaluation.hlsl")
 file(READ "${_field_d3d12_path}" _field_d3d12)
@@ -59,6 +78,8 @@ set(CYBERPUNK_GAME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src")
 add_library(cyberpunk_game STATIC
     src/game/environment/RainPresets.cpp
     src/game/environment/RainArt.cpp
+    src/game/environment/Cp2077Rain.cpp
+    src/game/environment/Cp2077RainV2.cpp
     src/game/environment/WorldEnvironment.cpp
     src/game/environment/OutdoorRain.cpp
     src/game/environment/OutdoorProfile.cpp
@@ -165,6 +186,27 @@ if(BUILD_TESTING)
     add_executable(CyberpunkRainPresetsTests tests/environment/TestRainPresets.cpp)
     target_link_libraries(CyberpunkRainPresetsTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkRainPresets COMMAND CyberpunkRainPresetsTests)
+    add_executable(CyberpunkCp2077RainTests tests/environment/TestCp2077Rain.cpp)
+    add_executable(CyberpunkCp2077RainV2Tests tests/environment/TestCp2077RainV2.cpp)
+    target_link_libraries(CyberpunkCp2077RainV2Tests PRIVATE cyberpunk_game)
+    add_executable(CyberpunkCp2077RainGpuTests tests/environment/TestCp2077RainGpu.cpp)
+    target_link_libraries(CyberpunkCp2077RainGpuTests PRIVATE cyberpunk_game engine_platform engine_render)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v3/v3.json")
+        add_test(NAME CyberpunkCp2077RainGpuPrivate COMMAND CyberpunkCp2077RainGpuTests
+            "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v2"
+            "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v3"
+            "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_motion.glsl")
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v2/v2.json")
+        add_test(NAME CyberpunkCp2077RainV2Private COMMAND CyberpunkCp2077RainV2Tests
+            "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v2"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/environment/cp2077_motion_vectors.json")
+    endif()
+    target_link_libraries(CyberpunkCp2077RainTests PRIVATE cyberpunk_game)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v1/manifest.json")
+        add_test(NAME CyberpunkCp2077RainPrivate COMMAND CyberpunkCp2077RainTests
+            "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v1")
+    endif()
     add_executable(CyberpunkWeatherSurfacesTests tests/environment/TestWeatherSurfaces.cpp)
     add_executable(CyberpunkWeatherAcousticsTests tests/environment/TestWeatherAcoustics.cpp)
     target_link_libraries(CyberpunkWeatherAcousticsTests PRIVATE cyberpunk_game)

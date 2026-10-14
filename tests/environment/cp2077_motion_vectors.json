@@ -1,0 +1,287 @@
+{
+  "source": "DXIL 8167ca6015874cb3 SSA 369-371; interpreted, not executed",
+  "cases": [
+    {
+      "parameters": {
+        "speed": 1,
+        "scale": 0.209999993,
+        "windStrength": 0.00100000005,
+        "windSkew": 0.200000003,
+        "windMovement": 0.75,
+        "height": 2,
+        "distance": 5,
+        "radius": 3,
+        "near": true
+      },
+      "position": [
+        3,
+        -1,
+        7
+      ],
+      "anchor": [
+        1,
+        2,
+        3
+      ],
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "camera": [
+        0.4,
+        -0.8,
+        1.6
+      ],
+      "time": 0,
+      "wind": [
+        0,
+        0
+      ],
+      "integratedWind": [
+        0,
+        0
+      ],
+      "noiseBlue": 0.5,
+      "expected": [
+        0.9950776100158691,
+        1.9980515241622925,
+        2.741504430770874
+      ]
+    },
+    {
+      "parameters": {
+        "speed": 1,
+        "scale": 0.209999993,
+        "windStrength": 0.00100000005,
+        "windSkew": 0.200000003,
+        "windMovement": 0.75,
+        "height": 2,
+        "distance": 5,
+        "radius": 3,
+        "near": true
+      },
+      "position": [
+        -1,
+        1,
+        2
+      ],
+      "anchor": [
+        -3,
+        4,
+        -2
+      ],
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "camera": [
+        0.4,
+        -0.8,
+        1.6
+      ],
+      "time": 1.25,
+      "wind": [
+        0.03,
+        -0.02
+      ],
+      "integratedWind": [
+        0.0375,
+        -0.025
+      ],
+      "noiseBlue": 0.5,
+      "expected": [
+        0.0026069642044603825,
+        1.9922685623168945,
+        3.3896336555480957
+      ]
+    },
+    {
+      "parameters": {
+        "speed": 1,
+        "scale": 0.209999993,
+        "windStrength": 0.00100000005,
+        "windSkew": 0.200000003,
+        "windMovement": 0.75,
+        "height": 2,
+        "distance": 5,
+        "radius": 3,
+        "near": true
+      },
+      "position": [
+        7,
+        -10,
+        5
+      ],
+      "anchor": [
+        5,
+        -7,
+        1
+      ],
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "camera": [
+        0.4,
+        -0.8,
+        1.6
+      ],
+      "time": 14.75,
+      "wind": [
+        -0.04,
+        0.07
+      ],
+      "integratedWind": [
+        -0.59,
+        1.0325000000000002
+      ],
+      "noiseBlue": 0.5,
+      "expected": [
+        2.506366014480591,
+        -1.1364744901657104,
+        3.605480909347534
+      ]
+    },
+    {
+      "parameters": {
+        "speed": 0.100000001,
+        "scale": 6.64383602,
+        "windStrength": 0,
+        "windSkew": 0.119999997,
+        "windMovement": 0.100000001,
+        "height": 15,
+        "distance": 30,
+        "radius": 35,
+        "near": false
+      },
+      "position": [
+        3,
+        -1,
+        7
+      ],
+      "anchor": [
+        1,
+        2,
+        3
+      ],
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "camera": [
+        0.4,
+        -0.8,
+        1.6
+      ],
+      "time": 0,
+      "wind": [
+        0,
+        0
+      ],
+      "integratedWind": [
+        0,
+        0
+      ],
+      "noiseBlue": 0.5,
+      "expected": [
+        0.6659015417098999,
+        1.8677526712417603,
+        1.565744400024414
+      ]
+    },
+    {
+      "parameters": {
+        "speed": 0.100000001,
+        "scale": 6.64383602,
+        "windStrength": 0,
+        "windSkew": 0.119999997,
+        "windMovement": 0.100000001,
+        "height": 15,
+        "distance": 30,
+        "radius": 35,
+        "near": false
+      },
+      "position": [
+        -1,
+        1,
+        2
+      ],
+      "anchor": [
+        -3,
+        4,
+        -2
+      ],
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "camera": [
+        0.4,
+        -0.8,
+        1.6
+      ],
+      "time": 1.25,
+      "wind": [
+        0.03,
+        -0.02
+      ],
+      "integratedWind": [
+        0.0375,
+        -0.025
+      ],
+      "noiseBlue": 0.5,
+      "expected": [
+        -1.9559118747711182,
+        2.8732962608337402,
+        8.11352825164795
+      ]
+    },
+    {
+      "parameters": {
+        "speed": 0.100000001,
+        "scale": 6.64383602,
+        "windStrength": 0,
+        "windSkew": 0.119999997,
+        "windMovement": 0.100000001,
+        "height": 15,
+        "distance": 30,
+        "radius": 35,
+        "near": false
+      },
+      "position": [
+        7,
+        -10,
+        5
+      ],
+      "anchor": [
+        5,
+        -7,
+        1
+      ],
+      "uv": [
+        0.25,
+        0.75
+      ],
+      "camera": [
+        0.4,
+        -0.8,
+        1.6
+      ],
+      "time": 14.75,
+      "wind": [
+        -0.04,
+        0.07
+      ],
+      "integratedWind": [
+        -0.59,
+        1.0325000000000002
+      ],
+      "noiseBlue": 0.5,
+      "expected": [
+        -2.251821279525757,
+        5.04153299331665,
+        7.608395099639893
+      ]
+    }
+  ]
+}

@@ -9,6 +9,7 @@ param(
     [ValidateRange(1,86400)][double]$WeatherCycleSeconds = 180,
     [uint32]$WeatherSeed = 417,
     [ValidateSet('cycle','light','steady','heavy')][string]$RainPreset = 'steady',
+    [ValidateSet('current','cp2077','cp2077-v2','cp2077-v3')][string]$RainStyle = 'current',
     [switch]$SkipIntermediateDraws,
     [string]$OutputRoot = '',
     [switch]$Calibration,
@@ -70,7 +71,8 @@ if (-not $PSBoundParameters.ContainsKey('CaptureFrame')) {
 }
 if ($Performance -and $CaptureFrame -lt 240) { throw '-Performance requires at least 240 frames for the warm timing window' }
 if (-not $ReplayPath) {
-    $ReplayPath = Join-Path $output 'empty-replay.json'
+    $replayName = if ($OnlyRenderer) { "empty-replay-$OnlyRenderer.json" } else { 'empty-replay.json' }
+    $ReplayPath = Join-Path $output $replayName
     if ($Battle) {
         $replay = Get-Content (Join-Path $projectRoot 'tests/outskirt_encounter_controls_replay.json') -Raw | ConvertFrom-Json
         $replay.events = @($replay.events | Where-Object { $_.frame -lt 70 })
@@ -108,6 +110,7 @@ $inputs.PHLOSION_EXPLORATION_CAMERA_YAW = $CameraYaw.ToString([Globalization.Cul
 $inputs.PHLOSION_WORLD_CYCLE_SECONDS = $CycleSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_WORLD_WEATHER = $WeatherPreset
 $inputs.PHLOSION_RAIN_PRESET = $RainPreset
+$inputs.PHLOSION_RAIN_STYLE = $RainStyle
 $inputs.PHLOSION_WORLD_WEATHER_CYCLE_SECONDS = $WeatherCycleSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_WORLD_WEATHER_SEED = $WeatherSeed.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_OUTSKIRT_STORY_JSON = if ($Interior) { $paths.StoryScene } else { $null }

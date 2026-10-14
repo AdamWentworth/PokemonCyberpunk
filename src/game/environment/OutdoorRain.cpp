@@ -32,7 +32,9 @@ OutdoorRain::OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset& asse
     engine::collision::ColliderId id;std::string error;
     if (!cover_.addTriangleMesh({},vertices,indices,id,&error))
         throw std::runtime_error("Outdoor rain cover: "+error);
-    prepareRainArt(rain_);
+    if(configuredCp2077RainV2()) cp2077v2_=std::make_unique<Cp2077RainV2>(configuredCp2077RainV2Package(),engine::env::get("PHLOSION_RAIN_STYLE").value_or("")=="cp2077-v3");
+    else if(configuredCp2077Rain()) cp2077_=std::make_unique<Cp2077Rain>(configuredCp2077RainPackage());
+    else prepareRainArt(rain_);
     if (const auto layer=engine::env::get("PHLOSION_RAIN_REVIEW_LAYER")) {
         if (*layer=="mist") reviewMask_=4;
         else if (*layer=="impacts") reviewMask_=2;
@@ -53,6 +55,14 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
     lastRain_=settings;
     auto visible=environment;
     if (engine::env::flagEnabled("PHLOSION_DISABLE_RAIN")) visible.rainIntensity=0;
+    if(cp2077v2_) {
+        cp2077v2_->build(visible,camera,vp,[this](glm::vec3 p,glm::vec3 d){return query(p,d);});
+        cp2077v2_->draw(renderer,scope,vp,width,height,reviewMask_);return;
+    }
+    if(cp2077_) {
+        cp2077_->build(visible,camera,vp,[this](glm::vec3 p,glm::vec3 d){return query(p,d);});
+        cp2077_->draw(renderer,scope,vp,width,height,reviewMask_);return;
+    }
     stats_=rain_.build(visible,camera,[this,surfaces,&visible](glm::vec3 p,glm::vec3 d) {
         auto hit=query(p,d);
         if (hit&&surfaces) hit->water=surfaces->impactWater(hit->point,hit->normal,visible);
@@ -62,6 +72,13 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
     rain_.draw(renderer,scope,vp,width,height,reviewMask_);
 }
 nlohmann::json OutdoorRain::state() const {
+    if(cp2077_||cp2077v2_) {
+        auto result=cp2077v2_?cp2077v2_->state():cp2077_->state();const auto* profile=configuredOutdoorProfile();
+        result["environment_profile"]=profile?profile->id:"legacy";
+        result["enabled"]=!engine::env::flagEnabled("PHLOSION_DISABLE_RAIN");
+        result["cover_triangles"]=triangles_;result["review_layer_mask"]=reviewMask_;
+        return result;
+    }
     nlohmann::json contacts=nlohmann::json::array();
     for (const auto& hit : rain_.visibleImpacts()) contacts.push_back({{"id",hit.id},{"age",hit.age},{"water",hit.water},
         {"point",{hit.point.x,hit.point.y,hit.point.z}},{"normal",{hit.normal.x,hit.normal.y,hit.normal.z}}});
