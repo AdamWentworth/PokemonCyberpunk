@@ -10,6 +10,8 @@ namespace cyberpunk::battle {
 class BattleEncounter {
 public:
     explicit BattleEncounter(cyberpunk::field::ExplorationSession* field, bool audioOutput);
+    BattleEncounter(cyberpunk::field::ExplorationSession* field, bool audioOutput,
+        const presentation::BattleConstructionInputs& inputs);
     void prewarm(IRenderBackend& renderer) { battle_.prewarm(renderer); }
     cyberpunk::battle::presentation::BattlePresentation* activeBattle() noexcept { return active_ ? &battle_ : nullptr; }
     const cyberpunk::battle::presentation::BattlePresentation* activeBattle() const noexcept { return active_ ? &battle_ : nullptr; }

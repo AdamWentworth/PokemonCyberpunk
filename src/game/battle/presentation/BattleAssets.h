@@ -3,6 +3,7 @@
 #include "game/battle/presentation/BattleCameraDirector.h"
 #include "game/battle/presentation/BattlePluginResources.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
+#include "game/environment/OutdoorProfile.h"
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -13,6 +14,7 @@ namespace cyberpunk::battle::presentation {
 // Snapshot the launcher contract at construction, using the existing environment
 // helper's empty-as-absent semantics and optional input pairing.
 struct BattleConstructionInputs {
+    std::optional<cyberpunk::environment::OutdoorProfile> outdoorProfile;
     std::optional<std::string> fieldPath;
     std::optional<std::string> wesPath;
     std::optional<std::string> castScene;

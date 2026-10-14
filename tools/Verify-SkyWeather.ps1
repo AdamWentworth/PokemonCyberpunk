@@ -18,7 +18,8 @@ param(
     [switch]$Battle,
     [switch]$Interior,
     [switch]$OutskirtBlockout,
-    [string]$BlockoutEncounter,
+    [switch]$OutskirtStation,
+    [Alias('StationEncounter')][string]$BlockoutEncounter,
     [string]$RulesOverride,
     [switch]$NightLightCalibration,
     [switch]$NightLightsPreview,
@@ -51,9 +52,12 @@ if ($Performance -and $OnlyAspect -eq '21x9') { throw '-Performance requires the
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
 $pathOptions = @{}
+if ($OutskirtStation -and $OutskirtBlockout) { throw 'Choose one outdoor preview' }
+if ($OutskirtStation) { $OutskirtBlockout=$true }
 if ($OutskirtBlockout) {
     if ($Interior -or $Calibration -or $SkyOnly) { throw 'Blockout captures require its authored outdoor scene' }
-    $pathOptions.BlockoutRoot = Join-Path $projectRoot '.phlosion/outskirt-blockout/v1'
+    $previewRoot = if ($OutskirtStation) { '.phlosion/outskirt-station/v1' } else { '.phlosion/outskirt-blockout/v1' }
+    $pathOptions.BlockoutRoot = Join-Path $projectRoot $previewRoot
 }
 $paths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Configuration @pathOptions
 if ($BlockoutEncounter) {
@@ -83,6 +87,9 @@ $ReplayPath = (Resolve-Path -LiteralPath $ReplayPath).Path
 $inputs = Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules:(!$ScriptedBattle)
 if ($RulesOverride) { $inputs.PHLOSION_BATTLE_RULES_JSON = (Resolve-Path -LiteralPath $RulesOverride).Path }
 $inputs.PHLOSION_EXPLORATION_CASE = if ($Calibration -or $SkyOnly) { 'walk' } else { 'outskirt-encounter' }
+$inputs.PHLOSION_OUTSKIRT_LOCATION = if ($OutskirtStation) { 'station' } elseif ($OutskirtBlockout) { 'blockout' } else { 'colosseum' }
+$inputs.PHLOSION_EDITOR_LOCATIONS_JSON = $null
+$inputs.PHLOSION_EDITOR_LOCATION_TRACE = $null
 $inputs.PHLOSION_EXPLORATION_AUTOMATION = '1'
 $inputs.PHLOSION_ENVIRONMENT_CALIBRATION = if ($SkyOnly) { 'sky' } elseif ($Calibration) { '1' } else { '0' }
 $inputs.PHLOSION_NIGHT_LIGHT_CALIBRATION = if ($NightLightCalibration) { '1' } else { '0' }

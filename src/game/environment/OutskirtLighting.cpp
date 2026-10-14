@@ -3,12 +3,88 @@
 #include "engine/core/Environment.h"
 #include "engine/render/gltf/GltfSceneAsset.h"
 #include <algorithm>
+#include <cmath>
+#include <stdexcept>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
 namespace cyberpunk::environment {
-bool outskirtFixturePreviewEnabled() {
-    return (configuredOutdoorProfile()||engine::env::flagEnabled("PHLOSION_ENABLE_NIGHT_LIGHTS")) &&
+namespace {
+float daylightGain(const engine::render::WorldEnvironmentLighting& atmosphere,float dayGain) {
+    const auto packet=engine::render::packWorldEnvironment(atmosphere);
+    if (packet[0][3]==0) return 0;
+    float daylight=std::clamp((packet[0][1]+.12f)/.24f,0.f,1.f);
+    daylight=daylight*daylight*(3.f-2.f*daylight);
+    return 1.f-daylight*(1.f-dayGain);
+}
+}
+float outskirtFixtureGain(const OutdoorProfile& profile,const OutdoorFixture& fixture,
+    const engine::render::WorldEnvironmentLighting& atmosphere,bool enabled) {
+    if (!enabled||!atmosphere.enabled) return 0;
+    float condition=1;
+    switch (fixture.condition) {
+    case FixtureCondition::Healthy: break;
+    case FixtureCondition::Dead: return 0;
+    case FixtureCondition::Dim: condition=.35f; break;
+    case FixtureCondition::Flicker: {
+        // Period divides the environment's 8192s clock wrap. Brief voltage dips
+        // leave long steady intervals and never restart at battle/focus changes.
+        std::uint32_t seed=2166136261u;
+        for (unsigned char c:fixture.id) seed=(seed^c)*16777619u;
+        const double time=std::fmod(std::max(0.,atmosphere.precipitationSeconds)+seed%31,128.);
+        auto dip=[&](double center,double width) {
+            const float x=std::clamp(static_cast<float>(1-std::abs(time-center)/width),0.f,1.f);
+            return x*x*(3-2*x);
+        };
+        condition=.8f-.68f*std::max({dip(37,.12),dip(37.35,.07),dip(93,.18)});
+        break;
+    }
+    }
+    return condition*daylightGain(atmosphere,profile.daylightLightGain);
+}
+void OutskirtFixtureBinding::bind(const engine::render::gltf::scene::GltfSceneAsset& asset,
+    const OutdoorProfile* profile) {
+    profile_=nullptr; materials_.clear(); factors_.clear(); gains_.clear();
+    if (!profile||profile->fixtures.empty()) return;
+    validateOutdoorProfileGeometry(*profile,asset.sourceIdentity);
+    std::vector<std::size_t> bindings;
+    for (const auto& fixture:profile->fixtures) {
+        const auto material=std::find_if(asset.materials.begin(),asset.materials.end(),
+            [&](const auto& m){return m.name==fixture.material;});
+        const auto node=std::find_if(asset.nodes.begin(),asset.nodes.end(),
+            [&](const auto& n){return n.name==fixture.node;});
+        if (material==asset.materials.end()||node==asset.nodes.end())
+            throw std::runtime_error("Outdoor fixture target missing: "+fixture.id);
+        const auto index=static_cast<std::size_t>(material-asset.materials.begin());
+        const auto nodeIndex=static_cast<int>(node-asset.nodes.begin());
+        if (std::none_of(asset.primitives.begin(),asset.primitives.end(),[&](const auto& p) {
+            return p.nodeIndex==nodeIndex&&p.materialIndex==static_cast<int>(index); }))
+            throw std::runtime_error("Outdoor fixture material is not on its node: "+fixture.id);
+        bindings.push_back(index);
+    }
+    for (const auto& material:asset.materials) factors_.push_back(material.emissiveFactor);
+    materials_=std::move(bindings); gains_.resize(materials_.size()); profile_=profile;
+}
+std::span<const std::array<float,3>> OutskirtFixtureBinding::update(
+    const engine::render::WorldEnvironmentLighting& atmosphere,bool enabled) {
+    if (!profile_) return {};
+    for (std::size_t i=0;i<materials_.size();++i) {
+        const auto& fixture=profile_->fixtures[i];
+        gains_[i]=outskirtFixtureGain(*profile_,fixture,atmosphere,enabled);
+        for (std::size_t c=0;c<3;++c)
+            factors_[materials_[i]][c]=fixture.color[c]*fixture.emission*gains_[i];
+    }
+    return factors_;
+}
+nlohmann::json OutskirtFixtureBinding::state() const {
+    auto result=nlohmann::json::array();
+    if (profile_) for (std::size_t i=0;i<materials_.size();++i)
+        result.push_back({{"id",profile_->fixtures[i].id},{"gain",gains_[i]},
+            {"emission",factors_[materials_[i]]},{"group",profile_->fixtures[i].group}});
+    return result;
+}
+bool outskirtFixturePreviewEnabled(const OutdoorProfile* profile) {
+    return (profile||engine::env::flagEnabled("PHLOSION_ENABLE_NIGHT_LIGHTS")) &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_NIGHT_LIGHTS");
 }
 std::vector<int> outskirtAtmosphereBackdropNodes(
@@ -31,23 +107,29 @@ std::vector<int> outskirtAtmosphereBackdropNodes(
     return result;
 }
 engine::render::WorldEnvironmentLighting outskirtLighting(
-    const engine::render::WorldEnvironmentLighting& atmosphere, bool fixturesEnabled) {
+    const engine::render::WorldEnvironmentLighting& atmosphere, bool fixturesEnabled, const OutdoorProfile* profile) {
     auto result = atmosphere;
     result.pointLights = {};
     const auto packet = engine::render::packWorldEnvironment(atmosphere);
     if (!fixturesEnabled || packet[0][3] == 0) return result;
-    float daylight = std::clamp((packet[0][1] + .12f) / .24f, 0.f, 1.f);
-    daylight = daylight * daylight * (3.f - 2.f * daylight);
-    const auto* profile=configuredOutdoorProfile();
-    const float gain = 1.f - daylight*(1.f-(profile?profile->daylightLightGain:0.f));
+    const float gain = daylightGain(atmosphere,profile?profile->daylightLightGain:0.f);
     // Warm train/platform pools and a restrained cyan utility accent. World
     // positions are shared by the field and the Outskirt battle environment.
     result.pointLights[0] = {{-1.f, 3.8f, -1.8f}, 11.f, {22.f, 11.f, 4.f}};
     result.pointLights[1] = {{-8.f, 4.2f, 2.5f}, 10.f, {16.f, 8.f, 3.f}};
     result.pointLights[2] = {{6.5f, 3.3f, -4.f}, 9.f, {2.f, 10.f, 15.f}};
     if (profile) result.pointLights=profile->lights;
-    for (auto& light : result.pointLights)
-        for (auto& channel : light.intensity) channel *= gain;
+    std::array<float,4> groupGains{gain,gain,gain,gain};
+    if (profile&&!profile->fixtures.empty()) {
+        std::array<float,4> weights{},values{};
+        for (const auto& fixture:profile->fixtures) {
+            values[fixture.group]+=outskirtFixtureGain(*profile,fixture,atmosphere,true)*fixture.weight;
+            weights[fixture.group]+=fixture.weight;
+        }
+        for (std::size_t i=0;i<4;++i) if (weights[i]>0) groupGains[i]=values[i]/weights[i];
+    }
+    for (std::size_t i=0;i<result.pointLights.size();++i)
+        for (auto& channel : result.pointLights[i].intensity) channel *= groupGains[i];
     return result;
 }
 engine::render::WorldDirectionalShadowView outskirtDirectionalShadow(

@@ -1,6 +1,8 @@
 #include "game/environment/OutdoorProfile.h"
 #include "game/environment/OutdoorRain.h"
 #include "game/environment/OutdoorSurfaces.h"
+#include "game/environment/OutskirtLighting.h"
+#include "game/environment/WorldEnvironment.h"
 #include "game/environment/WeatherAcoustics.h"
 #include "engine/render/gltf/GltfSceneAsset.h"
 #include <fstream>
@@ -35,6 +37,63 @@ int main(int argc,char** argv) try {
     invalid=data;invalid["puddles"][0][2]=0;reject(invalid);
     invalid=data;invalid["acoustics"].erase(1);reject(invalid);
     invalid=data;invalid["geometry_sha256"]="";reject(invalid);
+    invalid=data;invalid["rain_cover_min_altitude"]=-.1;reject(invalid);
+    invalid=data;invalid["rain_cover_excluded_nodes"]={"missing","missing"};reject(invalid);
+    auto fixtureData=data;
+    fixtureData["fixtures"]={{{"id","canopy-10"},{"node","Lamp"},{"material","Lens"},
+        {"color",{.1,.3,1.}},{"emission",.7},{"weight",1},{"group",0},{"condition","flicker"}}};
+    auto fixtureProfile=parseOutdoorProfile(fixtureData);
+    CHECK(profile.fixtures.empty()&&fixtureProfile.fixtures.size()==1);
+    invalid=fixtureData; invalid["fixtures"].push_back(invalid["fixtures"][0]); reject(invalid);
+    for (const auto& bad:{nlohmann::json(-1),nlohmann::json(1),nlohmann::json(.5),nlohmann::json(4294967296ULL)}) {
+        invalid=fixtureData; invalid["fixtures"][0]["group"]=bad; reject(invalid);
+    }
+    invalid=fixtureData; invalid["fixtures"][0]["color"][0]=1.01; reject(invalid);
+    invalid=fixtureData; invalid["fixtures"][0]["condition"]="strobe"; reject(invalid);
+    invalid=fixtureData; invalid["fixtures"][0]["weight"]=-1; reject(invalid);
+    WorldEnvironment clock; clock.configure("night"); clock.configureWeather("clear");
+    const auto authoredLights=outskirtLighting(clock.snapshot(),true,&profile);
+    const auto legacyLights=outskirtLighting(clock.snapshot(),true,nullptr);
+    CHECK(authoredLights.pointLights[0].position==profile.lights[0].position);
+    CHECK(legacyLights.pointLights[0].position!=profile.lights[0].position);
+    CHECK(outskirtLighting(clock.snapshot(),true,&profile).pointLights[0].position==authoredLights.pointLights[0].position);
+    CHECK(!loadOutdoorProfile(""));
+    auto atmosphere=clock.snapshot();
+    auto fixture=fixtureProfile.fixtures[0];
+    float minimum=1,maximum=0; int diminished=0;
+    for(int i=0;i<12800;++i) {
+        atmosphere.precipitationSeconds=i*.01;
+        const float gain=outskirtFixtureGain(fixtureProfile,fixture,atmosphere,true);
+        minimum=std::min(minimum,gain); maximum=std::max(maximum,gain);
+        diminished+=gain<.7f;
+        atmosphere.precipitationSeconds+=8192;
+        CHECK(std::abs(gain-outskirtFixtureGain(fixtureProfile,fixture,atmosphere,true))<.0001f);
+    }
+    CHECK(minimum<.2f&&maximum==.8f&&diminished>0&&diminished<100);
+    fixture.condition=FixtureCondition::Healthy;
+    CHECK(outskirtFixtureGain(fixtureProfile,fixture,clock.snapshot(),true)==1);
+    CHECK(outskirtFixtureGain(fixtureProfile,fixture,clock.snapshot(),false)==0);
+    clock.advance(4,true); const auto paused=clock.snapshot(); clock.advance(5,false);
+    CHECK(clock.snapshot().precipitationSeconds==paused.precipitationSeconds);
+    CHECK(outskirtFixtureGain(fixtureProfile,fixture,clock.snapshot(),true)==
+          outskirtFixtureGain(fixtureProfile,fixture,paused,true));
+    clock.configure("noon");
+    CHECK(outskirtFixtureGain(fixtureProfile,fixture,clock.snapshot(),true)==fixtureProfile.daylightLightGain);
+    fixture.condition=FixtureCondition::Dead;
+    CHECK(outskirtFixtureGain(fixtureProfile,fixture,clock.snapshot(),true)==0);
+    engine::render::gltf::scene::GltfSceneAsset fixtureAsset;
+    fixtureAsset.sourceIdentity=fixtureProfile.geometryIdentity;
+    fixtureAsset.nodes.resize(1);fixtureAsset.nodes[0].name="Lamp";
+    fixtureAsset.materials.resize(1);fixtureAsset.materials[0].name="Lens";
+    fixtureAsset.primitives.resize(1);fixtureAsset.primitives[0].nodeIndex=0;fixtureAsset.primitives[0].materialIndex=0;
+    OutskirtFixtureBinding binding, battleBinding;
+    binding.bind(fixtureAsset,&fixtureProfile);battleBinding.bind(fixtureAsset,&fixtureProfile);
+    binding.update(paused,true);battleBinding.update(paused,true);
+    CHECK(binding.state()==battleBinding.state());
+    CHECK((binding.update(paused,false)[0]==std::array<float,3>{}));
+    fixtureAsset.nodes[0].name="Wrong target"; rejected=false;
+    try { binding.bind(fixtureAsset,&fixtureProfile); } catch(const std::exception&) { rejected=true; }
+    CHECK(rejected);
     const bool configured=argc==4&&std::string(argv[3])=="--configured";
     CHECK((configuredOutdoorProfile()!=nullptr)==configured);
     if (argc>=3) {
@@ -44,6 +103,7 @@ int main(int argc,char** argv) try {
         std::string error;
         if (!engine::render::gltf::scene::loadGltfSceneAsset(argv[2],asset,&error)) throw std::runtime_error(error);
         validateOutdoorProfileGeometry(authored,asset->sourceIdentity);
+        OutskirtFixtureBinding nativeFixtures; nativeFixtures.bind(*asset,&authored);
         CHECK(asset->stats.nodeCount>50&&asset->stats.vertexCount>1000&&asset->animations.empty());
         bool normal=false,emission=false;
         for (const auto& mat:asset->materials) {
@@ -55,7 +115,8 @@ int main(int argc,char** argv) try {
         if (configured) {
             OutdoorRain cover(*asset,{});
             OutdoorSurfaces surfaces(cover,asset->sourceIdentity);
-            CHECK(surfaces.state().at("shelters")==2&&surfaces.state().at("puddles")==6);
+            if (surfaces.state().at("shelters")!=2||surfaces.state().at("puddles")!=6)
+                throw std::runtime_error("Authored surfaces: "+surfaces.state().dump());
             WeatherAcoustics field(cover,false),battle(cover,true);
             for (std::size_t i=0;i<4;++i) {
                 const auto& source=field.sources()[i];
@@ -64,7 +125,8 @@ int main(int argc,char** argv) try {
             }
             const auto roof=cover.query({-18.5f,3.5f,-23},{0,20,0});
             CHECK(roof&&roof->point.y>4.7f&&roof->point.y<5.6f);
-            CHECK(!cover.query({-18.5f,3.5f,-16},{0,20,0}));
+            const auto& uncovered=authored.acoustics[0].ground;
+            CHECK(!cover.query({uncovered[0],3.5f,uncovered[1]},{0,20,0}));
             std::cout<<"PASS authored roof occlusion, surfaces, all four roof/drip sources and field/battle source identity\n";
         }
         std::cout<<nlohmann::json{{"identity",asset->sourceIdentity},{"nodes",asset->stats.nodeCount},

@@ -37,7 +37,13 @@ int main(int argc, char** argv) {
         environment("PHLOSION_OUTSKIRT_ENCOUNTER_JSON", scenePath.string());
         environment("PHLOSION_BATTLE_CAST_ROOT", argv[4]);
         {
-            ExplorationSession field("outskirt-encounter", true);
+            const auto sceneInputs=cyberpunk::field::OutskirtSceneInputs::fromEnvironment();
+            environment("PHLOSION_OUTSKIRT_ENCOUNTER_JSON", (output / "missing-scene.json").string());
+            environment("PHLOSION_OUTSKIRT_ENVIRONMENT_GLB", (output / "missing-environment.glb").string());
+            ExplorationSession field(cyberpunk::field::loadOutskirtEncounterScene(sceneInputs), true);
+            CHECK(field.encounterScene()->environmentPath==sceneInputs.environment);
+            environment("PHLOSION_OUTSKIRT_ENCOUNTER_JSON", sceneInputs.encounter);
+            environment("PHLOSION_OUTSKIRT_ENVIRONMENT_GLB", sceneInputs.environment);
             // The field resolves Willie above. Exercise the simpler scripted
             // battle here; native menu checks cover the rules/party round trip.
             environment("PHLOSION_BATTLE_CAST_ROOT", "");

@@ -20,6 +20,7 @@ void require(bool passed, const std::string& error) {
 
 BattleConstructionInputs BattleConstructionInputs::fromEnvironment() {
     BattleConstructionInputs inputs;
+    inputs.outdoorProfile = cyberpunk::environment::loadOutdoorProfile(env::get("PHLOSION_OUTDOOR_PROFILE_JSON").value_or(""));
     inputs.fieldPath = env::get("PHLOSION_OUTSKIRT_BATTLE_GLB");
     inputs.wesPath = env::get("PHLOSION_OUTSKIRT_WES_GLB");
     inputs.castScene = env::get("PHLOSION_BATTLE_SCENE_JSON");

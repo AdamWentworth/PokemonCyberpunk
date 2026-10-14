@@ -2,6 +2,7 @@
 #include "game/field/OutskirtLocomotion.h"
 #include "game/environment/OutskirtLighting.h"
 #include "game/battle/presentation/BattlePresentation.h"
+#include "game/battle/presentation/BattlePerformance.h"
 #include "engine/core/IAssetStore.h"
 #include "engine/core/Environment.h"
 #include "engine/render/Camera3D.h"
@@ -43,14 +44,16 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
     calibrationSkyOnly_=calibration=="sky";
     if (outskirtMode_ || calibration_) atmosphere_=std::make_unique<render::AtmosphereSky>();
     if (outskirtMode_) {
-        const auto environment = engine::env::get("PHLOSION_OUTSKIRT_ENVIRONMENT_GLB");
+        const auto environment = encounter ? std::optional<std::string>(encounter->environmentPath) : engine::env::get("PHLOSION_OUTSKIRT_ENVIRONMENT_GLB");
         const auto character = engine::env::get("PHLOSION_OUTSKIRT_WES_GLB");
         require(environment && !environment->empty() && character && !character->empty(),
                 "Outskirt preview requires PHLOSION_OUTSKIRT_ENVIRONMENT_GLB and PHLOSION_OUTSKIRT_WES_GLB");
         std::string error;
         require(loadGltfSceneAsset(*environment, outskirt_, &error), error);
         atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*outskirt_);
-        rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*outskirt_,atmosphereBackdropNodes_);
+        const auto* profile = encounter ? (encounter->outdoorProfile ? &*encounter->outdoorProfile : nullptr) : cyberpunk::environment::configuredOutdoorProfile();
+        rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*outskirt_,atmosphereBackdropNodes_,profile);
+        fixtures_.bind(*outskirt_,rain_->profile());
         surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,outskirt_->sourceIdentity);
         acoustics_=std::make_unique<cyberpunk::environment::WeatherAcoustics>(*rain_,false);
         require(sampleGltfScenePose(outskirt_, 0, kBindPoseClip, outskirtPose_, &error), error);
@@ -215,6 +218,7 @@ nlohmann::json ExplorationPresentation::environmentState() const {
         {"cloud_layers_enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_CLOUD_LAYERS")},
         {"uniforms",render::packWorldEnvironment(lastEnvironment_)},
         {"point_lights",render::packWorldPointLights(lastEnvironment_)},
+        {"fixtures",fixtures_.state()},
         {"directional_shadow",{{"matrix",shadow.viewProjection},{"parameters",shadow.parameters}}}};
 }
 void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::field::ExplorationSession& s,int width,int height,
@@ -226,7 +230,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     lastEnvironment_ = (outskirtMode_ || calibration_) && !s.indoors() ? environment : render::WorldEnvironmentLighting{};
     if (outskirtMode_ || (calibration_ && engine::env::flagEnabled("PHLOSION_NIGHT_LIGHT_CALIBRATION")))
         lastEnvironment_ = cyberpunk::environment::outskirtLighting(lastEnvironment_,
-            cyberpunk::environment::outskirtFixturePreviewEnabled());
+            cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr), rain_ ? rain_->profile() : nullptr);
     // Opaque sky covers the whole offscreen surface, also on reset/resize.
     std::array<IRenderBackend::WorldMeshVertex,4> sky{};
     for(std::size_t i=0;i<4;++i) {
@@ -280,9 +284,12 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         options.materialMode = s.indoors() ? 240 : 2;
         if (lastEnvironment_.enabled) options.excludedNodes = atmosphereBackdropNodes_;
         if (surfaces_) options.environment=surfaces_->materialEnvironment(lastEnvironment_);
+        if (!s.indoors()) options.emissiveFactors=fixtures_.update(lastEnvironment_,
+            cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr));
         require(drawGltfSceneAsset(renderer, s.indoors() ? *interiorAsset_ : *outskirt_,
             s.indoors() ? interiorPose_ : outskirtPose_, options, stats, &error), error);
         options.excludedNodes = {};
+        options.emissiveFactors = {};
         options.environment=lastEnvironment_;
         options.materialMode = 2;
         const glm::vec3 center = s.player().center;
@@ -390,12 +397,20 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         const auto shadowView = cyberpunk::environment::outskirtDirectionalShadow(lastEnvironment_,
             !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
         if (shadows && shadows->beginWorldDirectionalShadow(shadowView)) {
+            cyberpunk::battle::presentation::BattlePerformance trace("field-shadow",s.ticks());
             drawGeometry();
             require(shadows->endWorldDirectionalShadow(), "Field shadow pass close failed");
         }
-        drawGeometry();
-        if (surfaces_) surfaces_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height);
-        if (rain_) rain_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height,rain,surfaces_.get());
+        { cyberpunk::battle::presentation::BattlePerformance trace("field-geometry",s.ticks());
+          drawGeometry(); }
+        if (surfaces_) {
+            cyberpunk::battle::presentation::BattlePerformance trace("field-surfaces",s.ticks());
+            surfaces_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height);
+        }
+        if (rain_) {
+            cyberpunk::battle::presentation::BattlePerformance trace("field-rain",s.ticks());
+            rain_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height,rain,surfaces_.get());
+        }
         return;
     }
     auto draw=[&](glm::vec3 center,glm::vec3 half,float pitch,int color) {

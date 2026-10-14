@@ -4,6 +4,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <cmath>
+#include <algorithm>
 #include <filesystem>
 #include <stdexcept>
 
@@ -26,6 +27,18 @@ int main(int argc, char** argv) {
           damage.effect().audio.front().startMs == 333);
     const auto attackAudio = vfx::portable::loadAudio(root / "attack.vfx.json");
     const auto damageAudio = vfx::portable::loadAudio(root / "damage.vfx.json");
+    const auto fullAttackAudio = vfx::portable::loadAudio(attack.effect());
+    const auto fullDamageAudio = vfx::portable::loadAudio(damage.effect());
+    for (const auto& pair : {std::pair{&attackAudio, &fullAttackAudio},
+                             std::pair{&damageAudio, &fullDamageAudio}}) {
+        check(pair.first->size() == pair.second->size());
+        for (std::size_t i = 0; i < pair.first->size(); ++i) {
+            const auto& fast = pair.first->at(i);
+            const auto& full = pair.second->at(i);
+            check(fast.startMs == full.startMs && fast.clip->channels() == full.clip->channels());
+            check(std::ranges::equal(fast.clip->samples(), full.clip->samples()));
+        }
+    }
     check(attackAudio.size() == 1u && attackAudio.front().startMs == 0 &&
           attackAudio.front().clip->channels() == 2u &&
           attackAudio.front().clip->frameCount() > 100000u);

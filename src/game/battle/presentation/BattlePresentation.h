@@ -1,4 +1,5 @@
 #pragma once
+#include "game/environment/OutskirtLighting.h"
 
 #include "game/battle/BattleSequence.h"
 #include "game/battle/presentation/BattleArrival.h"
@@ -95,6 +96,7 @@ private:
     std::unique_ptr<cyberpunk::environment::OutdoorRain> rain_;
     std::unique_ptr<cyberpunk::environment::OutdoorSurfaces> surfaces_;
     render::WorldEnvironmentLighting environment_;
+    cyberpunk::environment::OutskirtFixtureBinding fixtures_;
     cyberpunk::environment::RainPresentation rainPresentation_;
     std::vector<int> atmosphereBackdropNodes_;
     BattleAnimationClock animationClock(const BattleRulesView& rules, int hostTick,

@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <optional>
 #include <glm/glm.hpp>
@@ -26,7 +27,7 @@ bool battleNavigationEnabled(const engine::editor::EditorSdlGameInputContext& c)
 }
 class Runtime final : public engine::editor::IEditorProjectRuntime {
 public:
-    bool open(const engine::editor::EditorProjectOpenContext&,std::string* outError) override {
+    bool open(const engine::editor::EditorProjectOpenContext& context,std::string* outError) override {
         try {
         assetPreview_.configure(env::get("PHLOSION_VFX_LIBRARY_ROOT").value_or(""),
             env::get("PHLOSION_COLOSSEUM_MODEL_ROOT").value_or(""));
@@ -35,8 +36,22 @@ public:
         automation_=env::get("PHLOSION_EXPLORATION_AUTOMATION").value_or("0")=="1";
         traceBattleClock_=automation_ && env::get("PHLOSION_BATTLE_STARTUP_TRACE").value_or("0")=="1";
         const auto caseName=env::get("PHLOSION_EXPLORATION_CASE").value_or("walk");
+        const auto location=env::get("PHLOSION_OUTSKIRT_LOCATION").value_or("");
+        locationName_=location=="station" ? "Outskirt Stand" : location=="blockout" ?
+            "Outskirt Stand (blockout)" : "Outskirt Stand (Colosseum reference)";
         battleMode_=caseName=="outskirt-battle";
         encounterMode_=caseName=="outskirt-encounter";
+        if (encounterMode_) {
+            if (const auto catalog=env::get("PHLOSION_EDITOR_LOCATIONS_JSON")) {
+                std::ifstream file(*catalog);
+                if (!file) throw std::runtime_error("Cannot read editor locations: "+*catalog);
+                locations_=nlohmann::json::parse(file);
+                if (locations_.at("schema")!="cyberpunk-editor-locations-v1")
+                    throw std::runtime_error("Unexpected editor location catalog");
+                activeScene_=context.descriptor->startupSceneId;
+                return loadLocation(activeScene_,outError);
+            }
+        }
         if(!battleMode_) {
             const auto settings = cyberpunk::field::configuredCameraSettings();
             session_ = encounterMode_ ?
@@ -59,6 +74,13 @@ public:
             return false;
         }
     }
+    bool openScene(const engine::editor::EditorProjectSceneContext& context,std::string* error) override {
+        if (!locations_.is_object()) {
+            if (error) *error="Use Launch-Editor.ps1 to configure both Outskirt locations.";
+            return false;
+        }
+        return loadLocation(context.sceneId ? context.sceneId : "",error);
+    }
     void prewarm(IRenderBackend& renderer,const engine::editor::EditorProjectCameraContext&) override {
         renderer.prewarmWorldRenderAssets();
         if(presentation_)presentation_->prewarmAtmosphere(renderer);
@@ -77,6 +99,7 @@ public:
         if(battle())battle()->draw(*c.renderer,encounter_->ticks(),c.surfaceWidth,c.surfaceHeight,false,
             c.fixedUpdateRemainderSeconds,worldEnvironment_->snapshot(),worldEnvironment_->rainSnapshot());
         else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,worldEnvironment_->snapshot(),worldEnvironment_->rainSnapshot());
+        traceLocation(*c.renderer);
     }
     engine::editor::EditorProjectStats stats() const override {
         if(battle() || (session_ && (session_->caseName()=="outskirt" || encounterMode_))) {
@@ -111,9 +134,15 @@ public:
         return "WASD / left stick move; Shift / L3 run; RMB / right stick orbit; "
                "wheel / bumpers zoom; R / Back reset; Tab / Start select pad.";
     }
-    std::size_t gamePreviewCount() const noexcept override {return 1;}
-    engine::editor::EditorProjectGamePreview gamePreview(std::size_t) const noexcept override {
-        if (encounterMode_) return {"exploration","Outskirt Stand (temporary)",
+    std::size_t gamePreviewCount() const noexcept override {return locations_.is_object() ? 2 : 1;}
+    engine::editor::EditorProjectGamePreview gamePreview(std::size_t index) const noexcept override {
+        if (locations_.is_object()) {
+            if (index==0) return {"exploration","Explore station","Exploration",
+                "Detailed station exterior, rain cycle and Willie encounter.","fixture/scene"};
+            return {"colosseum-exploration","Explore Colosseum reference","Exploration",
+                "Original layout with opening sequence, interior and Willie encounter.","outskirt/colosseum"};
+        }
+        if (encounterMode_) return {"exploration",locationName_,
             "Prototypes",status(),"fixture/scene"};
         if (battleMode_) {
             const bool cast = battle() && battle()->usesAuthoredCast();
@@ -125,8 +154,16 @@ public:
         return {"exploration","Public exploration course","Samples",status(),"fixture/scene"};
     }
     bool initializeGamePreview(const engine::editor::EditorProjectGamePreviewContext&,std::string*) override {ready_=true;return true;}
-    bool selectGamePreview(const char* id,std::string*) override {
-        if(std::string(id)!=(battleMode_?"battle":"exploration"))return false;
+    bool selectGamePreview(const char* id,std::string* error) override {
+        const std::string requested=id ? id : "";
+        if (locations_.is_object()) {
+            const std::string scene=requested=="exploration" ? "fixture/scene" :
+                requested=="colosseum-exploration" ? "outskirt/colosseum" : "";
+            if (scene.empty() || scene!=activeScene_) {
+                if (error) *error="Choose the preview's Scene / location first.";
+                return false;
+            }
+        } else if(requested!=(battleMode_?"battle":"exploration"))return false;
         if(selected_)resetGamePreview();
         selected_=true;return true;
     }
@@ -200,6 +237,7 @@ public:
         }
         if(battle())battle()->drawOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
         else session_->drawFieldOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
+        traceLocation(*c.renderer);
         cyberpunk::environment::traceEnvironment(*worldEnvironment_,*c.renderer,frames_,environmentActive_,
             battle() ? "battle" : session_ && session_->indoors() ? "interior" : "field",weatherAudio_.get());
         const int capture=std::stoi(env::get("PHLOSION_BACKEND_SCREENSHOT_FRAME").value_or("160"));
@@ -264,6 +302,69 @@ public:
             (!battle()->usesRules() || engine::editor::gameInputEnabled(c)));
     }
 private:
+    void traceLocation(IRenderBackend& renderer) {
+        if (!automation_ || !locations_.is_object()) return;
+        const auto path=env::get("PHLOSION_EDITOR_LOCATION_TRACE");
+        if (!path || ++locationDraws_!=3) return;
+        const auto resources=dynamic_cast<IWorldResourceScope&>(renderer).getWorldResourceStats();
+        const auto* scene=session_->encounterScene();
+        nlohmann::json sample{{"scene",activeScene_},{"api",renderer.backendId()},
+            {"imports",presentation_->imports()},{"environment",presentation_->environmentState()},
+            {"precipitation",presentation_->rainState()},{"surfaces",presentation_->surfaceState()},
+            {"exploration",session_->state()},{"story_enabled",bool(scene->story)},
+            {"interior_enabled",bool(scene->interior)},
+            {"resources",{{"live_scopes",resources.liveScopes},{"pending_scopes",resources.pendingReleaseScopes},
+                {"payload_bytes",resources.retained.payloadBytes},{"reclaimed_bytes",resources.reclaimed.payloadBytes},
+                {"allocation_failures",resources.allocationFailures}}}};
+        std::ofstream stream(*path,std::ios::app);
+        if (!stream) throw std::runtime_error("Cannot write editor location trace");
+        stream<<sample.dump()<<'\n';
+    }
+    bool loadLocation(const std::string& id,std::string* error) {
+        try {
+            const auto& location=locations_.at("locations").at(id);
+            auto inputs=cyberpunk::field::OutskirtSceneInputs::fromEnvironment();
+            inputs.environment=location.at("environment");
+            inputs.encounter=location.at("encounter");
+            inputs.profile=location.value("profile","");
+            inputs.story=location.value("story","");
+            inputs.storyRoot=location.value("story_root","");
+            inputs.interior=location.value("interior","");
+            inputs.interiorRoot=location.value("interior_root","");
+            auto session=std::make_unique<cyberpunk::field::ExplorationSession>(
+                cyberpunk::field::loadOutskirtEncounterScene(inputs),automation_);
+            session->setTrace(env::get("PHLOSION_EXPLORATION_TRACE").value_or(""));
+            auto presentation=std::make_unique<cyberpunk::field::presentation::ExplorationPresentation>(true,session->encounterScene());
+            auto battleInputs=cyberpunk::battle::presentation::BattleConstructionInputs::fromEnvironment();
+            battleInputs.fieldPath=location.at("battle").get<std::string>();
+            battleInputs.outdoorProfile=session->encounterScene()->outdoorProfile;
+            auto encounter=std::make_unique<cyberpunk::battle::BattleEncounter>(session.get(),
+                env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1",battleInputs);
+            // Keep the current scene usable if any replacement input fails to load.
+            encounter_.reset();
+            presentation_.reset();
+            session_.reset();
+            session_=std::move(session);
+            presentation_=std::move(presentation);
+            encounter_=std::move(encounter);
+            activeScene_=id;
+            locationName_=id=="fixture/scene" ? "Outskirt Stand" : "Outskirt Stand (Colosseum reference)";
+            resetGamePreview();
+            selected_=false;
+            environmentActive_=false;
+            battleViewport_={0,0,0,0};
+            locationDraws_=0;
+            if (error) error->clear();
+            return true;
+        } catch(const std::exception& exception) {
+            if (error) *error=exception.what();
+            return false;
+        }
+    }
+    nlohmann::json locations_;
+    std::string activeScene_;
+    int locationDraws_=0;
+    const char* locationName_="Outskirt Stand";
     std::optional<cyberpunk::environment::WorldEnvironment> worldEnvironment_;
     std::unique_ptr<cyberpunk::environment::WeatherAudio> weatherAudio_;
     bool environmentActive_=false;

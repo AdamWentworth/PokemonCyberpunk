@@ -5,6 +5,7 @@
 #include <fstream>
 #include <optional>
 #include <stdexcept>
+#include <set>
 
 namespace cyberpunk::environment {
 namespace {
@@ -60,20 +61,60 @@ OutdoorProfile parseOutdoorProfile(const nlohmann::json& data) {
     require(acoustics.is_array()&&acoustics.size()==2,"expected two roof/eave acoustic candidates");
     for (std::size_t i=0;i<2;++i) result.acoustics[i]={vector<2>(acoustics[i].at("roof")),
         vector<2>(acoustics[i].at("eave")),vector<2>(acoustics[i].at("ground"))};
+    if (data.contains("fixtures")) {
+        const auto& fixtures=data.at("fixtures");
+        require(fixtures.is_array()&&fixtures.size()<=64,"too many fixtures");
+        std::set<std::string> identities, materials;
+        for (const auto& item:fixtures) {
+            OutdoorFixture fixture;
+            fixture.id=item.at("id").get<std::string>();
+            fixture.node=item.at("node").get<std::string>();
+            fixture.material=item.at("material").get<std::string>();
+            for (const auto* name:{&fixture.id,&fixture.node,&fixture.material})
+                require(!name->empty()&&name->size()<=160,"invalid fixture name");
+            require(identities.insert(fixture.id).second&&materials.insert(fixture.material).second,
+                    "duplicate fixture identity or material");
+            fixture.color=vector<3>(item.at("color"),0,1);
+            fixture.emission=number(item.at("emission"),0,1);
+            fixture.weight=number(item.at("weight"),0,100);
+            require(item.at("group").is_number_integer(),"fixture group must be integer");
+            const int group=static_cast<int>(number(item.at("group"),0,static_cast<float>(lights.size())-1));
+            fixture.group=static_cast<std::size_t>(group);
+            const auto condition=item.at("condition").get<std::string>();
+            if (condition=="healthy") fixture.condition=FixtureCondition::Healthy;
+            else if (condition=="dim") fixture.condition=FixtureCondition::Dim;
+            else if (condition=="dead") fixture.condition=FixtureCondition::Dead;
+            else if (condition=="flicker") fixture.condition=FixtureCondition::Flicker;
+            else require(false,"invalid fixture condition");
+            result.fixtures.push_back(std::move(fixture));
+        }
+    }
+    if (data.contains("rain_cover_excluded_nodes")) {
+        const auto& nodes=data.at("rain_cover_excluded_nodes");
+        require(nodes.is_array()&&nodes.size()<=64,"too many rain cover exclusions");
+        std::set<std::string> unique;
+        for (const auto& item:nodes) {
+            const auto name=item.get<std::string>();
+            require(!name.empty()&&name.size()<=160&&unique.insert(name).second,"invalid rain cover exclusion");
+            result.rainCoverExcludedNodes.push_back(name);
+        }
+    }
+    if (data.contains("rain_cover_min_altitude"))
+        result.rainCoverMinAltitude=number(data.at("rain_cover_min_altitude"),0,.01f);
     return result;
 }
-const OutdoorProfile* configuredOutdoorProfile() {
-    static const std::optional<OutdoorProfile> profile=[]()->std::optional<OutdoorProfile> {
-        const auto path=engine::env::get("PHLOSION_OUTDOOR_PROFILE_JSON");
-        if (!path||path->empty()) return {};
+std::optional<OutdoorProfile> loadOutdoorProfile(const std::string& path) {
+        if (path.empty()) return {};
         try {
-            std::ifstream stream(*path);
+            std::ifstream stream(path);
             if (!stream) throw std::runtime_error("cannot open file");
             return parseOutdoorProfile(nlohmann::json::parse(stream));
         } catch (const std::exception& error) {
-            throw std::runtime_error("Outdoor profile '"+*path+"': "+error.what());
+            throw std::runtime_error("Outdoor profile '"+path+"': "+error.what());
         }
-    }();
+}
+const OutdoorProfile* configuredOutdoorProfile() {
+    static const auto profile=loadOutdoorProfile(engine::env::get("PHLOSION_OUTDOOR_PROFILE_JSON").value_or(""));
     return profile?&*profile:nullptr;
 }
 void validateOutdoorProfileGeometry(const OutdoorProfile& profile,const std::string& identity) {

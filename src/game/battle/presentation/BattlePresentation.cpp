@@ -66,7 +66,9 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
         inputs.captureWithoutOverlay.value_or("0") == "1";
     assets_ = std::make_unique<BattleAssets>(inputs, plugins_, cameraDirector_);
     atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*assets_->field());
-    rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*assets_->field(),atmosphereBackdropNodes_);
+    rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*assets_->field(),atmosphereBackdropNodes_,
+        inputs.outdoorProfile ? &*inputs.outdoorProfile : nullptr);
+    fixtures_.bind(*assets_->field(),rain_->profile());
     surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,assets_->field()->sourceIdentity);
     acoustics_=std::make_unique<cyberpunk::environment::WeatherAcoustics>(*rain_,true);
     animation_ = std::make_unique<BattleAnimation>(*assets_);
@@ -85,8 +87,13 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
         for (const auto& member : initialRules.at("party"))
             for (const auto& entry : member.at("moves"))
                 if (const auto* move = battle::findMovePresentation(entry.at("id").get<std::string>())) {
+                    BattlePerformance perMoveTrace(move->id);
+                    {
+                    BattlePerformance vfxTrace("load-move-vfx");
                     require(vfxPlugin_.prewarmMove(move->id.data()),
                             "Could not prewarm move VFX: " + std::string(move->id));
+                    }
+                    BattlePerformance audioTrace("load-move-audio");
                     for (int phase = 0; phase < 2; ++phase)
                         if (move->packages[phase]) audio_.preloadMove(move->id.data(), phase);
                 }
@@ -584,7 +591,7 @@ void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int
         presentationRemainderSeconds > battleFixedDelta)
         throw std::runtime_error("Invalid battle preview frame");
     environment_ = cyberpunk::environment::outskirtLighting(environment,
-        cyberpunk::environment::outskirtFixturePreviewEnabled());
+        cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr), rain_ ? rain_->profile() : nullptr);
     BattlePerformance drawTrace("draw-battle", tick);
     const int hostTick = tick;
     tick = advanceArrival(hostTick);
@@ -688,10 +695,13 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     { BattlePerformance fieldTrace(prewarming ? "prepare-field" : shadowPass ? "shadow-field" : "draw-field", hostTick);
     if (environment_.enabled) options.excludedNodes = atmosphereBackdropNodes_;
     options.environment=surfaces_->materialEnvironment(environment_);
+    options.emissiveFactors=fixtures_.update(environment_,
+        cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr));
     const bool drewField = drawGltfSceneAsset(renderer, *assets_->field(), assets_->fieldPose(),
                                                options, stats, &error);
     require(drewField, error); }
     options.excludedNodes = {};
+    options.emissiveFactors = {};
     options.environment=environment_;
     options.tint={1,1,1,1};
     if (!prewarming && !shadowPass && (vfxPlugin_.activeCount() > 0 || arriving())) {
@@ -890,6 +900,7 @@ nlohmann::json BattlePresentation::environmentState() const {
         {"cloud_layers_enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_CLOUD_LAYERS")},
         {"uniforms",render::packWorldEnvironment(environment_)},
         {"point_lights",render::packWorldPointLights(environment_)},
+        {"fixtures",fixtures_.state()},
         {"directional_shadow",{{"matrix",shadow.viewProjection},{"parameters",shadow.parameters}}}};
 }
 

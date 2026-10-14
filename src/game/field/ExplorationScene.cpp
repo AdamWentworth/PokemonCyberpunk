@@ -10,14 +10,25 @@ namespace cyberpunk::field {
 namespace {
 void require(bool ok, const std::string& error) { if (!ok) throw std::runtime_error(error); }
 }
-OutskirtEncounterScene loadOutskirtEncounterScene() {
-    const auto path = env::get("PHLOSION_OUTSKIRT_ENCOUNTER_JSON");
-    require(path && !path->empty(), "Outskirt encounter requires PHLOSION_OUTSKIRT_ENCOUNTER_JSON");
-    std::ifstream file(*path);
-    require(bool(file), "Cannot read Outskirt encounter scene: " + *path);
+OutskirtSceneInputs OutskirtSceneInputs::fromEnvironment() {
+    return {env::get("PHLOSION_OUTSKIRT_ENCOUNTER_JSON").value_or(""),
+        env::get("PHLOSION_OUTSKIRT_ENVIRONMENT_GLB").value_or(""),
+        env::get("PHLOSION_BATTLE_CAST_ROOT").value_or(""),
+        env::get("PHLOSION_OUTDOOR_PROFILE_JSON").value_or(""),
+        env::get("PHLOSION_OUTSKIRT_STORY_JSON").value_or(""),
+        env::get("PHLOSION_OUTSKIRT_STORY_ROOT").value_or(""),
+        env::get("PHLOSION_OUTSKIRT_INTERIOR_JSON").value_or(""),
+        env::get("PHLOSION_OUTSKIRT_INTERIOR_ROOT").value_or("")};
+}
+OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inputs) {
+    require(!inputs.encounter.empty(), "Outskirt encounter requires a scene path");
+    std::ifstream file(inputs.encounter);
+    require(bool(file), "Cannot read Outskirt encounter scene: " + inputs.encounter);
     const auto scene = nlohmann::json::parse(file);
     require(scene.at("schema") == "pokemon-cyberpunk-outskirt-encounter-v4", "Unexpected Outskirt encounter schema");
     OutskirtEncounterScene result;
+    result.environmentPath = inputs.environment;
+    result.outdoorProfile = cyberpunk::environment::loadOutdoorProfile(inputs.profile);
     auto position = [](const nlohmann::json& value) {
         require(value.is_array() && value.size() == 3, "Encounter position needs three coordinates");
         return glm::vec3(value[0].get<float>(), value[1].get<float>(), value[2].get<float>());
@@ -87,21 +98,18 @@ OutskirtEncounterScene loadOutskirtEncounterScene() {
     require(std::isfinite(result.playerSpawn.x) && std::isfinite(result.playerSpawn.y) && std::isfinite(result.playerSpawn.z) &&
             std::isfinite(result.willieSpawn.x) && std::isfinite(result.willieSpawn.y) && std::isfinite(result.willieSpawn.z) &&
             std::isfinite(result.willieYawRadians), "Invalid Outskirt placement");
-    const auto root = env::get("PHLOSION_BATTLE_CAST_ROOT");
-    require(root && !root->empty(), "Outskirt encounter requires PHLOSION_BATTLE_CAST_ROOT");
-    result.willieModel = *root + "/" + result.willieModel;
-    if (const auto story = env::get("PHLOSION_OUTSKIRT_STORY_JSON"); story && !story->empty()) {
-        const auto depot = env::get("PHLOSION_OUTSKIRT_STORY_ROOT");
-        require(depot && !depot->empty(), "Outskirt story requires PHLOSION_OUTSKIRT_STORY_ROOT");
-        result.story = loadOutskirtStory(*story, *depot);
+    require(!inputs.castRoot.empty(), "Outskirt encounter requires a cast root");
+    result.willieModel = inputs.castRoot + "/" + result.willieModel;
+    if (!inputs.story.empty()) {
+        require(!inputs.storyRoot.empty(), "Outskirt story requires a content root");
+        result.story = loadOutskirtStory(inputs.story, inputs.storyRoot);
         result.playerSpawn = result.story->wesSpawn;
         result.willieSpawn = result.story->willieSpawn;
         result.willieYawRadians = result.story->willieYaw;
     }
-    if (const auto interior = env::get("PHLOSION_OUTSKIRT_INTERIOR_JSON"); interior && !interior->empty()) {
-        const auto depot = env::get("PHLOSION_OUTSKIRT_INTERIOR_ROOT");
-        require(depot && !depot->empty(), "Outskirt interior requires PHLOSION_OUTSKIRT_INTERIOR_ROOT");
-        result.interior = loadOutskirtInterior(*interior,*depot);
+    if (!inputs.interior.empty()) {
+        require(!inputs.interiorRoot.empty(), "Outskirt interior requires a content root");
+        result.interior = loadOutskirtInterior(inputs.interior,inputs.interiorRoot);
     }
     for (const auto& edge : result.exitEdges) {
         const auto delta = edge.to-edge.from;
@@ -112,9 +120,9 @@ OutskirtEncounterScene loadOutskirtEncounterScene() {
     return result;
 }
 void addOutskirtSurfaceCollision(collision::CollisionWorld& world,
-                                 const std::vector<std::string>& names) {
+                                 const std::vector<std::string>& names, const std::string& environmentPath) {
     using namespace render::gltf::scene;
-    const auto path = env::get("PHLOSION_OUTSKIRT_ENVIRONMENT_GLB");
+    const auto path = environmentPath.empty() ? env::get("PHLOSION_OUTSKIRT_ENVIRONMENT_GLB") : std::optional<std::string>(environmentPath);
     require(path && !path->empty(), "Outskirt collision requires PHLOSION_OUTSKIRT_ENVIRONMENT_GLB");
     std::shared_ptr<const GltfSceneAsset> asset;
     std::string error;

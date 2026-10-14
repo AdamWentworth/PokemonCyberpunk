@@ -5,6 +5,7 @@
 #include "game/environment/OutdoorRain.h"
 #include "game/environment/OutdoorSurfaces.h"
 #include "game/environment/WeatherAcoustics.h"
+#include "game/environment/OutskirtLighting.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
 
 namespace cyberpunk::battle::presentation { class BattlePresentation; }
@@ -37,6 +38,7 @@ private:
     std::unique_ptr<cyberpunk::environment::OutdoorSurfaces> surfaces_;
     std::unique_ptr<cyberpunk::environment::WeatherAcoustics> acoustics_;
     render::WorldEnvironmentLighting lastEnvironment_;
+    cyberpunk::environment::OutskirtFixtureBinding fixtures_;
     std::array<std::shared_ptr<const render::gltf::scene::GltfSceneAsset>,10> assets_;
     std::array<render::gltf::scene::GltfScenePose,10> poses_;
     std::shared_ptr<const render::gltf::scene::GltfSceneAsset> outskirt_, wes_, willie_;

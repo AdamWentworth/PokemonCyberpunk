@@ -22,7 +22,7 @@ OutdoorSurfaces::OutdoorSurfaces(const OutdoorRain& cover,const std::string& ide
     constexpr std::array<std::array<float,4>,4> footprints{{
         {-3.05f,-6.45f,.15f,-3.65f},{.5f,-6.25f,7.9f,-4.15f},
         {-3.25f,-30.1f,-1.6f,-27.7f},{.5f,-29.85f,5.8f,-28.1f}}};
-    const auto* profile=configuredOutdoorProfile();
+    const auto* profile=cover.profile();
     const auto shelterCandidates=profile?std::span<const std::array<float,4>>(profile->shelters):std::span<const std::array<float,4>>(footprints);
     for (const auto& bounds : shelterCandidates) {
         float height=100;bool valid=true;

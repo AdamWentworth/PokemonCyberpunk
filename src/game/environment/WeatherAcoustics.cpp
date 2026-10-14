@@ -10,7 +10,7 @@ WeatherAcoustics::WeatherAcoustics(const OutdoorRain& cover,bool battle) {
     const std::array<glm::vec2,2> roofs{{{battle?-3.5f:-1.5f,z},{battle?5.5f:7.f,z}}};
     const std::array<float,2> groundX{battle?-5.5f:-3.5f,battle?7.f:9.f};
     const std::array<float,2> eaveX{battle?-5.f:-3.05f,battle?6.f:8.1f};
-    const auto* profile=configuredOutdoorProfile();
+    const auto* profile=cover.profile();
     for (std::size_t i=0;i<2;++i) {
         const auto roofPoint=profile?glm::vec2(profile->acoustics[i].roof[0],profile->acoustics[i].roof[1]):roofs[i];
         const auto groundPoint=profile?glm::vec2(profile->acoustics[i].ground[0],profile->acoustics[i].ground[1]):glm::vec2(groundX[i],z);

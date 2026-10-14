@@ -8,12 +8,21 @@
 
 namespace cyberpunk::environment {
 OutdoorRain::OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset& asset,
-    std::span<const int> excludedNodes) {
-    if (const auto* profile=configuredOutdoorProfile()) validateOutdoorProfileGeometry(*profile,asset.sourceIdentity);
+    std::span<const int> excludedNodes, const OutdoorProfile* inputProfile)
+    : profile_(inputProfile ? std::optional<OutdoorProfile>(*inputProfile) : std::nullopt) {
+    if (const auto* profile=this->profile()) validateOutdoorProfileGeometry(*profile,asset.sourceIdentity);
+    std::vector<int> coverExclusions(excludedNodes.begin(),excludedNodes.end());
+    const auto* coverProfile=profile();
+    const float minAltitude=coverProfile?coverProfile->rainCoverMinAltitude:0;
+    if (const auto* profile=this->profile()) for (const auto& name:profile->rainCoverExcludedNodes) {
+        const auto node=std::find_if(asset.nodes.begin(),asset.nodes.end(),[&](const auto& n){return n.name==name;});
+        if (node==asset.nodes.end()) throw std::runtime_error("Rain cover exclusion node missing: "+name);
+        coverExclusions.push_back(static_cast<int>(node-asset.nodes.begin()));
+    }
     std::vector<glm::vec3> vertices;std::vector<std::uint32_t> indices;
     for (const auto& primitive : asset.primitives) {
         if (primitive.skinIndex>=0 || primitive.nodeIndex<0 ||
-            std::find(excludedNodes.begin(),excludedNodes.end(),primitive.nodeIndex)!=excludedNodes.end()) continue;
+            std::find(coverExclusions.begin(),coverExclusions.end(),primitive.nodeIndex)!=coverExclusions.end()) continue;
         // Blended and cutout cards cannot stand in for solid roof geometry.
         if (primitive.materialIndex>=0 && asset.materials.at(primitive.materialIndex).alphaMode!=0) continue;
         const auto& transform=asset.nodes.at(primitive.nodeIndex).defaultGlobal;
@@ -23,7 +32,15 @@ OutdoorRain::OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset& asse
         for (std::size_t i=0;i<primitive.indices.size();i+=3) {
             const auto a=offset+primitive.indices[i],b=offset+primitive.indices[i+1],c=offset+primitive.indices[i+2];
             const glm::vec3 normal=glm::cross(vertices[b]-vertices[a],vertices[c]-vertices[a]);
-            if (glm::dot(normal,normal)<=1.e-12f) { ++degenerateTriangles_;continue; }
+            const float longestEdgeSquared=std::max({glm::dot(vertices[b]-vertices[a],vertices[b]-vertices[a]),
+                glm::dot(vertices[c]-vertices[a],vertices[c]-vertices[a]),
+                glm::dot(vertices[c]-vertices[b],vertices[c]-vertices[b])});
+            // Generated bevels can contain sub-millimetre slivers which collapse
+            // in the collision codec. They remain rendered, but cannot form a
+            // reliable rain-catching surface at this world's metre scale.
+            if (glm::dot(normal,normal)<=std::max(1.e-12f,longestEdgeSquared*minAltitude*minAltitude)) {
+                ++degenerateTriangles_;continue;
+            }
             indices.insert(indices.end(),{a,b,c});
         }
     }
@@ -73,7 +90,7 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
 }
 nlohmann::json OutdoorRain::state() const {
     if(cp2077_||cp2077v2_) {
-        auto result=cp2077v2_?cp2077v2_->state():cp2077_->state();const auto* profile=configuredOutdoorProfile();
+        auto result=cp2077v2_?cp2077v2_->state():cp2077_->state();const auto* profile=this->profile();
         result["environment_profile"]=profile?profile->id:"legacy";
         result["enabled"]=!engine::env::flagEnabled("PHLOSION_DISABLE_RAIN");
         result["cover_triangles"]=triangles_;result["review_layer_mask"]=reviewMask_;
@@ -82,7 +99,7 @@ nlohmann::json OutdoorRain::state() const {
     nlohmann::json contacts=nlohmann::json::array();
     for (const auto& hit : rain_.visibleImpacts()) contacts.push_back({{"id",hit.id},{"age",hit.age},{"water",hit.water},
         {"point",{hit.point.x,hit.point.y,hit.point.z}},{"normal",{hit.normal.x,hit.normal.y,hit.normal.z}}});
-    const auto* profile=configuredOutdoorProfile();
+    const auto* profile=this->profile();
     return {{"environment_profile",profile?profile->id:"legacy"},
         {"enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_RAIN")},
         {"preset",lastRain_.selected},{"resolved",rainProfileState(lastRain_.profile)},

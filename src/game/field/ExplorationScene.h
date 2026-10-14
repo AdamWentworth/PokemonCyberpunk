@@ -4,6 +4,7 @@
 #include "game/field/WorldMapTravel.h"
 #include "game/field/OutskirtStory.h"
 #include "game/field/OutskirtInterior.h"
+#include "game/environment/OutdoorProfile.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -18,6 +19,8 @@ struct CourseBox {
     bool sensor = false;
 };
 struct OutskirtEncounterScene {
+    std::string environmentPath;
+    std::optional<cyberpunk::environment::OutdoorProfile> outdoorProfile;
     glm::vec3 playerSpawn{-2.0f, 0.9f, 3.0f};
     glm::vec3 willieSpawn{-5.0f, 0.9f, 3.0f};
     float willieYawRadians = 0.0f;
@@ -37,8 +40,12 @@ struct OutskirtEncounterScene {
 camera::ExplorationCameraSettings cameraSettings();
 camera::ExplorationCameraSettings configuredCameraSettings(
     camera::ExplorationCameraSettings settings = cameraSettings());
-OutskirtEncounterScene loadOutskirtEncounterScene();
+struct OutskirtSceneInputs {
+    std::string encounter, environment, castRoot, profile, story, storyRoot, interior, interiorRoot;
+    static OutskirtSceneInputs fromEnvironment();
+};
+OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& = OutskirtSceneInputs::fromEnvironment());
 void addOutskirtSurfaceCollision(collision::CollisionWorld& world,
-                                const std::vector<std::string>& names);
+                                const std::vector<std::string>& names, const std::string& environmentPath = {});
 inline constexpr float fixedDelta = 1.0f / 60;
 } // namespace cyberpunk::field

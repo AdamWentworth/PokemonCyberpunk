@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('opengl', 'vulkan', 'd3d12')]
-    [string]$Renderer = 'opengl',
+    [string]$Renderer = 'd3d12',
     [ValidateSet('Debug', 'RelWithDebInfo', 'Release')]
     [string]$Configuration = 'RelWithDebInfo',
     [ValidateSet('16:9', '21:9')]
@@ -21,17 +21,22 @@ param(
     [ValidateSet('current','cp2077','cp2077-v2','cp2077-v3')][string]$RainStyle = 'current',
     [switch]$MuteWeatherAudio,
     [switch]$Probe,
+    [switch]$ProbeSceneSwitch,
     [string]$ProbeOutputRoot,
     [switch]$SkipBuild,
     [switch]$SkipOpening,
     [switch]$SkyReview,
     [switch]$NightLightsPreview,
     [switch]$OutskirtBlockout,
+    [switch]$OutskirtStation,
+    [switch]$ColosseumOutskirt,
+    [string]$StationSource,
     [string]$BlockoutSource,
     [switch]$Detached
 )
 
 $ErrorActionPreference = 'Stop'
+if ($ProbeSceneSwitch -and (!$Probe -or $OutskirtBlockout)) { throw '-ProbeSceneSwitch requires -Probe and a station/reference location' }
 if (-not $PSBoundParameters.ContainsKey('RainPreset') -and $WeatherPreset -ne 'cycle') { $RainPreset = 'steady' }
 function Copy-StagedFile([string]$Source, [string]$Destination) {
     if ((Test-Path -LiteralPath $Destination -PathType Leaf) -and
@@ -46,10 +51,23 @@ function Copy-StagedFile([string]$Source, [string]$Destination) {
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
 $rootOptions = @{}
+$referenceSkipOpening = $SkipOpening.IsPresent
 foreach ($key in @('DepotRoot','BattleCastRoot','FieldUiRoot','ModelCatalogRoot')) {
     if ($PSBoundParameters.ContainsKey($key)) { $rootOptions[$key] = $PSBoundParameters[$key] }
 }
-if ($OutskirtBlockout) {
+if (@($OutskirtStation, $OutskirtBlockout, $ColosseumOutskirt | Where-Object { $_ }).Count -gt 1) {
+    throw 'Choose one of -OutskirtStation, -OutskirtBlockout or -ColosseumOutskirt'
+}
+if (!$OutskirtBlockout -and !$ColosseumOutskirt) { $OutskirtStation = $true }
+if ($StationSource -and !$OutskirtStation) { throw '-StationSource requires -OutskirtStation' }
+if ($OutskirtStation) {
+    if ($BlockoutSource) { throw 'Use -StationSource for the detailed station' }
+    $prepareOptions = @{}
+    if ($StationSource) { $prepareOptions.SourceBlend = $StationSource }
+    & (Join-Path $PSScriptRoot 'Prepare-Outskirt-Station.ps1') @prepareOptions
+    $rootOptions.BlockoutRoot = Join-Path $projectRoot '.phlosion/outskirt-station/v1'
+    $SkipOpening = $true
+} elseif ($OutskirtBlockout) {
     $prepareOptions = @{}
     if ($BlockoutSource) { $prepareOptions.SourceBlend = $BlockoutSource }
     & (Join-Path $PSScriptRoot 'Prepare-Outskirt-Blockout.ps1') @prepareOptions
@@ -57,6 +75,9 @@ if ($OutskirtBlockout) {
     $SkipOpening = $true
 } elseif ($BlockoutSource) { throw '-BlockoutSource requires -OutskirtBlockout' }
 $paths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Configuration @rootOptions
+$referenceOptions = $rootOptions.Clone()
+$referenceOptions.Remove('BlockoutRoot')
+$referencePaths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Configuration @referenceOptions
 $engineRoot = (Resolve-Path -LiteralPath $paths.EngineRoot).Path
 $vfxLibraryRoot = (Resolve-Path -LiteralPath $paths.VfxLibraryRoot).Path
 $FieldUiRoot = $paths.FieldUiRoot
@@ -388,6 +409,34 @@ foreach ($name in $previewRuntimeLibraries) {
 }
 
 $inputs = Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules
+$inputs.PHLOSION_EDITOR_LOCATIONS_JSON = $null
+$inputs.PHLOSION_EDITOR_LOCATION_TRACE = $null
+if (!$OutskirtBlockout) {
+    $stationRoot = Join-Path $projectRoot '.phlosion/outskirt-station/v1'
+    $locations = @{
+        schema = 'cyberpunk-editor-locations-v1'
+        locations = @{
+            'fixture/scene' = @{
+                environment = Join-Path $stationRoot 'station.glb'
+                battle = Join-Path $stationRoot 'station.glb'
+                encounter = Join-Path $stationRoot 'encounter.json'
+                profile = Join-Path $stationRoot 'profile.json'
+            }
+            'outskirt/colosseum' = @{
+                environment = $referencePaths.Outdoor
+                battle = $referencePaths.Field
+                encounter = $referencePaths.EncounterScene
+                story = $(if ($referenceSkipOpening) { '' } else { $referencePaths.StoryScene })
+                story_root = $referencePaths.StoryRoot
+                interior = $(if ($referenceSkipOpening) { '' } else { $referencePaths.InteriorScene })
+                interior_root = $referencePaths.InteriorRoot
+            }
+        }
+    }
+    $catalogPath = Join-Path $projectRoot '.phlosion/editor/outskirt-locations.json'
+    $locations | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $catalogPath -Encoding utf8NoBOM
+    $inputs.PHLOSION_EDITOR_LOCATIONS_JSON = $catalogPath
+}
 $inputs.PHLOSION_OUTSKIRT_STORY_JSON = if ($SkipOpening) { $null } else { $paths.StoryScene }
 $inputs.PHLOSION_OUTSKIRT_STORY_ROOT = if ($SkipOpening) { $null } else { $paths.StoryRoot }
 $inputs.PHLOSION_OUTSKIRT_INTERIOR_JSON = if ($SkipOpening) { $null } else { $paths.InteriorScene }
@@ -397,6 +446,7 @@ $inputs.PHLOSION_MODEL_PROBE_ROOT = $paths.ModelProbeRoot
 $inputs.PHLOSION_FIELD_PROFILE_JSON = "$($paths.ProjectRoot)/config/scenes/outskirt_field_menu.json"
 $inputs.PHLOSION_FIELD_UI_ROOT = $paths.FieldUiRoot
 $inputs.PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
+$inputs.PHLOSION_OUTSKIRT_LOCATION = if ($OutskirtStation) { 'station' } elseif ($OutskirtBlockout) { 'blockout' } else { 'colosseum' }
 $inputs.PHLOSION_EXPLORATION_API = $Renderer
 $inputs.PHLOSION_WORLD_ENVIRONMENT = $EnvironmentPreset
 $inputs.PHLOSION_ENABLE_NIGHT_LIGHTS = if ($NightLightsPreview) { '1' } else { '0' }
@@ -425,8 +475,10 @@ foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVari
 Push-Location $engineRoot
 try {
     foreach ($name in $inputs.Keys) { [Environment]::SetEnvironmentVariable($name, $inputs[$name], 'Process') }
-    $arguments = @("--project=$project", "--renderer=$Renderer", '--game-preview=exploration',
+    $previewId = if ($ColosseumOutskirt) { 'colosseum-exploration' } else { 'exploration' }
+    $arguments = @("--project=$project", "--renderer=$Renderer", "--game-preview=$previewId",
         '--play-game-preview', "--game-aspect=$GameAspect")
+    if ($ColosseumOutskirt) { $arguments += '--scene=outskirt/colosseum' }
     if ($Probe) {
         $aspectName = $GameAspect.Replace(':', 'x')
         $output = Join-Path $projectRoot "artifacts/editor-setup/$Renderer-$aspectName"
@@ -442,6 +494,17 @@ try {
         [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_AUDIO_OUTPUT', '0', 'Process')
         $arguments += @('--hidden', '--fixed-delta=0.016666667', '--frames=6',
             "--state-directory=$(Join-Path $output 'state')")
+        if ($ProbeSceneSwitch) {
+            $locationTrace = Join-Path $output 'locations.jsonl'
+            [IO.File]::WriteAllText($locationTrace,'')
+            [Environment]::SetEnvironmentVariable('PHLOSION_EDITOR_LOCATION_TRACE',$locationTrace,'Process')
+            [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_FRAME','30','Process')
+            $initialScene = if ($ColosseumOutskirt) { 'outskirt/colosseum' } else { 'fixture/scene' }
+            $otherScene = if ($ColosseumOutskirt) { 'fixture/scene' } else { 'outskirt/colosseum' }
+            $arguments = @($arguments | Where-Object { $_ -ne '--frames=6' }) + @('--frames=32',
+                "--open-scene-at=6:$otherScene", "--open-scene-at=12:$initialScene",
+                "--open-scene-at=18:$otherScene", "--open-scene-at=24:$initialScene")
+        }
         $started = [DateTime]::UtcNow
         $ErrorActionPreference = 'Continue'
         try {
@@ -449,11 +512,45 @@ try {
             $nativeExitCode = $LASTEXITCODE
         } finally { $ErrorActionPreference = 'Stop' }
         if ($nativeExitCode -ne 0) { throw "Editor probe exited $nativeExitCode; see $log" }
-        foreach ($path in @($handshake, $screenshot)) {
+        $expectedFiles = if ($ProbeSceneSwitch) { @($locationTrace,$screenshot) } else { @($handshake,$screenshot) }
+        foreach ($path in $expectedFiles) {
             if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or
                 (Get-Item -LiteralPath $path).LastWriteTimeUtc -lt $started) {
                 throw "Missing or stale editor probe output: $path"
             }
+        }
+        if ($ProbeSceneSwitch) {
+            $samples = @(Get-Content -LiteralPath $locationTrace | ForEach-Object { $_ | ConvertFrom-Json })
+            $expectedScenes = @($initialScene,$otherScene,$initialScene,$otherScene,$initialScene)
+            if ($samples.Count -ne 5) { throw "Expected five rendered locations: $locationTrace" }
+            $stationProfile = Get-Content (Join-Path $stationRoot 'profile.json') -Raw | ConvertFrom-Json
+            for ($i=0; $i -lt 5; ++$i) {
+                $sample=$samples[$i]; $isStation=$expectedScenes[$i] -eq 'fixture/scene'
+                if ($sample.scene -ne $expectedScenes[$i] -or $sample.api -ne $Renderer -or
+                    $sample.resources.pending_scopes -ne 0 -or $sample.resources.allocation_failures -ne 0 -or
+                    $sample.story_enabled -ne (!$isStation -and !$referenceSkipOpening) -or
+                    $sample.interior_enabled -ne (!$isStation -and !$referenceSkipOpening) -or
+                    @($sample.imports).Count -ne $(if ($isStation -or $referenceSkipOpening) {3} else {12}) -or
+                    $sample.precipitation.environment_profile -ne $(if ($isStation) {$stationProfile.id} else {'legacy'}) -or
+                    @($sample.environment.fixtures).Count -ne $(if ($isStation) {20} else {0})) {
+                    throw "Scene switch content/resource mismatch at sample $i`: $locationTrace"
+                }
+                if ($isStation -and $sample.imports[0].identity -ne $stationProfile.geometry_identity) {
+                    throw "Station geometry mismatch: $locationTrace"
+                }
+                if (!$isStation -and @($sample.imports | Where-Object { $_.identity -eq '7b9777ac4dd0e70a' }).Count -ne 1) {
+                    throw "Reference outdoor geometry missing: $locationTrace"
+                }
+                if ($i -ge 2 -and ($sample.resources.live_scopes -ne $samples[$i-2].resources.live_scopes -or
+                    $sample.resources.payload_bytes -ne $samples[$i-2].resources.payload_bytes -or
+                    $sample.imports[0].identity -ne $samples[$i-2].imports[0].identity)) {
+                    throw "Location resources did not stabilize: $locationTrace"
+                }
+            }
+            if ($samples[0].imports[0].identity -eq $samples[1].imports[0].identity -or
+                $samples[-1].resources.reclaimed_bytes -le 0) { throw 'Locations did not replace and release their geometry' }
+            Write-Host "PASS $Renderer same-session scene switching: $locationTrace"
+            return
         }
         $state = Get-Content -LiteralPath $handshake -Raw | ConvertFrom-Json
         if ($state.schema -ne 'phlosion-outskirt-encounter-v1' -or
@@ -461,6 +558,14 @@ try {
             $state.exploration.case -ne 'outskirt-encounter' -or
             $state.exploration.can_interact -or $state.exploration.world_map.phase -ne 'field') {
             throw "Outskirt overworld did not load Wes and Willie away from interaction range: $handshake"
+        }
+        if ($OutskirtStation) {
+            $profile = Get-Content -LiteralPath $paths.OutdoorProfile -Raw | ConvertFrom-Json
+            if ($state.imports[0].identity -ne $profile.geometry_identity -or
+                $state.precipitation.environment_profile -ne $profile.id -or
+                @($state.environment.fixtures).Count -ne @($profile.fixtures).Count) {
+                throw "Default launch did not load the detailed station and fixtures: $handshake"
+            }
         }
         Write-Host "PASS $Renderer editor probe: $screenshot"
     } else {

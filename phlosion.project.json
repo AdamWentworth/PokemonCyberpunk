@@ -27,8 +27,15 @@
   },
   "environments": [
     {
+      "asset_id": "outskirt/colosseum-environment",
+      "display_name": "Outskirt Stand (Colosseum reference)",
+      "kind": "cooked",
+      "mount": "fixture",
+      "path": "scenes/fixture.phscene"
+    },
+    {
       "asset_id": "fixture/environment",
-      "display_name": "Outskirt Stand (temporary)",
+      "display_name": "Outskirt Stand",
       "kind": "cooked",
       "mount": "fixture",
       "path": "scenes/fixture.phscene"
@@ -37,9 +44,16 @@
   "scenes": [
     {
       "scene_id": "fixture/scene",
-      "display_name": "Outskirt Stand (temporary)",
+      "display_name": "Outskirt Stand",
       "category": "Prototypes",
       "environment_asset_id": "fixture/environment",
+      "status": "implemented"
+    },
+    {
+      "scene_id": "outskirt/colosseum",
+      "display_name": "Outskirt Stand (Colosseum reference)",
+      "category": "References",
+      "environment_asset_id": "outskirt/colosseum-environment",
       "status": "implemented"
     }
   ],
