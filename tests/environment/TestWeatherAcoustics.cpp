@@ -73,7 +73,11 @@ int review(const std::filesystem::path& root,bool device) {
                 CHECK(audio.state()["peak"]<.4);
             }
             CHECK(audio.state()["sample_frames"]==960000 && audio.state()["captured_frames"]==960000);
-            const auto before=audio.state();audio.advance(0,e,0,true,settings,frame);CHECK(audio.state()==before);
+            auto before=audio.state();
+            if (device) SDL_Delay(30); // The device consumes queued frames independently of simulation time.
+            audio.advance(0,e,0,true,settings,frame);auto after=audio.state();
+            CHECK(after["queued_frames"]<=before["queued_frames"]);
+            before.erase("queued_frames");after.erase("queued_frames");CHECK(after==before);
             e.rainIntensity=0;for(int i=0;i<60;++i)audio.advance(1./60,e,0,true,settings,frame);
             CHECK(audio.state()["peak"]==0);e.rainIntensity=1;
             audio.reset();CHECK(audio.state()["voices"]==0 && audio.state()["sample_frames"]==0);
