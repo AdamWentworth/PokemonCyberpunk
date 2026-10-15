@@ -323,6 +323,7 @@ private:
         nlohmann::json sample{{"scene",activeScene_},{"api",renderer.backendId()},
             {"comparison",comparison_},{"rain_intensity",worldEnvironment_->rainIntensity()},
             {"rain_sweeping",worldEnvironment_->rainSweeping()},{"hour",worldEnvironment_->hour()},
+            {"day_cycling",worldEnvironment_->cycling()},
             {"cloud_coverage",worldEnvironment_->weatherCoverage()},{"weather_audio",weatherAudio_->state()},
             {"imports",presentation_->imports()},{"environment",presentation_->environmentState()},
             {"precipitation",presentation_->rainState()},{"surfaces",presentation_->surfaceState()},
@@ -348,7 +349,10 @@ private:
                 rainStyle=cyberpunk::environment::parseRainStyle(rain.at("visual").get<std::string>());
                 audioStyle=cyberpunk::environment::parseWeatherAudioStyle(rain.at("audio").get<std::string>());
                 source=rain.at("source_label");
-                world.configure("night",22);world.configureWeather("overcast",417);world.configureRain("cycle");
+                if (rain.contains("day_cycle_seconds"))
+                    world.configure("cycle",12,rain.at("day_cycle_seconds").get<double>());
+                else world.configure("night",22);
+                world.configureWeather("overcast",417);world.configureRain("cycle");
                 world.configureRainIntensity(rain.at("intensity").get<double>(),rain.at("sweep").get<bool>());
             }
             auto inputs=cyberpunk::field::OutskirtSceneInputs::fromEnvironment();

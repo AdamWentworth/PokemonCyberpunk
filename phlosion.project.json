@@ -23,7 +23,7 @@
     }
   ],
   "startup_scene": {
-    "scene_id": "fixture/scene"
+    "scene_id": "rain/hybrid-dry"
   },
   "environments": [
     {
@@ -115,6 +115,13 @@
     {
       "scene_id": "rain/mix-sweep",
       "display_name": "Outskirt - Current mix (R7) - Continuous sweep",
+      "category": "Rain comparisons",
+      "environment_asset_id": "fixture/environment",
+      "status": "implemented"
+    },
+    {
+      "scene_id": "rain/hybrid-dry",
+      "display_name": "Outskirt - Hybrid experiment - Rain off",
       "category": "Rain comparisons",
       "environment_asset_id": "fixture/environment",
       "status": "implemented"

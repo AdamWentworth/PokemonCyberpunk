@@ -15,7 +15,8 @@ def main():
     profiles = {c['id']: c for c in comparisons}
     descriptor = json.loads((root / 'phlosion.project.json').read_text())
     entries = {s['scene_id']: s for s in descriptor['scenes'] if s['category'] == 'Rain comparisons'}
-    assert len(profiles) == len(comparisons) == len(entries) == 13
+    assert len(profiles) == len(comparisons) == len(entries) == 14
+    assert descriptor['startup_scene']['scene_id'] == 'rain/hybrid-dry'
     for key, profile in profiles.items():
         assert entries[key]['display_name'] == profile['name']
         assert entries[key]['environment_asset_id'] == 'fixture/environment'
@@ -54,7 +55,11 @@ def main():
         else:
             assert s['imports'][0]['identity'] != station
         if comparison:
-            assert s['comparison'] and s['hour'] == 22 and s['cloud_coverage'] == .93
+            assert s['comparison'] and s['cloud_coverage'] == .93
+            if 'day_cycle_seconds' in comparison:
+                assert s['day_cycling'] and 12 <= s['hour'] < 12.1
+            else:
+                assert not s['day_cycling'] and s['hour'] == 22
             assert abs(s['rain_intensity'] - comparison['intensity']) < 1e-8
             assert s['rain_sweeping'] == comparison['sweep']
             pose = s['exploration'].get('camera')
@@ -62,7 +67,7 @@ def main():
             if camera is None:
                 camera = pose
             assert pose == camera, (scene, 'starting camera changed')
-            if scene == 'rain/dry':
+            if comparison['intensity'] == 0 and not comparison['sweep']:
                 assert s['precipitation']['drops'] == s['precipitation']['far_triangles'] == s['precipitation']['impacts'] == 0
                 assert audio['rain_gain'] == audio['wind_gain'] == 0
         else:

@@ -14,12 +14,12 @@ param(
     [string]$EnvironmentPreset = "cycle",
     [double]$WorldHour = -1,
     [ValidateRange(1,86400)][double]$DayLengthSeconds = 120,
-    [ValidateSet('clear','cloudy','overcast','cycle')][string]$WeatherPreset = 'cycle',
+    [ValidateSet('clear','cloudy','overcast','cycle')][string]$WeatherPreset = 'clear',
     [ValidateRange(1,86400)][double]$WeatherCycleSeconds = 180,
     [uint32]$WeatherSeed = 417,
     [ValidateSet('cycle','light','steady','heavy')][string]$RainPreset = 'cycle',
-    [ValidateSet('current','cp2077','cp2077-v2','cp2077-v3','cp2077-v4','hybrid-experiment')][string]$RainStyle = 'current',
-    [ValidateSet('current','cp2077')][string]$RainAudio = 'current',
+    [ValidateSet('current','cp2077','cp2077-v2','cp2077-v3','cp2077-v4','hybrid-experiment')][string]$RainStyle = 'hybrid-experiment',
+    [ValidateSet('current','cp2077')][string]$RainAudio = 'cp2077',
     [switch]$MuteWeatherAudio,
     [switch]$Probe,
     [switch]$ProbeSceneSwitch,
@@ -497,12 +497,19 @@ foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVari
 Push-Location $engineRoot
 try {
     foreach ($name in $inputs.Keys) { [Environment]::SetEnvironmentVariable($name, $inputs[$name], 'Process') }
+    # Explicit lighting/weather reviews retain their requested settings; ordinary
+    # launch uses the project's dry Hybrid scene and its intensity controls.
+    $customEnvironment = @('EnvironmentPreset','WorldHour','DayLengthSeconds','WeatherPreset',
+        'WeatherCycleSeconds','WeatherSeed','RainPreset','RainStyle','RainAudio','SkyReview','NightLightsPreview') |
+        Where-Object { $PSBoundParameters.ContainsKey($_) }
+    $sceneId = if ($ColosseumOutskirt) { 'outskirt/colosseum' }
+        elseif ($RainComparison) { $RainComparison }
+        elseif ($OutskirtBlockout -or $ProbeSceneSwitch -or $ProbeRainComparisons -or $customEnvironment) { 'fixture/scene' }
+        else { (Get-Content -LiteralPath $project -Raw | ConvertFrom-Json).startup_scene.scene_id }
     $previewId = if ($ColosseumOutskirt) { 'colosseum-exploration' } else { 'exploration' }
-    if ($RainComparison) { $previewId = $RainComparison }
+    if ($sceneId.StartsWith('rain/')) { $previewId = $sceneId }
     $arguments = @("--project=$project", "--renderer=$Renderer", "--game-preview=$previewId",
-        '--play-game-preview', "--game-aspect=$GameAspect")
-    if ($ColosseumOutskirt) { $arguments += '--scene=outskirt/colosseum' }
-    if ($RainComparison) { $arguments += "--scene=$RainComparison" }
+        '--play-game-preview', "--game-aspect=$GameAspect", "--scene=$sceneId")
     if ($Probe) {
         $aspectName = $GameAspect.Replace(':', 'x')
         $output = Join-Path $projectRoot "artifacts/editor-setup/$Renderer-$aspectName"

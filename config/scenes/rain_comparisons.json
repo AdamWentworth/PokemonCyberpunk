@@ -10,6 +10,7 @@
     {"id":"rain/mix-medium","name":"Outskirt - Current mix (R7) - Medium (50%)","visual":"current","audio":"current","source_label":"Current mix (R7)","intensity":0.5,"sweep":false},
     {"id":"rain/mix-heavy","name":"Outskirt - Current mix (R7) - Heavy (100%)","visual":"current","audio":"current","source_label":"Current mix (R7)","intensity":1.0,"sweep":false},
     {"id":"rain/mix-sweep","name":"Outskirt - Current mix (R7) - Continuous sweep","visual":"current","audio":"current","source_label":"Current mix (R7)","intensity":0.0,"sweep":true},
+    {"id":"rain/hybrid-dry","name":"Outskirt - Hybrid experiment - Rain off","visual":"hybrid-experiment","audio":"cp2077","source_label":"Hybrid - CP rain + selective impacts","intensity":0.0,"sweep":false,"day_cycle_seconds":120},
     {"id":"rain/hybrid-light","name":"Outskirt - Hybrid experiment - Light (20%)","visual":"hybrid-experiment","audio":"cp2077","source_label":"Hybrid - CP rain + selective impacts","intensity":0.2,"sweep":false},
     {"id":"rain/hybrid-medium","name":"Outskirt - Hybrid experiment - Medium (50%)","visual":"hybrid-experiment","audio":"cp2077","source_label":"Hybrid - CP rain + selective impacts","intensity":0.5,"sweep":false},
     {"id":"rain/hybrid-heavy","name":"Outskirt - Hybrid experiment - Heavy (100%)","visual":"hybrid-experiment","audio":"cp2077","source_label":"Hybrid - CP rain + selective impacts","intensity":1,"sweep":false},

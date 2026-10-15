@@ -164,7 +164,7 @@ try {
                         "--frames=$($frame+1)" "--width=$width" "--height=$height" "--input-replay=$ReplayPath" "--handshake=$state" *> $log
                 } else {
                     & "$($paths.EngineRoot)/build-presentation/$Configuration/PhlosionEditor.exe" "--project=$EditorProjectFile" "--renderer=$api" '--hidden' `
-                        "--state-directory=$output/editor-state-$label" '--fixed-delta=0.016666667' "--frames=$($frame+1)" '--game-preview=exploration' '--play-game-preview' `
+                        "--state-directory=$output/editor-state-$label" '--fixed-delta=0.016666667' "--frames=$($frame+1)" '--scene=fixture/scene' '--game-preview=exploration' '--play-game-preview' `
                         "--game-aspect=$($aspect.Replace('x',':'))" "--input-replay=$ReplayPath" *> $log
                 }
                 $nativeExit=$LASTEXITCODE

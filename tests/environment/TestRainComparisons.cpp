@@ -45,6 +45,18 @@ int main() try {
     CHECK(!legacy.rainControlled() && legacy.rainIntensity()==1);
     legacy.configureWeather("clear");CHECK(legacy.rainIntensity()==0);
 
+    WorldEnvironment dryCycle;dryCycle.configure("cycle",12,120);
+    dryCycle.configureWeather("overcast");dryCycle.configureRain("cycle");dryCycle.configureRainIntensity(0,false);
+    for (double hour:{18.,0.,6.,12.}) {
+        dryCycle.advance(30,true);
+        CHECK(std::abs(dryCycle.hour()-hour)<1e-9 && dryCycle.cycling());
+        CHECK(dryCycle.rainIntensity()==0 && !dryCycle.rainSweeping());
+        CHECK(dryCycle.snapshot().surfaceWetness==0 && dryCycle.snapshot().puddleAmount==0);
+    }
+    dryCycle.advance(30,false);CHECK(dryCycle.hour()==12 && dryCycle.rainIntensity()==0);
+    dryCycle.setRainIntensity(.5);dryCycle.advance(5,true);dryCycle.reset();
+    CHECK(dryCycle.hour()==12 && dryCycle.cycling() && dryCycle.rainIntensity()==0 && !dryCycle.rainSweeping());
+
     cyberpunk::editor::RainComparisonControls controls;
     engine::editor::EditorSdlGameInputContext c;
     c.windowId=5;c.windowFocused=c.activeGameViewport=c.viewportFocused=true;c.paused=true;
