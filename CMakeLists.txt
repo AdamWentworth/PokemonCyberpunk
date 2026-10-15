@@ -191,6 +191,13 @@ if(BUILD_TESTING)
     add_executable(CyberpunkRainPresetsTests tests/environment/TestRainPresets.cpp)
     target_link_libraries(CyberpunkRainPresetsTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkRainPresets COMMAND CyberpunkRainPresetsTests)
+    add_executable(CyberpunkCp2077RainAudioTests tests/environment/TestCp2077RainAudio.cpp)
+    target_link_libraries(CyberpunkCp2077RainAudioTests PRIVATE cyberpunk_game)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/audio-v1/audio.json")
+        add_test(NAME CyberpunkCp2077RainAudioPrivate COMMAND CyberpunkCp2077RainAudioTests
+            "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/audio-v1"
+            "${CMAKE_CURRENT_SOURCE_DIR}/artifacts/cp2077-only-preview/audio-contracts")
+    endif()
     add_executable(CyberpunkCp2077RainTests tests/environment/TestCp2077Rain.cpp)
     add_executable(CyberpunkCp2077RainV2Tests tests/environment/TestCp2077RainV2.cpp)
     target_link_libraries(CyberpunkCp2077RainV2Tests PRIVATE cyberpunk_game)

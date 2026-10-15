@@ -5,6 +5,8 @@
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <iomanip>
+#include <sstream>
 #include <stdexcept>
 
 namespace cyberpunk::environment {
@@ -57,10 +59,44 @@ void header(std::ostream& out,std::uint32_t frames) {
     put(out,16,4);put(out,1,2);put(out,2,2);put(out,48000,4);put(out,192000,4);put(out,4,2);put(out,16,2);
     out.write("data",4);put(out,frames*4,4);
 }
+std::string audioBytes(const std::filesystem::path& path,std::uintmax_t limit) {
+    check(std::filesystem::is_regular_file(path) && std::filesystem::file_size(path)<=limit,
+        "Missing/oversized CP2077 rain audio: "+path.string());
+    std::ifstream input(path,std::ios::binary);
+    return {std::istreambuf_iterator<char>(input),{}};
 }
-WeatherAudio::WeatherAudio(bool requested) : requested_(requested) {
+std::string audioFingerprint(const std::string& data) {
+    std::uint64_t value=14695981039346656037ull;
+    for (unsigned char byte : data) {value^=byte;value*=1099511628211ull;}
+    std::ostringstream out;out<<std::hex<<std::setfill('0')<<std::setw(16)<<value;return out.str();
+}
+}
+WeatherAudio::WeatherAudio(bool requested, WeatherAudioStyle style) : requested_(requested) {
+    cp2077_=style==WeatherAudioStyle::Cp2077;
     localEnabled_=!engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_RAIN_AUDIO");
     const auto projectRoot=engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT);
+    if (cp2077_) {
+        localEnabled_=false;
+        const auto prepared=std::filesystem::path(engine::env::get("PHLOSION_CP2077_RAIN_AUDIO_ROOT").value_or(
+            (std::filesystem::path(projectRoot)/".phlosion/cp2077-rain/audio-v1").string()));
+        const auto manifest=nlohmann::json::parse(audioBytes(prepared/"audio.json",65536));
+        check(manifest.at("schema")=="cyberpunk.cp2077-rain-audio/v1" && manifest.at("layers").size()==2,
+            "Invalid CP2077 rain audio manifest");
+        constexpr std::array ids{75260803,115524181};
+        constexpr std::array<std::size_t,2> frames{576000,696000};
+        for (std::size_t i=0;i<ids.size();++i) {
+            const auto& layer=manifest.at("layers").at(i);
+            const auto name=std::to_string(ids[i])+".wav";
+            check(layer.at("id")==ids[i] && layer.at("file")==name && layer.at("frames")==frames[i],
+                "Unexpected CP2077 rain sound identity");
+            const auto path=prepared/name;
+            check(audioFingerprint(audioBytes(path,3000000))==layer.at("fnv64").get<std::string>(),
+                "CP2077 rain sound fingerprint differs: "+name);
+            clips_[i]=vfx::portable::loadPcmWav(path);
+            check(clips_[i]->channels()==1 && clips_[i]->frameCount()==frames[i],
+                "Invalid original CP2077 rain PCM dimensions");
+        }
+    } else {
     const auto root=std::filesystem::path(projectRoot)/"content/audio/weather";
     const auto prepared=std::filesystem::path(engine::env::get("PHLOSION_RAIN_AUDIO_ROOT").value_or(
         (std::filesystem::path(projectRoot)/".phlosion/weather/rain-dance/v1").string()));
@@ -88,6 +124,7 @@ WeatherAudio::WeatherAudio(bool requested) : requested_(requested) {
         std::string error;
         check(engine::audio::AudioClip::create(engine::audio::sampleRate,1,samples,localClips_[i+1],&error),error);
     }
+    }
     if (const auto path=engine::env::get("PHLOSION_WEATHER_AUDIO_CAPTURE");path && !path->empty()) {
         capture_.open(std::filesystem::path(*path),std::ios::binary|std::ios::trunc);
         check(capture_.good(),"Cannot open weather PCM capture");header(capture_,0);
@@ -98,6 +135,7 @@ WeatherAudio::~WeatherAudio() { if (capture_.is_open()) header(capture_,static_c
 void WeatherAudio::voices() {
     if (mixer_.activeVoices()) return;
     for (std::size_t i=0;i<clips_.size();++i) {
+        if (!clips_[i]) continue;
         engine::audio::AudioPlayOptions options;options.bus=engine::audio::AudioBus::Ambient;
         options.loop=true;options.gain=0;options.retainWhenSilent=true;std::string error;
         check(mixer_.play(clips_[i],options,voices_[i],&error),error);
@@ -110,6 +148,7 @@ void WeatherAudio::advance(double seconds,const engine::render::WorldEnvironment
         throw std::runtime_error("Invalid weather audio update");
     if (!active || !e.enabled) { suspend();return; }
     if (seconds==0) return;
+    if (cp2077_) {advanceCp2077(seconds,e,shelter);return;}
     const std::array weights{settings.lightWeight,settings.steadyWeight,settings.heavyWeight};
     float weightSum=0;
     for (const float weight : weights) {
@@ -145,6 +184,31 @@ void WeatherAudio::advance(double seconds,const engine::render::WorldEnvironment
         const float voiceGain=i==2?gains[i]:gains[i]/recordingMasterGain;
         check(mixer_.fadeVoice(voices_[i],voiceGain,fadeFrames,&error),error);
         if (captureMixer_) check(captureMixer_->fadeVoice(captureVoices_[i],voiceGain,fadeFrames,&error),error);
+    }
+    while (remaining) {
+        const auto chunk=std::min<std::size_t>(remaining,4096);
+        if (!output_.pump(chunk,&error) && !error.starts_with("SDL audio queue failed:")) throw std::runtime_error(error);
+        frames_+=chunk;remaining-=chunk;peak_=output_.lastPeak();capture(chunk);
+    }
+}
+void WeatherAudio::advanceCp2077(double seconds,const engine::render::WorldEnvironmentLighting& e,float shelter) {
+    check(std::isfinite(e.rainIntensity),"Invalid CP2077 rain audio intensity");
+    active_=true;voices();
+    const float target=std::clamp(shelter,0.f,1.f);
+    shelter_=target+(shelter_-target)*static_cast<float>(std::exp(-seconds/.45));
+    // Original two-layer recording, with explicit preview gain/cover adapters.
+    rainGain_=std::clamp(e.rainIntensity,0.f,1.f)*(1-.8f*shelter_);
+    const double frames=sampleRemainder_+seconds*engine::audio::sampleRate;
+    auto remaining=static_cast<std::size_t>(frames+1.e-8);sampleRemainder_=frames-remaining;
+    const auto fadeFrames=static_cast<std::uint32_t>(std::min<std::size_t>(remaining,800));
+    std::string error;
+    if (requested_ && !attempted_ && rainGain_>.001f) {
+        attempted_=true;
+        if (!output_.start(&error)) std::cerr<<"[WeatherAudio] Null sink: "<<error<<'\n';
+    }
+    for (std::size_t i=0;i<2;++i) {
+        check(mixer_.fadeVoice(voices_[i],rainGain_,fadeFrames,&error),error);
+        if (captureMixer_) check(captureMixer_->fadeVoice(captureVoices_[i],rainGain_,fadeFrames,&error),error);
     }
     while (remaining) {
         const auto chunk=std::min<std::size_t>(remaining,4096);
@@ -205,6 +269,16 @@ void WeatherAudio::reset() {
     shelter_=rainGain_=muffledGain_=windGain_=washGain_=muffledWashGain_=peak_=0;active_=attempted_=false;
 }
 nlohmann::json WeatherAudio::state() const {
+    if (cp2077_) return {{"source","cp2077-original-rain/v1"},
+        {"event","amb_g_weather_rain_generic_city_01_EXT_INT_EM_far"},
+        {"sound_ids",{75260803,115524181}},{"clip_frames",{576000,696000}},
+        {"mix","phlosion-intensity-shelter-adapter"},{"active",active_},
+        {"rain_gain",rainGain_},{"muffled_gain",0},{"wind_gain",0},{"wash_gain",0},{"muffled_wash_gain",0},
+        {"shelter",shelter_},{"sample_frames",frames_},{"peak",peak_},{"voices",mixer_.activeVoices()},
+        {"output_requested",requested_},{"device_ready",output_.deviceReady()},{"queued_frames",output_.queuedFrames()},
+        {"queue_mode","buffered"},{"queue_underruns",output_.underrunCount()},
+        {"max_voices",2},{"bed_voices",voices_[0]?2:0},{"local_voices",0},{"local_enabled",false},
+        {"captured_frames",capturedFrames_}};
     auto sources=nlohmann::json::array();
     for (std::size_t i=0;i<4;++i) {
         const auto& s=localSources_[i];

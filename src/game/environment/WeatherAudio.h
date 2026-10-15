@@ -2,6 +2,7 @@
 #include "engine/audio/SdlAudioOutput.h"
 #include "engine/render/WorldEnvironmentLighting.h"
 #include "game/environment/RainPresets.h"
+#include "game/environment/RainSelection.h"
 #include "game/environment/WeatherAcoustics.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
@@ -10,7 +11,7 @@ namespace cyberpunk::environment {
 // One host-owned ambience layer, retained across field/battle/indoor transitions.
 class WeatherAudio {
 public:
-    explicit WeatherAudio(bool outputRequested);
+    explicit WeatherAudio(bool outputRequested, WeatherAudioStyle style=configuredWeatherAudioStyle());
     ~WeatherAudio();
     void advance(double seconds,const engine::render::WorldEnvironmentLighting&,float shelter,bool active,
         const RainAudioSettings& = {},const WeatherAudioFrame& = {});
@@ -20,6 +21,7 @@ public:
 private:
     void voices();
     void capture(std::size_t frames);
+    void advanceCp2077(double seconds,const engine::render::WorldEnvironmentLighting&,float shelter);
     void locals(double seconds,float rain,const RainAudioSettings&,const WeatherAudioFrame&,std::uint32_t fadeFrames);
     engine::audio::AudioMixer mixer_;
     engine::audio::SdlAudioOutput output_{mixer_};
@@ -42,5 +44,6 @@ private:
     float shelter_=0,rainGain_=0,muffledGain_=0,windGain_=0,washGain_=0,muffledWashGain_=0,peak_=0;
     bool requested_=false, attempted_=false, active_=false;
     bool localEnabled_=true;
+    bool cp2077_=false;
 };
 } // namespace cyberpunk::environment
