@@ -142,7 +142,9 @@ engine::render::WorldEnvironmentLighting OutdoorRain::presentationEnvironment(en
     if(hybrid_ && e.enabled && !engine::env::flagEnabled("PHLOSION_DISABLE_RAIN") &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_HYBRID_DISTANT_HAZE")) {
         e.distantHazeStart=hybrid_->hazeStart;
-        e.distantHazeDensity=hybrid_->hazeDensity*std::clamp(e.rainIntensity,0.f,1.f);
+        const float intensity=std::clamp(e.rainIntensity,0.f,1.f);
+        // Keep light rain clear while concentrating the extra atmosphere toward heavy rain.
+        e.distantHazeDensity=hybrid_->hazeDensity*intensity*intensity*intensity;
         e.distantHazeMaxOpacity=hybrid_->hazeMaxOpacity;
     }
     return e;
@@ -174,7 +176,7 @@ nlohmann::json OutdoorRain::state() const {
             result["water_rate_per_m2_second"]=hybrid_->waterRate;
             result["water_lifetime"]=hybrid_->waterLifetime;
             result["distant_haze"]={{"start_metres",hybrid_->hazeStart},{"density_at_heavy",hybrid_->hazeDensity},
-                {"max_opacity",hybrid_->hazeMaxOpacity}};
+                {"max_opacity",hybrid_->hazeMaxOpacity},{"intensity_curve","cubic"}};
             result["contacts"]=nlohmann::json::array();
             for(const auto& hit:rain_.visibleImpacts()) result["contacts"].push_back({{"id",hit.id},{"age",hit.age},{"water",hit.water},
                 {"point",{hit.point.x,hit.point.y,hit.point.z}},{"normal",{hit.normal.x,hit.normal.y,hit.normal.z}}});

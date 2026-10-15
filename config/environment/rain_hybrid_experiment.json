@@ -23,6 +23,6 @@
   "water_impact_growth": 0.14,
   "water_impact_opacity": 0.75,
   "distant_haze_start_metres": 60,
-  "distant_haze_density": 0.003,
-  "distant_haze_max_opacity": 0.14
+  "distant_haze_density": 0.012,
+  "distant_haze_max_opacity": 0.28
 }

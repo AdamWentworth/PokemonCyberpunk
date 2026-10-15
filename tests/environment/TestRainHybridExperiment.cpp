@@ -68,10 +68,19 @@ int main(int argc,char** argv) try {
 
     WorldEnvironmentLighting e;e.enabled=true;e.rainIntensity=1;e.ambientRadiance={.3f,.3f,.3f};e.precipitationSeed=417;
     const auto haze=outdoor.presentationEnvironment(e);
-    CHECK(haze.distantHazeStart==60 && haze.distantHazeDensity>0 && haze.distantHazeMaxOpacity<=.15f);
+    CHECK(haze.distantHazeStart==60 && haze.distantHazeDensity>0 && haze.distantHazeMaxOpacity<=.3f);
     CHECK(haze.hazeDensity==e.hazeDensity && haze.precipitationSeconds==e.precipitationSeconds);
     const auto packed=packWorldEnvironment(haze);
     CHECK(packed[5][3]==haze.distantHazeDensity && packed[9][2]==60 && packed[9][3]==haze.distantHazeMaxOpacity);
+    {
+        auto strength=e;strength.rainIntensity=0;
+        CHECK(outdoor.presentationEnvironment(strength).distantHazeDensity==0);
+        strength.rainIntensity=.2f;const auto light=outdoor.presentationEnvironment(strength);
+        strength.rainIntensity=.5f;const auto medium=outdoor.presentationEnvironment(strength);
+        CHECK(light.distantHazeDensity>0 && light.distantHazeDensity<medium.distantHazeDensity*.1f);
+        CHECK(haze.distantHazeDensity>medium.distantHazeDensity*3);
+        CHECK(light.distantHazeStart==haze.distantHazeStart && medium.distantHazeStart==haze.distantHazeStart);
+    }
     {
         // A one-square-metre rock gets regular events, independent of hidden R7 drops.
         const auto smallRock=[ground=plane(0)](glm::vec3 p,glm::vec3 d) {
