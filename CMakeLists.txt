@@ -84,6 +84,8 @@ add_library(cyberpunk_game STATIC
     src/game/environment/OutdoorRain.cpp
     src/game/environment/OutdoorProfile.cpp
     src/game/environment/OutdoorSurfaces.cpp
+    src/game/environment/FoliageWind.cpp
+    src/game/environment/OutdoorFoliage.cpp
     src/game/environment/WeatherAudio.cpp
     src/game/environment/WeatherAcoustics.cpp
     src/game/environment/OutskirtLighting.cpp
@@ -183,6 +185,9 @@ if(BUILD_TESTING)
     add_executable(CyberpunkWorldEnvironmentTests tests/environment/TestWorldEnvironment.cpp)
     target_link_libraries(CyberpunkWorldEnvironmentTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkWorldEnvironment COMMAND CyberpunkWorldEnvironmentTests)
+    add_executable(CyberpunkFoliageTests tests/environment/TestFoliage.cpp)
+    target_link_libraries(CyberpunkFoliageTests PRIVATE cyberpunk_game)
+    add_test(NAME CyberpunkFoliage COMMAND CyberpunkFoliageTests)
     add_executable(CyberpunkRainPresetsTests tests/environment/TestRainPresets.cpp)
     target_link_libraries(CyberpunkRainPresetsTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkRainPresets COMMAND CyberpunkRainPresetsTests)

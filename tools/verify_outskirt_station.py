@@ -10,6 +10,8 @@ parser.add_argument('root',type=Path)
 parser.add_argument('export',type=Path)
 parser.add_argument('--only-renderer',choices=('opengl','vulkan','d3d12'))
 parser.add_argument('--only-host',choices=('runtime','editor'))
+groups=('day-field','sunset-field','night-field','rain-field','day-battle','night-battle','rain-battle')
+parser.add_argument('--groups',nargs='+',choices=groups,default=groups)
 args=parser.parse_args()
 expected_captures={(api,host) for api in ([args.only_renderer] if args.only_renderer else ('opengl','vulkan','d3d12'))
                    for host in ([args.only_host] if args.only_host else ('runtime','editor'))}
@@ -17,7 +19,7 @@ manifest=json.loads((args.export/'manifest.json').read_text())
 profile=json.loads((args.export/'profile.json').read_text())
 expected={f['id']:f for f in profile['fixtures']}
 reports=[]
-for group in ('day-field','sunset-field','night-field','rain-field','day-battle','night-battle','rain-battle'):
+for group in args.groups:
     captures=sorted((args.root/group).glob('16x9-*-*-*.json'),key=lambda p:('opengl-runtime' not in p.stem,p.name))
     assert captures, f'Missing group {group}'
     reference=None

@@ -4,6 +4,7 @@
 #include "engine/render/AtmosphereSky.h"
 #include "game/environment/OutdoorRain.h"
 #include "game/environment/OutdoorSurfaces.h"
+#include "game/environment/OutdoorFoliage.h"
 #include "game/environment/WeatherAcoustics.h"
 #include "game/environment/OutskirtLighting.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
@@ -36,6 +37,7 @@ private:
     std::unique_ptr<render::AtmosphereSky> atmosphere_;
     std::unique_ptr<cyberpunk::environment::OutdoorRain> rain_;
     std::unique_ptr<cyberpunk::environment::OutdoorSurfaces> surfaces_;
+    std::unique_ptr<cyberpunk::environment::OutdoorFoliage> foliage_;
     std::unique_ptr<cyberpunk::environment::WeatherAcoustics> acoustics_;
     render::WorldEnvironmentLighting lastEnvironment_;
     cyberpunk::environment::OutskirtFixtureBinding fixtures_;

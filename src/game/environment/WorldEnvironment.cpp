@@ -4,6 +4,7 @@
 #include <array>
 #include <charconv>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 
 namespace cyberpunk::environment {
@@ -109,6 +110,7 @@ void WorldEnvironment::configureWeather(std::string_view preset, std::uint32_t s
 void WorldEnvironment::resetWeather() {
     configureRain(initialRainSelected_);
     precipitationSeconds_ = 0;
+    animationSeconds_ = 0;
     surfaceWetness_ = puddleAmount_ = 0;
     weatherPreset_ = initialWeatherPreset_;
     weatherCycling_ = weatherPreset_ == WeatherPreset::Cycle;
@@ -176,6 +178,9 @@ void WorldEnvironment::advance(double seconds, bool activePlay) {
     if (!std::isfinite(seconds) || seconds<0) throw std::runtime_error("Invalid environment update seconds");
     if (enabled_ && cycling_ && activePlay) hour_=wrap(hour_+(std::fmod(seconds,cycleSeconds_)/cycleSeconds_)*24);
     if (!enabled_ || !activePlay) return;
+    if (seconds>std::numeric_limits<double>::max()-animationSeconds_)
+        throw std::runtime_error("Environment animation clock overflow");
+    animationSeconds_+=seconds;
     // Integrate changing rain with short midpoint steps. The exponential update
     // also bounds long/offline updates without an unbounded catch-up loop.
     const int steps = seconds>60 ? 1 : std::max(1,static_cast<int>(std::ceil(seconds*120)));
@@ -283,6 +288,7 @@ engine::render::WorldEnvironmentLighting WorldEnvironment::snapshot(double remai
     out.surfaceWetness = static_cast<float>(surfaceWetness_);
     out.puddleAmount = static_cast<float>(puddleAmount_);
     out.precipitationSeconds = precipitationSeconds_;
+    out.animationSeconds = animationSeconds_;
     out.precipitationWind = windMetresPerSecond();
     out.precipitationSeed = weatherSeed_;
     if (cloud > 0) {

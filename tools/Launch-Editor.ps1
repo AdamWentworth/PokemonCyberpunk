@@ -434,7 +434,7 @@ if (!$OutskirtBlockout) {
         }
     }
     $catalogPath = Join-Path $projectRoot '.phlosion/editor/outskirt-locations.json'
-    $locations | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $catalogPath -Encoding utf8NoBOM
+    [IO.File]::WriteAllText($catalogPath, ($locations | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
     $inputs.PHLOSION_EDITOR_LOCATIONS_JSON = $catalogPath
 }
 $inputs.PHLOSION_OUTSKIRT_STORY_JSON = if ($SkipOpening) { $null } else { $paths.StoryScene }

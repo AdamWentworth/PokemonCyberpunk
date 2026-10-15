@@ -11,6 +11,8 @@ param(
     [ValidateSet('cycle','light','steady','heavy')][string]$RainPreset = 'steady',
     [ValidateSet('current','cp2077','cp2077-v2','cp2077-v3')][string]$RainStyle = 'current',
     [switch]$SkipIntermediateDraws,
+    [string]$RuntimeExecutable = '',
+    [string]$EditorProjectFile = '',
     [string]$OutputRoot = '',
     [switch]$Calibration,
     [switch]$SkyOnly,
@@ -60,6 +62,10 @@ if ($OutskirtBlockout) {
     $pathOptions.BlockoutRoot = Join-Path $projectRoot $previewRoot
 }
 $paths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Configuration @pathOptions
+if (!$RuntimeExecutable) { $RuntimeExecutable=Join-Path $projectRoot "build/$Configuration/CyberpunkRuntime.exe" }
+if (!$EditorProjectFile) { $EditorProjectFile=Join-Path $projectRoot 'phlosion.project.json' }
+if ($OnlyHost -ne 'editor') { $RuntimeExecutable=(Resolve-Path -LiteralPath $RuntimeExecutable).Path }
+if ($OnlyHost -ne 'runtime') { $EditorProjectFile=(Resolve-Path -LiteralPath $EditorProjectFile).Path }
 if ($BlockoutEncounter) {
     if (!$OutskirtBlockout) { throw '-BlockoutEncounter requires -OutskirtBlockout' }
     $paths.EncounterScene = (Resolve-Path -LiteralPath $BlockoutEncounter).Path
@@ -154,10 +160,10 @@ try {
             $ErrorActionPreference='Continue'
             try {
                 if ($hostName -eq 'runtime') {
-                    & "$($paths.ProjectRoot)/build/$Configuration/CyberpunkRuntime.exe" "--api=$api" "--case=$($inputs.PHLOSION_EXPLORATION_CASE)" '--hidden' `
+                    & $RuntimeExecutable "--api=$api" "--case=$($inputs.PHLOSION_EXPLORATION_CASE)" '--hidden' `
                         "--frames=$($frame+1)" "--width=$width" "--height=$height" "--input-replay=$ReplayPath" "--handshake=$state" *> $log
                 } else {
-                    & "$($paths.EngineRoot)/build-presentation/$Configuration/PhlosionEditor.exe" "--project=$projectRoot/phlosion.project.json" "--renderer=$api" '--hidden' `
+                    & "$($paths.EngineRoot)/build-presentation/$Configuration/PhlosionEditor.exe" "--project=$EditorProjectFile" "--renderer=$api" '--hidden' `
                         "--state-directory=$output/editor-state-$label" '--fixed-delta=0.016666667' "--frames=$($frame+1)" '--game-preview=exploration' '--play-game-preview' `
                         "--game-aspect=$($aspect.Replace('x',':'))" "--input-replay=$ReplayPath" *> $log
                 }

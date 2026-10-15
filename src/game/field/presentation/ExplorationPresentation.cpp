@@ -54,6 +54,7 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
         const auto* profile = encounter ? (encounter->outdoorProfile ? &*encounter->outdoorProfile : nullptr) : cyberpunk::environment::configuredOutdoorProfile();
         rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*outskirt_,atmosphereBackdropNodes_,profile);
         fixtures_.bind(*outskirt_,rain_->profile());
+        foliage_=std::make_unique<cyberpunk::environment::OutdoorFoliage>(outskirt_->sourcePath,profile?profile->id:"");
         surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,outskirt_->sourceIdentity);
         acoustics_=std::make_unique<cyberpunk::environment::WeatherAcoustics>(*rain_,false);
         require(sampleGltfScenePose(outskirt_, 0, kBindPoseClip, outskirtPose_, &error), error);
@@ -195,6 +196,7 @@ void ExplorationPresentation::prewarmAtmosphere(IRenderBackend& renderer) {
     atmosphere_->prewarm(renderer,scope_);
     if (rain_) rain_->prewarm(renderer,scope_);
     if (surfaces_) surfaces_->prewarm(renderer,scope_);
+    if (foliage_) foliage_->prewarm(renderer,scope_);
     if (outskirtMode_ || calibration_) {
         auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
         require(shadows != nullptr, "Directional-shadow renderer required");
@@ -219,6 +221,8 @@ nlohmann::json ExplorationPresentation::environmentState() const {
         {"uniforms",render::packWorldEnvironment(lastEnvironment_)},
         {"point_lights",render::packWorldPointLights(lastEnvironment_)},
         {"fixtures",fixtures_.state()},
+        {"foliage",foliage_?foliage_->state():nlohmann::json()},
+        {"animation_seconds",lastEnvironment_.animationSeconds},
         {"directional_shadow",{{"matrix",shadow.viewProjection},{"parameters",shadow.parameters}}}};
 }
 void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::field::ExplorationSession& s,int width,int height,
@@ -261,7 +265,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     options.materialMode=calibration_ ? 2 : 0;
     if (outskirtMode_) {
         const auto baseOptions = options;
-        auto drawGeometry = [&] {
+        auto drawGeometry = [&](bool shadowPass) {
         auto options = baseOptions;
         storyFrame_ = nlohmann::json::array();
         residentFrame_ = nlohmann::json::array();
@@ -288,6 +292,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr));
         require(drawGltfSceneAsset(renderer, s.indoors() ? *interiorAsset_ : *outskirt_,
             s.indoors() ? interiorPose_ : outskirtPose_, options, stats, &error), error);
+        if (!s.indoors()&&foliage_) foliage_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height,shadowPass);
         options.excludedNodes = {};
         options.emissiveFactors = {};
         options.environment=lastEnvironment_;
@@ -398,11 +403,11 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
         if (shadows && shadows->beginWorldDirectionalShadow(shadowView)) {
             cyberpunk::battle::presentation::BattlePerformance trace("field-shadow",s.ticks());
-            drawGeometry();
+            drawGeometry(true);
             require(shadows->endWorldDirectionalShadow(), "Field shadow pass close failed");
         }
         { cyberpunk::battle::presentation::BattlePerformance trace("field-geometry",s.ticks());
-          drawGeometry(); }
+          drawGeometry(false); }
         if (surfaces_) {
             cyberpunk::battle::presentation::BattlePerformance trace("field-surfaces",s.ticks());
             surfaces_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height);

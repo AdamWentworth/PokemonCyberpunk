@@ -16,6 +16,7 @@
 #include "engine/render/AtmosphereSky.h"
 #include "game/environment/OutdoorRain.h"
 #include "game/environment/OutdoorSurfaces.h"
+#include "game/environment/OutdoorFoliage.h"
 #include "game/environment/WeatherAcoustics.h"
 #include "engine/camera/BattleCamera.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
@@ -95,6 +96,7 @@ private:
     std::unique_ptr<render::AtmosphereSky> atmosphere_;
     std::unique_ptr<cyberpunk::environment::OutdoorRain> rain_;
     std::unique_ptr<cyberpunk::environment::OutdoorSurfaces> surfaces_;
+    std::unique_ptr<cyberpunk::environment::OutdoorFoliage> foliage_;
     render::WorldEnvironmentLighting environment_;
     cyberpunk::environment::OutskirtFixtureBinding fixtures_;
     cyberpunk::environment::RainPresentation rainPresentation_;

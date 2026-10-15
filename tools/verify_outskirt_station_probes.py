@@ -14,12 +14,14 @@ parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('root',type=Path)
 parser.add_argument('--only-renderer',choices=('opengl','vulkan','d3d12'))
 parser.add_argument('--only-host',choices=('runtime','editor'))
+groups=('pump','door','wall','shelter','lit','unlit','returned','roof-camera')
+parser.add_argument('--groups',nargs='+',choices=groups,default=groups)
 args=parser.parse_args()
 root=args.root
 expected_captures={(api,host) for api in ([args.only_renderer] if args.only_renderer else ('opengl','vulkan','d3d12'))
                    for host in ([args.only_host] if args.only_host else ('runtime','editor'))}
 rows = []
-for group in ('pump','door','wall','shelter','lit','unlit','returned','roof-camera'):
+for group in args.groups:
     captures = sorted((root/group).glob('*-*-*.json'))
     assert captures, f'No captures: {group}'
     observed=set()
@@ -84,4 +86,4 @@ for group in ('pump','door','wall','shelter','lit','unlit','returned','roof-came
         rows.append(row)
     assert expected_captures<=observed, (group,'missing captures',expected_captures-observed)
 (root/'probe-verification.json').write_text(json.dumps({'status':'pass','probes':rows},indent=2)+'\n')
-print(f'PASS {len(rows)} station probe captures: closed exterior, pump/wall/roof-camera collision, shelter audio, opaque illumination, battle return')
+print(f'PASS {len(rows)} station probe captures: {", ".join(args.groups)}')

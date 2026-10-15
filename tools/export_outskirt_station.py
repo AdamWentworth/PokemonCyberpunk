@@ -14,6 +14,8 @@ from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from outskirt_station_bake import bake, principled, select
+from outskirt_desert_ground import build as build_desert_ground
+from outskirt_desert_rocks import build as build_desert_rocks
 
 
 def sha(path):
@@ -47,6 +49,8 @@ def write_json(path, value):
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--output', required=True)
+parser.add_argument('--ground-source', required=True)
+parser.add_argument('--rock-source', required=True)
 args = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
 root = Path(args.output).resolve()
 root.mkdir(parents=True, exist_ok=True)
@@ -54,7 +58,9 @@ textures = root/'textures'
 textures.mkdir(exist_ok=True)
 source = Path(bpy.data.filepath)
 source_hash = sha(source)
-recipes = {p.name: sha(p) for p in [Path(__file__), Path(__file__).with_name('outskirt_station_bake.py')]}
+recipes = {p.name: sha(p) for p in [Path(__file__), Path(__file__).with_name('outskirt_station_bake.py'),
+                                  Path(__file__).with_name('outskirt_desert_ground.py'),
+                                  Path(__file__).with_name('outskirt_desert_rocks.py')]}
 # Cache only the expensive PBR bakes. Metadata/lighting changes still regenerate
 # the GLB and profile; changes to source, baking helper or geometry recipe rebake.
 code = Path(__file__).read_text()
@@ -64,6 +70,9 @@ cache_path = root/'bake-cache.json'
 reuse_bakes = False
 if cache_path.exists():
     cache = json.loads(cache_path.read_text())
+    # Terrain maps have a separate recipe/cache; older manifests may include them.
+    cache['images'] = {name: digest for name, digest in cache.get('images', {}).items()
+                       if name.startswith(('Station ', 'Pump ', 'Bar '))}
     reuse_bakes = cache.get('key') == bake_key and len(cache.get('images',{})) == 12
     if reuse_bakes:
         reuse_bakes = all(Path(name).name==name and (textures/name).is_file() and sha(textures/name)==digest
@@ -126,7 +135,8 @@ for node in casing.node_tree.nodes:
         node.image.pack()
 principled(casing).inputs['Emission Strength'].default_value = 0
 fixture_records = []
-write_json(cache_path,dict(key=bake_key,images={p.name:sha(p) for p in textures.glob('*.png')}))
+write_json(cache_path,dict(key=bake_key,images={p.name:sha(p) for p in textures.glob('*.png')
+    if p.name.startswith(('Station ', 'Pump ', 'Bar '))}))
 def fixture(obj, old_material, identity, color, strength, group, condition='healthy', weight=1):
     material = solid('Station emission | '+identity, (.035,.035,.035), .42)
     shader = principled(material)
@@ -158,8 +168,10 @@ for obj in screens:
     active = 'P1_' in obj.name
     fixture(obj,obj.material_slots[0].material,'screen-'+obj.name.split('_')[2].lower(),
         (.08,.3,.55), .12 if active else 0, 1, 'healthy' if active else 'dead', 0)
-ground.data.materials.clear()
-ground.data.materials.append(solid('Ground | matte neutral sand',(.19,.16,.115),.96))
+ground_objects, ground_manifest = build_desert_ground(ground, args.ground_source, textures)
+objects.extend(ground_objects)
+rock_objects, rock_manifest = build_desert_rocks(ground, args.rock_source, textures)
+objects.extend(rock_objects)
 for obj in objects:
     for slot in obj.material_slots:
         slot.material.use_backface_culling = True
@@ -190,6 +202,8 @@ collision('Bar | exterior shell closed',[-7.05,20.7,.18],[7.05,29.3,4.2])
 # Rain uses rendered triangles; the exploration camera uses these simple solids.
 # Include the continuous roof so steep camera orbits stop below the soffit.
 collision('Canopy | continuous roof',[-22,16,4.75],[-10,32,5.4])
+for rock in rock_manifest['solid_bounds']:
+    collision(rock['name'], rock['low'], rock['high'])
 
 controls = {'front_door':'Front door | HINGE','rear_door':'Rear door | HINGE',
             'nozzle':'P1_NOZZLE_GRIP | move and rotate this',
@@ -205,7 +219,7 @@ temporary = root/'station.pending.glb'
 bpy.ops.export_scene.gltf(filepath=str(temporary),export_format='GLB',use_selection=True,
     export_yup=True,export_apply=True,export_animations=False,export_cameras=False,
     export_lights=False,export_extras=False,export_materials='EXPORT',export_texcoords=True,
-    export_normals=True,export_tangents=True)
+    export_normals=True,export_tangents=True,export_vertex_color='ACTIVE',export_all_vertex_colors=False)
 payload = temporary.read_bytes()
 size = struct.unpack_from('<I',payload,12)[0]
 doc = json.loads(payload[20:20+size])
@@ -258,7 +272,7 @@ manifest = dict(schema='cyberpunk-station-export-v1',source=str(source),source_s
     geometry_bytes=len(payload),mesh_count=len(objects),collision_boxes=len(collision_boxes),
     fixture_count=len(lamps),pump_count=len(pumps),column_count=len([o for o in frame if o.get('category')=='column']),
     foundation_repair=dict(original_faces=original_faces,export_faces=len(shell.data.polygons),replacement=foundation.name),
-    axis='Blender (x,y,z) -> engine (x,z,-y)',controls=controls,
+    axis='Blender (x,y,z) -> engine (x,z,-y)',controls=controls,ground=ground_manifest,rocks=rock_manifest,
     outputs={f:sha(root/f) for f in ['station.glb','profile.json','encounter.json','fixtures.json']})
 assert sha(source)==source_hash
 write_json(root/'manifest.json',manifest)

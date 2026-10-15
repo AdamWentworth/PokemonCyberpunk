@@ -65,6 +65,7 @@ private:
     bool weatherCycling_ = false;
     std::array<double, 4> cloudOffsets_{};
     double precipitationSeconds_ = 0;
+    double animationSeconds_ = 0;
     double surfaceWetness_ = 0, puddleAmount_ = 0;
 };
 WorldEnvironment configuredWorldEnvironment();

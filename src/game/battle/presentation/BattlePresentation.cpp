@@ -69,6 +69,8 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
     rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*assets_->field(),atmosphereBackdropNodes_,
         inputs.outdoorProfile ? &*inputs.outdoorProfile : nullptr);
     fixtures_.bind(*assets_->field(),rain_->profile());
+    foliage_=std::make_unique<cyberpunk::environment::OutdoorFoliage>(assets_->field()->sourcePath,
+        inputs.outdoorProfile?inputs.outdoorProfile->id:"");
     surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,assets_->field()->sourceIdentity);
     acoustics_=std::make_unique<cyberpunk::environment::WeatherAcoustics>(*rain_,true);
     animation_ = std::make_unique<BattleAnimation>(*assets_);
@@ -629,6 +631,7 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
     atmosphere_->prewarm(renderer,scope_);
     rain_->prewarm(renderer,scope_);
     surfaces_->prewarm(renderer,scope_);
+    foliage_->prewarm(renderer,scope_);
     auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
     require(shadows != nullptr, "Directional-shadow renderer required");
     shadows->prewarmWorldDirectionalShadow(2048);
@@ -700,6 +703,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     const bool drewField = drawGltfSceneAsset(renderer, *assets_->field(), assets_->fieldPose(),
                                                options, stats, &error);
     require(drewField, error); }
+    if (!prewarming) foliage_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height,shadowPass);
     options.excludedNodes = {};
     options.emissiveFactors = {};
     options.environment=environment_;
@@ -901,6 +905,7 @@ nlohmann::json BattlePresentation::environmentState() const {
         {"uniforms",render::packWorldEnvironment(environment_)},
         {"point_lights",render::packWorldPointLights(environment_)},
         {"fixtures",fixtures_.state()},
+        {"foliage",foliage_->state()},{"animation_seconds",environment_.animationSeconds},
         {"directional_shadow",{{"matrix",shadow.viewProjection},{"parameters",shadow.parameters}}}};
 }
 
