@@ -8,8 +8,10 @@
 
 namespace cyberpunk::environment {
 OutdoorRain::OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset& asset,
-    std::span<const int> excludedNodes, const OutdoorProfile* inputProfile)
-    : profile_(inputProfile ? std::optional<OutdoorProfile>(*inputProfile) : std::nullopt) {
+    std::span<const int> excludedNodes, const OutdoorProfile* inputProfile, RainStyle style)
+    : style_(style), profile_(inputProfile ? std::optional<OutdoorProfile>(*inputProfile) : std::nullopt) {
+    if(style==RainStyle::HybridExperiment) hybrid_=RainHybridExperiment::load(
+        std::filesystem::path(CYBERPUNK_PROJECT_ROOT)/"config/environment/rain_hybrid_experiment.json");
     if (const auto* profile=this->profile()) validateOutdoorProfileGeometry(*profile,asset.sourceIdentity);
     std::vector<int> coverExclusions(excludedNodes.begin(),excludedNodes.end());
     const auto* coverProfile=profile();
@@ -19,12 +21,16 @@ OutdoorRain::OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset& asse
         if (node==asset.nodes.end()) throw std::runtime_error("Rain cover exclusion node missing: "+name);
         coverExclusions.push_back(static_cast<int>(node-asset.nodes.begin()));
     }
-    std::vector<glm::vec3> vertices;std::vector<std::uint32_t> indices;
+    std::array<std::vector<glm::vec3>,2> surfaceVertices;
+    std::array<std::vector<std::uint32_t>,2> surfaceIndices;
     for (const auto& primitive : asset.primitives) {
         if (primitive.skinIndex>=0 || primitive.nodeIndex<0 ||
             std::find(coverExclusions.begin(),coverExclusions.end(),primitive.nodeIndex)!=coverExclusions.end()) continue;
         // Blended and cutout cards cannot stand in for solid roof geometry.
         if (primitive.materialIndex>=0 && asset.materials.at(primitive.materialIndex).alphaMode!=0) continue;
+        const auto material=primitive.materialIndex>=0?asset.materials.at(primitive.materialIndex).name:std::string{};
+        const unsigned response=hybrid_&&hybrid_->spread(material)?1:0;
+        auto& vertices=surfaceVertices[response];auto& indices=surfaceIndices[response];
         const auto& transform=asset.nodes.at(primitive.nodeIndex).defaultGlobal;
         const auto offset=static_cast<std::uint32_t>(vertices.size());
         for (const auto& v : primitive.vertices)
@@ -42,16 +48,35 @@ OutdoorRain::OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset& asse
                 ++degenerateTriangles_;continue;
             }
             indices.insert(indices.end(),{a,b,c});
+            if(hybrid_) {
+                auto& record=surfaceRules_[material.empty()?"<unnamed>":material];
+                if(record.is_null()) record={{"response",response?"spread":"cp2077"},{"triangles",0}};
+                record["triangles"]=record["triangles"].get<std::size_t>()+1;
+            }
         }
     }
-    triangles_=indices.size()/3;
-    if (indices.empty()) throw std::runtime_error("Outdoor rain needs solid scene cover geometry");
-    engine::collision::ColliderId id;std::string error;
-    if (!cover_.addTriangleMesh({},vertices,indices,id,&error))
-        throw std::runtime_error("Outdoor rain cover: "+error);
-    if(configuredCp2077RainV2()) cp2077v2_=std::make_unique<Cp2077RainV2>(configuredCp2077RainV2Package(),engine::env::get("PHLOSION_RAIN_STYLE").value_or("")=="cp2077-v3");
-    else if(configuredCp2077Rain()) cp2077_=std::make_unique<Cp2077Rain>(configuredCp2077RainPackage());
+    triangles_=(surfaceIndices[0].size()+surfaceIndices[1].size())/3;
+    if (!triangles_) throw std::runtime_error("Outdoor rain needs solid scene cover geometry");
+    for(unsigned response=0;response<2;++response) if(!surfaceIndices[response].empty()) {
+        engine::collision::ColliderId id;std::string error;
+        engine::collision::StaticColliderDesc desc;desc.userData=response;
+        if (!cover_.addTriangleMesh(desc,surfaceVertices[response],surfaceIndices[response],id,&error))
+            throw std::runtime_error("Outdoor rain cover: "+error);
+    }
+    if(style==RainStyle::Cp2077V2 || style==RainStyle::Cp2077V3 || style==RainStyle::Cp2077V4 || hybrid_) {
+        const auto package=style==configuredRainStyle()&&!hybrid_ ? configuredCp2077RainV2Package() :
+            std::filesystem::path(CYBERPUNK_PROJECT_ROOT)/".phlosion/cp2077-rain"/
+                (style==RainStyle::Cp2077V4||hybrid_?"v4":style==RainStyle::Cp2077V3?"v3":"v2");
+        if ((style==RainStyle::Cp2077V4||hybrid_) && !std::filesystem::is_regular_file(package/"v2.json"))
+            throw std::runtime_error("CP2077-v4 rain package is missing. Run tools/Prepare-Cp2077-RainV4.ps1 before selecting this scene.");
+        cp2077v2_=std::make_unique<Cp2077RainV2>(package,style!=RainStyle::Cp2077V2,style==RainStyle::Cp2077V4||hybrid_.has_value());
+    }
+    else if(style==RainStyle::Cp2077) cp2077_=std::make_unique<Cp2077Rain>(configuredCp2077RainPackage());
     else prepareRainArt(rain_);
+    if(hybrid_) {
+        prepareRainArt(rain_,{},true);waterRain_=std::make_unique<engine::render::RainVolume>();
+        prepareRainArt(*waterRain_,{},true);
+    }
     if (const auto layer=engine::env::get("PHLOSION_RAIN_REVIEW_LAYER")) {
         if (*layer=="mist") reviewMask_=4;
         else if (*layer=="impacts") reviewMask_=2;
@@ -64,7 +89,7 @@ std::optional<engine::render::RainHit> OutdoorRain::query(glm::vec3 origin,glm::
     if (!cover_.rayCast(origin,displacement,hit,{},&error))
         throw std::runtime_error("Outdoor rain query: "+error);
     if (!hit) return {};
-    return engine::render::RainHit{hit->point,hit->normal,hit->fraction};
+    return engine::render::RainHit{hit->point,hit->normal,hit->fraction,0,!hybrid_||hit->collider.userData==1};
 }
 void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
     const engine::render::WorldEnvironmentLighting& environment,glm::vec3 camera,
@@ -72,21 +97,55 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
     lastRain_=settings;
     auto visible=environment;
     if (engine::env::flagEnabled("PHLOSION_DISABLE_RAIN")) visible.rainIntensity=0;
+    const auto contactQuery=[this,surfaces,&visible](glm::vec3 p,glm::vec3 d) {
+        auto hit=query(p,d);
+        if(hit&&surfaces) hit->water=surfaces->impactWater(hit->point,hit->normal,visible);
+        if(hit&&hybrid_) hit->spawnImpact=RainHybridExperiment::spreadAt(hit->spawnImpact,hit->water);
+        return hit;
+    };
     if(cp2077v2_) {
-        cp2077v2_->build(visible,camera,vp,[this](glm::vec3 p,glm::vec3 d){return query(p,d);});
-        cp2077v2_->draw(renderer,scope,vp,width,height,reviewMask_);return;
+        engine::render::RainCoverQuery smallSplashes;
+        if(hybrid_) smallSplashes=[&](glm::vec3 p,glm::vec3 d) {
+            auto hit=contactQuery(p,d);
+            if(hit&&hit->spawnImpact) hit.reset();
+            return hit;
+        };
+        auto source=visible;
+        // At t=1/(1.4*speed), the recovered phase loses its per-card hash term.
+        // Offset presentation only, leaving gameplay/wetness/audio clocks intact.
+        if(hybrid_) source.precipitationSeconds+=hybrid_->phaseSeconds;
+        cp2077v2_->build(source,camera,vp,[this](glm::vec3 p,glm::vec3 d){return query(p,d);},smallSplashes);
+        cp2077v2_->draw(renderer,scope,vp,width,height,reviewMask_);
+        if(!hybrid_) return;
     }
     if(cp2077_) {
         cp2077_->build(visible,camera,vp,[this](glm::vec3 p,glm::vec3 d){return query(p,d);});
         cp2077_->draw(renderer,scope,vp,width,height,reviewMask_);return;
     }
-    stats_=rain_.build(visible,camera,[this,surfaces,&visible](glm::vec3 p,glm::vec3 d) {
-        auto hit=query(p,d);
-        if (hit&&surfaces) hit->water=surfaces->impactWater(hit->point,hit->normal,visible);
-        return hit;
-    },settings.profile.visual,
+    if(hybrid_) {
+        surfaceFrame_=surfaceImpacts_.build(visible,camera,settings.motion?settings.motion->generation:0,
+            [this](glm::vec3 p,glm::vec3 d){return query(p,d);},
+            surfaces?surfaces->rainTargets():std::span<const RainImpactRegion>{},
+            [&](glm::vec3 p,glm::vec3 n){return surfaces?surfaces->impactWater(p,n,visible):0.f;},*hybrid_);
+        stats_=rain_.buildImpacts(visible,camera,surfaceFrame_.solid,hybrid_->visual(settings.profile.visual,visible.rainIntensity));
+        waterStats_=waterRain_->buildImpacts(visible,camera,surfaceFrame_.water,
+            hybrid_->waterVisual(settings.profile.visual,visible.rainIntensity),hybrid_->lifetime);
+        rain_.draw(renderer,scope,vp,width,height,reviewMask_&2);
+        waterRain_->draw(renderer,scope,vp,width,height,reviewMask_&2);
+        return;
+    }
+    stats_=rain_.build(visible,camera,contactQuery,settings.profile.visual,
         settings.motion?&*settings.motion:nullptr,settings.profile.layers?&*settings.profile.layers:nullptr);
-    rain_.draw(renderer,scope,vp,width,height,reviewMask_);
+    rain_.draw(renderer,scope,vp,width,height,hybrid_?(reviewMask_&2):reviewMask_);
+}
+engine::render::WorldEnvironmentLighting OutdoorRain::presentationEnvironment(engine::render::WorldEnvironmentLighting e) const {
+    if(hybrid_ && e.enabled && !engine::env::flagEnabled("PHLOSION_DISABLE_RAIN") &&
+        !engine::env::flagEnabled("PHLOSION_DISABLE_HYBRID_DISTANT_HAZE")) {
+        e.distantHazeStart=hybrid_->hazeStart;
+        e.distantHazeDensity=hybrid_->hazeDensity*std::clamp(e.rainIntensity,0.f,1.f);
+        e.distantHazeMaxOpacity=hybrid_->hazeMaxOpacity;
+    }
+    return e;
 }
 nlohmann::json OutdoorRain::state() const {
     if(cp2077_||cp2077v2_) {
@@ -94,6 +153,34 @@ nlohmann::json OutdoorRain::state() const {
         result["environment_profile"]=profile?profile->id:"legacy";
         result["enabled"]=!engine::env::flagEnabled("PHLOSION_DISABLE_RAIN");
         result["cover_triangles"]=triangles_;result["review_layer_mask"]=reviewMask_;
+        if(hybrid_) {
+            result["style"]="hybrid-experiment";
+            result["falling_rain"]="cp2077-v4";
+            result["presentation_phase_seconds"]=hybrid_->phaseSeconds;
+            result["cp2077_impacts"]=result["impacts"];
+            result["impacts"]=result["impacts"].get<std::size_t>()+stats_.impacts+waterStats_.impacts;
+            result["impact_quads"]=result["impact_quads"].get<std::size_t>()+stats_.impactQuads+waterStats_.impactQuads;
+            result["total_contact_quads"]=result["impact_quads"];
+            result["solid_impacts"]=stats_.solidImpacts;result["water_impacts"]=waterStats_.waterImpacts;
+            result["spray_quads"]=stats_.sprayQuads;result["glow_quads"]=stats_.glowQuads;result["mist_quads"]=stats_.mistQuads;
+            result["r7_streaks_drawn"]=false;
+            result["surface_rules"]=surfaceRules_;
+            result["impact_atlas"]="cyberpunk-hybrid-contact-v1";
+            result["impact_model"]="sampled-surface-contacts/v2";
+            result["secondary_queries"]=surfaceFrame_.queries;
+            result["contact_cache_entries"]=surfaceFrame_.cached;
+            result["secondary_drops_simulated"]=stats_.drops+waterStats_.drops;
+            result["solid_rate_per_m2_second"]=hybrid_->solidRate;
+            result["water_rate_per_m2_second"]=hybrid_->waterRate;
+            result["water_lifetime"]=hybrid_->waterLifetime;
+            result["distant_haze"]={{"start_metres",hybrid_->hazeStart},{"density_at_heavy",hybrid_->hazeDensity},
+                {"max_opacity",hybrid_->hazeMaxOpacity}};
+            result["contacts"]=nlohmann::json::array();
+            for(const auto& hit:rain_.visibleImpacts()) result["contacts"].push_back({{"id",hit.id},{"age",hit.age},{"water",hit.water},
+                {"point",{hit.point.x,hit.point.y,hit.point.z}},{"normal",{hit.normal.x,hit.normal.y,hit.normal.z}}});
+            for(const auto& hit:waterRain_->visibleImpacts()) result["contacts"].push_back({{"id",hit.id},{"age",hit.age},{"water",hit.water},
+                {"point",{hit.point.x,hit.point.y,hit.point.z}},{"normal",{hit.normal.x,hit.normal.y,hit.normal.z}}});
+        }
         return result;
     }
     nlohmann::json contacts=nlohmann::json::array();

@@ -17,7 +17,8 @@ const std::array<glm::vec3, 10>& colors();
 glm::mat4 viewProjection(const camera::ExplorationCameraPose& pose, int width, int height);
 class ExplorationPresentation {
 public:
-    explicit ExplorationPresentation(bool outskirt = false, const cyberpunk::field::OutskirtEncounterScene* encounter = nullptr);
+    explicit ExplorationPresentation(bool outskirt = false, const cyberpunk::field::OutskirtEncounterScene* encounter = nullptr,
+        cyberpunk::environment::RainStyle rainStyle=cyberpunk::environment::configuredRainStyle());
     ~ExplorationPresentation();
     void draw(IRenderBackend& renderer, const cyberpunk::field::ExplorationSession& session, int width, int height,
         const engine::render::WorldEnvironmentLighting& environment = {},

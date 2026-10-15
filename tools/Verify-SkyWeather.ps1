@@ -9,7 +9,7 @@ param(
     [ValidateRange(1,86400)][double]$WeatherCycleSeconds = 180,
     [uint32]$WeatherSeed = 417,
     [ValidateSet('cycle','light','steady','heavy')][string]$RainPreset = 'steady',
-    [ValidateSet('current','cp2077','cp2077-v2','cp2077-v3')][string]$RainStyle = 'current',
+    [ValidateSet('current','cp2077','cp2077-v2','cp2077-v3','cp2077-v4','hybrid-experiment')][string]$RainStyle = 'current',
     [switch]$SkipIntermediateDraws,
     [string]$RuntimeExecutable = '',
     [string]$EditorProjectFile = '',

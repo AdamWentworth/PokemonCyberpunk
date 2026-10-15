@@ -36,7 +36,7 @@ void putTile(std::vector<unsigned char>& atlas,int columns,int column,
     }
 }
 }
-void prepareRainArt(engine::render::RainVolume& rain,const std::filesystem::path& library) {
+void prepareRainArt(engine::render::RainVolume& rain,const std::filesystem::path& library,bool singleImpactMasks) {
     const auto root=library.empty()?std::filesystem::path(engine::env::get("PHLOSION_VFX_LIBRARY_ROOT").value_or(
         (std::filesystem::path(CYBERPUNK_PROJECT_ROOT)/"../../VFX/VFXLibrary").lexically_normal().string())):library;
     const auto textures=root/"effects/colosseum/rain-dance/textures";
@@ -67,7 +67,19 @@ void prepareRainArt(engine::render::RainVolume& rain,const std::filesystem::path
         putTile(impacts,16,8+tile,mist,64,tile%2!=0);
         putTile(impacts,16,12+tile,glow,32,tile%2!=0);
     }
-    rain.setImpactAtlas("cyberpunk-rain-dance-contact-v1",64,64,impacts,16);
+    if(singleImpactMasks) {
+        // Each crown segment/droplet already has a 3D orientation. A full burst
+        // painted on every face multiplies unrelated fleck directions.
+        for(int tile=0;tile<16;++tile) if(tile<4||tile>=12) for(int y=0;y<64;++y) for(int x=0;x<64;++x) {
+            const float u=(x+.5f)/64,v=(y+.5f)/64;
+            const float alpha=tile<4 ? std::exp(-std::pow((u-.5f)/(.07f+.28f*v),2.f))*std::pow(std::sin(v*3.14159265f),.6f) :
+                std::exp(-std::pow((u-.5f)/.22f,2.f)-std::pow((v-.5f)/.36f,4.f));
+            const auto offset=(y*64*16+tile*64+x)*4;
+            impacts[offset]=impacts[offset+1]=impacts[offset+2]=255;
+            impacts[offset+3]=(x<2||x>=62||y<2||y>=62)?0:static_cast<unsigned char>(std::lround(alpha*255));
+        }
+    }
+    rain.setImpactAtlas(singleImpactMasks?"cyberpunk-hybrid-contact-v1":"cyberpunk-rain-dance-contact-v1",64,64,impacts,16);
     rain.setMistTexture("cyberpunk-rain-dance-mist-v1",64,64,mist);
 }
 }

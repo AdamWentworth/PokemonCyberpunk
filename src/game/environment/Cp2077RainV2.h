@@ -6,7 +6,8 @@ namespace cyberpunk::environment {
 class Cp2077RainV2 {
 public:
     explicit Cp2077RainV2(const std::filesystem::path&,bool gpuMotion=false,bool retailBindings=false);
-    void build(const engine::render::WorldEnvironmentLighting&,glm::vec3,const float*,const engine::render::RainCoverQuery&);
+    void build(const engine::render::WorldEnvironmentLighting&,glm::vec3,const float*,const engine::render::RainCoverQuery&,
+        const engine::render::RainCoverQuery& splashQuery={});
     void prewarm(IRenderBackend&,engine::render::WorldResourceScopeId) const;
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,const float*,int,int,unsigned) const;
     nlohmann::json state() const;

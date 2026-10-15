@@ -20,6 +20,11 @@ public:
     void toggleWeatherCycle();
     void configureRain(std::string_view preset);
     void transitionRain(std::string_view preset,double seconds=4);
+    void configureRainIntensity(double intensity, bool sweep=false);
+    void setRainIntensity(double intensity);
+    void setRainSweep(bool enabled);
+    bool rainControlled() const { return rainControlled_; }
+    bool rainSweeping() const { return rainSweeping_; }
     std::string_view rainPreset() const { return rainSelected_; }
     bool rainTransitioning() const { return rainTransitionElapsed_<rainTransitionSeconds_; }
     RainPresentation rainSnapshot(double remainderSeconds=0,bool activePlay=false) const;
@@ -52,6 +57,9 @@ private:
     engine::render::RainMotion rainMotion_;
     std::uint64_t rainGeneration_=0;
     bool integratedRainMotion_=false;
+    bool rainControlled_=false, initialRainControlled_=false;
+    bool rainSweeping_=false, initialRainSweeping_=false;
+    double manualRain_=0, initialManualRain_=0, rainSweepPosition_=0;
     double hour_ = 12, initialHour_ = 12, cycleSeconds_ = 120;
     bool enabled_ = false, cycling_ = false, initialEnabled_ = false, initialCycling_ = false;
     void resetWeather();

@@ -18,10 +18,13 @@ param(
     [ValidateRange(1,86400)][double]$WeatherCycleSeconds = 180,
     [uint32]$WeatherSeed = 417,
     [ValidateSet('cycle','light','steady','heavy')][string]$RainPreset = 'cycle',
-    [ValidateSet('current','cp2077','cp2077-v2','cp2077-v3')][string]$RainStyle = 'current',
+    [ValidateSet('current','cp2077','cp2077-v2','cp2077-v3','cp2077-v4','hybrid-experiment')][string]$RainStyle = 'current',
+    [ValidateSet('current','cp2077')][string]$RainAudio = 'current',
     [switch]$MuteWeatherAudio,
     [switch]$Probe,
     [switch]$ProbeSceneSwitch,
+    [switch]$ProbeRainComparisons,
+    [string]$RainComparison,
     [string]$ProbeOutputRoot,
     [switch]$SkipBuild,
     [switch]$SkipOpening,
@@ -37,6 +40,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($ProbeSceneSwitch -and (!$Probe -or $OutskirtBlockout)) { throw '-ProbeSceneSwitch requires -Probe and a station/reference location' }
+if ($ProbeRainComparisons -and (!$Probe -or $OutskirtBlockout -or $ProbeSceneSwitch)) { throw '-ProbeRainComparisons requires -Probe and cannot combine with blockout or -ProbeSceneSwitch' }
+if ($RainComparison -and ($OutskirtBlockout -or $ColosseumOutskirt)) { throw '-RainComparison uses the recreated station' }
 if (-not $PSBoundParameters.ContainsKey('RainPreset') -and $WeatherPreset -ne 'cycle') { $RainPreset = 'steady' }
 function Copy-StagedFile([string]$Source, [string]$Destination) {
     if ((Test-Path -LiteralPath $Destination -PathType Leaf) -and
@@ -138,14 +143,21 @@ foreach ($path in @($project, $field, $outdoor, $wes, $hud, $portraitFrame, $sta
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing project input: $path" }
 }
 $fieldManifestPath = Join-Path $FieldUiRoot 'field_ui.json'
-& py -3.13 (Join-Path $PSScriptRoot 'Prepare-Rain-Audio.py') --library $vfxLibraryRoot
-if ($LASTEXITCODE -ne 0) { throw 'Rain Dance weather audio preparation failed. Restore the verified source export and retry.' }
-foreach ($index in 1..8) {
+if ($RainAudio -eq 'cp2077') {
+    $audioArguments = @('--verify-only')
+    if ($env:PHLOSION_CP2077_RAIN_AUDIO_ROOT) { $audioArguments += @('--output',$env:PHLOSION_CP2077_RAIN_AUDIO_ROOT) }
+    & py -3.13 (Join-Path $PSScriptRoot 'prepare_cp2077_rain_audio.py') @audioArguments
+    if ($LASTEXITCODE -ne 0) { throw 'CP2077 rain audio is missing or changed. Run tools/prepare_cp2077_rain_audio.py.' }
+} else {
+    & py -3.13 (Join-Path $PSScriptRoot 'Prepare-Rain-Audio.py') --library $vfxLibraryRoot
+    if ($LASTEXITCODE -ne 0) { throw 'Rain Dance weather audio preparation failed. Restore the verified source export and retry.' }
+}
+if ($RainStyle -eq 'current') { foreach ($index in 1..8) {
     $rainTexture = Join-Path $vfxLibraryRoot "effects/colosseum/rain-dance/textures/attack-$index.png"
     if (-not (Test-Path -LiteralPath $rainTexture -PathType Leaf)) {
         throw "Missing Rain Dance weather texture: $rainTexture. Restore the VFXLibrary content."
     }
-}
+} }
 if (-not (Test-Path -LiteralPath $fieldManifestPath -PathType Leaf)) {
     throw "Missing restored field-menu package: $fieldManifestPath. See docs/FIELD_MENUS.md."
 }
@@ -434,6 +446,15 @@ if (!$OutskirtBlockout) {
         }
     }
     $catalogPath = Join-Path $projectRoot '.phlosion/editor/outskirt-locations.json'
+    $rainComparisons = Get-Content -LiteralPath (Join-Path $projectRoot 'config/scenes/rain_comparisons.json') -Raw | ConvertFrom-Json
+    if ($rainComparisons.schema -ne 'cyberpunk-rain-comparisons-v1') { throw 'Unexpected rain comparison catalog' }
+    foreach ($comparison in $rainComparisons.scenes) {
+        $location = $locations.locations['fixture/scene'].Clone()
+        $location.rain_comparison = $comparison
+        $location.display_name = $comparison.name
+        $locations.locations[$comparison.id] = $location
+    }
+    if ($RainComparison -and $RainComparison -notin @($rainComparisons.scenes.id)) { throw "Unknown rain comparison: $RainComparison" }
     [IO.File]::WriteAllText($catalogPath, ($locations | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
     $inputs.PHLOSION_EDITOR_LOCATIONS_JSON = $catalogPath
 }
@@ -459,6 +480,7 @@ $inputs.PHLOSION_WORLD_CYCLE_SECONDS = $DayLengthSeconds.ToString([Globalization
 $inputs.PHLOSION_WORLD_WEATHER = $WeatherPreset
 $inputs.PHLOSION_RAIN_PRESET = $RainPreset
 $inputs.PHLOSION_RAIN_STYLE = $RainStyle
+$inputs.PHLOSION_WEATHER_AUDIO_STYLE = $RainAudio
 $inputs.PHLOSION_DISABLE_CLOUD_LAYERS = '0'
 $inputs.PHLOSION_DISABLE_RAIN = '0'
 $inputs.PHLOSION_DISABLE_SURFACE_WEATHER = '0'
@@ -476,9 +498,11 @@ Push-Location $engineRoot
 try {
     foreach ($name in $inputs.Keys) { [Environment]::SetEnvironmentVariable($name, $inputs[$name], 'Process') }
     $previewId = if ($ColosseumOutskirt) { 'colosseum-exploration' } else { 'exploration' }
+    if ($RainComparison) { $previewId = $RainComparison }
     $arguments = @("--project=$project", "--renderer=$Renderer", "--game-preview=$previewId",
         '--play-game-preview', "--game-aspect=$GameAspect")
     if ($ColosseumOutskirt) { $arguments += '--scene=outskirt/colosseum' }
+    if ($RainComparison) { $arguments += "--scene=$RainComparison" }
     if ($Probe) {
         $aspectName = $GameAspect.Replace(':', 'x')
         $output = Join-Path $projectRoot "artifacts/editor-setup/$Renderer-$aspectName"
@@ -505,6 +529,16 @@ try {
                 "--open-scene-at=6:$otherScene", "--open-scene-at=12:$initialScene",
                 "--open-scene-at=18:$otherScene", "--open-scene-at=24:$initialScene")
         }
+        if ($ProbeRainComparisons) {
+            $locationTrace = Join-Path $output 'locations.jsonl'
+            [IO.File]::WriteAllText($locationTrace,'')
+            [Environment]::SetEnvironmentVariable('PHLOSION_EDITOR_LOCATION_TRACE',$locationTrace,'Process')
+            $sequence = @($rainComparisons.scenes.id) + @('rain/cp2077-heavy','rain/mix-heavy','rain/hybrid-heavy','rain/cp2077-heavy','fixture/scene','outskirt/colosseum','fixture/scene')
+            $finalFrame = 6 * $sequence.Count + 5
+            [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_FRAME',"$finalFrame",'Process')
+            $arguments = @($arguments | Where-Object { $_ -ne '--frames=6' }) + "--frames=$($finalFrame + 1)"
+            for ($i=0; $i -lt $sequence.Count; ++$i) { $arguments += "--open-scene-at=$((1+$i)*6):$($sequence[$i])" }
+        }
         $started = [DateTime]::UtcNow
         $ErrorActionPreference = 'Continue'
         try {
@@ -512,12 +546,17 @@ try {
             $nativeExitCode = $LASTEXITCODE
         } finally { $ErrorActionPreference = 'Stop' }
         if ($nativeExitCode -ne 0) { throw "Editor probe exited $nativeExitCode; see $log" }
-        $expectedFiles = if ($ProbeSceneSwitch) { @($locationTrace,$screenshot) } else { @($handshake,$screenshot) }
+        $expectedFiles = if ($ProbeSceneSwitch -or $ProbeRainComparisons) { @($locationTrace,$screenshot) } else { @($handshake,$screenshot) }
         foreach ($path in $expectedFiles) {
             if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or
                 (Get-Item -LiteralPath $path).LastWriteTimeUtc -lt $started) {
                 throw "Missing or stale editor probe output: $path"
             }
+        }
+        if ($ProbeRainComparisons) {
+            & py -3.13 (Join-Path $PSScriptRoot 'verify_rain_comparisons.py') $locationTrace --api $Renderer --launch-style $RainStyle --launch-audio $RainAudio
+            if ($LASTEXITCODE -ne 0) { throw "Rain comparison verification failed: $locationTrace" }
+            return
         }
         if ($ProbeSceneSwitch) {
             $samples = @(Get-Content -LiteralPath $locationTrace | ForEach-Object { $_ | ConvertFrom-Json })

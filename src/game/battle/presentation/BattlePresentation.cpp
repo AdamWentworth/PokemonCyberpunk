@@ -67,7 +67,7 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
     assets_ = std::make_unique<BattleAssets>(inputs, plugins_, cameraDirector_);
     atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*assets_->field());
     rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*assets_->field(),atmosphereBackdropNodes_,
-        inputs.outdoorProfile ? &*inputs.outdoorProfile : nullptr);
+        inputs.outdoorProfile ? &*inputs.outdoorProfile : nullptr,inputs.rainStyle);
     fixtures_.bind(*assets_->field(),rain_->profile());
     foliage_=std::make_unique<cyberpunk::environment::OutdoorFoliage>(assets_->field()->sourcePath,
         inputs.outdoorProfile?inputs.outdoorProfile->id:"");
@@ -594,6 +594,7 @@ void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int
         throw std::runtime_error("Invalid battle preview frame");
     environment_ = cyberpunk::environment::outskirtLighting(environment,
         cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr), rain_ ? rain_->profile() : nullptr);
+    if(rain_) environment_=rain_->presentationEnvironment(environment_);
     BattlePerformance drawTrace("draw-battle", tick);
     const int hostTick = tick;
     tick = advanceArrival(hostTick);
@@ -616,7 +617,7 @@ void BattlePresentation::ensureScope(IRenderBackend& renderer) {
     if (!scope_) {
         scopes_ = dynamic_cast<IWorldResourceScope*>(&renderer);
         require(scopes_ != nullptr, "Managed battle resources required");
-        scope_ = scopes_->createWorldResourceScope(256u * 1024u * 1024u);
+        scope_ = scopes_->createWorldResourceScope(rain_->resourceBudget());
         require(scope_ != 0, "Could not create battle GPU scope");
     }
     require(dynamic_cast<IWorldResourceScope*>(&renderer) == scopes_,

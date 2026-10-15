@@ -25,6 +25,7 @@ inline void traceEnvironment(const WorldEnvironment& world, IRenderBackend& rend
         {"cloud_coverage",world.weatherCoverage()},{"weather_seed",world.weatherSeed()},
         {"rain_intensity",world.enabled()?world.rainIntensity():0},
         {"rain_preset",world.rainPreset()},{"rain_transitioning",world.rainTransitioning()},
+        {"rain_controlled",world.rainControlled()},{"rain_sweeping",world.rainSweeping()},
         {"rain_resolved",rainProfileState(world.rainSnapshot().profile)},
         {"rain_strength",world.enabled()?std::min(1.,world.rainIntensity()*world.rainSnapshot().profile.visual.densityScale):0},
         {"precipitation_seconds",world.precipitationSeconds()},

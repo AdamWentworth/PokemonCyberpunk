@@ -1,0 +1,18 @@
+{
+  "schema": "cyberpunk-rain-comparisons-v1",
+  "scenes": [
+    {"id":"rain/dry","name":"Outskirt - Dry baseline","visual":"cp2077-v4","audio":"cp2077","source_label":"Cyberpunk 2077 rain","intensity":0.0,"sweep":false},
+    {"id":"rain/cp2077-light","name":"Outskirt - Cyberpunk rain - Light (20%)","visual":"cp2077-v4","audio":"cp2077","source_label":"Cyberpunk 2077 rain","intensity":0.2,"sweep":false},
+    {"id":"rain/cp2077-medium","name":"Outskirt - Cyberpunk rain - Medium (50%)","visual":"cp2077-v4","audio":"cp2077","source_label":"Cyberpunk 2077 rain","intensity":0.5,"sweep":false},
+    {"id":"rain/cp2077-heavy","name":"Outskirt - Cyberpunk rain - Heavy (100%)","visual":"cp2077-v4","audio":"cp2077","source_label":"Cyberpunk 2077 rain","intensity":1.0,"sweep":false},
+    {"id":"rain/cp2077-sweep","name":"Outskirt - Cyberpunk rain - Continuous sweep","visual":"cp2077-v4","audio":"cp2077","source_label":"Cyberpunk 2077 rain","intensity":0.0,"sweep":true},
+    {"id":"rain/mix-light","name":"Outskirt - Current mix (R7) - Light (20%)","visual":"current","audio":"current","source_label":"Current mix (R7)","intensity":0.2,"sweep":false},
+    {"id":"rain/mix-medium","name":"Outskirt - Current mix (R7) - Medium (50%)","visual":"current","audio":"current","source_label":"Current mix (R7)","intensity":0.5,"sweep":false},
+    {"id":"rain/mix-heavy","name":"Outskirt - Current mix (R7) - Heavy (100%)","visual":"current","audio":"current","source_label":"Current mix (R7)","intensity":1.0,"sweep":false},
+    {"id":"rain/mix-sweep","name":"Outskirt - Current mix (R7) - Continuous sweep","visual":"current","audio":"current","source_label":"Current mix (R7)","intensity":0.0,"sweep":true},
+    {"id":"rain/hybrid-light","name":"Outskirt - Hybrid experiment - Light (20%)","visual":"hybrid-experiment","audio":"cp2077","source_label":"Hybrid - CP rain + selective impacts","intensity":0.2,"sweep":false},
+    {"id":"rain/hybrid-medium","name":"Outskirt - Hybrid experiment - Medium (50%)","visual":"hybrid-experiment","audio":"cp2077","source_label":"Hybrid - CP rain + selective impacts","intensity":0.5,"sweep":false},
+    {"id":"rain/hybrid-heavy","name":"Outskirt - Hybrid experiment - Heavy (100%)","visual":"hybrid-experiment","audio":"cp2077","source_label":"Hybrid - CP rain + selective impacts","intensity":1,"sweep":false},
+    {"id":"rain/hybrid-sweep","name":"Outskirt - Hybrid experiment - Continuous sweep","visual":"hybrid-experiment","audio":"cp2077","source_label":"Hybrid - CP rain + selective impacts","intensity":0,"sweep":true}
+  ]
+}

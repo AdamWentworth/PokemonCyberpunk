@@ -29,11 +29,12 @@ std::string fingerprint(const std::string& data) {
     std::ostringstream result;result<<std::hex<<std::setfill('0')<<std::setw(16)<<value;return result.str();
 }
 }
-bool configuredCp2077RainV2() { const auto style=engine::env::get("PHLOSION_RAIN_STYLE").value_or("current"); return style=="cp2077-v2"||style=="cp2077-v3"; }
+bool configuredCp2077RainV2() { const auto style=engine::env::get("PHLOSION_RAIN_STYLE").value_or("current"); return style=="cp2077-v2"||style=="cp2077-v3"||style=="cp2077-v4"; }
 std::filesystem::path configuredCp2077RainV2Package() {
+    const auto style=engine::env::get("PHLOSION_RAIN_STYLE").value_or("");
     return engine::env::get("PHLOSION_CP2077_RAIN_ROOT").value_or(
         (std::filesystem::path(CYBERPUNK_PROJECT_ROOT)/".phlosion/cp2077-rain"/
-         (engine::env::get("PHLOSION_RAIN_STYLE").value_or("")=="cp2077-v3"?"v3":"v2")).string());
+         (style=="cp2077-v4"?"v4":style=="cp2077-v3"?"v3":"v2")).string());
 }
 Cp2077RainV2::Cp2077RainV2(const std::filesystem::path& package,bool gpuMotion,bool retailBindings):source_(package),gpuMotion_(gpuMotion),retailBindings_(retailBindings) {
     if(retailBindings&&!gpuMotion) throw std::runtime_error("V4 requires GPU motion");
@@ -213,7 +214,8 @@ float Cp2077RainV2::shelter(glm::vec3 world) const {
     }
     return cp2077::shelter(world.y,1-(1.f+8000)/16000);
 }
-void Cp2077RainV2::build(const engine::render::WorldEnvironmentLighting& environment,glm::vec3 camera,const float* vp,const engine::render::RainCoverQuery& query) {
+void Cp2077RainV2::build(const engine::render::WorldEnvironmentLighting& environment,glm::vec3 camera,const float* vp,const engine::render::RainCoverQuery& query,
+    const engine::render::RainCoverQuery& splashQuery) {
     near_.indices.clear();far_.indices.clear();splash_.indices.clear();splash_.vertices.clear();queries_=covered_=0;
     if(!vp||!query||!finite(camera)||!std::isfinite(environment.precipitationSeconds)||environment.precipitationSeconds<0||
         environment.precipitationSeconds>1000000000||!std::isfinite(environment.rainIntensity)) throw std::runtime_error("Invalid v2 rain inputs");
@@ -252,7 +254,7 @@ void Cp2077RainV2::build(const engine::render::WorldEnvironmentLighting& environ
         gpuData_[2063]=retailBindings_?1.f:0.f;
         gpuData_[2064]=color.r;gpuData_[2065]=color.g;gpuData_[2066]=color.b;
         near_.indices=source_.nearSource_.indices;far_.indices=source_.farSource_.indices;
-        if(splashesEnabled_) buildSplashes(camera,vp,light,query);
+        if(splashesEnabled_) buildSplashes(camera,vp,light,splashQuery?splashQuery:query);
         return;
     }
     const auto build=[&](const Cp2077Rain::SourceMesh& source,Cards& cards,Batch& batch,const cp2077::Parameters& p) {

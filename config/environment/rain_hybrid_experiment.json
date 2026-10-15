@@ -1,0 +1,28 @@
+{
+  "schema": "cyberpunk.rain-hybrid-experiment/v1",
+  "spread_materials": [
+    "Station fittings",
+    "Lamp | zinc mounts and fasteners",
+    "Station frame weather",
+    "Pump worn housing",
+    "Bar shell repaired",
+    "Desert rock",
+    "Rock | sandstone rubble",
+    "Ground | dull sandstone chips"
+  ],
+  "impact_radius_light": 0.025,
+  "impact_radius_heavy": 0.055,
+  "impact_lifetime": 0.24,
+  "impact_opacity": 0.65,
+  "impact_growth": 0.09,
+  "presentation_phase_seconds": 60,
+  "solid_impacts_per_square_metre_second": 8,
+  "water_impacts_per_square_metre_second": 14,
+  "water_impact_lifetime": 0.65,
+  "water_impact_radius": 0.035,
+  "water_impact_growth": 0.14,
+  "water_impact_opacity": 0.75,
+  "distant_haze_start_metres": 60,
+  "distant_haze_density": 0.003,
+  "distant_haze_max_opacity": 0.14
+}

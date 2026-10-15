@@ -49,7 +49,7 @@ glm::vec3 illumination(const engine::render::WorldEnvironmentLighting& e,glm::ve
 }
 bool configuredCp2077Rain() {
     const auto name=engine::env::get("PHLOSION_RAIN_STYLE").value_or("current");
-    if(name!="current"&&name!="cp2077"&&name!="cp2077-v2"&&name!="cp2077-v3") throw std::runtime_error("PHLOSION_RAIN_STYLE: expected current, cp2077, cp2077-v2 or cp2077-v3");
+    if(name!="current"&&name!="cp2077"&&name!="cp2077-v2"&&name!="cp2077-v3"&&name!="cp2077-v4") throw std::runtime_error("PHLOSION_RAIN_STYLE: expected current, cp2077, cp2077-v2, cp2077-v3 or cp2077-v4");
     return name=="cp2077";
 }
 std::filesystem::path configuredCp2077RainPackage() {

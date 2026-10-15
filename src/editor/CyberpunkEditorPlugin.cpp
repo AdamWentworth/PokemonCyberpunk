@@ -1,6 +1,7 @@
 #include "game/battle/BattleEncounter.h"
 #include "game/battle/presentation/BattlePerformance.h"
 #include "editor/BattleAssetPreview.h"
+#include "editor/RainComparisonControls.h"
 #include "game/field/presentation/ExplorationPresentation.h"
 #include "engine/core/Environment.h"
 #include "game/environment/WorldEnvironmentInput.h"
@@ -32,7 +33,6 @@ public:
         assetPreview_.configure(env::get("PHLOSION_VFX_LIBRARY_ROOT").value_or(""),
             env::get("PHLOSION_COLOSSEUM_MODEL_ROOT").value_or(""));
         worldEnvironment_.emplace(cyberpunk::environment::configuredWorldEnvironment());
-        weatherAudio_=std::make_unique<cyberpunk::environment::WeatherAudio>(env::get("PHLOSION_WEATHER_AUDIO_OUTPUT").value_or(env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1"))!="0");
         automation_=env::get("PHLOSION_EXPLORATION_AUTOMATION").value_or("0")=="1";
         traceBattleClock_=automation_ && env::get("PHLOSION_BATTLE_STARTUP_TRACE").value_or("0")=="1";
         const auto caseName=env::get("PHLOSION_EXPLORATION_CASE").value_or("walk");
@@ -48,10 +48,17 @@ public:
                 locations_=nlohmann::json::parse(file);
                 if (locations_.at("schema")!="cyberpunk-editor-locations-v1")
                     throw std::runtime_error("Unexpected editor location catalog");
+                for (const auto& scene:context.descriptor->scenes) {
+                    if (locations_.at("locations").contains(scene.sceneId))
+                        previews_.push_back({scene.sceneId=="fixture/scene"?"exploration":
+                            scene.sceneId=="outskirt/colosseum"?"colosseum-exploration":scene.sceneId,
+                            scene.sceneId,scene.displayName,scene.category});
+                }
                 activeScene_=context.descriptor->startupSceneId;
                 return loadLocation(activeScene_,outError);
             }
         }
+        weatherAudio_=std::make_unique<cyberpunk::environment::WeatherAudio>(env::get("PHLOSION_WEATHER_AUDIO_OUTPUT").value_or(env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1"))!="0");
         if(!battleMode_) {
             const auto settings = cyberpunk::field::configuredCameraSettings();
             session_ = encounterMode_ ?
@@ -118,6 +125,8 @@ public:
         return {.sceneCount=1,.materialCount=10,.drawClassCount=14,.visibleTriangleCount=168};
     }
     const char* status() const noexcept override {
+        if (comparison_) return "Rain comparison: drag the rain slider from dry to heavy; Auto sweep runs a three-minute cycle. "
+            "All comparison scenes share the station and 22:00 lighting. Select Game and Play after changing scenes.";
         if (session_ && session_->indoors())
             return "Outskirt interior: WASD / left stick move; face a resident and press E / A to talk. "
                 "Enter / E / A advances; arrows / D-pad choose; Escape / B cancels. Walk through the doorway to leave.";
@@ -134,15 +143,15 @@ public:
         return "WASD / left stick move; Shift / L3 run; RMB / right stick orbit; "
                "wheel / bumpers zoom; R / Back reset; Tab / Start select pad.";
     }
-    std::size_t gamePreviewCount() const noexcept override {return locations_.is_object() ? 2 : 1;}
+    std::size_t gamePreviewCount() const noexcept override {return locations_.is_object() ? previews_.size() : 1;}
     engine::editor::EditorProjectGamePreview gamePreview(std::size_t index) const noexcept override {
         if (locations_.is_object()) {
-            if (index==0) return {"exploration","Explore station","Exploration",
-                "Detailed station exterior, rain cycle and Willie encounter.","fixture/scene"};
-            return {"colosseum-exploration","Explore Colosseum reference","Exploration",
-                "Original layout with opening sequence, interior and Willie encounter.","outskirt/colosseum"};
+            if (index>=previews_.size()) return {};
+            const auto& preview=previews_[index];
+            return {preview.id.c_str(),preview.name.c_str(),preview.category.c_str(),
+                "Explore the selected environment and rain setup.",preview.scene.c_str()};
         }
-        if (encounterMode_) return {"exploration",locationName_,
+        if (encounterMode_) return {"exploration",locationName_.c_str(),
             "Prototypes",status(),"fixture/scene"};
         if (battleMode_) {
             const bool cast = battle() && battle()->usesAuthoredCast();
@@ -157,9 +166,8 @@ public:
     bool selectGamePreview(const char* id,std::string* error) override {
         const std::string requested=id ? id : "";
         if (locations_.is_object()) {
-            const std::string scene=requested=="exploration" ? "fixture/scene" :
-                requested=="colosseum-exploration" ? "outskirt/colosseum" : "";
-            if (scene.empty() || scene!=activeScene_) {
+            const auto found=std::find_if(previews_.begin(),previews_.end(),[&](const auto& p){return p.id==requested;});
+            if (found==previews_.end() || found->scene!=activeScene_) {
                 if (error) *error="Choose the preview's Scene / location first.";
                 return false;
             }
@@ -181,6 +189,7 @@ public:
     void updateAssetPreview(float seconds) override { assetPreview_.update(seconds); }
     void renderAssetPreview(const engine::editor::EditorProjectRenderContext& context) override { assetPreview_.render(context); }
     void resetGamePreview() override {
+        rainControls_.reset();
         worldEnvironment_->reset();
         weatherAudio_->reset();
         gameTimeReset_ = true;
@@ -237,6 +246,7 @@ public:
         }
         if(battle())battle()->drawOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
         else session_->drawFieldOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
+        if (comparison_) rainControls_.draw(*c.renderer,c.surfaceWidth,c.surfaceHeight,*worldEnvironment_,comparisonSource_);
         traceLocation(*c.renderer);
         cyberpunk::environment::traceEnvironment(*worldEnvironment_,*c.renderer,frames_,environmentActive_,
             battle() ? "battle" : session_ && session_->indoors() ? "interior" : "field",weatherAudio_.get());
@@ -252,6 +262,7 @@ public:
         }
     }
     void begin(const engine::editor::EditorSdlGameInputContext& c){
+        if (comparison_) rainControls_.begin(c);
         environmentActive_=engine::editor::gameInputEnabled(c);
         if(!environmentActive_ && weatherAudio_)weatherAudio_->suspend();
         if(battle()){
@@ -263,6 +274,7 @@ public:
         else session_->begin(c);
     }
     void event(const engine::editor::EditorSdlGameInputContext& c,const SDL_Event& e){
+        if (comparison_ && rainControls_.event(*worldEnvironment_,c,e)) return;
         if(cyberpunk::environment::environmentEvent(*worldEnvironment_,c,e))return;
         if(session_ && !battle()){session_->event(c,e);return;}
         if(!battle())return;
@@ -309,6 +321,9 @@ private:
         const auto resources=dynamic_cast<IWorldResourceScope&>(renderer).getWorldResourceStats();
         const auto* scene=session_->encounterScene();
         nlohmann::json sample{{"scene",activeScene_},{"api",renderer.backendId()},
+            {"comparison",comparison_},{"rain_intensity",worldEnvironment_->rainIntensity()},
+            {"rain_sweeping",worldEnvironment_->rainSweeping()},{"hour",worldEnvironment_->hour()},
+            {"cloud_coverage",worldEnvironment_->weatherCoverage()},{"weather_audio",weatherAudio_->state()},
             {"imports",presentation_->imports()},{"environment",presentation_->environmentState()},
             {"precipitation",presentation_->rainState()},{"surfaces",presentation_->surfaceState()},
             {"exploration",session_->state()},{"story_enabled",bool(scene->story)},
@@ -323,6 +338,19 @@ private:
     bool loadLocation(const std::string& id,std::string* error) {
         try {
             const auto& location=locations_.at("locations").at(id);
+            auto world=cyberpunk::environment::configuredWorldEnvironment();
+            auto rainStyle=cyberpunk::environment::configuredRainStyle();
+            auto audioStyle=cyberpunk::environment::configuredWeatherAudioStyle();
+            const bool comparison=location.contains("rain_comparison");
+            std::string source;
+            if (comparison) {
+                const auto& rain=location.at("rain_comparison");
+                rainStyle=cyberpunk::environment::parseRainStyle(rain.at("visual").get<std::string>());
+                audioStyle=cyberpunk::environment::parseWeatherAudioStyle(rain.at("audio").get<std::string>());
+                source=rain.at("source_label");
+                world.configure("night",22);world.configureWeather("overcast",417);world.configureRain("cycle");
+                world.configureRainIntensity(rain.at("intensity").get<double>(),rain.at("sweep").get<bool>());
+            }
             auto inputs=cyberpunk::field::OutskirtSceneInputs::fromEnvironment();
             inputs.environment=location.at("environment");
             inputs.encounter=location.at("encounter");
@@ -334,12 +362,15 @@ private:
             auto session=std::make_unique<cyberpunk::field::ExplorationSession>(
                 cyberpunk::field::loadOutskirtEncounterScene(inputs),automation_);
             session->setTrace(env::get("PHLOSION_EXPLORATION_TRACE").value_or(""));
-            auto presentation=std::make_unique<cyberpunk::field::presentation::ExplorationPresentation>(true,session->encounterScene());
+            auto presentation=std::make_unique<cyberpunk::field::presentation::ExplorationPresentation>(true,session->encounterScene(),rainStyle);
             auto battleInputs=cyberpunk::battle::presentation::BattleConstructionInputs::fromEnvironment();
             battleInputs.fieldPath=location.at("battle").get<std::string>();
             battleInputs.outdoorProfile=session->encounterScene()->outdoorProfile;
+            battleInputs.rainStyle=rainStyle;
             auto encounter=std::make_unique<cyberpunk::battle::BattleEncounter>(session.get(),
                 env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1",battleInputs);
+            auto audio=std::make_unique<cyberpunk::environment::WeatherAudio>(
+                env::get("PHLOSION_WEATHER_AUDIO_OUTPUT").value_or(env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1"))!="0",audioStyle);
             // Keep the current scene usable if any replacement input fails to load.
             encounter_.reset();
             presentation_.reset();
@@ -347,8 +378,10 @@ private:
             session_=std::move(session);
             presentation_=std::move(presentation);
             encounter_=std::move(encounter);
+            weatherAudio_=std::move(audio);worldEnvironment_=std::move(world);
+            comparison_=comparison;comparisonSource_=std::move(source);
             activeScene_=id;
-            locationName_=id=="fixture/scene" ? "Outskirt Stand" : "Outskirt Stand (Colosseum reference)";
+            locationName_=location.value("display_name",id=="fixture/scene" ? "Outskirt Stand" : "Outskirt Stand (Colosseum reference)");
             resetGamePreview();
             selected_=false;
             environmentActive_=false;
@@ -364,7 +397,12 @@ private:
     nlohmann::json locations_;
     std::string activeScene_;
     int locationDraws_=0;
-    const char* locationName_="Outskirt Stand";
+    struct Preview { std::string id,scene,name,category; };
+    std::vector<Preview> previews_;
+    std::string locationName_="Outskirt Stand";
+    bool comparison_=false;
+    std::string comparisonSource_;
+    cyberpunk::editor::RainComparisonControls rainControls_;
     std::optional<cyberpunk::environment::WorldEnvironment> worldEnvironment_;
     std::unique_ptr<cyberpunk::environment::WeatherAudio> weatherAudio_;
     bool environmentActive_=false;

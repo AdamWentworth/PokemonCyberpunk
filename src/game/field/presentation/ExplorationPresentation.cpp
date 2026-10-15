@@ -37,7 +37,8 @@ glm::mat4 viewProjection(const camera::ExplorationCameraPose& p,int width,int he
     Camera3D camera(p.verticalFovDegrees,static_cast<float>(width)/static_cast<float>(height),p.nearPlane,p.farPlane);
     camera.setPosition(p.position); camera.lookAt(p.lookTarget,p.up); return camera.getProjectionMatrix()*camera.getViewMatrix();
 }
-ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk::field::OutskirtEncounterScene* encounter)
+ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk::field::OutskirtEncounterScene* encounter,
+    cyberpunk::environment::RainStyle rainStyle)
     : outskirtMode_(outskirt), faceMovement_(encounter != nullptr) {
     const auto calibration=env::get("PHLOSION_ENVIRONMENT_CALIBRATION").value_or("0");
     calibration_=calibration=="1" || calibration=="sky";
@@ -52,7 +53,7 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
         require(loadGltfSceneAsset(*environment, outskirt_, &error), error);
         atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*outskirt_);
         const auto* profile = encounter ? (encounter->outdoorProfile ? &*encounter->outdoorProfile : nullptr) : cyberpunk::environment::configuredOutdoorProfile();
-        rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*outskirt_,atmosphereBackdropNodes_,profile);
+        rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*outskirt_,atmosphereBackdropNodes_,profile,rainStyle);
         fixtures_.bind(*outskirt_,rain_->profile());
         foliage_=std::make_unique<cyberpunk::environment::OutdoorFoliage>(outskirt_->sourcePath,profile?profile->id:"");
         surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,outskirt_->sourceIdentity);
@@ -189,7 +190,7 @@ void ExplorationPresentation::prewarmAtmosphere(IRenderBackend& renderer) {
     if (!scope_) {
         scopes_=dynamic_cast<IWorldResourceScope*>(&renderer);
         require(scopes_!=nullptr,"Managed world resources required");
-        scope_=scopes_->createWorldResourceScope(256u*1024u*1024u);
+        scope_=scopes_->createWorldResourceScope(rain_->resourceBudget());
         require(scope_!=0,"Could not create exploration GPU scope");
     }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
@@ -229,12 +230,13 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     const render::WorldEnvironmentLighting& environment,const cyberpunk::environment::RainPresentation& rain) {
     storyFrame_ = nlohmann::json::array();
     residentFrame_ = nlohmann::json::array();
-    if(!scope_) { scopes_=dynamic_cast<IWorldResourceScope*>(&renderer); require(scopes_!=nullptr,"Managed world resources required"); scope_=scopes_->createWorldResourceScope(outskirtMode_ ? 256u*1024u*1024u : 16u*1024u*1024u); require(scope_!=0,"Could not create exploration GPU scope"); }
+    if(!scope_) { scopes_=dynamic_cast<IWorldResourceScope*>(&renderer); require(scopes_!=nullptr,"Managed world resources required"); scope_=scopes_->createWorldResourceScope(outskirtMode_ ? rain_->resourceBudget() : 16u*1024u*1024u); require(scope_!=0,"Could not create exploration GPU scope"); }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
     lastEnvironment_ = (outskirtMode_ || calibration_) && !s.indoors() ? environment : render::WorldEnvironmentLighting{};
     if (outskirtMode_ || (calibration_ && engine::env::flagEnabled("PHLOSION_NIGHT_LIGHT_CALIBRATION")))
         lastEnvironment_ = cyberpunk::environment::outskirtLighting(lastEnvironment_,
             cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr), rain_ ? rain_->profile() : nullptr);
+    if(rain_) lastEnvironment_=rain_->presentationEnvironment(lastEnvironment_);
     // Opaque sky covers the whole offscreen surface, also on reset/resize.
     std::array<IRenderBackend::WorldMeshVertex,4> sky{};
     for(std::size_t i=0;i<4;++i) {

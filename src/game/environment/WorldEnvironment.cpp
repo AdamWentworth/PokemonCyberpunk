@@ -85,6 +85,7 @@ RainPresentation WorldEnvironment::rainSnapshot(double remainderSeconds,bool act
         auto interpolated=*this;interpolated.advance(remainderSeconds,true);return interpolated.rainSnapshot();
     }
     RainPresentation result;result.profile=resolvedRain();result.selected=rainSelected_;
+    if (rainControlled_) result.profile.audio.windScale*=static_cast<float>(rainIntensity());
     if (integratedRainMotion_) result.motion=rainMotion_;
     return result;
 }
@@ -98,7 +99,24 @@ void WorldEnvironment::configure(std::string_view preset, double hour, double cy
     cycleSeconds_=cycleSeconds;reset();
 }
 void WorldEnvironment::reset() {
+    rainControlled_=initialRainControlled_;rainSweeping_=initialRainSweeping_;manualRain_=initialManualRain_;
+    rainSweepPosition_=std::acos(1-2*manualRain_)/6.283185307179586*180;
     hour_=initialHour_;enabled_=initialEnabled_;cycling_=initialCycling_;resetWeather();
+}
+void WorldEnvironment::configureRainIntensity(double intensity,bool sweep) {
+    setRainIntensity(intensity);
+    initialRainControlled_=true;initialManualRain_=intensity;initialRainSweeping_=sweep;
+    setRainSweep(sweep);
+}
+void WorldEnvironment::setRainIntensity(double intensity) {
+    if (!std::isfinite(intensity) || intensity<0 || intensity>1)
+        throw std::runtime_error("Rain intensity must be finite and between zero and one");
+    rainControlled_=true;rainSweeping_=false;manualRain_=intensity;
+}
+void WorldEnvironment::setRainSweep(bool enabled) {
+    const double current=rainIntensity();
+    if (enabled && !rainSweeping_) rainSweepPosition_=std::acos(1-2*current)/6.283185307179586*180;
+    manualRain_=current;rainControlled_=true;rainSweeping_=enabled;
 }
 void WorldEnvironment::configureWeather(std::string_view preset, std::uint32_t seed, double cycleSeconds) {
     const auto selected = parseWeather(preset);
@@ -146,6 +164,8 @@ double WorldEnvironment::rainIntensity() const {
     return rainIntensityAt(0);
 }
 double WorldEnvironment::rainIntensityAt(double offset) const {
+    if (rainControlled_) return rainSweeping_ ?
+        .5-.5*std::cos(std::fmod(rainSweepPosition_+std::fmod(offset,180.),180.)/180.*6.283185307179586) : manualRain_;
     const double target=weatherCycling_?weatherCoverageAt(offset)/.93:weatherRainTo_;
     return std::clamp(weatherRainFrom_+(target-weatherRainFrom_)*weatherWeight(offset),0.,1.);
 }
@@ -229,6 +249,7 @@ void WorldEnvironment::advance(double seconds, bool activePlay) {
     if (seconds>=8192 || precipitationSeconds_+std::fmod(seconds,8192.)>=8192)
         rainMotion_.generation=++rainGeneration_;
     precipitationSeconds_ = std::fmod(precipitationSeconds_+std::fmod(seconds,8192.),8192.);
+    if (rainSweeping_) rainSweepPosition_=std::fmod(rainSweepPosition_+std::fmod(seconds,180.),180.);
     if (weatherCycling_)
         weatherCyclePosition_ = std::fmod(weatherCyclePosition_+std::fmod(seconds,weatherCycleSeconds_),weatherCycleSeconds_);
     transitionElapsed_ = std::min(transitionSeconds_,transitionElapsed_+std::min(seconds,transitionSeconds_));
@@ -323,6 +344,8 @@ WorldEnvironment configuredWorldEnvironment() {
     state.configureWeather(engine::env::get("PHLOSION_WORLD_WEATHER").value_or("cycle"),seed,
         std::stod(engine::env::get("PHLOSION_WORLD_WEATHER_CYCLE_SECONDS").value_or("180")));
     state.configureRain(engine::env::get("PHLOSION_RAIN_PRESET").value_or(state.weatherCycling()?"cycle":"steady"));
+    if (const auto intensity=engine::env::get("PHLOSION_RAIN_INTENSITY"))
+        state.configureRainIntensity(std::stod(*intensity),engine::env::flagEnabled("PHLOSION_RAIN_SWEEP"));
     const double reviewSeconds=std::stod(engine::env::get("PHLOSION_WORLD_WETNESS_REVIEW_SECONDS").value_or("0"));
     if (!std::isfinite(reviewSeconds) || reviewSeconds<0 || reviewSeconds>60)
         throw std::runtime_error("Wetness review conditioning must be between zero and sixty seconds");

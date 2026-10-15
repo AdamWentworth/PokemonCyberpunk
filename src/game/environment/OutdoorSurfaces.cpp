@@ -51,6 +51,7 @@ OutdoorSurfaces::OutdoorSurfaces(const OutdoorRain& cover,const std::string& ide
         const float angle=static_cast<float>(first/4)*2.39996323f;
         const float cosine=std::cos(angle),sine=std::sin(angle);
         pockets_.push_back({center->point,{p[2],p[3]},cosine,sine});
+        rainTargets_.push_back({{p[0],p[1]},{p[2],p[3]}});
         for (auto corner : {glm::vec2(-1,-1),glm::vec2(-1,1),glm::vec2(1,1),glm::vec2(1,-1)}) {
             IRenderBackend::WorldMeshVertex v;
             v.x=p[0]+corner.x*p[2];v.y=center->point.y+.018f;v.z=p[1]+corner.y*p[3];

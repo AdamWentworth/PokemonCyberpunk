@@ -55,6 +55,97 @@
       "category": "References",
       "environment_asset_id": "outskirt/colosseum-environment",
       "status": "implemented"
+    },
+    {
+      "scene_id": "rain/dry",
+      "display_name": "Outskirt - Dry baseline",
+      "category": "Rain comparisons",
+      "environment_asset_id": "fixture/environment",
+      "status": "implemented"
+    },
+    {
+      "scene_id": "rain/cp2077-light",
+      "display_name": "Outskirt - Cyberpunk rain - Light (20%)",
+      "category": "Rain comparisons",
+      "environment_asset_id": "fixture/environment",
+      "status": "implemented"
+    },
+    {
+      "scene_id": "rain/cp2077-medium",
+      "display_name": "Outskirt - Cyberpunk rain - Medium (50%)",
+      "category": "Rain comparisons",
+      "environment_asset_id": "fixture/environment",
+      "status": "implemented"
+    },
+    {
+      "scene_id": "rain/cp2077-heavy",
+      "display_name": "Outskirt - Cyberpunk rain - Heavy (100%)",
+      "category": "Rain comparisons",
+      "environment_asset_id": "fixture/environment",
+      "status": "implemented"
+    },
+    {
+      "scene_id": "rain/cp2077-sweep",
+      "display_name": "Outskirt - Cyberpunk rain - Continuous sweep",
+      "category": "Rain comparisons",
+      "environment_asset_id": "fixture/environment",
+      "status": "implemented"
+    },
+    {
+      "scene_id": "rain/mix-light",
+      "display_name": "Outskirt - Current mix (R7) - Light (20%)",
+      "category": "Rain comparisons",
+      "environment_asset_id": "fixture/environment",
+      "status": "implemented"
+    },
+    {
+      "scene_id": "rain/mix-medium",
+      "display_name": "Outskirt - Current mix (R7) - Medium (50%)",
+      "category": "Rain comparisons",
+      "environment_asset_id": "fixture/environment",
+      "status": "implemented"
+    },
+    {
+      "scene_id": "rain/mix-heavy",
+      "display_name": "Outskirt - Current mix (R7) - Heavy (100%)",
+      "category": "Rain comparisons",
+      "environment_asset_id": "fixture/environment",
+      "status": "implemented"
+    },
+    {
+      "scene_id": "rain/mix-sweep",
+      "display_name": "Outskirt - Current mix (R7) - Continuous sweep",
+      "category": "Rain comparisons",
+      "environment_asset_id": "fixture/environment",
+      "status": "implemented"
+    },
+    {
+      "scene_id": "rain/hybrid-light",
+      "display_name": "Outskirt - Hybrid experiment - Light (20%)",
+      "category": "Rain comparisons",
+      "environment_asset_id": "fixture/environment",
+      "status": "implemented"
+    },
+    {
+      "scene_id": "rain/hybrid-medium",
+      "display_name": "Outskirt - Hybrid experiment - Medium (50%)",
+      "category": "Rain comparisons",
+      "environment_asset_id": "fixture/environment",
+      "status": "implemented"
+    },
+    {
+      "scene_id": "rain/hybrid-heavy",
+      "display_name": "Outskirt - Hybrid experiment - Heavy (100%)",
+      "category": "Rain comparisons",
+      "environment_asset_id": "fixture/environment",
+      "status": "implemented"
+    },
+    {
+      "scene_id": "rain/hybrid-sweep",
+      "display_name": "Outskirt - Hybrid experiment - Continuous sweep",
+      "category": "Rain comparisons",
+      "environment_asset_id": "fixture/environment",
+      "status": "implemented"
     }
   ],
   "editor_plugin": {
