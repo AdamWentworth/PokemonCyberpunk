@@ -10,13 +10,14 @@ from mathutils import Vector
 
 from outskirt_desert_ground import read_image, save_map, sha
 from outskirt_station_bake import bake, portable_material, principled, select
+from outskirt_road_layout import box_clear
 
 
 FILES = ('desert_rocks_set_a_small_a.glb', 'desert_rocks_set_a_w220_h110.glb',
          'sandstone_cluster.glb', 'cliff_rock_02_300_d.png', 'cliff_rock_02_300_n.png',
          'debris__color.png', 'debris__normal.png')
-CENTERS = ((-21, -10), (22, -9), (-28, 3), (26, 9), (-29, 21), (13, 26),
-           (-28, 40), (16, 40), (-9, 49), (35, 35), (-43, 24), (43, 6),
+CENTERS = ((-21, -10), (22, -9), (-28, 0), (28, 22), (-29, 21), (13, 26),
+           (-28, 40), (16, 40), (-9, 49), (35, 35), (-43, 24), (43, 3),
            (-42, -22), (38, -30), (-48, 56), (44, 62), (10, 72), (-30, 85))
 
 
@@ -26,6 +27,8 @@ def bounds(obj):
 
 
 def allowed(low, high):
+    if not box_clear(low, high):
+        return False
     nearest = [max(low[i], min(0, high[i])) for i in range(2)]
     if np.hypot(*nearest) < 18.5:
         return False

@@ -67,12 +67,16 @@ endif()
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/field_d3d12_output.hlsl" _field_d3d12_output)
 string(REPLACE "${_field_d3d12_return}" "${_field_d3d12_output}\n${_field_d3d12_return}" _field_d3d12 "${_field_d3d12}")
 file(CONFIGURE OUTPUT "${_field_d3d12_path}" CONTENT "${_field_d3d12}" @ONLY)
+include(cmake/ComposeFoliage.cmake)
 add_dependencies(PokemonModelPreviewPlugin CyberpunkModelMaterialShaders)
 add_dependencies(PokemonModelRuntime CyberpunkModelMaterialShaders)
 set_target_properties(PokemonModelRuntime PokemonModelPreviewPlugin PokemonModelCook PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
 configure_file("${POKEMON_MODEL_SUPPORT_SOURCE_DIR}/config/character_materials.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/render/world_materials.json" COPYONLY)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/config/render/world_materials.json" _fol_profile)
+string(REPLACE "\"modes\": {" "\"modes\": {\n    \"238\": {\n      \"pbr_packing\": false,\n      \"opengl_debug_parameter\": false,\n      \"d3d12_debug_parameter\": false\n    }," _fol_profile "${_fol_profile}")
+file(CONFIGURE OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/config/render/world_materials.json" CONTENT "${_fol_profile}\n" @ONLY)
 
 set(CYBERPUNK_GAME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src")
 add_library(cyberpunk_game STATIC
@@ -86,6 +90,7 @@ add_library(cyberpunk_game STATIC
     src/game/environment/OutdoorSurfaces.cpp
     src/game/environment/FoliageWind.cpp
     src/game/environment/OutdoorFoliage.cpp
+    src/game/environment/DesertVegetation.cpp
     src/game/environment/WeatherAudio.cpp
     src/game/environment/WeatherAcoustics.cpp
     src/game/environment/OutskirtLighting.cpp
@@ -198,6 +203,11 @@ if(BUILD_TESTING)
     add_executable(CyberpunkFoliageTests tests/environment/TestFoliage.cpp)
     target_link_libraries(CyberpunkFoliageTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkFoliage COMMAND CyberpunkFoliageTests)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/outskirt-station/v1/vegetation/manifest.json")
+        add_test(NAME CyberpunkVegetationPrivate COMMAND CyberpunkFoliageTests
+            "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/outskirt-station/v1/foliage"
+            "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/outskirt-station/v1/vegetation")
+    endif()
     add_executable(CyberpunkRainPresetsTests tests/environment/TestRainPresets.cpp)
     target_link_libraries(CyberpunkRainPresetsTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkRainPresets COMMAND CyberpunkRainPresetsTests)

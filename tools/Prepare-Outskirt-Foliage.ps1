@@ -28,6 +28,17 @@ if (!$Force -and (Test-Path -LiteralPath $manifest)) {
         $current=$current -and $m.files.$name -eq (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
     }
 }
-if ($current) { Write-Host "Foliage package current: $OutputRoot"; return }
-& $Python $recipe --research $ResearchRoot --out $OutputRoot --appearance-profile $AppearanceProfile
-if ($LASTEXITCODE -ne 0) { throw 'Foliage preparation failed; restore the qualified desert research inputs.' }
+if ($current) { Write-Host "Foliage package current: $OutputRoot" }
+else {
+    & $Python $recipe --research $ResearchRoot --out $OutputRoot --appearance-profile $AppearanceProfile
+    if ($LASTEXITCODE -ne 0) { throw 'Foliage preparation failed; restore the qualified desert research inputs.' }
+}
+$vegetation=Join-Path (Split-Path $OutputRoot -Parent) 'vegetation'
+if(!(Test-Path -LiteralPath (Join-Path (Split-Path $OutputRoot -Parent) 'encounter.json'))) {
+    Write-Host 'Standalone pilot prepared; mixed vegetation requires the station encounter layout.'
+    return
+}
+$arguments=@('--research',$ResearchRoot,'--out',$vegetation)
+if($Force){$arguments+='--force'}
+& $Python (Join-Path $PSScriptRoot 'prepare_desert_vegetation.py') @arguments
+if($LASTEXITCODE -ne 0){throw 'Vegetation preparation failed; restore the private desert texture and mesh inputs.'}

@@ -1,6 +1,9 @@
 #define SDL_MAIN_HANDLED
 #include "game/environment/OutdoorFoliage.h"
 #include "game/environment/WorldEnvironment.h"
+#include "game/environment/FoliageVisibility.h"
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -13,6 +16,12 @@ template<class F> void rejected(F action){bool failed=false;try{action();}catch(
 int main(int argc,char** argv) {
     try {
         using namespace cyberpunk::environment;
+        const glm::mat4 identity(1);const FoliageViewBounds cube(glm::value_ptr(identity));
+        check(cube.intersects({0,0,0},.1f)&&cube.intersects({1.05f,0,0},.1f),"Clipped an intersecting foliage bound");
+        check(!cube.intersects({1.2f,0,0},.1f)&&!cube.intersects({0,0,-1.2f},.1f),"Foliage frustum plane sign");
+        const auto projection=glm::perspective(glm::radians(60.f),16.f/9,.1f,160.f);
+        const FoliageViewBounds perspective(glm::value_ptr(projection));
+        check(perspective.intersects({0,0,-10},2)&&!perspective.intersects({0,0,10},2)&&!perspective.intersects({0,0,-170},2),"Perspective foliage bounds");
         std::array<float,20> c{};for(int i=0;i<20;++i)c[i]=i;
         check(foliageCurve(c,0)==0&&foliageCurve(c,1)==19&&foliageCurve(c,.5f)==9.5f,"Curve endpoints/interpolation");
         const std::array<glm::vec4,4> noise{glm::vec4(0),glm::vec4(1),glm::vec4(2),glm::vec4(3)};
@@ -61,6 +70,12 @@ int main(int argc,char** argv) {
             rejected([&]{asset.wind.state(.5,std::numeric_limits<double>::quiet_NaN(),{0,1,0});});
             rejected([&]{asset.wind.state(2,0,{0,1,0});});rejected([&]{asset.wind.state(.5,0,{0,0,0});});
             std::cout<<"Source shader comparisons: "<<comparisons<<", max coordinate error: "<<worst<<" m\n";
+        }
+        if(argc>2) {
+            DesertVegetation vegetation(argv[2]);const auto state=vegetation.state();
+            check(state.at("plants").get<int>()>100&&state.at("plants").get<int>()<=2048,"Mixed vegetation instance budget");
+            check(state.at("species").size()==4&&state.at("texture_payload_bytes").get<std::size_t>()<24*1024*1024,"Vegetation texture/species contract");
+            check(!state.at("distance_cull").get<bool>(),"Unexpected short foliage cutoff");
         }
         std::cout<<"Foliage CPU contracts passed\n";return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

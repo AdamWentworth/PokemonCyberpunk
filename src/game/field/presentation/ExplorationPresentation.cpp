@@ -190,7 +190,7 @@ void ExplorationPresentation::prewarmAtmosphere(IRenderBackend& renderer) {
     if (!scope_) {
         scopes_=dynamic_cast<IWorldResourceScope*>(&renderer);
         require(scopes_!=nullptr,"Managed world resources required");
-        scope_=scopes_->createWorldResourceScope(rain_->resourceBudget());
+        scope_=scopes_->createWorldResourceScope((rain_->resourceBudget()+(foliage_?foliage_->additionalResourceBudget():0)));
         require(scope_!=0,"Could not create exploration GPU scope");
     }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
@@ -230,7 +230,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     const render::WorldEnvironmentLighting& environment,const cyberpunk::environment::RainPresentation& rain) {
     storyFrame_ = nlohmann::json::array();
     residentFrame_ = nlohmann::json::array();
-    if(!scope_) { scopes_=dynamic_cast<IWorldResourceScope*>(&renderer); require(scopes_!=nullptr,"Managed world resources required"); scope_=scopes_->createWorldResourceScope(outskirtMode_ ? rain_->resourceBudget() : 16u*1024u*1024u); require(scope_!=0,"Could not create exploration GPU scope"); }
+    if(!scope_) { scopes_=dynamic_cast<IWorldResourceScope*>(&renderer); require(scopes_!=nullptr,"Managed world resources required"); scope_=scopes_->createWorldResourceScope(outskirtMode_ ? (rain_->resourceBudget()+(foliage_?foliage_->additionalResourceBudget():0)) : 16u*1024u*1024u); require(scope_!=0,"Could not create exploration GPU scope"); }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
     lastEnvironment_ = (outskirtMode_ || calibration_) && !s.indoors() ? environment : render::WorldEnvironmentLighting{};
     if (outskirtMode_ || (calibration_ && engine::env::flagEnabled("PHLOSION_NIGHT_LIGHT_CALIBRATION")))

@@ -1,0 +1,24 @@
+// Game-authored two-sided leaf response, using source normal/transmission/gloss.
+// LOD pairs use complementary masks, including the directional-shadow pass.
+bool foliageDiscard(vec2 pixel,float coverage,float incoming) {
+    float noise=fract(52.9829189*fract(dot(floor(pixel),vec2(0.06711056,0.00583715))));
+    return incoming>0.5 ? noise<1.0-coverage : noise>=coverage;
+}
+vec3 foliageLight(vec3 albedo,vec3 normal,vec4 tangent,vec3 normalTexel,
+                  vec2 surface,vec3 position,vec3 camera) {
+    vec3 view=normalize(camera-position),n=normalize(normal);
+    vec3 t=normalize(tangent.xyz-n*dot(n,tangent.xyz));
+    vec3 map=normalTexel*2.0-1.0;map.xy*=0.65;
+    n=normalize(t*map.x+cross(n,t)*tangent.w*map.y+n*map.z);
+    if(dot(n,view)<0.0)n=-n;
+    vec3 light=environmentLightDirection();
+    float nl=dot(n,light),roughness=clamp(surface.y,0.45,0.95);
+    float diffuse=max(nl,0.0)/3.14159265;
+    float transmission=max(-nl,0.0)*surface.x*0.16;
+    vec3 halfVector=normalize(view+light);
+    float specular=pow(max(dot(n,halfVector),0.0),mix(60.0,5.0,roughness))*0.025*max(nl,0.0);
+    vec3 color=albedo*ENV_AMBIENT.rgb*(0.65+0.35*max(n.y,0.0));
+    color+=(albedo*(diffuse+transmission)+vec3(specular,specular,specular))*environmentLightRadiance();
+    color+=environmentLocalPbr(position,n,view,albedo,vec3(0.035,0.035,0.035),roughness,0.0);
+    return environmentHaze(color,position,camera);
+}

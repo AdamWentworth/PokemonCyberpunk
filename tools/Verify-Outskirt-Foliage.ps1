@@ -12,10 +12,13 @@ $project=Split-Path $PSScriptRoot -Parent
 if (!$OutputRoot) { $OutputRoot=Join-Path $project 'artifacts/foliage-runtime-v2' }
 $OutputRoot=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot)
 New-Item -ItemType Directory -Force -Path $OutputRoot | Out-Null
-$names=@('PHLOSION_FOLIAGE_TIME','PHLOSION_FOLIAGE_STRENGTH','PHLOSION_FOLIAGE_REFERENCE','PHLOSION_DISABLE_FOLIAGE')
+$names=@('PHLOSION_FOLIAGE_TIME','PHLOSION_FOLIAGE_STRENGTH','PHLOSION_FOLIAGE_REFERENCE','PHLOSION_DISABLE_FOLIAGE','PHLOSION_FOLIAGE_PILOT')
 $previous=@{};foreach($name in $names){$previous[$name]=[Environment]::GetEnvironmentVariable($name,'Process')}
 try {
     foreach($name in $names){[Environment]::SetEnvironmentVariable($name,$null,'Process')}
+    # Preserve the original CPU pilot as an independent regression control.
+    # The populated GPU scene has its own Verify-DesertVegetation matrix.
+    $env:PHLOSION_FOLIAGE_PILOT='1'
     $common=@{OnlyPreset='noon';OnlyAspect='16x9';OutskirtStation=$true;DisableRain=$true;WeatherPreset='clear';CameraPitch=.16}
     if($OnlyRenderer){$common.OnlyRenderer=$OnlyRenderer};if($OnlyHost){$common.OnlyHost=$OnlyHost}
     if($RuntimeExecutable){$common.RuntimeExecutable=$RuntimeExecutable};if($EditorProjectFile){$common.EditorProjectFile=$EditorProjectFile}

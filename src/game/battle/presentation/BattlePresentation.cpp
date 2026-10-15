@@ -617,7 +617,7 @@ void BattlePresentation::ensureScope(IRenderBackend& renderer) {
     if (!scope_) {
         scopes_ = dynamic_cast<IWorldResourceScope*>(&renderer);
         require(scopes_ != nullptr, "Managed battle resources required");
-        scope_ = scopes_->createWorldResourceScope(rain_->resourceBudget());
+        scope_ = scopes_->createWorldResourceScope((rain_->resourceBudget()+(foliage_?foliage_->additionalResourceBudget():0)));
         require(scope_ != 0, "Could not create battle GPU scope");
     }
     require(dynamic_cast<IWorldResourceScope*>(&renderer) == scopes_,

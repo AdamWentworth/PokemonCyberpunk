@@ -1,5 +1,6 @@
 #pragma once
 #include "game/environment/FoliageWind.h"
+#include "game/environment/DesertVegetation.h"
 #include "engine/render/IRenderBackend.h"
 #include "engine/render/IWorldResourceScope.h"
 #include <filesystem>
@@ -27,7 +28,9 @@ public:
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,
         const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,const float* vp,int width,int height,bool shadow);
     nlohmann::json state() const;
+    std::uint64_t additionalResourceBudget() const { return vegetation_?32ull*1024*1024:0; }
 private:
+    std::unique_ptr<DesertVegetation> vegetation_;
     void update(const engine::render::WorldEnvironmentLighting&);
     IRenderBackend::WorldTextureData texture() const;
     FoliageAsset asset_;

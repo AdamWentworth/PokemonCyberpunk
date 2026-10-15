@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from outskirt_station_bake import bake, principled, select
 from outskirt_desert_ground import build as build_desert_ground
 from outskirt_desert_rocks import build as build_desert_rocks
+from outskirt_desert_road import build as build_desert_road
 
 
 def sha(path):
@@ -51,6 +52,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument('--output', required=True)
 parser.add_argument('--ground-source', required=True)
 parser.add_argument('--rock-source', required=True)
+parser.add_argument('--road-source', required=True)
 args = parser.parse_args(sys.argv[sys.argv.index('--')+1:])
 root = Path(args.output).resolve()
 root.mkdir(parents=True, exist_ok=True)
@@ -60,7 +62,10 @@ source = Path(bpy.data.filepath)
 source_hash = sha(source)
 recipes = {p.name: sha(p) for p in [Path(__file__), Path(__file__).with_name('outskirt_station_bake.py'),
                                   Path(__file__).with_name('outskirt_desert_ground.py'),
-                                  Path(__file__).with_name('outskirt_desert_rocks.py')]}
+                                  Path(__file__).with_name('outskirt_desert_rocks.py'),
+                                  Path(__file__).with_name('outskirt_desert_road.py'),
+                                  Path(__file__).with_name('outskirt_road_materials.py'),
+                                  Path(__file__).with_name('outskirt_road_layout.py')]}
 # Cache only the expensive PBR bakes. Metadata/lighting changes still regenerate
 # the GLB and profile; changes to source, baking helper or geometry recipe rebake.
 code = Path(__file__).read_text()
@@ -172,6 +177,8 @@ ground_objects, ground_manifest = build_desert_ground(ground, args.ground_source
 objects.extend(ground_objects)
 rock_objects, rock_manifest = build_desert_rocks(ground, args.rock_source, textures)
 objects.extend(rock_objects)
+road_objects, road_manifest = build_desert_road(ground, args.road_source, textures, args.ground_source)
+objects.extend(road_objects)
 for obj in objects:
     for slot in obj.material_slots:
         slot.material.use_backface_culling = True
@@ -227,6 +234,14 @@ for sampler in doc.get('samplers',[]):
     # Omitted minification delegates mip generation to the native renderer.
     # Explicit LINEAR suppresses mips and aliases badly on detailed worn paint.
     sampler.pop('minFilter',None)
+# A shoulder repeats along the road, but its sand/asphalt ends must not wrap
+# into each other through mip/aniso filtering.
+shoulder = next(m for m in doc['materials'] if m['name']=='Road | shoulder')
+sampler_index = len(doc['samplers'])
+doc['samplers'].append(dict(wrapS=10497,wrapT=33071,magFilter=9729))
+for texture in (shoulder['pbrMetallicRoughness']['baseColorTexture'],
+                shoulder['pbrMetallicRoughness']['metallicRoughnessTexture'],shoulder['normalTexture']):
+    doc['textures'][texture['index']]['sampler'] = sampler_index
 assert not doc.get('extensionsRequired'), doc.get('extensionsRequired')
 for material in doc.get('materials',[]):
     assert not material.get('doubleSided'), material['name']
@@ -272,10 +287,21 @@ manifest = dict(schema='cyberpunk-station-export-v1',source=str(source),source_s
     geometry_bytes=len(payload),mesh_count=len(objects),collision_boxes=len(collision_boxes),
     fixture_count=len(lamps),pump_count=len(pumps),column_count=len([o for o in frame if o.get('category')=='column']),
     foundation_repair=dict(original_faces=original_faces,export_faces=len(shell.data.polygons),replacement=foundation.name),
-    axis='Blender (x,y,z) -> engine (x,z,-y)',controls=controls,ground=ground_manifest,rocks=rock_manifest,
+    axis='Blender (x,y,z) -> engine (x,z,-y)',controls=controls,ground=ground_manifest,rocks=rock_manifest,road=road_manifest,
     outputs={f:sha(root/f) for f in ['station.glb','profile.json','encounter.json','fixtures.json']})
 assert sha(source)==source_hash
 write_json(root/'manifest.json',manifest)
+# Match the independent native wrap axes in the derived Blender review.
+material = bpy.data.materials['Road | shoulder']
+nodes, links = material.node_tree.nodes, material.node_tree.links
+uv = nodes.new('ShaderNodeTexCoord')
+split = nodes.new('ShaderNodeSeparateXYZ');links.new(uv.outputs['UV'],split.inputs[0])
+repeat = nodes.new('ShaderNodeMath');repeat.operation='FRACT';links.new(split.outputs['X'],repeat.inputs[0])
+combine = nodes.new('ShaderNodeCombineXYZ')
+links.new(repeat.outputs[0],combine.inputs['X']);links.new(split.outputs['Y'],combine.inputs['Y'])
+for node in nodes:
+    if node.type=='TEX_IMAGE':
+        node.extension='EXTEND';links.new(combine.outputs[0],node.inputs['Vector'])
 # Retain a derived portable authoring copy for visual comparison and export debugging.
 bpy.ops.wm.save_as_mainfile(filepath=str(root/'station-portable.blend'))
 print('OUTSKIRT_STATION_EXPORT', json.dumps(manifest), flush=True)

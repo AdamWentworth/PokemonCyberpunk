@@ -1,0 +1,22 @@
+#pragma once
+#include "engine/render/IRenderBackend.h"
+#include "engine/render/IWorldResourceScope.h"
+#include <filesystem>
+#include <memory>
+#include <glm/vec3.hpp>
+#include <nlohmann/json.hpp>
+
+namespace cyberpunk::environment {
+class DesertVegetation {
+public:
+    explicit DesertVegetation(const std::filesystem::path& root);
+    ~DesertVegetation();
+    void prewarm(IRenderBackend&,engine::render::WorldResourceScopeId) const;
+    void draw(IRenderBackend&,engine::render::WorldResourceScopeId,
+        const engine::render::WorldEnvironmentLighting&,glm::vec3,const float*,int,int,bool);
+    nlohmann::json state() const;
+private:
+    struct Data;
+    std::unique_ptr<Data> data_;
+};
+}

@@ -1,0 +1,214 @@
+#include "game/environment/DesertVegetation.h"
+#include "game/environment/FoliageWind.h"
+#include "game/environment/FoliageVisibility.h"
+#include "engine/core/Environment.h"
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <stdexcept>
+
+namespace cyberpunk::environment {
+namespace {
+using Vertex=IRenderBackend::WorldMeshVertex;
+using Instance=IRenderBackend::WorldMeshInstance;
+using Texture=IRenderBackend::WorldTextureData;
+using Mip=IRenderBackend::WorldTextureMipLevel;
+void require(bool ok,const char* message) {if(!ok)throw std::runtime_error(std::string("Vegetation: ")+message);}
+float number(const nlohmann::json& j,float lo=-10000,float hi=10000) {
+    const float v=j.get<float>();require(std::isfinite(v)&&v>=lo&&v<=hi,"invalid finite parameter");return v;
+}
+double option(const char* key,double fallback,double lo,double hi) {
+    const auto s=engine::env::get(key);if(!s)return fallback;
+    std::size_t n=0;const double v=std::stod(*s,&n);
+    require(n==s->size()&&std::isfinite(v)&&v>=lo&&v<=hi,"invalid review option");return v;
+}
+std::vector<unsigned char> read(const std::filesystem::path& path,std::size_t size) {
+    require(size>0&&size<16*1024*1024&&std::filesystem::is_regular_file(path)&&std::filesystem::file_size(path)==size,"invalid payload; run Prepare-Outskirt-Foliage.ps1");
+    std::vector<unsigned char> out(size);std::ifstream f(path,std::ios::binary);
+    require(static_cast<bool>(f.read(reinterpret_cast<char*>(out.data()),size)),"payload read failed");return out;
+}
+struct Image {
+    std::string key;
+    int width=0,height=0;
+    std::vector<unsigned char> base,lower;
+    std::vector<Mip> mips;
+    void load(const std::filesystem::path& root,const std::string& name,int w,int h,bool chain) {
+        require(w>0&&h>0&&w<=1024&&h<=1024,"texture dimensions exceed budget");
+        key="vegetation/v1/"+name;width=w;height=h;base=read(root/(name+".rgba"),std::size_t(w)*h*4);
+        mips.push_back({base.data(),w,h});if(!chain)return;
+        std::size_t size=0;for(int x=w,y=h;x>1||y>1;){x=std::max(1,x/2);y=std::max(1,y/2);size+=std::size_t(x)*y*4;}
+        lower=read(root/(name+"-mips.rgba"),size);std::size_t offset=0;
+        for(;w>1||h>1;){w=std::max(1,w/2);h=std::max(1,h/2);mips.push_back({lower.data()+offset,w,h});offset+=std::size_t(w)*h*4;}
+    }
+};
+struct Maps {Image color,normal,surface;};
+struct Mesh {std::string key;std::vector<Vertex> vertices;std::vector<std::uint32_t> indices;};
+struct Plant {glm::vec3 position;Instance instance;float radius=4;};
+struct Species {
+    std::string id;std::size_t maps=0;float cutoff=.3f;FoliageWindModel wind;
+    std::array<float,64> palette{};std::vector<Mesh> lods;std::vector<Plant> plants;
+    // Each LOD has an outgoing/full group and a complementary incoming group.
+    std::array<std::vector<Instance>,6> groups;
+};
+}
+struct DesertVegetation::Data {
+    std::vector<Maps> maps;std::vector<Species> species;
+    std::size_t plants=0,textureBytes=0;std::array<float,4> distances{20,26,42,54};
+    std::array<std::size_t,3> lodCounts{};std::size_t draws=0,triangles=0;
+    float strength=.35f;double seconds=-1,overrideSeconds=-1;
+    std::uint64_t checksum=0,shadowChecksum=0,visibleChecksum=0;
+    bool disabled=false,reference=false,single=false,cpuReference=false;
+    std::vector<glm::vec4> noise;
+    std::vector<Vertex> referenceVertices;
+    Texture texture(const Species& s) const {
+        const auto& m=maps[s.maps];Texture t;
+        t.key=t.cacheKey=m.color.key.c_str();t.rgba=m.color.base.data();t.width=m.color.width;t.height=m.color.height;
+        t.mipLevels=m.color.mips.data();t.mipLevelCount=static_cast<std::uint32_t>(m.color.mips.size());
+        t.normalKey=t.normalCacheKey=m.normal.key.c_str();t.normalRgba=m.normal.base.data();t.normalWidth=m.normal.width;t.normalHeight=m.normal.height;
+        t.normalMipLevels=m.normal.mips.data();t.normalMipLevelCount=static_cast<std::uint32_t>(m.normal.mips.size());t.normalTextureSrgb=1;
+        t.metallicRoughnessKey=t.metallicRoughnessCacheKey=m.surface.key.c_str();t.metallicRoughnessRgba=m.surface.base.data();t.metallicRoughnessWidth=m.surface.width;t.metallicRoughnessHeight=m.surface.height;
+        t.alphaMode=1;t.alphaCutoff=s.cutoff;t.materialMode=238;t.metallicFactor=0;t.roughnessFactor=1;
+        t.gpuSkinning=1;t.skinMatrixCount=4;t.skinMatrices=s.palette.data();t.materialFlags=(reference?1.f:0.f)+(cpuReference?2.f:0.f);
+        return t;
+    }
+};
+DesertVegetation::DesertVegetation(const std::filesystem::path& root):data_(std::make_unique<Data>()) {
+    auto& d=*data_;d.disabled=engine::env::flagEnabled("PHLOSION_DISABLE_FOLIAGE");
+    d.reference=engine::env::flagEnabled("PHLOSION_FOLIAGE_REFERENCE");d.single=engine::env::flagEnabled("PHLOSION_FOLIAGE_SINGLE");
+    d.cpuReference=engine::env::flagEnabled("PHLOSION_FOLIAGE_CPU_REFERENCE");if(d.cpuReference)d.single=true;
+    d.overrideSeconds=option("PHLOSION_FOLIAGE_TIME",-1,0,86400);
+    require(!d.cpuReference||d.overrideSeconds>=0,"CPU image oracle requires a frozen PHLOSION_FOLIAGE_TIME");
+    std::ifstream file(root/"manifest.json");require(static_cast<bool>(file),"package missing; run Prepare-Outskirt-Foliage.ps1");
+    const auto j=nlohmann::json::parse(file);require(j.at("schema")=="cyberpunk-vegetation-v1","unsupported schema");
+    d.strength=static_cast<float>(option("PHLOSION_FOLIAGE_STRENGTH",number(j.at("strength"),0,1),0,1));
+    require(j.at("textures").size()==3&&j.at("species").size()==4,"unexpected collection size");
+    d.maps.resize(3);std::vector<std::string> atlasNames;
+    for(const auto& [name,v]:j.at("textures").items()) {
+        require(name=="atriplex"||name=="ephedra"||name=="atlas","unknown atlas");
+        auto& m=d.maps[atlasNames.size()];atlasNames.push_back(name);
+        m.color.load(root,name+"-color",v.at("color_size")[0],v.at("color_size")[1],true);
+        m.normal.load(root,name+"-normal",512,1024,true);
+        m.surface.load(root,name+"-surface",v.at("surface_size")[0],v.at("surface_size")[1],false);
+        for(const Image* p:{&m.color,&m.normal,&m.surface})d.textureBytes+=p->base.size()+p->lower.size();
+    }
+    require(d.textureBytes<=24*1024*1024,"texture budget exceeded");
+    if(d.cpuReference) {
+        const auto& raw=d.maps[std::find(atlasNames.begin(),atlasNames.end(),"atriplex")-atlasNames.begin()].normal.base;
+        d.noise.resize(512*512);
+        for(std::size_t i=0;i<d.noise.size();++i)for(int c=0;c<4;++c) {
+            const float x=raw[4*i+c]/255.f;d.noise[i][c]=c==3?x:x<=.04045f?x/12.92f:std::pow((x+.055f)/1.055f,2.4f);
+        }
+    }
+    d.species.reserve(4);
+    for(const auto& v:j.at("species")) {
+        Species s;s.id=v.at("id").get<std::string>();s.cutoff=number(v.at("alpha_cutoff"),.01f,.99f);
+        const auto it=std::find(atlasNames.begin(),atlasNames.end(),v.at("texture").get<std::string>());
+        require(it!=atlasNames.end(),"missing atlas");s.maps=it-atlasNames.begin();
+        require(v.at("state").size()==13,"invalid wind state");
+        for(int r=0;r<13;++r)for(int c=0;c<4;++c)s.wind.initial[r][c]=number(v.at("state")[r][c]);
+        require(s.wind.initial[1].x>0,"invalid wind height");
+        for(int i=0;i<3;++i) {
+            const auto& p=v.at("profile").at(std::array{"shared","branch","ripple"}[i]);auto& curve=s.wind.curves[i];
+            const auto load=[&](const char* key,std::array<float,20>& values){require(p.at(key).size()==20,"invalid curve");for(int k=0;k<20;++k)values[k]=number(p.at(key)[k],0,100);};
+            load("speed",curve.speed);load("bend",curve.bend);load("turbulence",curve.turbulence);if(i!=2)load("flex",curve.flex);
+        }
+        require(v.at("lods").size()>=1&&v.at("lods").size()<=3,"invalid LOD count");
+        for(const auto& l:v.at("lods")) {
+            const auto prefix=l.at("prefix").get<std::string>();require(prefix==s.id+"-lod"+std::to_string(s.lods.size()),"invalid mesh filename");
+            const auto n=l.at("vertices").get<std::size_t>(),count=l.at("indices").get<std::size_t>();
+            require(n>0&&n<=4096&&count>0&&count<=12000&&count%3==0,"mesh budget exceeded");
+            Mesh mesh;mesh.key="vegetation/v1/"+prefix;mesh.vertices.resize(n);mesh.indices.resize(count);
+            auto raw=read(root/(prefix+".f32"),n*96);
+            for(std::size_t i=0;i<n;++i) {
+                std::array<float,24> f;std::memcpy(f.data(),raw.data()+i*96,96);
+                for(float x:f)require(std::isfinite(x)&&std::abs(x)<10000,"invalid vertex");
+                auto& x=mesh.vertices[i];x.x=f[0];x.y=f[1];x.z=f[2];x.nx=f[3];x.ny=f[4];x.nz=f[5];
+                x.tx=f[6];x.ty=f[7];x.tz=f[8];x.tw=f[23];x.u=f[9];x.v=f[10];x.sourceUv1U=s.cutoff;
+                require(std::abs(x.tw)==1.f,"invalid tangent handedness");
+                x.joint0=f[15];x.joint1=f[16];x.joint2=f[17];x.joint3=f[18];
+                x.weight0=f[19];x.weight1=f[20];x.weight2=f[21];x.weight3=f[22];
+            }
+            raw=read(root/(prefix+".u32"),count*4);std::memcpy(mesh.indices.data(),raw.data(),raw.size());
+            for(auto i:mesh.indices)require(i<n,"index outside mesh");s.lods.push_back(std::move(mesh));
+        }
+        d.species.push_back(std::move(s));
+    }
+    require(j.at("placements").size()>0&&j.at("placements").size()<=2048,"instance budget exceeded");
+    for(const auto& p:j.at("placements")) {
+        const auto it=std::find_if(d.species.begin(),d.species.end(),[&](const auto& s){return s.id==p.at("species").get<std::string>();});require(it!=d.species.end(),"unknown plant species");
+        Plant plant;for(int i=0;i<3;++i)plant.position[i]=number(p.at("position")[i],-500,500);
+        const float yaw=number(p.at("yaw"),-4,4),scale=number(p.at("scale"),.25f,2),c=std::cos(yaw)*scale,s=std::sin(yaw)*scale;
+        // Twice the largest sampled source-wind radius, including strength 1.
+        plant.radius=4*scale;
+        plant.instance.modelMatrix={c,0,-s,0,-s,0,-c,0,0,scale,0,0,plant.position.x,plant.position.y,plant.position.z,1};
+        plant.instance.vertexColorMulR=plant.instance.vertexColorMulG=plant.instance.vertexColorMulB=number(p.at("tint"),.5f,1.5f);
+        it->plants.push_back(plant);++d.plants;if(d.single)break;
+    }
+    for(auto& s:d.species)for(auto& g:s.groups)g.reserve(s.plants.size());
+}
+DesertVegetation::~DesertVegetation()=default;
+void DesertVegetation::prewarm(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope) const {
+    const auto& d=*data_;if(d.disabled)return;
+    auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);require(scopes&&scopes->beginWorldResourceScope(scope),"scope admission failed");
+    for(const auto& s:d.species){const auto t=d.texture(s);renderer.prewarmWorldTextureData(&t);}
+    renderer.prewarmWorldIndexedMeshInstances(d.plants);require(scopes->endWorldResourceScope(),"scope close failed");
+}
+void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
+    const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp,int width,int height,bool shadow) {
+    auto& d=*data_;if(d.disabled||!e.enabled)return;
+    d.seconds=d.overrideSeconds>=0?d.overrideSeconds:e.animationSeconds;
+    glm::vec3 direction(e.precipitationWind[0],-e.precipitationWind[1],0);
+    if(d.reference)direction={.35f,.93675f,0};if(glm::length(direction)<1e-6f)direction={0,1,0};
+    auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);require(scopes&&scopes->beginWorldResourceScope(scope),"draw scope admission failed");
+    d.lodCounts={};d.draws=0;d.triangles=0;d.checksum=14695981039346656037ull;
+    const FoliageViewBounds bounds(vp);
+    renderer.beginWorldIndexedBatchSubmission();
+    for(auto& s:d.species) {
+        const auto state=s.wind.state(d.strength,d.seconds,direction);std::memcpy(s.palette.data(),state.data(),52*sizeof(float));
+        for(float f:s.palette){d.checksum^=std::bit_cast<std::uint32_t>(f);d.checksum*=1099511628211ull;}
+        for(auto& g:s.groups)g.clear();
+        for(const auto& p:s.plants) {
+            // Cull against this pass's matrix: light view for shadows, camera
+            // view for color. Off-camera shrubs may still cast visible shadows.
+            if(!bounds.intersects(p.position,p.radius))continue;
+            const float distance=glm::length(camera-p.position);
+            int lod=0;float blend=0;
+            if(s.lods.size()>1) {
+                if(distance>=d.distances[1])lod=1;else if(distance>d.distances[0])blend=(distance-d.distances[0])/(d.distances[1]-d.distances[0]);
+                if(s.lods.size()>2&&distance>d.distances[2]){lod=1;blend=(distance-d.distances[2])/(d.distances[3]-d.distances[2]);if(distance>=d.distances[3]){lod=2;blend=0;}}
+            }
+            auto instance=p.instance;instance.vertexColorMulA=1-blend;s.groups[lod*2].push_back(instance);++d.lodCounts[lod];
+            if(blend>0){instance.vertexColorMulA=blend;s.groups[(lod+1)*2+1].push_back(instance);++d.lodCounts[lod+1];}
+        }
+        auto t=d.texture(s);t.environment=e;t.cameraPosX=camera.x;t.cameraPosY=camera.y;t.cameraPosZ=camera.z;t.materialRect1V=camera.x;t.materialRect1W=camera.y;t.materialRect1H=camera.z;
+        for(std::size_t g=0;g<s.lods.size()*2;++g) {
+            if(s.groups[g].empty())continue;const auto& mesh=s.lods[g/2];t.materialTimeSec=float(g%2);
+            const Vertex* vertices=mesh.vertices.data();auto key=mesh.key;
+            if(d.cpuReference) {
+                d.referenceVertices=mesh.vertices;key+="/cpu/"+std::to_string(d.seconds);
+                const auto& plant=s.plants.front();const glm::vec2 seed=d.reference?glm::vec2(213.217f,-176.321f):glm::vec2(plant.position.x,-plant.position.z);
+                for(auto& v:d.referenceVertices) {
+                    FoliageVertex source;source.position={v.x,v.y,v.z};source.normal={v.nx,v.ny,v.nz};source.tangent={v.tx,v.ty,v.tz};
+                    source.extra[1]={v.joint0,v.joint1,v.joint2,v.joint3};source.extra[2]={v.weight0,v.weight1,v.weight2,v.weight3};
+                    const auto p=deformFoliage(source,state,seed,d.noise,512,512);v.x=p.x;v.y=p.y;v.z=p.z;
+                }
+                vertices=d.referenceVertices.data();
+            }
+            renderer.drawWorldIndexedMeshTexturedCachedInstanced(key.c_str(),vertices,mesh.vertices.size(),mesh.indices.data(),mesh.indices.size(),&t,s.groups[g].data(),s.groups[g].size(),vp,width,height);
+            ++d.draws;d.triangles+=mesh.indices.size()/3*s.groups[g].size();
+        }
+    }
+    renderer.endWorldIndexedBatchSubmission();
+    if(shadow)d.shadowChecksum=d.checksum;else d.visibleChecksum=d.checksum;
+    require(scopes->endWorldResourceScope(),"draw scope close failed");
+}
+nlohmann::json DesertVegetation::state() const {
+    const auto& d=*data_;nlohmann::json species=nlohmann::json::object();for(const auto& s:d.species)species[s.id]=s.plants.size();
+    return {{"enabled",!d.disabled},{"plants",d.plants},{"species",species},{"seconds",d.seconds},{"strength",d.strength},
+        {"wind_model",d.cpuReference?"source-derived-cpu-oracle":"source-derived-gpu-instanced"},{"gust_controller","fixed-strength"},{"draws",d.draws},{"triangles",d.triangles},
+        {"lod_instances",d.lodCounts},{"texture_payload_bytes",d.textureBytes},{"distance_cull",false},
+        {"pose_checksum",std::to_string(d.checksum)},{"shadow_pose_checksum",std::to_string(d.shadowChecksum)},{"visible_pose_checksum",std::to_string(d.visibleChecksum)}};
+}
+}

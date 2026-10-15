@@ -4,6 +4,7 @@ param(
     [string]$Blender = 'C:/Program Files/Blender Foundation/Blender 4.5/blender.exe',
     [string]$GroundSource = 'D:/ProjectData/Authoring/Outskirt Stand concept/00_references/desert_scouting/raw',
     [string]$RockSource = 'D:/ProjectData/Authoring/Outskirt Stand concept/00_references/desert_detail_v01/raw',
+    [string]$RoadSource = 'D:/ProjectData/Authoring/Outskirt Stand concept/00_references/desert_roads_v01/raw',
     [string]$OutputRoot,
     [switch]$Force
 )
@@ -14,10 +15,11 @@ $OutputRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromP
 $SourceBlend = (Resolve-Path -LiteralPath $SourceBlend).Path
 $GroundSource = (Resolve-Path -LiteralPath $GroundSource).Path
 $RockSource = (Resolve-Path -LiteralPath $RockSource).Path
+$RoadSource = (Resolve-Path -LiteralPath $RoadSource).Path
 $exporter = Join-Path $PSScriptRoot 'export_outskirt_station.py'
 $manifestPath = Join-Path $OutputRoot 'manifest.json'
 $sourceHash = (Get-FileHash -LiteralPath $SourceBlend -Algorithm SHA256).Hash.ToLowerInvariant()
-$recipeNames = @('export_outskirt_station.py','outskirt_station_bake.py','outskirt_desert_ground.py','outskirt_desert_rocks.py')
+$recipeNames = @('export_outskirt_station.py','outskirt_station_bake.py','outskirt_desert_ground.py','outskirt_desert_rocks.py','outskirt_desert_road.py','outskirt_road_materials.py','outskirt_road_layout.py')
 if (!$Force -and (Test-Path -LiteralPath $manifestPath)) {
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
     $current = $manifest.source_sha256 -eq $sourceHash
@@ -43,6 +45,13 @@ if (!$Force -and (Test-Path -LiteralPath $manifestPath)) {
         $current = $current -and (Test-Path -LiteralPath $path)
         if ($current) { $current = $rockInput.Value -eq (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
     }
+    $current = $current -and $manifest.road.source -eq $RoadSource
+    $current = $current -and @($manifest.road.inputs.PSObject.Properties).Count -eq 3
+    foreach ($roadInput in $manifest.road.inputs.PSObject.Properties) {
+        $path = Join-Path $RoadSource $roadInput.Name
+        $current = $current -and (Test-Path -LiteralPath $path)
+        if ($current) { $current = $roadInput.Value -eq (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
+    }
     if ($current) {
         & (Join-Path $PSScriptRoot 'Prepare-Outskirt-Foliage.ps1') -OutputRoot (Join-Path $OutputRoot 'foliage')
         Write-Host "Detailed station export current: $OutputRoot"; return
@@ -50,7 +59,7 @@ if (!$Force -and (Test-Path -LiteralPath $manifestPath)) {
 }
 New-Item -ItemType Directory -Path $OutputRoot -Force | Out-Null
 $log = Join-Path $OutputRoot 'export.log'
-& $Blender --background --factory-startup $SourceBlend --python-exit-code 1 --python $exporter -- --output $OutputRoot --ground-source $GroundSource --rock-source $RockSource *> $log
+& $Blender --background --factory-startup $SourceBlend --python-exit-code 1 --python $exporter -- --output $OutputRoot --ground-source $GroundSource --rock-source $RockSource --road-source $RoadSource *> $log
 if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath $log -Tail 35; throw "Detailed station export failed. See $log" }
 if ((Get-FileHash -LiteralPath $SourceBlend -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sourceHash) { throw 'Source Blender file changed during export' }
 Write-Host "Exported detailed Outskirt station: $OutputRoot"

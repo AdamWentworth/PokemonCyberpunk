@@ -76,6 +76,9 @@ FoliageAsset loadFoliageAsset(const std::filesystem::path& root) {
 OutdoorFoliage::OutdoorFoliage(const std::string& scene,const std::string& profile) {
     disabled_=engine::env::flagEnabled("PHLOSION_DISABLE_FOLIAGE");
     if (profile!="outskirt-station-v01") return;
+    if(!engine::env::flagEnabled("PHLOSION_FOLIAGE_PILOT")) {
+        vegetation_=std::make_unique<DesertVegetation>(std::filesystem::path(scene).parent_path()/"vegetation");return;
+    }
     asset_=loadFoliageAsset(std::filesystem::path(scene).parent_path()/"foliage");
     strength_=static_cast<float>(option("PHLOSION_FOLIAGE_STRENGTH",asset_.strength,0,1));
     overrideSeconds_=option("PHLOSION_FOLIAGE_TIME",-1,0,86400);
@@ -96,6 +99,7 @@ IRenderBackend::WorldTextureData OutdoorFoliage::texture() const {
     t.materialMode=2;t.metallicFactor=0;t.roughnessFactor=.86f;return t;
 }
 void OutdoorFoliage::prewarm(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope) const {
+    if(vegetation_){vegetation_->prewarm(renderer,scope);return;}
     if (vertices_.empty()||disabled_) return;
     auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);check(scopes&&scopes->beginWorldResourceScope(scope),"scope admission failed");
     const auto t=texture();renderer.prewarmWorldTextureData(&t);check(scopes->endWorldResourceScope(),"scope close failed");
@@ -135,6 +139,7 @@ void OutdoorFoliage::update(const engine::render::WorldEnvironmentLighting& e) {
 }
 void OutdoorFoliage::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
     const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp,int width,int height,bool shadow) {
+    if(vegetation_){vegetation_->draw(renderer,scope,e,camera,vp,width,height,shadow);return;}
     if (vertices_.empty()||disabled_||!e.enabled) return;
     update(e);
     if(shadow) shadowChecksum_=checksum_;else visibleChecksum_=checksum_;
@@ -144,6 +149,7 @@ void OutdoorFoliage::draw(IRenderBackend& renderer,engine::render::WorldResource
     check(scopes->endWorldResourceScope(),"draw scope close failed");
 }
 nlohmann::json OutdoorFoliage::state() const {
+    if(vegetation_)return vegetation_->state();
     return {{"enabled",!vertices_.empty()&&!disabled_},{"plants",vertices_.empty()?0:1},{"vertices",vertices_.size()},
         {"triangles",asset_.indices.size()/3},{"seconds",lastSeconds_},{"strength",strength_},{"pose_checksum",std::to_string(checksum_)},
         {"shadow_pose_checksum",std::to_string(shadowChecksum_)},{"visible_pose_checksum",std::to_string(visibleChecksum_)},
