@@ -5,7 +5,7 @@
 namespace cyberpunk::environment {
 class Cp2077RainV2 {
 public:
-    explicit Cp2077RainV2(const std::filesystem::path&,bool gpuMotion=false);
+    explicit Cp2077RainV2(const std::filesystem::path&,bool gpuMotion=false,bool retailBindings=false);
     void build(const engine::render::WorldEnvironmentLighting&,glm::vec3,const float*,const engine::render::RainCoverQuery&);
     void prewarm(IRenderBackend&,engine::render::WorldResourceScopeId) const;
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,const float*,int,int,unsigned) const;
@@ -42,6 +42,8 @@ private:
     // V3 uses the existing vertex palette as raw floats, bypassing skinning.
     // Two height maps + 32 header floats fit 65 pairs of 4x4 matrices.
     bool gpuMotion_=false;
+    bool retailBindings_=false;
+    float maskLodBias_=-2.0625f;
     std::array<float,2080> gpuData_{};
     std::array<unsigned char,64*64*4> gpuWind_{};
     IRenderBackend::WorldTextureMipLevel gpuWindMip_{};

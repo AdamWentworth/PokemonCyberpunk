@@ -196,6 +196,16 @@ if(BUILD_TESTING)
     target_link_libraries(CyberpunkCp2077RainV2Tests PRIVATE cyberpunk_game)
     add_executable(CyberpunkCp2077RainGpuTests tests/environment/TestCp2077RainGpu.cpp)
     target_link_libraries(CyberpunkCp2077RainGpuTests PRIVATE cyberpunk_game engine_platform engine_render)
+    if(WIN32)
+        target_link_libraries(CyberpunkCp2077RainGpuTests PRIVATE d3d11 d3dcompiler dxgi)
+    endif()
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v4/v4.json")
+        add_test(NAME CyberpunkCp2077RainV4GpuPrivate COMMAND CyberpunkCp2077RainGpuTests
+            "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v2"
+            "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v3"
+            "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_motion.glsl"
+            "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v4")
+    endif()
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v3/v3.json")
         add_test(NAME CyberpunkCp2077RainGpuPrivate COMMAND CyberpunkCp2077RainGpuTests
             "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v2"

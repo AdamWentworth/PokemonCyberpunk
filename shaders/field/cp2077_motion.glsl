@@ -1,11 +1,26 @@
-// VS 8167ca6015874cb3, SSA 89-371, plus the v2 input adapters.
+// Shared motion from VS 8167ca6015874cb3; v4 adds live 24280be8fba9521e group variation.
 // Included inside main; CP_* bindings are supplied by game composition.
 if (CP_MODE == 243.0 || CP_MODE == 244.0) {
     bool rainNear = CP_MODE == 243.0;
+    bool rainRetail = CP_DATA(2063)>0.5;
+    precise float rainQ = 0.0;
+    // Nonzero group payload marks v4. Output bindings carry q as two small
+    // integer halves so pixel shaders recover its exact binary32 value.
+    float rainQPayload = rainRetail ? CP_GROUP+1.0 : 0.0;
+    if(rainRetail) {
+        precise float rainA = fract(CP_GROUP*0.1031);
+        precise float rainB = rainA*(rainA+33.33);
+        precise float rainSquared = rainB*rainB;
+        rainQ = fract(2.0*rainSquared);
+    }
     precise vec3 rainAnchor = CP_ANCHOR;
     precise vec3 rainCamera = vec3(CP_DATA(2056),CP_DATA(2057),CP_DATA(2058));
     precise vec2 rainWind = vec2(CP_DATA(2060),CP_DATA(2061));
     precise float rainTime = CP_DATA(2062);
+    // Separate b0[9].zw binding for captured arithmetic fixtures. Runtime still
+    // supplies velocity*time until the integrated-wind producer is recovered.
+    precise vec2 rainIntegratedWind = rainWind*rainTime;
+    if(rainRetail && CP_DATA(2070)>0.5) rainIntegratedWind=vec2(CP_DATA(2068),CP_DATA(2069));
     float rainIntensity = CP_DATA(2059);
     float rainSpeed = rainNear ? 1.0 : 0.100000001;
     float rainScale = rainNear ? 0.209999993 : 6.64383602;
@@ -43,7 +58,7 @@ if (CP_MODE == 243.0 || CP_MODE == 244.0) {
     precise float rainUpper = 1.0-(clamp(rainZ,rainCamera.z,rainCamera.z+rainHeight)-rainCamera.z)/rainHeight;
     precise float rainLower = 1.0-(clamp(rainZ,rainCamera.z-rainDistance+rainHeight,rainCamera.z)-rainCamera.z)/(rainDistance-rainHeight);
     precise vec2 rainSkew = rainWind*(-10.0*rainWindSkew);
-    precise vec2 rainShift = rainSkew*(rainHeight*rainUpper+(rainDistance-rainHeight)*rainLower)-100.0*(rainWind*rainTime)*rainWindMovement;
+    precise vec2 rainShift = rainSkew*(rainHeight*rainUpper+(rainDistance-rainHeight)*rainLower)-100.0*rainIntegratedWind*rainWindMovement;
     precise vec2 rainXY = rainAnchor.xy-rainShift;
     for(int axis=0;axis<2;++axis) {
         precise float r = (rainCamera[axis]-rainXY[axis])/(2.0*rainRadius);
@@ -86,7 +101,9 @@ if (CP_MODE == 243.0 || CP_MODE == 244.0) {
         rainCover=clamp((max(0.0,rainWorld.y-roof)-0.5)*0.5,0.0,1.0);
         break;
     }
-    float rainScalar=clamp((rainClip.w-(rainNear?0.01:2.5))*(rainNear?0.40160644:0.03076923),0.0,1.0)*rainIntensity*CP_OPACITY;
+    precise float rainOpacity=CP_OPACITY;
+    if(rainRetail && rainNear) rainOpacity=0.6+0.4*rainQ;
+    float rainScalar=clamp((rainClip.w-(rainNear?0.01:2.5))*(rainNear?0.40160644:0.03076923),0.0,1.0)*rainIntensity*rainOpacity;
     if(!rainNear) rainScalar*=clamp((rainZ-(rainCamera.z-3.0+rainHeight))/(3.0-rainHeight),0.0,1.0);
     rainScalar=clamp(rainScalar,0.0,1.0);
     vec3 rainLight=vec3(CP_DATA(2064),CP_DATA(2065),CP_DATA(2066));

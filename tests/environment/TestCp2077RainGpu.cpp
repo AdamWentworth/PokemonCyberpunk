@@ -77,23 +77,30 @@ void splashPixels(const std::filesystem::path& shaderPath,const std::vector<unsi
     CHECK(glGetError()==GL_NO_ERROR);std::cout<<"Splash pixel alpha max error="<<maximum<<" visible samples="<<visible<<'\n';CHECK(maximum<.002f&&visible>20);
     glBindFramebuffer(GL_FRAMEBUFFER,0);glDeleteFramebuffers(1,&fbo);glDeleteTextures(2,textures);glDeleteProgram(program);
 }
+#ifdef _WIN32
+#include "Cp2077D3DArithmetic.h"
+#include "Cp2077D3DPixels.h"
+#endif
+#include "Cp2077RetailGpuChecks.h"
 int main(int argc,char** argv) try {
-    CHECK(argc==4);SDL_SetMainReady();
+    if(argc==2) {Cp2077RainV2 validate(argv[1],true,true);return 0;}
+    CHECK(argc==4||argc==5);SDL_SetMainReady();
     struct Lifetime {~Lifetime(){SDL_Quit();}} lifetime;
     Window window("Rain GPU contracts",64,64,Window::GraphicsApi::OpenGL,false,false);
     CHECK(gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress)));
     std::string body=read(argv[3]);const auto token=body.find("CP_OUTPUT");CHECK(token!=std::string::npos);
-    body.replace(token,9,"tfPosition=rainWorld;tfFactors=vec3(rainScalar,rainCover,rainClip.w);");
+    body.replace(token,9,"tfPosition=rainWorld;tfFactors=vec3(rainScalar,rainCover,rainClip.w);tfQ=rainQ;");
     const std::string source=R"GLSL(#version 330 core
 #extension GL_ARB_gpu_shader5 : require
 layout(location=0) in vec3 p;layout(location=3) in vec3 a;layout(location=7) in vec2 opacity;
 uniform mat4 vp;uniform float mode;uniform sampler2D wind;
 layout(std140) uniform Data {mat4 palette[130];};
-out vec3 tfPosition;out vec3 tfFactors;
+out vec3 tfPosition;out vec3 tfFactors;out float tfQ;
 #define CP_MODE mode
 #define CP_ANCHOR a
 #define CP_POSITION p
 #define CP_OPACITY opacity.x
+#define CP_GROUP opacity.y
 #define CP_DATA(i) palette[(i)/16][((i)%16)/4][(i)%4]
 #define CP_TEXEL(p) texelFetch(wind,p,0)
 #define CP_PROJECT(p) (vp*vec4(p,1))
@@ -103,7 +110,7 @@ void main() {
     GLint ok=0;glGetShaderiv(shader,GL_COMPILE_STATUS,&ok);
     if(!ok) {char log[8192]{};glGetShaderInfoLog(shader,sizeof(log),nullptr,log);throw std::runtime_error(log);}
     GLuint program=glCreateProgram();glAttachShader(program,shader);
-    const char* varyings[]{"tfPosition","tfFactors"};glTransformFeedbackVaryings(program,2,varyings,GL_INTERLEAVED_ATTRIBS);
+    const char* varyings[]{"tfPosition","tfFactors","tfQ"};glTransformFeedbackVaryings(program,3,varyings,GL_INTERLEAVED_ATTRIBS);
     glLinkProgram(program);glGetProgramiv(program,GL_LINK_STATUS,&ok);CHECK(ok);glUseProgram(program);
     glUniformBlockBinding(program,glGetUniformBlockIndex(program,"Data"),0);
     GLuint vao,buffers[3],texture;glGenVertexArrays(1,&vao);glBindVertexArray(vao);glGenBuffers(3,buffers);glGenTextures(1,&texture);
@@ -139,12 +146,13 @@ void main() {
             glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
             glUniform1i(glGetUniformLocation(program,"wind"),0);glUniform1f(glGetUniformLocation(program,"mode"),static_cast<float>(mode));
             glUniformMatrix4fv(glGetUniformLocation(program,"vp"),1,GL_FALSE,glm::value_ptr(vp));
-            std::vector<std::array<float,6>> actual(expected.size());
+            std::vector<std::array<float,7>> actual(expected.size());
             glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER,buffers[2]);glBufferData(GL_TRANSFORM_FEEDBACK_BUFFER,actual.size()*sizeof(actual[0]),nullptr,GL_STREAM_READ);glBindBufferBase(GL_TRANSFORM_FEEDBACK_BUFFER,0,buffers[2]);
             glEnable(GL_RASTERIZER_DISCARD);glBeginTransformFeedback(GL_POINTS);glDrawArrays(GL_POINTS,0,static_cast<GLsizei>(actual.size()));glEndTransformFeedback();glDisable(GL_RASTERIZER_DISCARD);
             glGetBufferSubData(GL_TRANSFORM_FEEDBACK_BUFFER,0,actual.size()*sizeof(actual[0]),actual.data());CHECK(glGetError()==GL_NO_ERROR);
             for(std::size_t i=0;i<actual.size();++i) {
                 const auto& a=actual[i];const auto& b=expected[i];
+                CHECK(a[6]==0);
                 for(float value:a) CHECK(std::isfinite(value));
                 maxPosition=std::max(maxPosition,glm::length(glm::vec3(a[0]-b.x,a[1]-b.y,a[2]-b.z)));
                 maxScalar=std::max(maxScalar,std::abs(a[3]-b.sourceUv1U));maxCover=std::max(maxCover,std::abs(a[4]-b.sourceUv1V));maxDepth=std::max(maxDepth,std::abs(a[5]-b.sourceUv2U));
@@ -154,9 +162,11 @@ void main() {
     }
     std::cout<<"GPU reference max errors: position="<<maxPosition<<" scalar="<<maxScalar<<" shelter="<<maxCover<<" depth="<<maxDepth<<'\n';
     CHECK(maxPosition<.001f&&maxScalar<.0001f&&maxCover<.001f&&maxDepth<.001f);
+    if(argc==5) retailVertices(argv[4],argv[3],program,buffers,texture);
     CHECK(cp2077::splashCoverage(0,1)==0&&std::abs(cp2077::splashCoverage(1,1)-.599f)<1e-6);
     CHECK(cp2077::splashAlpha(1)==0&&cp2077::splashAlpha(.5f)==1);
     splashPixels(std::filesystem::path(argv[3]).parent_path()/"cp2077_splash.glsl",splashAtlas);
+    if(argc==5) retailPixels(argv[4],std::filesystem::path(argv[3]).parent_path()/"cp2077_rain.glsl");
     glDeleteTextures(1,&texture);glDeleteBuffers(3,buffers);glDeleteVertexArrays(1,&vao);glDeleteProgram(program);glDeleteShader(shader);
     std::cout<<"PASS all source vertices x three scenarios; shelter, authored wind, pause/dry and splash lifetime contracts\n";return 0;
 } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

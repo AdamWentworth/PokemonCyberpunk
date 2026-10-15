@@ -35,7 +35,8 @@ std::filesystem::path configuredCp2077RainV2Package() {
         (std::filesystem::path(CYBERPUNK_PROJECT_ROOT)/".phlosion/cp2077-rain"/
          (engine::env::get("PHLOSION_RAIN_STYLE").value_or("")=="cp2077-v3"?"v3":"v2")).string());
 }
-Cp2077RainV2::Cp2077RainV2(const std::filesystem::path& package,bool gpuMotion):source_(package),gpuMotion_(gpuMotion) {
+Cp2077RainV2::Cp2077RainV2(const std::filesystem::path& package,bool gpuMotion,bool retailBindings):source_(package),gpuMotion_(gpuMotion),retailBindings_(retailBindings) {
+    if(retailBindings&&!gpuMotion) throw std::runtime_error("V4 requires GPU motion");
     const auto manifest=nlohmann::json::parse(read(package/"v2.json"));
     const auto data=read(package/"wind_lod3.bin");
     if(manifest.at("schema")!="cyberpunk.cp2077-rain/v2"||manifest.at("wind_width")!=64||
@@ -70,8 +71,7 @@ Cp2077RainV2::Cp2077RainV2(const std::filesystem::path& package,bool gpuMotion):
         }
         if(offset!=storage.size()) throw std::runtime_error("Oversized v2 mask mips");
     }
-    // Explicit t77 adapter: one anchor per connected source card. Runtime t77
-    // producer is unknown; this mapping is not claimed as recovered engine code.
+    // Preserve the v2/v3 centroid adapter for comparison with the retail binding.
     const auto prepare=[&](const Cp2077Rain::SourceMesh& mesh,bool nearRain) {
         std::vector<std::size_t> parent(mesh.vertices.size());std::iota(parent.begin(),parent.end(),0);
         const auto root=[&](std::size_t x) { while(parent[x]!=x) { parent[x]=parent[parent[x]];x=parent[x]; }return x; };
@@ -97,7 +97,62 @@ Cp2077RainV2::Cp2077RainV2(const std::filesystem::path& package,bool gpuMotion):
         }
         return cards;
     };
-    nearCards_=prepare(source_.nearSource_,true);farCards_=prepare(source_.farSource_,false);
+    if(retailBindings_) {
+        const auto retail=nlohmann::json::parse(read(package/"v4.json"));
+        if(retail.at("schema")!="cyberpunk.cp2077-rain/v4"||retail.at("layers").size()!=2) throw std::runtime_error("Invalid v4 manifest");
+        maskLodBias_=retail.at("mask_sampler").at("reference_lod_bias").get<float>();
+        if(retail.at("mask_sampler").at("filter")!="MIN_MAG_MIP_LINEAR"||!std::isfinite(maskLodBias_)||maskLodBias_<-16||maskLodBias_>16)
+            throw std::runtime_error("Invalid v4 mask sampler");
+        const auto load=[&](bool nearRain,Cp2077Rain::SourceMesh& mesh,Cards& cards) {
+            const auto name=nearRain?"near":"far";const auto& entry=retail.at("layers").at(nearRain?0:1);
+            const auto raw=read(package/(std::string(name)+"_mesh.bin"));
+            const auto anchors=read(package/(std::string(name)+"_anchors.bin"));
+            const std::size_t count=nearRain?65535:9900,indices=nearRain?65535:45000,groups=nearRain?21845:150;
+            const std::size_t uvOffset=nearRain?524288:79200,groupOffset=nearRain?1835008:277200,indexOffset=nearRain?2097152:317440;
+            const float scale=nearRain?20.f:8192.f;
+            if(entry.at("layer")!=name||entry.at("vertices")!=count||entry.at("indices")!=indices||entry.at("groups")!=groups||
+                entry.at("uv_offset")!=uvOffset||entry.at("group_offset")!=groupOffset||entry.at("index_offset")!=indexOffset||
+                entry.at("scale")!=nlohmann::json::array({scale,scale,scale})||
+                raw.size()!=(nearRain?2228222:407440)||anchors.size()!=(nearRain?786420:128592)||
+                fingerprint(raw)!=entry.at("mesh_fnv64").get<std::string>()||fingerprint(anchors)!=entry.at("anchors_fnv64").get<std::string>())
+                throw std::runtime_error("Invalid v4 raw mesh/anchor contract");
+            const auto u16=[&](std::size_t offset) {std::uint16_t v;std::memcpy(&v,raw.data()+offset,2);return v;};
+            const auto half=[](std::uint16_t v) {
+                const int exponent=(v>>10)&31,mantissa=v&1023;
+                if(exponent==31) throw std::runtime_error("Nonfinite v4 UV");
+                return (v&32768?-1.f:1.f)*std::ldexp(static_cast<float>(exponent?mantissa+1024:mantissa),exponent?exponent-25:-24);
+            };
+            // The captured byte buffer has a larger unused tail; only these
+            // DESTRGROUPS entries are float3 anchors consumed by this draw.
+            cards.anchors.resize(groups);
+            for(std::size_t i=0;i<cards.anchors.size();++i) {
+                std::memcpy(&cards.anchors[i],anchors.data()+12*i,12);
+                if(!finite(cards.anchors[i])) throw std::runtime_error("Nonfinite v4 anchor");
+            }
+            mesh.vertices.clear();mesh.indices.clear();cards.vertices.reserve(count);
+            std::vector<unsigned> groupCounts(groups);
+            for(std::size_t i=0;i<count;++i) {
+                const auto group=u16(groupOffset+i*4+2);
+                if(u16(groupOffset+i*4)!=0||group>=groups||group>=cards.anchors.size()) throw std::runtime_error("Invalid v4 DESTRGROUPS");
+                ++groupCounts[group];glm::vec3 p;
+                for(int axis=0;axis<3;++axis) {std::int16_t v;std::memcpy(&v,raw.data()+i*8+axis*2,2);p[axis]=std::max(-1.f,v/32767.f)*scale;}
+                const glm::vec2 uv(half(u16(uvOffset+i*4)),half(u16(uvOffset+i*4+2)));
+                const auto anchor=cards.anchors[group];float opacity=.6f;
+                if(!nearRain) {
+                    const auto noise=wind(glm::vec2(cp2077::fract(std::abs(anchor.x/32)),cp2077::fract(std::abs(anchor.y/32)))+uv);
+                    const float n=cp2077::saturate((noise.r-.2f)*2.49999976f);
+                    const float edge=cp2077::saturate(std::min(.5f-std::abs(uv.x-.5f),.5f-std::abs(uv.y-.5f))*6.6666665f);
+                    opacity=cp2077::saturate(n*2.4f)*edge*edge*(3-2*edge);
+                }
+                mesh.vertices.push_back({worldAxes(p),uv});cards.vertices.push_back({p,group,opacity});
+            }
+            for(auto n:groupCounts) if(n!=(nearRain?3u:66u)) throw std::runtime_error("Invalid v4 group coverage");
+            for(std::size_t i=0;i<indices;++i) {const auto index=u16(indexOffset+i*2);if(index>=count) throw std::runtime_error("Invalid v4 index");mesh.indices.push_back(index);}
+            for(std::size_t i=0;i<indices;i+=3) for(int j=1;j<3;++j)
+                if(cards.vertices[mesh.indices[i]].card!=cards.vertices[mesh.indices[i+j]].card) throw std::runtime_error("V4 triangle crosses groups");
+        };
+        load(true,source_.nearSource_,nearCards_);load(false,source_.farSource_,farCards_);
+    } else {nearCards_=prepare(source_.nearSource_,true);farCards_=prepare(source_.farSource_,false);}
     near_.vertices.resize(source_.nearSource_.vertices.size());far_.vertices.resize(source_.farSource_.vertices.size());
     maps_[0].step=.5f;maps_[1].step=4;
     if(gpuMotion_) {
@@ -113,12 +168,13 @@ Cp2077RainV2::Cp2077RainV2(const std::filesystem::path& package,bool gpuMotion):
         for(std::size_t i=0;i<wind_.size();++i) std::memcpy(gpuWind_.data()+i*4,&wind_[i].b,4);
         gpuWindMip_={gpuWind_.data(),64,64};
         gpuWindKey_="cp2077-rain/v3/wind-blue-float-bits/"+fingerprint(data);
-        const auto prepareGpu=[](const Cp2077Rain::SourceMesh& mesh,const Cards& cards,Batch& batch) {
+        const auto prepareGpu=[&](const Cp2077Rain::SourceMesh& mesh,const Cards& cards,Batch& batch) {
             for(std::size_t i=0;i<mesh.vertices.size();++i) {
                 const auto& prepared=cards.vertices[i];const auto anchor=cards.anchors[prepared.card];
                 Vertex v;v.x=prepared.position.x;v.y=prepared.position.y;v.z=prepared.position.z;
                 v.nx=anchor.x;v.ny=anchor.y;v.nz=anchor.z;
                 v.u=mesh.vertices[i].uv.x;v.v=mesh.vertices[i].uv.y;v.sourceUv1U=prepared.opacity;
+                if(retailBindings_) v.sourceUv1V=static_cast<float>(prepared.card);
                 batch.vertices[i]=v;
             }
         };
@@ -193,6 +249,7 @@ void Cp2077RainV2::build(const engine::render::WorldEnvironmentLighting& environ
         const auto c=sourceAxes(camera);
         gpuData_[2056]=c.x;gpuData_[2057]=c.y;gpuData_[2058]=c.z;gpuData_[2059]=intensity_;
         gpuData_[2060]=globalWind.x;gpuData_[2061]=globalWind.y;gpuData_[2062]=time;
+        gpuData_[2063]=retailBindings_?1.f:0.f;
         gpuData_[2064]=color.r;gpuData_[2065]=color.g;gpuData_[2066]=color.b;
         near_.indices=source_.nearSource_.indices;far_.indices=source_.farSource_.indices;
         if(splashesEnabled_) buildSplashes(camera,vp,light,query);
@@ -271,6 +328,11 @@ IRenderBackend::WorldTextureData Cp2077RainV2::texture(const Batch& batch,bool d
     t.rgba=maskBytes_[index].data();t.mipLevels=maskMips_[index].data();t.mipLevelCount=static_cast<std::uint32_t>(maskMips_[index].size());
     t.materialTimeSec=static_cast<float>(seconds_);t.lightProjectionKey=depth?IWorldDepthControl::snapshotTextureKey:nullptr;
     t.materialRect0U=depthCoefficients_.x;t.materialRect0V=depthCoefficients_.y;
+    if(retailBindings_) {
+        t.materialRect1U=maskLodBias_;
+        // D3D packs rect slots as PBR factors. Depth Load does not use this UV row.
+        t.lightProjectionUvRowU={maskLodBias_,depthCoefficients_.x,depthCoefficients_.y,0};
+    }
     if(&batch==&splash_) {
         t.materialMode=245;t.blendMode=0;t.wrapS=t.wrapT=10497;
         t.rgba=splashBytes_.data();t.mipLevels=splashMips_.data();t.mipLevelCount=9;
@@ -297,7 +359,7 @@ void Cp2077RainV2::draw(IRenderBackend& renderer,engine::render::WorldResourceSc
     if(!scopes||!scopes->beginWorldResourceScope(scope)) throw std::runtime_error("V2 rain resource scope unavailable");
     try { for(const auto* batch:{&far_,&near_,&splash_}) {
         if(batch->indices.empty()||!(mask&(batch==&splash_?2:1))) continue;const auto t=texture(*batch,true);
-        if(gpuMotion_&&batch!=&splash_) renderer.drawWorldIndexedMeshTexturedCached(batch==&near_?"cp2077-v3-near":"cp2077-v3-far",
+        if(gpuMotion_&&batch!=&splash_) renderer.drawWorldIndexedMeshTexturedCached(retailBindings_?(batch==&near_?"cp2077-v4-near":"cp2077-v4-far"):(batch==&near_?"cp2077-v3-near":"cp2077-v3-far"),
             batch->vertices.data(),batch->vertices.size(),batch->indices.data(),batch->indices.size(),&t,vp,width,height);
         else renderer.drawWorldIndexedMeshTextured(batch->vertices.data(),batch->vertices.size(),batch->indices.data(),batch->indices.size(),&t,vp,width,height);
     } } catch(...) { scopes->endWorldResourceScope();throw; }
@@ -319,6 +381,17 @@ nlohmann::json Cp2077RainV2::state() const {
         result["splash_birth_rate"]=600;result["splash_cap"]=120;result["splash_animation_speed"]=0;
         result["splash_adapter"]="deterministic RNG; camera box -> collision surface; authored curves evaluated linearly; local irradiance; unit exposure; no volumetric fog";
         result["splash_disabled"]=!splashesEnabled_;
+    }
+    if(retailBindings_) {
+        result["style"]="cp2077-v4";result["vertex_shader"]="24280be8fba9521e";
+        result["anchor_adapter"]="authored t77 float3 indexed by captured DESTRGROUPS.y";
+        result["near_channel"]="group-hash RGB";
+        result["group_variation"]="binary32 live MeshDestructible q; near opacity 0.6+0.4*q; far UV variation";
+        result["pixel_shader_scope"]="shared rain arithmetic; captured inactive material dither omitted; lighting/fog remain adapters";
+        result["q_interpolation_adapter"]="rounded integer halves of vertex q; per-primitive binary32 value in pixel shader";
+        result["mask_sampler"]={{"filter","MIN_MAG_MIP_LINEAR"},{"anisotropy",1},{"lod_bias",maskLodBias_},
+            {"adapter","explicit trilinear footprint; sequence bias snapshot, dynamic bias producer unknown"}};
+        result["instance_adapter"]="one submission per layer; observed retail 18/19 multiplicity not generalized";
     }
     return result;
 }

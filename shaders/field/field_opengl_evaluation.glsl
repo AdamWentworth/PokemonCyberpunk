@@ -6,7 +6,7 @@ if (uMaterialMode == 245.0) {
 }
 if (uMaterialMode >= 241.0 && uMaterialMode <= 244.0) {
     FragColor=vec4(resolveWorldSceneColor(cp2077Rain(uTexture,uLightProjectionTexture,vUv,
-        gl_FragCoord.xy,vColor.rgb,vSourceUv1,vSourceUv2,uMaterialRect0.xy,uMaterialTimeSec,(uMaterialMode==241.0||uMaterialMode==243.0))),1.0);
+        gl_FragCoord.xy,vColor.rgb,vSourceUv1,vSourceUv2,uMaterialRect0.xy,uMaterialTimeSec,(uMaterialMode==241.0||uMaterialMode==243.0),uMaterialRect1.x,vGenerated.xy)),1.0);
     FragBlendAlpha=vec4(0.0);
     return;
 }
