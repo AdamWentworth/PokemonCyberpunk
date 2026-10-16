@@ -31,7 +31,7 @@ for group in args.groups:
         assert state['mode']==('battle' if group.endswith('battle') else 'overworld'),path
         assert state['imports'][0]['identity']==manifest['geometry_identity'],path
         assert state['precipitation']['environment_profile']=='outskirt-station-v01',path
-        assert state['surfaces']['shelters']==2 and state['surfaces']['puddles']==6,path
+        assert state['surfaces']['shelters']==len(profile['shelter_bounds']) and state['surfaces']['puddles']==len(profile['puddles']),path
         assert state['surfaces']['rejected_puddles']==0,path
         fixtures={f['id']:f for f in state['environment']['fixtures']}
         assert fixtures.keys()==expected.keys(),path

@@ -40,6 +40,7 @@ struct BattleCameraSubject {
 // sampling remain with the presentation that creates this view.
 struct BattleCameraScene {
     bool authored = false;
+    glm::vec3 origin{0};
     std::array<BattleCameraSubject, 6> actors{};
     std::function<std::optional<glm::vec3>(int, int, double)> animatedPart;
     std::function<int(std::size_t, const battle::MovePresentation&, int)> attackCut;

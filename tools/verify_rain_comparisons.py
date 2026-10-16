@@ -9,14 +9,18 @@ def main():
     parser.add_argument('--api', required=True)
     parser.add_argument('--launch-style', default='current')
     parser.add_argument('--launch-audio', default='current')
+    parser.add_argument('--descriptor', type=Path, required=True)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     comparisons = json.loads((root / 'config/scenes/rain_comparisons.json').read_text())['scenes']
     profiles = {c['id']: c for c in comparisons}
-    descriptor = json.loads((root / 'phlosion.project.json').read_text())
+    spread_materials = set(json.loads((root / 'config/environment/rain_hybrid_experiment.json').read_text())['spread_materials'])
+    main_descriptor = json.loads((root / 'phlosion.project.json').read_text())
+    assert [s['scene_id'] for s in main_descriptor['scenes']] == ['fixture/scene', 'outskirt/colosseum']
+    descriptor = json.loads(args.descriptor.read_text(encoding='utf-8-sig'))
     entries = {s['scene_id']: s for s in descriptor['scenes'] if s['category'] == 'Rain comparisons'}
     assert len(profiles) == len(comparisons) == len(entries) == 14
-    assert descriptor['startup_scene']['scene_id'] == 'rain/hybrid-dry'
+    assert descriptor['startup_scene']['scene_id'] == main_descriptor['startup_scene']['scene_id'] == 'fixture/scene'
     for key, profile in profiles.items():
         assert entries[key]['display_name'] == profile['name']
         assert entries[key]['environment_asset_id'] == 'fixture/environment'
@@ -48,9 +52,14 @@ def main():
             rain = s['precipitation']
             assert rain['falling_rain'] == 'cp2077-v4' and not rain['r7_streaks_drawn']
             assert rain['spray_quads'] == rain['mist_quads'] == rain['glow_quads'] == 0
-            assert {r['response'] for r in rain['surface_rules'].values()} == {'cp2077', 'spread'}
+            assert rain['surface_rules']
+            for material, rule in rain['surface_rules'].items():
+                expected_response = 'spread' if material in spread_materials else 'cp2077'
+                assert rule['response'] == expected_response, (scene, material, rule)
+            if scene != 'outskirt/colosseum':
+                assert {r['response'] for r in rain['surface_rules'].values()} == {'cp2077', 'spread'}
         if scene != 'outskirt/colosseum':
-            assert s['imports'][0]['identity'] == station and len(s['environment']['fixtures']) == 20
+            assert s['imports'][0]['identity'] == station and len(s['environment']['fixtures']) == 15
             assert not s['story_enabled'] and not s['interior_enabled']
         else:
             assert s['imports'][0]['identity'] != station

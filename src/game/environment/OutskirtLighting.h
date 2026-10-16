@@ -6,8 +6,10 @@
 #include <vector>
 
 namespace engine::render::gltf::scene { struct GltfSceneAsset; }
+class IRenderBackend;
 
 namespace cyberpunk::environment {
+void configureOutskirtBloom(IRenderBackend&,const OutdoorProfile*,bool enabled);
 float outskirtFixtureGain(const OutdoorProfile&, const OutdoorFixture&,
     const engine::render::WorldEnvironmentLighting&, bool enabled);
 class OutskirtFixtureBinding {

@@ -1,0 +1,186 @@
+#include "editor/StationLayoutEditor.h"
+#include <glm/gtc/type_ptr.hpp>
+#include <algorithm>
+#include <fstream>
+#include <stdexcept>
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#endif
+
+namespace cyberpunk::editor {
+namespace {
+std::string read(const std::string& path) {
+    std::ifstream f(path,std::ios::binary);if(!f) throw std::runtime_error("Cannot read layout: "+path);
+    return {std::istreambuf_iterator<char>(f),{}};
+}
+template<class F> bool attempt(std::string* error,F f) {
+    try { f();if(error) error->clear();return true; }
+    catch(const std::exception& e) { if(error) *error=e.what();return false; }
+}
+}
+void StationLayoutEditor::bind(const std::string& path) {
+    if(path.empty()) { path_.clear();undo_.clear();redo_.clear();return; }
+    const auto bytes=read(path);
+    if(path==path_&&bytes==disk_) return;
+    const auto parsed=field::StationLayout::parse(nlohmann::json::parse(bytes));
+    path_=path;disk_=bytes;draft_=saved_=initial_=parsed;undo_.clear();redo_.clear();
+}
+std::size_t StationLayoutEditor::index(const std::string& id) const {
+    for(std::size_t i=0;i<draft_.boundary.size();++i) if(draft_.boundary[i].id==id) return i;
+    throw std::runtime_error("Select a boundary point first");
+}
+bool StationLayoutEditor::persist(const field::StationLayout& value,std::string* error) {
+    return attempt(error,[&] {
+        value.validate();
+        if(read(path_)!=disk_) throw std::runtime_error("The layout changed on disk. Reopen the scene before editing it.");
+        const auto text=value.json().dump(2)+"\n";
+        const std::filesystem::path destination(path_),temporary=path_+".tmp";
+        { std::ofstream out(temporary,std::ios::binary|std::ios::trunc);out<<text;out.close();
+          if(!out) throw std::runtime_error("Could not write layout; the saved file is unchanged"); }
+#ifdef _WIN32
+        if(!MoveFileExW(temporary.c_str(),destination.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
+            throw std::runtime_error("Could not replace layout; the saved file is unchanged");
+#else
+        std::filesystem::rename(temporary,destination);
+#endif
+        disk_=text;
+    });
+}
+bool StationLayoutEditor::preview(const engine::editor::EditorProjectLayoutEdit& edit,std::string* error) {
+    return attempt(error,[&] {
+        if(!available()||!edit.stableId) throw std::runtime_error("No station layout is active");
+        glm::vec2 p{edit.translation[0],edit.translation[2]};
+        if(!std::isfinite(p.x)||!std::isfinite(p.y)||std::abs(p.x)>150||std::abs(p.y)>150)
+            throw std::runtime_error("Keep layout points within 150 metres");
+        if(std::string(edit.stableId)=="arena") draft_.arena=p;
+        else if(std::string(edit.stableId)=="field") draft_.fieldCenter=p;
+        else draft_.boundary[index(edit.stableId)].position=p;
+    });
+}
+bool StationLayoutEditor::commit(std::string* error) {
+    if(draft_.json()==saved_.json()) return true;
+    if(!persist(draft_,error)) {cancel();return false;}
+    undo_.push_back(saved_);if(undo_.size()>64) undo_.erase(undo_.begin());
+    redo_.clear();saved_=draft_;return true;
+}
+bool StationLayoutEditor::reset(const char* id,std::string* error) {
+    if(!attempt(error,[&] {
+        if(!id) throw std::runtime_error("Select a layout object");
+        if(std::string(id)=="arena") draft_.arena=initial_.arena;
+        else if(std::string(id)=="field") draft_.fieldCenter=initial_.fieldCenter;
+        else {
+            auto i=index(id);auto it=std::find_if(initial_.boundary.begin(),initial_.boundary.end(),[&](const auto& p){return p.id==id;});
+            if(it==initial_.boundary.end()) throw std::runtime_error("Use Undo or Delete for newly added points");
+            draft_.boundary[i]=*it;
+        }
+    })) return false;
+    return commit(error);
+}
+bool StationLayoutEditor::insert(const char* id,std::string* created,std::string* error) {
+    if(!attempt(error,[&] {
+        auto i=index(id?id:"");auto p=draft_.boundary[i];
+        p.position=(p.position+draft_.boundary[(i+1)%draft_.boundary.size()].position)*.5f;
+        for(int n=1;;++n) {
+            p.id="point-"+std::to_string(n);
+            if(std::none_of(draft_.boundary.begin(),draft_.boundary.end(),[&](const auto& other){return other.id==p.id;})) break;
+        }
+        draft_.boundary.insert(draft_.boundary.begin()+i+1,p);
+        if(created) *created=p.id;
+    })) return false;
+    return commit(error);
+}
+bool StationLayoutEditor::remove(const char* id,std::string* error) {
+    if(!attempt(error,[&] { auto i=index(id?id:"");draft_.boundary.erase(draft_.boundary.begin()+i); })) return false;
+    return commit(error);
+}
+bool StationLayoutEditor::undo(std::string* error) {
+    if(undo_.empty()) return false;
+    if(!persist(undo_.back(),error)) return false;
+    redo_.push_back(saved_);saved_=draft_=undo_.back();undo_.pop_back();return true;
+}
+bool StationLayoutEditor::redo(std::string* error) {
+    if(redo_.empty()) return false;
+    if(!persist(redo_.back(),error)) return false;
+    undo_.push_back(saved_);saved_=draft_=redo_.back();redo_.pop_back();return true;
+}
+void StationLayoutEditor::project(const glm::mat4& vp,int width,int height) { vp_=vp;width_=width;height_=height; }
+engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_t i) const {
+    using namespace engine::editor;
+    if(i>=count()) return {};
+    const bool arena=i==0,field=i==1;const auto p=arena?draft_.arena:field?draft_.fieldCenter:draft_.boundary[i-2].position;
+    EditorProjectLayoutObject o;
+    o.stableId=arena?"arena":field?"field":draft_.boundary[i-2].id.c_str();
+    o.displayName=arena?"Battle arena":field?"Field approach":o.stableId;
+    o.typeName=arena?"Battle area":field?"Overworld spawns":"Boundary point";o.categoryPath="Outskirt layout";
+    o.coordinateSystem="World metres (X / height / Z)";o.translationLabel="Position (X / height / Z)";
+    o.inspectorTitle=o.displayName;
+    o.inspectorSummary=arena?"Moves the battle cast, cameras and effects independently of the overworld.":
+        field?"Moves the player and Willie in the forecourt; battles use the separate arena.":
+        "Crossing the edge to the next point opens the world map. Posts mark corners and road edges.";
+    o.viewportHint="Drag X or Z. Duplicate a boundary point to insert a midpoint.";
+    o.resetLabel="Restore position from scene open";
+    o.capabilities=EditorProjectLayoutTranslate|EditorProjectLayoutReset;
+    if(!arena&&!field) o.capabilities|=EditorProjectLayoutDuplicate|EditorProjectLayoutDelete;
+    o.viewportMask=EditorProjectLayoutViewportScene;
+    o.translationSnap={.25f,0,.25f};o.fineTranslationSnap={.05f,0,.05f};
+    o.translation={p.x,.3f,p.y};o.sourceTranslation=o.translation;
+    o.boundsMinimum={p.x-.4f,0,p.y-.4f};o.boundsMaximum={p.x+.4f,1,p.y+.4f};
+    if(arena) {o.boundsMinimum={p.x-8,0,p.y-4};o.boundsMaximum={p.x+8,1,p.y+4};}
+    if(arena) o.sourceTranslation={initial_.arena.x,.3f,initial_.arena.y};
+    else if(field) o.sourceTranslation={initial_.fieldCenter.x,.3f,initial_.fieldCenter.y};
+    else {
+        auto original=std::find_if(initial_.boundary.begin(),initial_.boundary.end(),[&](const auto& point){return point.id==draft_.boundary[i-2].id;});
+        if(original!=initial_.boundary.end()) {
+            o.sourceTranslation={original->position.x,.3f,original->position.y};
+        } else o.hasOverride=true;
+    }
+    o.hasOverride|=o.translation!=o.sourceTranslation;
+    auto project=[&](glm::vec3 at) {
+        auto clip=vp_*glm::vec4(at,1);auto ndc=glm::vec3(clip)/clip.w;
+        return glm::vec2((ndc.x*.5f+.5f)*width_,(.5f-ndc.y*.5f)*height_);
+    };
+    const auto at=glm::vec3(p.x,.3f,p.y);const auto screen=project(at);
+    const auto clip=vp_*glm::vec4(at,1);
+    o.viewportPosition={screen.x,screen.y};
+    o.viewportVisible=width_>0&&height_>0&&clip.w>0&&std::abs(clip.z)<=clip.w&&std::isfinite(screen.x)&&std::isfinite(screen.y);
+    for(int axis=0;axis<3;++axis) {
+        auto next=at;next[axis]+=1;auto delta=project(next)-screen;float length=glm::length(delta);
+        if(length>.001f) {o.viewportAxisDirections[axis*2]=delta.x/length;o.viewportAxisDirections[axis*2+1]=delta.y/length;o.viewportSourceUnitsPerPixel[axis]=1/length;}
+    }
+    return o;
+}
+void StationLayoutEditor::drawGuides(IRenderBackend& renderer,const glm::mat4& vp,int width,int height) const {
+    if(!overlay||!available()) return;
+    std::vector<IRenderBackend::WorldMeshVertex> vertices;
+    std::vector<std::uint32_t> indices;
+    auto line=[&](glm::vec2 a,glm::vec2 b,glm::vec3 color) {
+        if(glm::length(b-a)<.01f) return;
+        auto d=glm::normalize(b-a);glm::vec2 n(-d.y*.08f,d.x*.08f);
+        glm::vec2 points[]={a+n,b+n,b-n,a-n};
+        for(auto face:{std::array{0,1,2},std::array{0,2,3},std::array{2,1,0},std::array{3,2,0}}) {
+            for(int corner:face) {
+                const auto p=points[corner];
+                indices.push_back(static_cast<std::uint32_t>(vertices.size()));
+                vertices.push_back({p.x,.28f,p.y,0,0,color.r,color.g,color.b,1});
+            }
+        }
+    };
+    for(std::size_t i=0;i<draft_.boundary.size();++i) line(draft_.boundary[i].position,
+        draft_.boundary[(i+1)%draft_.boundary.size()].position,{1,.65f,.12f});
+    line(draft_.fieldCenter-glm::vec2(1.5f,0),draft_.fieldCenter+glm::vec2(1.5f,0),{.1f,.85f,1});
+    line(draft_.fieldCenter-glm::vec2(0,1.5f),draft_.fieldCenter+glm::vec2(0,1.5f),{.1f,.85f,1});
+    glm::vec2 corners[]={{-8,-4},{8,-4},{8,4},{-8,4}};
+    for(int i=0;i<4;++i) line(draft_.arena+corners[i],draft_.arena+corners[(i+1)%4],{.9f,.3f,.8f});
+    for(int i=0;i<64;i+=2) {
+        float a=i*6.2831853f/64,b=(i+1)*6.2831853f/64;
+        line(draft_.arena+18.f*glm::vec2(std::cos(a),std::sin(a)),draft_.arena+18.f*glm::vec2(std::cos(b),std::sin(b)),{.55f,.5f,.65f});
+    }
+    IRenderBackend::WorldTextureData material;
+    material.materialMode=255;
+    material.alphaMode=2;
+    material.depthTestEnabled=0;
+    renderer.drawWorldIndexedMeshTextured(vertices.data(),vertices.size(),indices.data(),indices.size(),
+        &material,glm::value_ptr(vp),width,height);
+}
+}

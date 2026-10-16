@@ -43,6 +43,7 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
     const auto calibration=env::get("PHLOSION_ENVIRONMENT_CALIBRATION").value_or("0");
     calibration_=calibration=="1" || calibration=="sky";
     calibrationSkyOnly_=calibration=="sky";
+    if(encounter && encounter->layout) boundary_=std::make_unique<StationBoundary>(*encounter->layout);
     if (outskirtMode_ || calibration_) atmosphere_=std::make_unique<render::AtmosphereSky>();
     if (outskirtMode_) {
         const auto environment = encounter ? std::optional<std::string>(encounter->environmentPath) : engine::env::get("PHLOSION_OUTSKIRT_ENVIRONMENT_GLB");
@@ -190,7 +191,8 @@ void ExplorationPresentation::prewarmAtmosphere(IRenderBackend& renderer) {
     if (!scope_) {
         scopes_=dynamic_cast<IWorldResourceScope*>(&renderer);
         require(scopes_!=nullptr,"Managed world resources required");
-        scope_=scopes_->createWorldResourceScope((rain_->resourceBudget()+(foliage_?foliage_->additionalResourceBudget():0)));
+        scope_=scopes_->createWorldResourceScope(rain_ ?
+            rain_->resourceBudget()+(foliage_?foliage_->additionalResourceBudget():0) : 16u*1024u*1024u);
         require(scope_!=0,"Could not create exploration GPU scope");
     }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
@@ -221,13 +223,16 @@ nlohmann::json ExplorationPresentation::environmentState() const {
         {"cloud_layers_enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_CLOUD_LAYERS")},
         {"uniforms",render::packWorldEnvironment(lastEnvironment_)},
         {"point_lights",render::packWorldPointLights(lastEnvironment_)},
+        {"rect_lights",render::packWorldRectLights(lastEnvironment_)},
         {"fixtures",fixtures_.state()},
         {"foliage",foliage_?foliage_->state():nlohmann::json()},
         {"animation_seconds",lastEnvironment_.animationSeconds},
         {"directional_shadow",{{"matrix",shadow.viewProjection},{"parameters",shadow.parameters}}}};
 }
 void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::field::ExplorationSession& s,int width,int height,
-    const render::WorldEnvironmentLighting& environment,const cyberpunk::environment::RainPresentation& rain) {
+    const render::WorldEnvironmentLighting& environment,const cyberpunk::environment::RainPresentation& rain,
+    const camera::ExplorationCameraPose* reviewCamera,const float* reviewMatrix) {
+    const auto& activeCamera=reviewCamera?*reviewCamera:s.cameraPose();
     storyFrame_ = nlohmann::json::array();
     residentFrame_ = nlohmann::json::array();
     if(!scope_) { scopes_=dynamic_cast<IWorldResourceScope*>(&renderer); require(scopes_!=nullptr,"Managed world resources required"); scope_=scopes_->createWorldResourceScope(outskirtMode_ ? (rain_->resourceBudget()+(foliage_?foliage_->additionalResourceBudget():0)) : 16u*1024u*1024u); require(scope_!=0,"Could not create exploration GPU scope"); }
@@ -237,6 +242,18 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         lastEnvironment_ = cyberpunk::environment::outskirtLighting(lastEnvironment_,
             cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr), rain_ ? rain_->profile() : nullptr);
     if(rain_) lastEnvironment_=rain_->presentationEnvironment(lastEnvironment_);
+    cyberpunk::environment::configureOutskirtBloom(renderer,rain_?rain_->profile():nullptr,lastEnvironment_.enabled);
+    const auto rectControl=calibration_?env::get("PHLOSION_RECT_LIGHT_CALIBRATION").value_or(""):std::string();
+    if (!rectControl.empty()) {
+        require(rectControl=="diffuse" || rectControl=="specular" || rectControl=="rotated" ||
+            rectControl=="back" || rectControl=="off", "Unknown rectangle calibration");
+        lastEnvironment_={}; lastEnvironment_.enabled=true;
+        auto& light=lastEnvironment_.rectLights[0];
+        light={{4,4,-3},30,{1.8f,0,0},{0,0,.25f},{4,4,4}};
+        if(rectControl=="rotated") {light.halfU={0,0,-1.8f};light.halfV={.25f,0,0};}
+        if(rectControl=="back") light.halfV[2]=-.25f;
+        if(rectControl=="off") light.radiance={};
+    }
     // Opaque sky covers the whole offscreen surface, also on reset/resize.
     std::array<IRenderBackend::WorldMeshVertex,4> sky{};
     for(std::size_t i=0;i<4;++i) {
@@ -250,8 +267,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     texture.rgba=white.data();texture.width=1;texture.height=1;texture.materialMode=0;texture.depthTestEnabled=0;
     const glm::mat4 identity(1);
     if (lastEnvironment_.enabled && atmosphere_) {
-        const auto& pose=s.cameraPose();
-        const auto skyVp=viewProjection(pose,width,height);
+        const auto& pose=activeCamera;
+        const auto skyVp=reviewMatrix?glm::make_mat4(reviewMatrix):viewProjection(pose,width,height);
         atmosphere_->draw(renderer,scope_,lastEnvironment_,{pose.position.x,pose.position.y,pose.position.z},glm::value_ptr(skyVp),width,height);
     } else {
     require(scopes_->beginWorldResourceScope(scope_),"Sky scope admission failed");
@@ -259,9 +276,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     require(scopes_->endWorldResourceScope(),"Sky scope close failed");
     }
     if (calibrationSkyOnly_) return;
-    GltfSceneDrawOptions options; const auto vp=viewProjection(s.cameraPose(),width,height);
+    GltfSceneDrawOptions options; const auto vp=reviewMatrix?glm::make_mat4(reviewMatrix):viewProjection(activeCamera,width,height);
     std::copy_n(glm::value_ptr(vp),16,options.viewProjectionMatrix.begin()); options.surfaceWidth=width;options.surfaceHeight=height;
-    const auto& p=s.cameraPose();options.cameraPosition={p.position.x,p.position.y,p.position.z};options.cameraTarget={p.lookTarget.x,p.lookTarget.y,p.lookTarget.z};options.cameraForward={p.forward.x,p.forward.y,p.forward.z};options.resourceScope=scope_;
+    const auto& p=activeCamera;options.cameraPosition={p.position.x,p.position.y,p.position.z};options.cameraTarget={p.lookTarget.x,p.lookTarget.y,p.lookTarget.z};options.cameraForward={p.forward.x,p.forward.y,p.forward.z};options.resourceScope=scope_;
     options.environment=lastEnvironment_;
     // Public color-coded course, using the existing unlit material mode.
     options.materialMode=calibration_ ? 2 : 0;
@@ -295,6 +312,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         require(drawGltfSceneAsset(renderer, s.indoors() ? *interiorAsset_ : *outskirt_,
             s.indoors() ? interiorPose_ : outskirtPose_, options, stats, &error), error);
         if (!s.indoors()&&foliage_) foliage_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height,shadowPass);
+        if(!s.indoors() && boundary_) boundary_->draw(renderer,options);
         options.excludedNodes = {};
         options.emissiveFactors = {};
         options.environment=lastEnvironment_;
@@ -424,8 +442,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         const glm::mat4 transform=glm::translate(glm::mat4(1),center)*glm::rotate(glm::mat4(1),pitch,glm::vec3(1,0,0))*glm::scale(glm::mat4(1),half);
         std::copy_n(glm::value_ptr(transform),16,options.instanceTransform.begin()); GltfSceneDrawStats stats;std::string error;
         const auto shadowControl = calibration_ ? env::get("PHLOSION_SHADOW_CALIBRATION").value_or("") : std::string();
-        if (!shadowControl.empty()) {
-            require(shadowControl=="opaque" || shadowControl=="caster-off" || shadowControl=="receiver-off" ||
+        if (!shadowControl.empty() || !rectControl.empty()) {
+            require(!rectControl.empty() || shadowControl=="opaque" || shadowControl=="caster-off" || shadowControl=="receiver-off" ||
                 shadowControl=="masked" || shadowControl=="skinned" || shadowControl=="blend" || shadowControl=="unlit",
                 "Unknown public shadow calibration");
             const bool ground = half.y < .5f;
@@ -446,6 +464,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             material.materialMode=player && shadowControl=="unlit" ? 255 : 2;
             material.alphaMode=player && shadowControl=="masked" ? 1 : player && shadowControl=="blend" ? 2 : 0;
             material.alphaCutoff=.5f; material.metallicFactor=0; material.roughnessFactor=1;
+            if (!rectControl.empty() && rectControl!="diffuse") {
+                material.metallicFactor=1;material.roughnessFactor=.08f;
+            }
             material.vertexColorMulR=material.vertexColorMulG=material.vertexColorMulB=.45f;
             material.environment=lastEnvironment_;
             material.cameraPosX=p.position.x;material.cameraPosY=p.position.y;material.cameraPosZ=p.position.z;

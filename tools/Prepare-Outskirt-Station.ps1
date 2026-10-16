@@ -19,7 +19,7 @@ $RoadSource = (Resolve-Path -LiteralPath $RoadSource).Path
 $exporter = Join-Path $PSScriptRoot 'export_outskirt_station.py'
 $manifestPath = Join-Path $OutputRoot 'manifest.json'
 $sourceHash = (Get-FileHash -LiteralPath $SourceBlend -Algorithm SHA256).Hash.ToLowerInvariant()
-$recipeNames = @('export_outskirt_station.py','outskirt_station_bake.py','outskirt_desert_ground.py','outskirt_desert_rocks.py','outskirt_desert_road.py','outskirt_road_materials.py','outskirt_road_layout.py')
+$recipeNames = @('export_outskirt_station.py','outskirt_station_bake.py','outskirt_desert_ground.py','outskirt_desert_rocks.py','outskirt_desert_road.py','outskirt_road_materials.py','outskirt_road_layout.py','outskirt_station_lighting.py')
 if (!$Force -and (Test-Path -LiteralPath $manifestPath)) {
     $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
     $current = $manifest.source_sha256 -eq $sourceHash

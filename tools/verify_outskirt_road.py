@@ -137,6 +137,7 @@ def captures(root, export, groups=('day','rain-night','battle','crossing')):
     from verify_sky_weather_clock import rows, log_text
     manifest = json.loads((export/'manifest.json').read_text())
     fixtures = json.loads((export/'fixtures.json').read_text())['fixtures']
+    profile = json.loads((export/'profile.json').read_text())
     report = []
     for group in groups:
         reference = None
@@ -147,7 +148,7 @@ def captures(root, export, groups=('day','rain-night','battle','crossing')):
                 state = json.loads(path.read_text(encoding='utf-8-sig'))
                 assert state['imports'][0]['identity'] == manifest['geometry_identity'], path
                 assert state['mode'] == ('battle' if group == 'battle' else 'overworld'), path
-                assert state['surfaces']['shelters'] == 2 and state['surfaces']['puddles'] == 6, path
+                assert state['surfaces']['shelters'] == len(profile['shelter_bounds']) and state['surfaces']['puddles'] == len(profile['puddles']), path
                 assert state['surfaces']['rejected_puddles'] == 0, path
                 lights = {f['id']:f for f in state['environment']['fixtures']}
                 assert lights.keys() == {f['id'] for f in fixtures}, path

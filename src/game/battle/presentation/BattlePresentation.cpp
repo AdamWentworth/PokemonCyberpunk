@@ -64,6 +64,10 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
         std::stoi(*inputs.captureFastForwardUntil) : -1;
     captureWithoutOverlay_ = inputs.automation.value_or("0") == "1" &&
         inputs.captureWithoutOverlay.value_or("0") == "1";
+    if(inputs.layout) {
+        arenaOffset_=inputs.layout->arenaOffset();
+        boundary_=std::make_unique<cyberpunk::field::presentation::StationBoundary>(*inputs.layout);
+    }
     assets_ = std::make_unique<BattleAssets>(inputs, plugins_, cameraDirector_);
     atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*assets_->field());
     rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*assets_->field(),atmosphereBackdropNodes_,
@@ -107,7 +111,7 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
         require(library.has_value(), "Battle opening requires VFXLibrary");
         BattlePerformance arrivalTrace("load-arrival");
         arrival_ = std::make_unique<BattleArrival>(
-            fs::path(*inputs.castScene).parent_path() / "outskirt_battle_opening.json", *library);
+            fs::path(*inputs.castScene).parent_path() / "outskirt_battle_opening.json", *library,arenaOffset_);
         assets_->prepareArrivalBindings();
     }
     if (inputs.automation.value_or("0") == "1") {
@@ -346,6 +350,7 @@ BattleAnimationClock BattlePresentation::animationClock(const BattleRulesView& r
 BattleCameraScene BattlePresentation::cameraScene(const BattleRulesView& rules) const {
     BattleCameraScene scene;
     scene.authored = assets_->authoredCast();
+    scene.origin = arenaOffset_;
     for (std::size_t i = 0; i < scene.actors.size(); ++i) {
         auto& target = scene.actors[i];
         if (!assets_->authoredCast()) {
@@ -595,6 +600,7 @@ void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int
     environment_ = cyberpunk::environment::outskirtLighting(environment,
         cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr), rain_ ? rain_->profile() : nullptr);
     if(rain_) environment_=rain_->presentationEnvironment(environment_);
+    cyberpunk::environment::configureOutskirtBloom(renderer,rain_?rain_->profile():nullptr,environment_.enabled);
     BattlePerformance drawTrace("draw-battle", tick);
     const int hostTick = tick;
     tick = advanceArrival(hostTick);
@@ -637,7 +643,7 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
     require(shadows != nullptr, "Directional-shadow renderer required");
     shadows->prewarmWorldDirectionalShadow(2048);
     const auto previousCamera=cameraPose_;
-    cameraPose_=arrival_ ? arrival_->camera(0,16.0f/9.0f) : battleFloorCameraPose(0,16.0f/9.0f,glm::vec3(0));
+    cameraPose_=arrival_ ? arrival_->camera(0,16.0f/9.0f) : battleFloorCameraPose(0,16.0f/9.0f,arenaOffset_);
     drawScene(renderer,0,0,640,360,0,true);
     cameraPose_=previousCamera;
     prewarmed_=true;
@@ -705,6 +711,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
                                                options, stats, &error);
     require(drewField, error); }
     if (!prewarming) foliage_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height,shadowPass);
+    if(boundary_) boundary_->draw(renderer,options);
     options.excludedNodes = {};
     options.emissiveFactors = {};
     options.environment=environment_;

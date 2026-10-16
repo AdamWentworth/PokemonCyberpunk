@@ -21,6 +21,8 @@ void require(bool passed, const std::string& error) {
 BattleConstructionInputs BattleConstructionInputs::fromEnvironment() {
     BattleConstructionInputs inputs;
     inputs.outdoorProfile = cyberpunk::environment::loadOutdoorProfile(env::get("PHLOSION_OUTDOOR_PROFILE_JSON").value_or(""));
+    const auto layoutPath=cyberpunk::field::stationLayoutPath(env::get("PHLOSION_OUTSKIRT_ENCOUNTER_JSON").value_or(""));
+    if(!layoutPath.empty()) inputs.layout=cyberpunk::field::StationLayout::load(layoutPath);
     inputs.fieldPath = env::get("PHLOSION_OUTSKIRT_BATTLE_GLB");
     inputs.wesPath = env::get("PHLOSION_OUTSKIRT_WES_GLB");
     inputs.castScene = env::get("PHLOSION_BATTLE_SCENE_JSON");
@@ -121,7 +123,7 @@ BattleAssets::BattleAssets(const BattleConstructionInputs& inputs,
             }
             actor.displayName = authored.at("display_name").get<std::string>();
             const auto position = authored.at("position").get<std::array<float, 3>>();
-            actor.position = {position[0], position[1], position[2]};
+            actor.position = glm::vec3(position[0], position[1], position[2]) + (inputs.layout?inputs.layout->arenaOffset():glm::vec3(0));
             const auto offset = authored.value("model_offset", std::array<float, 3>{0.0f, 0.0f, 0.0f});
             actor.modelOffset = {offset[0], offset[1], offset[2]};
             actor.yawRadians = glm::radians(authored.at("yaw_degrees").get<float>());

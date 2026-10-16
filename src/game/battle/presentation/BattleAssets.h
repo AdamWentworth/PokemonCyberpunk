@@ -4,6 +4,7 @@
 #include "game/battle/presentation/BattlePluginResources.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
 #include "game/environment/OutdoorProfile.h"
+#include "game/field/StationLayout.h"
 #include "game/environment/RainSelection.h"
 #include <cstdint>
 #include <memory>
@@ -15,6 +16,7 @@ namespace cyberpunk::battle::presentation {
 // Snapshot the launcher contract at construction, using the existing environment
 // helper's empty-as-absent semantics and optional input pairing.
 struct BattleConstructionInputs {
+    std::optional<cyberpunk::field::StationLayout> layout;
     cyberpunk::environment::RainStyle rainStyle=cyberpunk::environment::configuredRainStyle();
     std::optional<cyberpunk::environment::OutdoorProfile> outdoorProfile;
     std::optional<std::string> fieldPath;

@@ -20,6 +20,8 @@ foreach ($probe in $probes) {
     if ($OnlyHost) { $options.OnlyHost=$OnlyHost }
     if ($probe -ne 'returned') {
         $scene=Get-Content -LiteralPath $source -Raw | ConvertFrom-Json
+        # These probes deliberately override the normal editable field spawn.
+        $scene.PSObject.Properties.Remove('layout')
         $scene.wes_spawn=$positions[$probe]
         $scenePath=Join-Path $OutputRoot "$probe-encounter.json"
         $scene | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $scenePath

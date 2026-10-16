@@ -2,6 +2,8 @@
 #include "game/battle/presentation/BattlePerformance.h"
 #include "editor/BattleAssetPreview.h"
 #include "editor/RainComparisonControls.h"
+#include "editor/StationLayoutEditor.h"
+#include <glm/gtc/matrix_transform.hpp>
 #include "game/field/presentation/ExplorationPresentation.h"
 #include "engine/core/Environment.h"
 #include "game/environment/WorldEnvironmentInput.h"
@@ -103,6 +105,29 @@ public:
     }
     void render(const engine::editor::EditorProjectRenderContext& c) override {
         if(!c.renderer)return;
+        if(layoutEditor_.available()) {
+            auto pose=session_->cameraPose();
+            glm::mat4 vp(1);
+            if(layoutEditor_.planView) {
+                pose.position={-7,75,-10};pose.lookTarget={-7,0,-10};pose.forward={0,-1,0};pose.up={0,0,-1};
+                const float halfX=32.f*c.surfaceWidth/std::max(1,c.surfaceHeight);
+                vp=glm::ortho(-halfX,halfX,-32.f,32.f,.1f,200.f)*glm::lookAt(pose.position,pose.lookTarget,pose.up);
+            } else {
+                if(c.cameraWorldPosition3) pose.position=glm::make_vec3(c.cameraWorldPosition3);
+                if(c.cameraTarget3) pose.lookTarget=glm::make_vec3(c.cameraTarget3);
+                pose.forward=glm::normalize(pose.lookTarget-pose.position);pose.up={0,1,0};
+                vp=c.viewProjectionMatrix4x4?glm::make_mat4(c.viewProjectionMatrix4x4):cyberpunk::field::presentation::viewProjection(pose,c.surfaceWidth,c.surfaceHeight);
+            }
+            layoutEditor_.project(vp,c.surfaceWidth,c.surfaceHeight);
+            auto environment=worldEnvironment_->snapshot();
+            // The overhead authoring view is orthographic; source rain requires
+            // perspective depth. Keep the layout readable without changing weather.
+            if(layoutEditor_.planView) environment.rainIntensity=0;
+            presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,worldEnvironment_->rainSnapshot(),&pose,glm::value_ptr(vp));
+            layoutEditor_.drawGuides(*c.renderer,vp,c.surfaceWidth,c.surfaceHeight);
+            traceLocation(*c.renderer);
+            return;
+        }
         if(battle())battle()->draw(*c.renderer,encounter_->ticks(),c.surfaceWidth,c.surfaceHeight,false,
             c.fixedUpdateRemainderSeconds,worldEnvironment_->snapshot(),worldEnvironment_->rainSnapshot());
         else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,worldEnvironment_->snapshot(),worldEnvironment_->rainSnapshot());
@@ -176,6 +201,37 @@ public:
         selected_=true;return true;
     }
     bool gamePreviewReady() const noexcept override {return ready_;}
+    std::size_t layoutObjectCount() const noexcept override { return layoutEditor_.count(); }
+    engine::editor::EditorProjectLayoutObject layoutObject(std::size_t i) const noexcept override { return layoutEditor_.object(i); }
+    bool previewLayoutObjectOverride(const engine::editor::EditorProjectLayoutEdit& e,std::string* error) override { return layoutEditor_.preview(e,error); }
+    bool commitLayoutObjectOverride(const char*,std::string* error) override { return finishLayoutChange(layoutEditor_.commit(error),error); }
+    bool setLayoutObjectOverride(const engine::editor::EditorProjectLayoutEdit& e,std::string* error) override {
+        return layoutEditor_.preview(e,error)&&commitLayoutObjectOverride(e.stableId,error);
+    }
+    void cancelLayoutObjectOverride(const char*) override { layoutEditor_.cancel(); }
+    bool resetLayoutObjectOverride(const char* id,std::string* error) override { return finishLayoutChange(layoutEditor_.reset(id,error),error); }
+    bool duplicateLayoutObject(const char* id,std::string* created,std::string* error) override { return finishLayoutChange(layoutEditor_.insert(id,created,error),error); }
+    bool deleteLayoutObject(const char* id,std::string* error) override { return finishLayoutChange(layoutEditor_.remove(id,error),error); }
+    bool canUndoSceneEdit() const noexcept override { return layoutEditor_.canUndo(); }
+    bool canRedoSceneEdit() const noexcept override { return layoutEditor_.canRedo(); }
+    bool undoSceneEdit(std::string* error) override { return finishLayoutChange(layoutEditor_.undo(error),error); }
+    bool redoSceneEdit(std::string* error) override { return finishLayoutChange(layoutEditor_.redo(error),error); }
+    bool layoutOverlayVisible() const noexcept override { return layoutEditor_.overlay; }
+    void setLayoutOverlayVisible(bool visible) override { layoutEditor_.overlay=visible; }
+    std::size_t projectCommandCount() const noexcept override { return layoutEditor_.available()?1:0; }
+    engine::editor::EditorProjectCommand projectCommand(std::size_t i) const noexcept override {
+        if(i==0) return {.id="station-layout-view",.displayName="Layout plan / free camera",.category="Outskirt layout",
+            .description="Switch the Scene viewport between the overhead layout and the editor camera.",.buttonLabel="Switch view"};
+        return {};
+    }
+    bool executeProjectCommand(const char* id,const engine::editor::EditorProjectCommandValue*,std::size_t,
+        engine::editor::EditorProjectCommandResult& result,std::string*) override {
+        if(!layoutEditor_.available()||!id) return false;
+        if(std::string(id)=="station-layout-view") {
+            layoutEditor_.planView=!layoutEditor_.planView;result={.status="Layout view changed",.sceneChanged=true};return true;
+        }
+        return false;
+    }
     std::size_t assetCount() const noexcept override { return cyberpunk::editor::battlePreviewAssets().size(); }
     engine::editor::EditorProjectAsset asset(std::size_t index) const noexcept override { return assetPreview_.asset(index); }
     bool selectAssetPreview(const char* id,const char*,std::string* error) override {
@@ -314,6 +370,12 @@ public:
             (!battle()->usesRules() || engine::editor::gameInputEnabled(c)));
     }
 private:
+    bool finishLayoutChange(bool success,std::string* error) {
+        if(!success) return false;
+        if(loadLocation(activeScene_,error)) return true;
+        // Loading is transactional. Restore the previous file if replacement construction fails.
+        std::string ignored;layoutEditor_.undo(&ignored);return false;
+    }
     void traceLocation(IRenderBackend& renderer) {
         if (!automation_ || !locations_.is_object()) return;
         const auto path=env::get("PHLOSION_EDITOR_LOCATION_TRACE");
@@ -370,11 +432,14 @@ private:
             auto battleInputs=cyberpunk::battle::presentation::BattleConstructionInputs::fromEnvironment();
             battleInputs.fieldPath=location.at("battle").get<std::string>();
             battleInputs.outdoorProfile=session->encounterScene()->outdoorProfile;
+            battleInputs.layout=session->encounterScene()->layout;
             battleInputs.rainStyle=rainStyle;
             auto encounter=std::make_unique<cyberpunk::battle::BattleEncounter>(session.get(),
                 env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1",battleInputs);
             auto audio=std::make_unique<cyberpunk::environment::WeatherAudio>(
                 env::get("PHLOSION_WEATHER_AUDIO_OUTPUT").value_or(env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1"))!="0",audioStyle);
+            layoutEditor_.bind(session->encounterScene()->layoutPath);
+            if(id!=activeScene_) layoutEditor_.planView=!comparison;
             // Keep the current scene usable if any replacement input fails to load.
             encounter_.reset();
             presentation_.reset();
@@ -407,6 +472,7 @@ private:
     bool comparison_=false;
     std::string comparisonSource_;
     cyberpunk::editor::RainComparisonControls rainControls_;
+    cyberpunk::editor::StationLayoutEditor layoutEditor_;
     std::optional<cyberpunk::environment::WorldEnvironment> worldEnvironment_;
     std::unique_ptr<cyberpunk::environment::WeatherAudio> weatherAudio_;
     bool environmentActive_=false;

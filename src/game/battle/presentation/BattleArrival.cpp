@@ -16,8 +16,8 @@ vfxlibrary::Effect timedLoad(const std::filesystem::path& path) {
 }
 
 BattleArrival::BattleArrival(const std::filesystem::path& evidence,
-                             const std::filesystem::path& library)
-    : balls_(evidence.parent_path().parent_path()/"assets/battle_pokeball.json"),
+                             const std::filesystem::path& library,glm::vec3 origin)
+    : origin_(origin), balls_(evidence.parent_path().parent_path()/"assets/battle_pokeball.json"),
       enemy_(balls_.replace(timedLoad(library / "effects/colosseum/pokemon-sendout/poke-ball/double-enemy-native.vfx.json"),1)),
       player_(balls_.replace(timedLoad(library / "effects/colosseum/pokemon-sendout/poke-ball/double-player-native.vfx.json"),0)),
       recall_(library / "effects/colosseum/pokemon-recall/poke-ball/recall.vfx.json"),
@@ -96,8 +96,8 @@ engine::camera::BattleCameraPose BattleArrival::camera(double tick, float aspect
     std::array<float,7> sample{};
     for (std::size_t i=0;i<sample.size();++i) sample[i]=std::lerp(camera_[first][i],camera_[second][i],alpha);
     engine::camera::BattleCameraPose pose;
-    pose.position=glm::vec3(sample[0],sample[1],sample[2])*.1f;
-    pose.lookTarget=glm::vec3(sample[3],sample[4],sample[5])*.1f;
+    pose.position=glm::vec3(sample[0],sample[1],sample[2])*.1f+origin_;
+    pose.lookTarget=glm::vec3(sample[3],sample[4],sample[5])*.1f+origin_;
     pose.forward=glm::normalize(pose.lookTarget-pose.position);
     pose.right=glm::normalize(glm::cross(pose.forward,glm::vec3(0,1,0)));
     pose.up=glm::normalize(glm::cross(pose.right,pose.forward));
@@ -120,7 +120,7 @@ void BattleArrival::render(IRenderBackend& renderer, double tick,
     const auto draw = [&](const vfx::portable::PortableEffect& effect,int start,float x,std::size_t group) {
         const auto ms=static_cast<std::int64_t>(std::llround((tick-start)*1000.0/60.0));
         if (ms < 0 || ms >= effect.effect().durationMs) return;
-        const auto world=glm::translate(glm::mat4(1),glm::vec3(x,0,0));
+        const auto world=glm::translate(glm::mat4(1),glm::vec3(x,0,0)+origin_);
         balls_.render(renderer,group,ms,world,camera,vp,width,height,false,environment);
         effect.render(renderer,ms,world,
             camera.right,camera.up,vp,width,height);
@@ -134,7 +134,7 @@ void BattleArrival::renderHeldBall(IRenderBackend& renderer,std::size_t trainer,
     const double age=tick-throwTick(trainer);
     if(age<0 || tick>=flight_[trainer==4?0:2])return;
     if(trainer==4) balls_.render(renderer,2,static_cast<std::int64_t>(std::llround(age*1000.0/60.0)),
-        glm::translate(glm::mat4(1),glm::vec3(-5.6875f,0,0)),camera,vp,width,height,false,environment);
+        glm::translate(glm::mat4(1),glm::vec3(-5.6875f,0,0)+origin_),camera,vp,width,height,false,environment);
     else balls_.render(renderer,2,0,hand,camera,vp,width,height,true,environment);
 }
 

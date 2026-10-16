@@ -17,6 +17,7 @@ from outskirt_station_bake import bake, principled, select
 from outskirt_desert_ground import build as build_desert_ground
 from outskirt_desert_rocks import build as build_desert_rocks
 from outskirt_desert_road import build as build_desert_road
+from outskirt_station_lighting import build as build_station_lighting
 
 
 def sha(path):
@@ -65,7 +66,8 @@ recipes = {p.name: sha(p) for p in [Path(__file__), Path(__file__).with_name('ou
                                   Path(__file__).with_name('outskirt_desert_rocks.py'),
                                   Path(__file__).with_name('outskirt_desert_road.py'),
                                   Path(__file__).with_name('outskirt_road_materials.py'),
-                                  Path(__file__).with_name('outskirt_road_layout.py')]}
+                                  Path(__file__).with_name('outskirt_road_layout.py'),
+                                  Path(__file__).with_name('outskirt_station_lighting.py')]}
 # Cache only the expensive PBR bakes. Metadata/lighting changes still regenerate
 # the GLB and profile; changes to source, baking helper or geometry recipe rebake.
 code = Path(__file__).read_text()
@@ -152,17 +154,11 @@ def fixture(obj, old_material, identity, color, strength, group, condition='heal
             slot.material = material
     fixture_records.append(dict(id=identity,node=obj.name,material=material.name,
         color=list(color),emission=strength,group=group,condition=condition,weight=weight))
-for index,obj in enumerate(lamps,1):
-    center = obj.get('lighting_zone') == 'center'
-    color = (1,.08,.36) if center else (.075,.27,1)
-    old = next(s.material for s in obj.material_slots if 'dimmable diffuser' in s.material.name)
-    # Reserve only two subtle damaged units; the rest retain the approved arrangement.
-    condition = {7:'dead',10:'flicker',5:'dim'}.get(index,'healthy')
-    fixture(obj,old,f'canopy-{index:02}',color,.7,0 if center else 1,condition)
-    for slot in obj.material_slots:
-        slot.material.use_backface_culling = True
-    lens = next(s.material for s in obj.material_slots if s.material.name.startswith('Station emission'))
-    lens['portable_note'] = 'Broad authored diffuser geometry; fine procedural ribs deferred to prop texture polish.'
+for obj in lamps:
+    objects.remove(obj)
+    bpy.data.objects.remove(obj,do_unlink=True)
+rails,lamps = build_station_lighting(frame,solid,fixture,fixture_records,bounds,xyz)
+objects.extend(rails)
 for obj in signs:
     if obj.name.startswith('Main'): key,color,group,strength='main-sign',(1,.62,.12),2,1
     elif obj.name.startswith('Booze'): key,color,group,strength='booze-sign',(1,.04,.3),3,.9
@@ -183,6 +179,8 @@ for obj in objects:
     for slot in obj.material_slots:
         slot.material.use_backface_culling = True
         shader = principled(slot.material)
+        # Core glTF stores normalized factors. The profile supplies HDR emission
+        # at runtime; restore it for the derived Blender review after export.
         shader.inputs['Emission Strength'].default_value = min(1, shader.inputs['Emission Strength'].default_value)
         shader.inputs['Alpha'].default_value = 1
     while len(obj.data.uv_layers)>1:
@@ -259,18 +257,21 @@ for byte in payload:
 identity = f'{native:016x}'
 profile = dict(schema='cyberpunk-outdoor-profile-v1',id='outskirt-station-v01',
     geometry_sha256=digest,geometry_identity=identity,daylight_light_gain=.25,
-    lights=[dict(position=[-16,4.35,-24],radius=9,intensity=[24,2,9]),
-            dict(position=[-16,4.35,-20],radius=10,intensity=[3,11,34]),
+    lights=[dict(position=[-16,4.35,-24],radius=9,intensity=[0,0,0]),
+            dict(position=[-16,4.35,-20],radius=10,intensity=[0,0,0]),
             dict(position=[-2,3.4,-20],radius=8,intensity=[22,12,4]),
             dict(position=[4.1,3.2,-20.1],radius=5,intensity=[9,4,10])],
     shelter_bounds=[[-21.7,-31.7,-10.3,-16.3],[-6.5,-28.8,6.5,-21.5]],
-    puddles=[[-16,-15,.9,.55],[-8.8,-24,.8,.55],[3,-19.8,.8,.55],
+    puddles=[[-20,-14.2,2.5,1.3],[-14,-14.0,2.4,1.5],[-9,-14.3,1.6,1.2],
+             [-17,-7.5,4.5,2.4],[-16,-1.6,3.2,1.4],
+             [-8.7,-24,1.0,2.8],[3,-19.0,1.6,.9],
              [0,3.8,1.2,.75],[-6,5,.9,.6],[5,2.5,.65,.5]],
     acoustics=[dict(roof=[-16,-24],eave=[-16,-16.1],ground=[-16,-15.4]),
                dict(roof=[0,-25],eave=[0,-20.9],ground=[0,-19.7])],
     fixtures=fixture_records,rain_cover_min_altitude=.001,
     rain_cover_excluded_nodes=[o.name for o in signs if 'separate letters' in o.name])
-encounter = dict(schema='pokemon-cyberpunk-outskirt-encounter-v4',wes_spawn=[-7,.9,4],
+encounter = dict(schema='pokemon-cyberpunk-outskirt-encounter-v4',
+    layout='../../../config/scenes/outskirt_station_layout.json',wes_spawn=[-7,.9,4],
     willie_spawn=[-9.25,.9,4],willie_yaw_degrees=90,interaction_radius=2,
     exit_boundary=dict(source='Detailed station review bounds, engine meters',
         edges=[[[-35,-38],[25,-38]],[[25,-38],[25,25]],[[25,25],[-35,25]],[[-35,25],[-35,-38]]]),
@@ -303,5 +304,7 @@ for node in nodes:
     if node.type=='TEX_IMAGE':
         node.extension='EXTEND';links.new(combine.outputs[0],node.inputs['Vector'])
 # Retain a derived portable authoring copy for visual comparison and export debugging.
+for record in fixture_records:
+    principled(bpy.data.materials[record['material']]).inputs['Emission Strength'].default_value = record['emission']
 bpy.ops.wm.save_as_mainfile(filepath=str(root/'station-portable.blend'))
 print('OUTSKIRT_STATION_EXPORT', json.dumps(manifest), flush=True)

@@ -14,7 +14,7 @@ param(
     [string]$EnvironmentPreset = "cycle",
     [double]$WorldHour = -1,
     [ValidateRange(1,86400)][double]$DayLengthSeconds = 120,
-    [ValidateSet('clear','cloudy','overcast','cycle')][string]$WeatherPreset = 'clear',
+    [ValidateSet('clear','cloudy','overcast','cycle')][string]$WeatherPreset = 'cycle',
     [ValidateRange(1,86400)][double]$WeatherCycleSeconds = 180,
     [uint32]$WeatherSeed = 417,
     [ValidateSet('cycle','light','steady','heavy')][string]$RainPreset = 'cycle',
@@ -448,11 +448,23 @@ if (!$OutskirtBlockout) {
     $catalogPath = Join-Path $projectRoot '.phlosion/editor/outskirt-locations.json'
     $rainComparisons = Get-Content -LiteralPath (Join-Path $projectRoot 'config/scenes/rain_comparisons.json') -Raw | ConvertFrom-Json
     if ($rainComparisons.schema -ne 'cyberpunk-rain-comparisons-v1') { throw 'Unexpected rain comparison catalog' }
-    foreach ($comparison in $rainComparisons.scenes) {
-        $location = $locations.locations['fixture/scene'].Clone()
-        $location.rain_comparison = $comparison
-        $location.display_name = $comparison.name
-        $locations.locations[$comparison.id] = $location
+    if ($RainComparison -or $ProbeRainComparisons) {
+        # Keep experimental setups out of the normal project. A review descriptor
+        # beside the main one retains the same portable content/plugin roots.
+        $reviewProject = Get-Content -LiteralPath $project -Raw | ConvertFrom-Json
+        foreach ($comparison in $rainComparisons.scenes) {
+            $location = $locations.locations['fixture/scene'].Clone()
+            $location.rain_comparison = $comparison
+            $location.display_name = $comparison.name
+            $locations.locations[$comparison.id] = $location
+            $reviewProject.scenes += [pscustomobject]@{
+                scene_id=$comparison.id; display_name=$comparison.name; category='Rain comparisons'
+                environment_asset_id='fixture/environment'; status='implemented'
+                authored_scene_path='config/scenes/outskirt_station_layout.json'
+            }
+        }
+        $project = Join-Path $projectRoot 'phlosion.rain-review.project.json'
+        [IO.File]::WriteAllText($project, ($reviewProject | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
     }
     if ($RainComparison -and $RainComparison -notin @($rainComparisons.scenes.id)) { throw "Unknown rain comparison: $RainComparison" }
     [IO.File]::WriteAllText($catalogPath, ($locations | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
@@ -480,6 +492,8 @@ $inputs.PHLOSION_WORLD_CYCLE_SECONDS = $DayLengthSeconds.ToString([Globalization
 $inputs.PHLOSION_WORLD_WEATHER = $WeatherPreset
 $inputs.PHLOSION_RAIN_PRESET = $RainPreset
 $inputs.PHLOSION_RAIN_STYLE = $RainStyle
+$inputs.PHLOSION_RAIN_INTENSITY = $null
+$inputs.PHLOSION_RAIN_SWEEP = $null
 $inputs.PHLOSION_WEATHER_AUDIO_STYLE = $RainAudio
 $inputs.PHLOSION_DISABLE_CLOUD_LAYERS = '0'
 $inputs.PHLOSION_DISABLE_RAIN = '0'
@@ -497,8 +511,8 @@ foreach ($name in $names) { $previous[$name] = [Environment]::GetEnvironmentVari
 Push-Location $engineRoot
 try {
     foreach ($name in $inputs.Keys) { [Environment]::SetEnvironmentVariable($name, $inputs[$name], 'Process') }
-    # Explicit lighting/weather reviews retain their requested settings; ordinary
-    # launch uses the project's dry Hybrid scene and its intensity controls.
+    # Explicit lighting/weather reviews retain their requested settings.
+    # Ordinary launch runs the main station's day and weather cycles.
     $customEnvironment = @('EnvironmentPreset','WorldHour','DayLengthSeconds','WeatherPreset',
         'WeatherCycleSeconds','WeatherSeed','RainPreset','RainStyle','RainAudio','SkyReview','NightLightsPreview') |
         Where-Object { $PSBoundParameters.ContainsKey($_) }
@@ -525,6 +539,11 @@ try {
         [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_AUDIO_OUTPUT', '0', 'Process')
         $arguments += @('--hidden', '--fixed-delta=0.016666667', '--frames=6',
             "--state-directory=$(Join-Path $output 'state')")
+        if ($ProbeSceneSwitch -or $ProbeRainComparisons) {
+            # Switching stops Play. Start in the same Scene view so GPU resource
+            # comparisons do not mix Game HUD allocations with layout guides.
+            $arguments = @($arguments | Where-Object { $_ -ne '--play-game-preview' -and $_ -notlike '--game-preview=*' })
+        }
         if ($ProbeSceneSwitch) {
             $locationTrace = Join-Path $output 'locations.jsonl'
             [IO.File]::WriteAllText($locationTrace,'')
@@ -561,7 +580,7 @@ try {
             }
         }
         if ($ProbeRainComparisons) {
-            & py -3.13 (Join-Path $PSScriptRoot 'verify_rain_comparisons.py') $locationTrace --api $Renderer --launch-style $RainStyle --launch-audio $RainAudio
+            & py -3.13 (Join-Path $PSScriptRoot 'verify_rain_comparisons.py') $locationTrace --api $Renderer --launch-style $RainStyle --launch-audio $RainAudio --descriptor $project
             if ($LASTEXITCODE -ne 0) { throw "Rain comparison verification failed: $locationTrace" }
             return
         }
@@ -578,11 +597,25 @@ try {
                     $sample.interior_enabled -ne (!$isStation -and !$referenceSkipOpening) -or
                     @($sample.imports).Count -ne $(if ($isStation -or $referenceSkipOpening) {3} else {12}) -or
                     $sample.precipitation.environment_profile -ne $(if ($isStation) {$stationProfile.id} else {'legacy'}) -or
-                    @($sample.environment.fixtures).Count -ne $(if ($isStation) {20} else {0})) {
+                    @($sample.environment.fixtures).Count -ne $(if ($isStation) {@($stationProfile.fixtures).Count} else {0})) {
                     throw "Scene switch content/resource mismatch at sample $i`: $locationTrace"
                 }
                 if ($isStation -and $sample.imports[0].identity -ne $stationProfile.geometry_identity) {
                     throw "Station geometry mismatch: $locationTrace"
+                }
+                $rectangles=@($sample.environment.rect_lights)
+                $sourceCount=0
+                for ($slot=0; $slot -lt 16; ++$slot) {
+                    if ($rectangles.Count -eq 64 -and $rectangles[4*$slot][3] -gt 0) { ++$sourceCount }
+                }
+                if ($rectangles.Count -ne 64 -or $sourceCount -ne $(if ($isStation) {@($stationProfile.fixtures | Where-Object { $_.rectangle }).Count} else {0})) {
+                    throw "Scene retained stale or missing rectangular lights: $locationTrace"
+                }
+                $observedStyle = if ($sample.precipitation.style) { $sample.precipitation.style } else { 'current' }
+                if ($sample.comparison -or $observedStyle -ne $RainStyle -or
+                    $sample.day_cycling -ne ($EnvironmentPreset -eq 'cycle') -or
+                    $sample.weather_audio.source -ne $(if ($RainAudio -eq 'cp2077') {'cp2077-original-rain/v1'} else {'colosseum-rain-dance/v1'})) {
+                    throw "Main/reference scene retained comparison settings: $locationTrace"
                 }
                 if (!$isStation -and @($sample.imports | Where-Object { $_.identity -eq '7b9777ac4dd0e70a' }).Count -ne 1) {
                     throw "Reference outdoor geometry missing: $locationTrace"
@@ -611,6 +644,11 @@ try {
                 $state.precipitation.environment_profile -ne $profile.id -or
                 @($state.environment.fixtures).Count -ne @($profile.fixtures).Count) {
                 throw "Default launch did not load the detailed station and fixtures: $handshake"
+            }
+            $observedStyle = if ($state.precipitation.style) { $state.precipitation.style } else { 'current' }
+            if (!$RainComparison -and ($observedStyle -ne $RainStyle -or
+                $state.weather_audio.source -ne $(if ($RainAudio -eq 'cp2077') {'cp2077-original-rain/v1'} else {'colosseum-rain-dance/v1'}))) {
+                throw "Default launch used unexpected rain visuals/audio: $handshake"
             }
         }
         Write-Host "PASS $Renderer editor probe: $screenshot"

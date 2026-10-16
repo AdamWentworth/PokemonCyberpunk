@@ -5,6 +5,7 @@
 /.vs/
 /.vscode/
 /.phlosion/
+/phlosion.rain-review.project.json
 /assets/
 /content/phlosion/*
 !/content/phlosion/.gitkeep

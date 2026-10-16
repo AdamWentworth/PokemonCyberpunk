@@ -22,7 +22,8 @@ expected_captures={(api,host) for api in ([args.only_renderer] if args.only_rend
                    for host in ([args.only_host] if args.only_host else ('runtime','editor'))}
 rows = []
 for group in args.groups:
-    captures = sorted((root/group).glob('*-*-*.json'))
+    captures = sorted(path for api,host in expected_captures
+                      for path in (root/group).glob(f'*-{api}-{host}.json'))
     assert captures, f'No captures: {group}'
     observed=set()
     for path in captures:
@@ -72,7 +73,7 @@ for group in args.groups:
             assert s['exploration']==control['exploration'] and s['imports']==control['imports'], path
             assert not any(channel for vector in control['environment']['point_lights'] for channel in vector), path
             assert all(f['emission']==[0,0,0] for f in control['environment']['fixtures']), path
-            assert len(s['environment']['fixtures'])==20, path
+            assert len(s['environment']['fixtures'])==15, path
             before=Image.open(other).convert('RGB')
             after=Image.open(path.with_suffix('.png')).convert('RGB')
             # Crop only the Game viewport, then inspect the pump/floor below fixtures.

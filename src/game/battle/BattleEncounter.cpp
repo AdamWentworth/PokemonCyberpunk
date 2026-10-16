@@ -7,7 +7,11 @@ BattleEncounter::BattleEncounter(cyberpunk::field::ExplorationSession* field, bo
     : BattleEncounter(field, audioOutput, presentation::BattleConstructionInputs::fromEnvironment()) {}
 BattleEncounter::BattleEncounter(cyberpunk::field::ExplorationSession* field, bool audioOutput,
     const presentation::BattleConstructionInputs& inputs)
-    : field_(field), battle_(inputs, audioOutput), active_(field == nullptr) {}
+    : field_(field), battle_([&] {
+        auto configured=inputs;
+        if(field && field->encounterScene()) configured.layout=field->encounterScene()->layout;
+        return configured;
+    }(), audioOutput), active_(field == nullptr) {}
 
 bool BattleEncounter::tick(std::array<int, 4> viewport) {
     if (!field_) {

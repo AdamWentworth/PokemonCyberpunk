@@ -1,5 +1,6 @@
 #pragma once
 #include "game/field/ExplorationSession.h"
+#include "game/field/presentation/StationBoundary.h"
 #include "engine/render/AnimationStateMachine.h"
 #include "engine/render/AtmosphereSky.h"
 #include "game/environment/OutdoorRain.h"
@@ -22,7 +23,8 @@ public:
     ~ExplorationPresentation();
     void draw(IRenderBackend& renderer, const cyberpunk::field::ExplorationSession& session, int width, int height,
         const engine::render::WorldEnvironmentLighting& environment = {},
-        const cyberpunk::environment::RainPresentation& rain = {});
+        const cyberpunk::environment::RainPresentation& rain = {},
+        const camera::ExplorationCameraPose* reviewCamera=nullptr,const float* reviewMatrix=nullptr);
     void prewarmAtmosphere(IRenderBackend& renderer);
     nlohmann::json environmentState() const;
     nlohmann::json rainState() const { return rain_?rain_->state():nlohmann::json(); }
@@ -64,6 +66,7 @@ private:
     float wesFacingRadians_ = 0.0f;
     float wesCyclePhase_ = 0.0f;
     bool faceMovement_ = false;
+    std::unique_ptr<StationBoundary> boundary_;
     bool outskirtMode_ = false;
     bool calibration_ = false;
     bool calibrationSkyOnly_ = false;

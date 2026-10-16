@@ -65,6 +65,7 @@ OutdoorProfile parseOutdoorProfile(const nlohmann::json& data) {
         const auto& fixtures=data.at("fixtures");
         require(fixtures.is_array()&&fixtures.size()<=64,"too many fixtures");
         std::set<std::string> identities, materials;
+        std::size_t rectangles=0;
         for (const auto& item:fixtures) {
             OutdoorFixture fixture;
             fixture.id=item.at("id").get<std::string>();
@@ -75,7 +76,7 @@ OutdoorProfile parseOutdoorProfile(const nlohmann::json& data) {
             require(identities.insert(fixture.id).second&&materials.insert(fixture.material).second,
                     "duplicate fixture identity or material");
             fixture.color=vector<3>(item.at("color"),0,1);
-            fixture.emission=number(item.at("emission"),0,1);
+            fixture.emission=number(item.at("emission"),0,64);
             fixture.weight=number(item.at("weight"),0,100);
             require(item.at("group").is_number_integer(),"fixture group must be integer");
             const int group=static_cast<int>(number(item.at("group"),0,static_cast<float>(lights.size())-1));
@@ -86,6 +87,18 @@ OutdoorProfile parseOutdoorProfile(const nlohmann::json& data) {
             else if (condition=="dead") fixture.condition=FixtureCondition::Dead;
             else if (condition=="flicker") fixture.condition=FixtureCondition::Flicker;
             else require(false,"invalid fixture condition");
+            if (item.contains("rectangle")) {
+                const auto& r=item.at("rectangle");
+                engine::render::WorldRectLight light;
+                light.position=vector<3>(r.at("position"));
+                light.range=number(r.at("range"),.01f,100);
+                light.halfU=vector<3>(r.at("half_u"));
+                light.halfV=vector<3>(r.at("half_v"));
+                light.radiance=vector<3>(r.at("radiance"),0,1000);
+                require(engine::render::validWorldRectLight(light),"invalid rectangular emitter");
+                require(++rectangles<=engine::render::worldRectLightCapacity,"too many rectangular emitters");
+                fixture.rectangle=light;
+            }
             result.fixtures.push_back(std::move(fixture));
         }
     }

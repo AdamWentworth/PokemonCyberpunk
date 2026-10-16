@@ -122,6 +122,8 @@ add_library(cyberpunk_game STATIC
     src/game/battle/BattleSequence.cpp
     src/game/battle/presentation/BattleVfxPlugin.cpp
     src/game/field/ExplorationScene.cpp
+    src/game/field/StationLayout.cpp
+    src/game/field/presentation/StationBoundary.cpp
     src/game/field/ExplorationCourse.cpp
     src/game/field/ExplorationSession.cpp
     src/game/field/OutskirtStory.cpp
@@ -135,7 +137,7 @@ add_executable(CyberpunkRuntime src/runtime/CyberpunkRuntimeMain.cpp)
 add_dependencies(CyberpunkRuntime CyberpunkModelMaterialShaders)
 target_link_libraries(CyberpunkRuntime PRIVATE cyberpunk_game)
 add_library(CyberpunkEditorPlugin MODULE src/editor/CyberpunkEditorPlugin.cpp
-    src/editor/BattleAssetPreview.cpp src/editor/RainComparisonControls.cpp)
+    src/editor/BattleAssetPreview.cpp src/editor/RainComparisonControls.cpp src/editor/StationLayoutEditor.cpp)
 add_dependencies(CyberpunkEditorPlugin CyberpunkModelMaterialShaders)
 target_link_libraries(CyberpunkEditorPlugin PRIVATE cyberpunk_game engine_editor_core Phlosion::VfxLibraryBridge)
 target_compile_definitions(CyberpunkEditorPlugin PRIVATE
@@ -179,6 +181,9 @@ endif()
 
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(CyberpunkStationLayoutTests tests/field/TestStationLayout.cpp src/editor/StationLayoutEditor.cpp)
+    target_link_libraries(CyberpunkStationLayoutTests PRIVATE cyberpunk_game)
+    add_test(NAME CyberpunkStationLayout COMMAND CyberpunkStationLayoutTests "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_station_layout.json")
     add_executable(CyberpunkOutdoorProfileTests tests/environment/TestOutdoorProfile.cpp)
     target_link_libraries(CyberpunkOutdoorProfileTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkOutdoorProfile COMMAND CyberpunkOutdoorProfileTests)

@@ -563,6 +563,7 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                     cameraIdleTimer_.reset();
                     cameraPose_ = biteAnnouncementPose(
                         delay + extraSeconds * 60.0, aspect);
+                    cameraPose_.position+=scene.origin;cameraPose_.lookTarget+=scene.origin;
                     return;
                 }
                 if (confusion && actor == 1 && target == 2 && scene.authored &&
@@ -574,6 +575,7 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                     cameraIdleTimer_.reset();
                     cameraPose_ = confusionCameraPose(
                         delay + extraSeconds * 60.0, aspect);
+                    cameraPose_.position+=scene.origin;cameraPose_.lookTarget+=scene.origin;
                     return;
                 }
                 const bool impact = move && delay >=

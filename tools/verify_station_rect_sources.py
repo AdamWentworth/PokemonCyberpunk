@@ -1,0 +1,50 @@
+"""Check native emitter planes against the exported visible diffuser geometry."""
+import json,struct,sys
+from pathlib import Path
+import numpy as np
+root=Path(sys.argv[1]);raw=(root/'station.glb').read_bytes();size=struct.unpack_from('<I',raw,12)[0]
+gltf=json.loads(raw[20:20+size]);binary=raw[28+size:];profile=json.loads((root/'profile.json').read_text())
+parents={c:i for i,n in enumerate(gltf['nodes']) for c in n.get('children',[])}
+def matrix(i):
+ n=gltf['nodes'][i]
+ if 'matrix' in n:m=np.array(n['matrix']).reshape((4,4),order='F')
+ else:
+  x,y,z,w=n.get('rotation',[0,0,0,1]);m=np.eye(4)
+  m[:3,:3]=np.array([[1-2*(y*y+z*z),2*(x*y-z*w),2*(x*z+y*w)],[2*(x*y+z*w),1-2*(x*x+z*z),2*(y*z-x*w)],[2*(x*z-y*w),2*(y*z+x*w),1-2*(x*x+y*y)]])@np.diag(n.get('scale',[1,1,1]))
+  m[:3,3]=n.get('translation',[0,0,0])
+ return matrix(parents[i])@m if i in parents else m
+
+def positions(accessor):
+ a=gltf['accessors'][accessor];v=gltf['bufferViews'][a['bufferView']]
+ assert a['componentType']==5126 and a['type']=='VEC3'
+ return np.ndarray((a['count'],3),dtype='<f4',buffer=binary,offset=v.get('byteOffset',0)+a.get('byteOffset',0),strides=(v.get('byteStride',12),4))
+beam_bottoms=[]
+for i,node in enumerate(gltf['nodes']):
+ if 'mesh' not in node or not node.get('name','').startswith('Beam |'):continue
+ points=np.concatenate([positions(p['attributes']['POSITION']) for p in gltf['meshes'][node['mesh']]['primitives']])
+ m=matrix(i);points=points@m[:3,:3].T+m[:3,3]
+ beam_bottoms.append(float(points[:,1].min()))
+assert beam_bottoms,'Missing canopy structure'
+rows=[]
+for fixture in profile['fixtures']:
+ if 'rectangle' not in fixture:continue
+ i=next(i for i,n in enumerate(gltf['nodes']) if n.get('name')==fixture['node']);n=gltf['nodes'][i];m=matrix(i)
+ prims=[p for p in gltf['meshes'][n['mesh']]['primitives'] if gltf['materials'][p['material']].get('name')==fixture['material']]
+ points=np.concatenate([positions(p['attributes']['POSITION']) for p in prims]);points=points@m[:3,:3].T+m[:3,3]
+ rect=fixture['rectangle'];center=np.array(rect['position']);u=np.array(rect['half_u']);v=np.array(rect['half_v']);normal=np.cross(u,v);normal/=np.linalg.norm(normal)
+ expected_normal = {'south':(0,0,1),'north':(0,0,-1),'west':(-1,0,0),'east':(1,0,0)}
+ expected = (0,-1,0) if fixture['group']==1 else expected_normal[fixture['id'].split('-')[-1]]
+ assert np.allclose(normal,expected,atol=.001),fixture['id']
+ if fixture['group']==1:
+  assert points[:,1].max()<min(beam_bottoms)-.09,(fixture['id'],'diffuser intersects canopy beams')
+ # Source is 1 mm in front of the actual outward/downward luminous plane.
+ assert np.max(np.abs((points-center)@normal+.001))<.002,(fixture['id'],'plane mismatch')
+ for axis in [u,v]:
+  extent=(points-center)@axis/(axis@axis)
+  assert extent.min()<=-1+.002 and extent.max()>=1-.002,(fixture['id'],'emitter exceeds luminous face')
+  assert abs(extent.max()+extent.min())<.02,(fixture['id'],'emitter not centered')
+ rows.append({'id':fixture['id'],'position':rect['position'],'size_metres':[float(np.linalg.norm(u)*2),float(np.linalg.norm(v)*2)]})
+assert len(rows)==6
+assert not any(n.get('name','').startswith('Canopy_Light_') for n in gltf['nodes'])
+assert profile['lights'][0]['intensity']==profile['lights'][1]['intensity']==[0,0,0]
+print(json.dumps({'status':'pass','emitters':rows},indent=2))

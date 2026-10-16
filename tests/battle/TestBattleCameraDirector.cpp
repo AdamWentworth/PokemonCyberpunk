@@ -23,7 +23,7 @@ template<class F> void rejects(F action) {
 }
 
 int main(int argc, char** argv) try {
-    CHECK(argc == 2);
+    CHECK(argc == 2 || argc == 3);
     const auto document = Json::parse(std::ifstream(argv[1]));
     const auto measured = Json::parse(std::ifstream(std::filesystem::path(argv[1]).parent_path() /
         document.at("confusion_camera").get<std::string>()));
@@ -66,6 +66,40 @@ int main(int argc, char** argv) try {
     Json rules={{"screen","command"},{"current_action",nullptr},{"party",Json::array()},
         {"turn",1},{"action_index",0},{"action_delay",0},{"last_move_hit",true}};
     for (int i=0; i<4; ++i) rules["party"].push_back({{"hp",100}});
+    Json clearanceSamples=Json::array();
+    // Relocating an arena must translate every camera, including recovered absolute shots.
+    auto moved=scene;moved.origin={-8,0,-2};
+    for(auto& actor:moved.actors) actor.position+=moved.origin;
+    moved.animatedPart=[&moved](int i,int tick,double remainder)->std::optional<glm::vec3> {
+        return moved.actors[i].position+glm::vec3(0,moved.actors[i].focusHeight+.02f*std::sin(float(tick/60.0+remainder)),0);
+    };
+    for(const std::string cue:{"", "bite", "confusion", "quick-attack", "growl", "reflect", "swift", "helping-hand"}) {
+        BattleCameraDirector original,translated;
+        original.configure(document.at("move_camera_sequences"),measured);
+        translated.configure(document.at("move_camera_sequences"),measured);
+        auto sampleRules=rules;
+        if(!cue.empty()) {
+            sampleRules["screen"]="resolving";
+            sampleRules["current_action"]={{"kind","move"},{"actor",cue=="confusion"?1:0},{"target",2},{"targets",{2}},{"vfx_cue",cue}};
+        }
+        for(int tick=0;tick<(cue.empty()?2000:260);++tick) {
+            sampleRules["action_delay"]=tick;
+            original.advance(sampleRules,tick,scene);translated.advance(sampleRules,tick,moved);
+            for(float aspect:{16.f/9,21.f/9}) {
+                original.frame(sampleRules,tick,aspect,1./240,scene);translated.frame(sampleRules,tick,aspect,1./240,moved);
+                if(glm::length(translated.pose().position-original.pose().position-moved.origin)>.001f ||
+                   glm::length(translated.pose().lookTarget-original.pose().lookTarget-moved.origin)>.001f)
+                    throw std::runtime_error("Arena camera translation failed: "+cue+" tick "+std::to_string(tick));
+                if(argc==3 && aspect<2) {
+                    auto& p=translated.pose();clearanceSamples.push_back({{"cue",cue},{"tick",tick},
+                        {"position",{p.position.x,p.position.y,p.position.z}},
+                        {"target",{p.lookTarget.x,p.lookTarget.y,p.lookTarget.z}}});
+                }
+                CHECK(std::abs(translated.pose().verticalFovDegrees-original.pose().verticalFovDegrees)<.001f);
+            }
+        }
+    }
+    if(argc==3) {std::ofstream f(argv[2]);f<<clearanceSamples.dump();}
     std::vector<Json> frames;
     bool sawIdle=false,sawFloor=false;
     for (int tick=0; tick<=2000; ++tick) {

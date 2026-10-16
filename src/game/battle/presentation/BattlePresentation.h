@@ -1,4 +1,5 @@
 #pragma once
+#include "game/field/presentation/StationBoundary.h"
 #include "game/environment/OutskirtLighting.h"
 
 #include "game/battle/BattleSequence.h"
@@ -145,6 +146,8 @@ private:
     BattleVfxPlugin vfxPlugin_;
     BattleAudio audio_;
     int rulesTick_ = 0;
+    glm::vec3 arenaOffset_{0};
+    std::unique_ptr<cyberpunk::field::presentation::StationBoundary> boundary_;
     std::unique_ptr<BattleArrival> arrival_;
     int arrivalTick_ = -1;
     int recallStart_ = -1, recallTick_ = -1;

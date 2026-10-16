@@ -17,6 +17,7 @@ struct OutdoorFixture {
     float emission = 0, weight = 1;
     std::size_t group = 0;
     FixtureCondition condition = FixtureCondition::Healthy;
+    std::optional<engine::render::WorldRectLight> rectangle;
 };
 struct OutdoorProfile {
     std::string id, geometrySha256, geometryIdentity;

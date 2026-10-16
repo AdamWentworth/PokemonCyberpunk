@@ -41,9 +41,12 @@ int main(int argc,char** argv) try {
     invalid=data;invalid["rain_cover_excluded_nodes"]={"missing","missing"};reject(invalid);
     auto fixtureData=data;
     fixtureData["fixtures"]={{{"id","canopy-10"},{"node","Lamp"},{"material","Lens"},
-        {"color",{.1,.3,1.}},{"emission",.7},{"weight",1},{"group",0},{"condition","flicker"}}};
+        {"color",{.1,.3,1.}},{"emission",8.},{"weight",1},{"group",0},{"condition","flicker"}}};
     auto fixtureProfile=parseOutdoorProfile(fixtureData);
     CHECK(profile.fixtures.empty()&&fixtureProfile.fixtures.size()==1);
+    CHECK(fixtureProfile.fixtures[0].emission==8.f);
+    invalid=fixtureData; invalid["fixtures"][0]["emission"]=65; reject(invalid);
+    invalid=fixtureData; invalid["fixtures"][0]["emission"]=-1; reject(invalid);
     invalid=fixtureData; invalid["fixtures"].push_back(invalid["fixtures"][0]); reject(invalid);
     for (const auto& bad:{nlohmann::json(-1),nlohmann::json(1),nlohmann::json(.5),nlohmann::json(4294967296ULL)}) {
         invalid=fixtureData; invalid["fixtures"][0]["group"]=bad; reject(invalid);
@@ -52,6 +55,28 @@ int main(int argc,char** argv) try {
     invalid=fixtureData; invalid["fixtures"][0]["condition"]="strobe"; reject(invalid);
     invalid=fixtureData; invalid["fixtures"][0]["weight"]=-1; reject(invalid);
     WorldEnvironment clock; clock.configure("night"); clock.configureWeather("clear");
+    auto rectData=fixtureData;
+    rectData["fixtures"][0]["condition"]="healthy";
+    rectData["fixtures"][0]["rectangle"]={{"position",{0,4,0}}, {"half_u",{1,0,0}},
+        {"half_v",{0,0,.2}}, {"range",14}, {"radiance",{18,2,6}}};
+    auto second=rectData["fixtures"][0];second["id"]="other";second["material"]="Other lens";
+    second["condition"]="dead";rectData["fixtures"].push_back(second);
+    const auto rectProfile=parseOutdoorProfile(rectData);
+    const auto rects=outskirtLighting(clock.snapshot(),true,&rectProfile);
+    CHECK(rects.rectLights[0].radiance[0]==18&&rects.rectLights[1].radiance[0]==0);
+    CHECK(rects.rectLights[0].halfV[2]==.2f);
+    CHECK(engine::render::packWorldRectLights(outskirtLighting(clock.snapshot(),false,&rectProfile))==
+          engine::render::WorldRectLightUniforms{});
+    invalid=rectData;invalid["fixtures"][0]["rectangle"]["half_v"]={1,0,0};reject(invalid);
+    invalid=rectData;invalid["fixtures"][0]["rectangle"]["half_u"]={0,0,0};reject(invalid);
+    invalid=rectData;invalid["fixtures"][0]["rectangle"]["radiance"][0]=-1;reject(invalid);
+    invalid=rectData;invalid["fixtures"][0]["rectangle"]["position"][0]=std::numeric_limits<float>::infinity();reject(invalid);
+    invalid=rectData;
+    for(int i=2;i<17;++i) {
+        auto extra=second;extra["id"]="extra-"+std::to_string(i);extra["material"]="extra-"+std::to_string(i);
+        invalid["fixtures"].push_back(extra);
+    }
+    reject(invalid);
     const auto authoredLights=outskirtLighting(clock.snapshot(),true,&profile);
     const auto legacyLights=outskirtLighting(clock.snapshot(),true,nullptr);
     CHECK(authoredLights.pointLights[0].position==profile.lights[0].position);
@@ -90,6 +115,7 @@ int main(int argc,char** argv) try {
     binding.bind(fixtureAsset,&fixtureProfile);battleBinding.bind(fixtureAsset,&fixtureProfile);
     binding.update(paused,true);battleBinding.update(paused,true);
     CHECK(binding.state()==battleBinding.state());
+    CHECK(binding.update(paused,true)[0][2]>1.f);
     CHECK((binding.update(paused,false)[0]==std::array<float,3>{}));
     fixtureAsset.nodes[0].name="Wrong target"; rejected=false;
     try { binding.bind(fixtureAsset,&fixtureProfile); } catch(const std::exception&) { rejected=true; }
@@ -115,7 +141,7 @@ int main(int argc,char** argv) try {
         if (configured) {
             OutdoorRain cover(*asset,{});
             OutdoorSurfaces surfaces(cover,asset->sourceIdentity);
-            if (surfaces.state().at("shelters")!=2||surfaces.state().at("puddles")!=6)
+            if (surfaces.state().at("shelters")!=2||surfaces.state().at("puddles")!=authored.puddles.size())
                 throw std::runtime_error("Authored surfaces: "+surfaces.state().dump());
             WeatherAcoustics field(cover,false),battle(cover,true);
             for (std::size_t i=0;i<4;++i) {

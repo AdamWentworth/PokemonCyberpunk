@@ -45,6 +45,12 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inp
         result.exitEdges.push_back({{edge[0][0].get<float>(),edge[0][1].get<float>()},
                                    {edge[1][0].get<float>(),edge[1][1].get<float>()}});
     }
+    const auto layoutPath=stationLayoutPath(inputs.encounter);
+    if(!layoutPath.empty()) {
+        result.layout=StationLayout::load(layoutPath);result.layoutPath=layoutPath.string();
+        result.playerSpawn=result.layout->playerSpawn();result.willieSpawn=result.layout->willieSpawn();
+        result.exitEdges=result.layout->exits();
+    }
     field::WorldMapTravel validateBoundary(result.exitEdges);
     result.willieModel = scene.at("willie_model").get<std::string>();
     result.willieIdleAnimation = scene.at("willie_idle_animation").get<std::string>();

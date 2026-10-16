@@ -2,6 +2,8 @@
 #include "game/environment/OutdoorProfile.h"
 #include "engine/core/Environment.h"
 #include "engine/render/gltf/GltfSceneAsset.h"
+#include "engine/render/IRenderBackend.h"
+#include "engine/render/IWorldBloom.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -9,6 +11,10 @@
 #include <glm/gtc/type_ptr.hpp>
 
 namespace cyberpunk::environment {
+void configureOutskirtBloom(IRenderBackend& renderer,const OutdoorProfile* profile,bool enabled) {
+    if(auto* bloom=dynamic_cast<engine::render::IWorldBloom*>(&renderer))
+        bloom->setWorldBloomStrength(profile&&enabled&&!engine::env::flagEnabled("PHLOSION_DISABLE_BLOOM")?.65f:0.f);
+}
 namespace {
 float daylightGain(const engine::render::WorldEnvironmentLighting& atmosphere,float dayGain) {
     const auto packet=engine::render::packWorldEnvironment(atmosphere);
@@ -110,6 +116,7 @@ engine::render::WorldEnvironmentLighting outskirtLighting(
     const engine::render::WorldEnvironmentLighting& atmosphere, bool fixturesEnabled, const OutdoorProfile* profile) {
     auto result = atmosphere;
     result.pointLights = {};
+    result.rectLights = {};
     const auto packet = engine::render::packWorldEnvironment(atmosphere);
     if (!fixturesEnabled || packet[0][3] == 0) return result;
     const float gain = daylightGain(atmosphere,profile?profile->daylightLightGain:0.f);
@@ -122,7 +129,15 @@ engine::render::WorldEnvironmentLighting outskirtLighting(
     std::array<float,4> groupGains{gain,gain,gain,gain};
     if (profile&&!profile->fixtures.empty()) {
         std::array<float,4> weights{},values{};
+        std::size_t rectangle=0;
         for (const auto& fixture:profile->fixtures) {
+            if (fixture.rectangle) {
+                auto light=*fixture.rectangle;
+                const float fixtureGain=outskirtFixtureGain(*profile,fixture,atmosphere,true);
+                for (auto& channel:light.radiance) channel*=fixtureGain;
+                result.rectLights.at(rectangle++)=light;
+                continue;
+            }
             values[fixture.group]+=outskirtFixtureGain(*profile,fixture,atmosphere,true)*fixture.weight;
             weights[fixture.group]+=fixture.weight;
         }

@@ -57,6 +57,20 @@ int main() try {
     dryCycle.setRainIntensity(.5);dryCycle.advance(5,true);dryCycle.reset();
     CHECK(dryCycle.hour()==12 && dryCycle.cycling() && dryCycle.rainIntensity()==0 && !dryCycle.rainSweeping());
 
+    WorldEnvironment station;station.configure("cycle",12,120);
+    station.configureWeather("cycle",417,180);station.configureRain("cycle");
+    const double rainLevels[]={.25,.75,1,.75,.25,0};
+    const double hours[]={18,0,6,12,18,0};
+    for (int i=0;i<6;++i) {
+        station.advance(30,true);
+        CHECK(std::abs(station.hour()-hours[i])<1e-9);
+        CHECK(std::abs(station.rainIntensity()-rainLevels[i])<1e-9);
+        CHECK(std::abs(station.weatherCoverage()-.93*rainLevels[i])<1e-9);
+        CHECK(station.rainPreset()=="cycle" && station.cycling() && station.weatherCycling());
+    }
+    station.advance(30,false);CHECK(station.hour()==0 && station.rainIntensity()==0);
+    station.reset();CHECK(station.hour()==12 && station.rainIntensity()==0 && station.weatherCycling());
+
     cyberpunk::editor::RainComparisonControls controls;
     engine::editor::EditorSdlGameInputContext c;
     c.windowId=5;c.windowFocused=c.activeGameViewport=c.viewportFocused=true;c.paused=true;

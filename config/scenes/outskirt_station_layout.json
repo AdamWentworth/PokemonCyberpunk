@@ -1,0 +1,13 @@
+{
+  "schema": "cyberpunk-station-layout-v1",
+  "arena_center": [-8.0, -2.0],
+  "field_center": [-8.0, -17.0],
+  "boundary": [
+    {"id": "north-west", "position": [-28.0, -33.0]},
+    {"id": "north-east", "position": [14.0, -33.0]},
+    {"id": "east-road-north", "position": [14.0, -15.663158]},
+    {"id": "south-east", "position": [14.0, -7.050099]},
+    {"id": "south-west", "position": [-28.0, -4.604817]},
+    {"id": "west-road-north", "position": [-28.0, -13.348428]}
+  ]
+}

@@ -2,6 +2,7 @@
 #include "engine/camera/ExplorationCamera.h"
 #include "engine/collision/CollisionWorld.h"
 #include "game/field/WorldMapTravel.h"
+#include "game/field/StationLayout.h"
 #include "game/field/OutskirtStory.h"
 #include "game/field/OutskirtInterior.h"
 #include "game/environment/OutdoorProfile.h"
@@ -20,6 +21,8 @@ struct CourseBox {
 };
 struct OutskirtEncounterScene {
     std::string environmentPath;
+    std::optional<StationLayout> layout;
+    std::string layoutPath;
     std::optional<cyberpunk::environment::OutdoorProfile> outdoorProfile;
     glm::vec3 playerSpawn{-2.0f, 0.9f, 3.0f};
     glm::vec3 willieSpawn{-5.0f, 0.9f, 3.0f};

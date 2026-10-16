@@ -149,6 +149,18 @@ int main() {
     invalidFixtures=nightFixtures;invalidFixtures.pointLights[2].intensity[0]=std::numeric_limits<float>::quiet_NaN();
     check(engine::render::packWorldPointLights(invalidFixtures)==engine::render::WorldPointLightUniforms{},"NaN fixture intensity reached GPU");
     IRenderBackend::WorldTextureData fixtureTexture;fixtureTexture.environment=nightFixtures;
+    auto rectEnvironment=night.snapshot();
+    rectEnvironment.rectLights[0]={{1,4,2},14,{1,0,0},{0,0,.2f},{18,2,6}};
+    const auto rectPacket=engine::render::packWorldRectLights(rectEnvironment);
+    check(rectPacket[0]==std::array<float,4>{1,4,2,14}&&rectPacket[3]==std::array<float,4>{18,2,6,0},"Rectangle packing failed");
+    fixtureTexture.environment=rectEnvironment;
+    check(engine::render::vulkan_backend::makeWorldViewState(&fixtureTexture).rectLights==rectPacket,"Rectangle GPU layout differs");
+    rectEnvironment.rectLights[0].halfV={1,0,0};
+    check(engine::render::packWorldRectLights(rectEnvironment)==engine::render::WorldRectLightUniforms{},"Parallel axes accepted");
+    rectEnvironment.rectLights[0].halfV={0,0,.2f};
+    rectEnvironment.rectLights[0].range=std::numeric_limits<float>::quiet_NaN();
+    check(engine::render::packWorldRectLights(rectEnvironment)==engine::render::WorldRectLightUniforms{},"Nonfinite rectangle accepted");
+    fixtureTexture.environment=nightFixtures;
     check(engine::render::vulkan_backend::makeWorldViewState(&fixtureTexture).pointLights==pointPacket,"Vulkan point-light layout differs");
     const auto solarShadow=cyberpunk::environment::outskirtDirectionalShadow(noon.snapshot());
     {

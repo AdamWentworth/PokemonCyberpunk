@@ -22,10 +22,12 @@ param(
     [switch]$OutskirtBlockout,
     [switch]$OutskirtStation,
     [Alias('StationEncounter')][string]$BlockoutEncounter,
+    [string]$OutdoorProfilePath,
     [string]$RulesOverride,
     [switch]$NightLightCalibration,
     [switch]$NightLightsPreview,
     [switch]$DisableNightLights,
+    [switch]$DisableBloom,
     [switch]$DisableDirectionalShadows,
     [switch]$DisableCloudLayers,
     [switch]$DisableRain,
@@ -35,6 +37,7 @@ param(
     [switch]$WeatherAudioOutput,
     [switch]$CaptureWeatherAudio,
     [ValidateSet('','opaque','caster-off','receiver-off','masked','skinned','blend','unlit')][string]$ShadowCalibration='',
+    [ValidateSet('','diffuse','specular','rotated','back','off')][string]$RectLightCalibration='',
     [string]$ReplayPath = '',
     [double]$CameraPitch = 0.08,
     [double]$CameraYaw = 0,
@@ -74,6 +77,7 @@ $output = if ($OutputRoot) { $ExecutionContext.SessionState.Path.GetUnresolvedPr
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 if ($Battle -and ($Calibration -or $SkyOnly -or $Interior)) { throw '-Battle requires the outdoor encounter' }
 if ($ShadowCalibration -and -not $Calibration) { throw '-ShadowCalibration requires -Calibration' }
+if ($RectLightCalibration -and -not $Calibration) { throw '-RectLightCalibration requires -Calibration' }
 if ($NightLightCalibration -and -not $Calibration) { throw '-NightLightCalibration requires -Calibration' }
 if (-not $PSBoundParameters.ContainsKey('CaptureFrame')) {
     if ($Performance) { $CaptureFrame=240 }
@@ -91,6 +95,7 @@ if (-not $ReplayPath) {
 }
 $ReplayPath = (Resolve-Path -LiteralPath $ReplayPath).Path
 $inputs = Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules:(!$ScriptedBattle)
+if ($OutdoorProfilePath) { $inputs.PHLOSION_OUTDOOR_PROFILE_JSON = (Resolve-Path -LiteralPath $OutdoorProfilePath).Path }
 if ($RulesOverride) { $inputs.PHLOSION_BATTLE_RULES_JSON = (Resolve-Path -LiteralPath $RulesOverride).Path }
 $inputs.PHLOSION_EXPLORATION_CASE = if ($Calibration -or $SkyOnly) { 'walk' } else { 'outskirt-encounter' }
 $inputs.PHLOSION_OUTSKIRT_LOCATION = if ($OutskirtStation) { 'station' } elseif ($OutskirtBlockout) { 'blockout' } else { 'colosseum' }
@@ -99,8 +104,10 @@ $inputs.PHLOSION_EDITOR_LOCATION_TRACE = $null
 $inputs.PHLOSION_EXPLORATION_AUTOMATION = '1'
 $inputs.PHLOSION_ENVIRONMENT_CALIBRATION = if ($SkyOnly) { 'sky' } elseif ($Calibration) { '1' } else { '0' }
 $inputs.PHLOSION_NIGHT_LIGHT_CALIBRATION = if ($NightLightCalibration) { '1' } else { '0' }
+$inputs.PHLOSION_RECT_LIGHT_CALIBRATION = $RectLightCalibration
 $inputs.PHLOSION_ENABLE_NIGHT_LIGHTS = if ($NightLightsPreview) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_NIGHT_LIGHTS = if ($DisableNightLights) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_BLOOM = if ($DisableBloom) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_DIRECTIONAL_SHADOWS = if ($DisableDirectionalShadows) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_CLOUD_LAYERS = if ($DisableCloudLayers) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_RAIN = if ($DisableRain) { '1' } else { '0' }

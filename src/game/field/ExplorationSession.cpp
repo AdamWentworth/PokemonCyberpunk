@@ -76,6 +76,13 @@ ExplorationSession::ExplorationSession(std::string name, bool automation,
         collision::StaticColliderDesc d; d.position = box.center; d.rotation = glm::angleAxis(box.pitch,glm::vec3(1,0,0)); d.sensor = box.sensor; d.userData = id++;
         collision::ColliderId collider; require(world_.addBox(d,box.half,collider,&error),error);
     }
+    if(encounterScene_ && encounterScene_->layout) {
+        for(const auto& box:encounterScene_->layout->boxes()) if(box.solid) {
+            collision::StaticColliderDesc d;d.position=box.center;d.rotation=glm::angleAxis(box.yaw,glm::vec3(0,1,0));
+            d.userData=id++;collision::ColliderId collider;
+            require(world_.addBox(d,box.half,collider,&error),error);
+        }
+    }
     collision::CharacterSettings playerSettings;
     if (encounterScene_) { playerSettings.walkSpeed = encounterScene_->walkSpeed; playerSettings.runSpeed = encounterScene_->runSpeed; }
     playerSettings.collideWithCharacters = outskirt;
@@ -391,7 +398,7 @@ nlohmann::json ExplorationSession::state() const {
         devices.push_back({{"name",d.name},{"selected",active}});
     }
     const auto move = action("move");
-    return {{"interior",interior_ ? interior_->state() : nlohmann::json(nullptr)},{"facing",playerFacing_},{"world_map", travel_ ? travel_->state() : nlohmann::json(nullptr)}, {"story", story_ ? story_->state() : nlohmann::json(nullptr)}, {"field_summary_model", fieldSummaryModel_.state()}, {"field_audio", fieldAudio_.state()}, {"field_menu", fieldMenu_ ? fieldMenu_->state() : nlohmann::json(nullptr)}, {"tick",ticks_},{"input_frame",inputFrames_},{"case",case_},{"player",vec(playerState_.center)},{"velocity",vec(playerState_.velocity)},
+    return {{"layout",encounterScene_ && encounterScene_->layout?encounterScene_->layout->json():nlohmann::json(nullptr)}, {"interior",interior_ ? interior_->state() : nlohmann::json(nullptr)},{"facing",playerFacing_},{"world_map", travel_ ? travel_->state() : nlohmann::json(nullptr)}, {"story", story_ ? story_->state() : nlohmann::json(nullptr)}, {"field_summary_model", fieldSummaryModel_.state()}, {"field_audio", fieldAudio_.state()}, {"field_menu", fieldMenu_ ? fieldMenu_->state() : nlohmann::json(nullptr)}, {"tick",ticks_},{"input_frame",inputFrames_},{"case",case_},{"player",vec(playerState_.center)},{"velocity",vec(playerState_.velocity)},
         {"ground",static_cast<int>(playerState_.groundState)},{"support",playerState_.support ? playerState_.support->userData : 0},
         {"npc",vec(npcState_.center)},{"npc_blocked",npcBlocked_},{"npc_retries",npcRetries_},
         {"sensor",sensorActive_},{"can_interact",canInteract()},{"encounter_requested",encounterRequested_},
