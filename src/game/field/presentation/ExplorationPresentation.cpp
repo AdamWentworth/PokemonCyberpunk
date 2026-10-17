@@ -353,7 +353,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if (lastEnvironment_.enabled) options.excludedNodes = atmosphereBackdropNodes_;
         if (surfaces_) options.environment=surfaces_->materialEnvironment(lastEnvironment_);
         if (!s.indoors()) options.emissiveFactors=fixtures_.update(lastEnvironment_,
-            cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr));
+            cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr),reflection!=nullptr);
         require(drawGltfSceneAsset(renderer, s.indoors() ? *interiorAsset_ : *outskirt_,
             s.indoors() ? interiorPose_ : outskirtPose_, options, stats, &error), error);
         options.cullingViewProjection.reset();

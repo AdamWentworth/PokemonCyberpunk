@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 from verify_canopy_neon import basis, capture
 from verify_sky_weather_clock import log_text, rows
@@ -86,9 +87,56 @@ def performance(root):
     (root / 'reflection-performance.json').write_text(json.dumps(report, indent=2) + '\n')
 
 
+def signage(root):
+    state, scene, on = capture(root, 'signage-isolated')
+    off_state, off_scene, off = capture(root, 'signage-isolated-off')
+    for key in ('exploration', 'imports', 'surfaces'):
+        assert state[key] == off_state[key], ('unmatched signage control', key)
+    for key in ('point_lights', 'rect_lights', 'surface_wetness', 'puddle_amount'):
+        assert state['environment'][key] == off_state['environment'][key], key
+    fixtures = {f['id']: f for f in state['environment']['fixtures']}
+    for fixture in off_state['environment']['fixtures']:
+        assert fixture['gain'] == fixtures[fixture['id']]['gain']
+        if fixture['id'] in ('main-sign', 'booze-sign', 'open-sign'):
+            assert fixture['emission'] == [0, 0, 0]
+        else:
+            assert fixture == fixtures[fixture['id']]
+    eye, forward, right, up = basis(scene)
+    h, w = on.shape[:2]; y, x = np.mgrid[:h, :w]
+    scale = 2*np.tan(np.pi/8)/h
+    rays = forward+(x[..., None]+.5-w/2)*scale*right-(y[..., None]+.5-h/2)*scale*up
+    travel = (state['surfaces']['reflection_plane_y']-eye[1])/np.minimum(rays[..., 1], -1e-6)
+    ground = eye+travel[..., None]*rays
+    # Actual authored forecourt puddle; exclude the visible signs and their halo.
+    puddle = (rays[..., 1] < -.01) & (((ground[..., 0]+17)/4.5)**2+((ground[..., 2]+7.5)/2.4)**2 < .8)
+    delta = np.abs(on-off).max(axis=2)
+    changed = int(np.count_nonzero(puddle & (delta > 2)))
+    assert changed > 10, ('missing reflected glyphs in forecourt puddle', changed)
+    images, report = {}, {'reflected_glyph_pixels_over_2': changed, 'parity': []}
+    for api in ('opengl', 'vulkan', 'd3d12'):
+        for host in ('runtime', 'editor'):
+            path = root/'signage'/f'16x9-night-{api}-{host}.json'
+            sample = json.loads(path.read_text(encoding='utf-8-sig'))
+            assert sample['api'] == api and sample['host'] == host
+            for key in ('fixtures', 'point_lights', 'rect_lights', 'surface_wetness', 'puddle_amount'):
+                assert sample['environment'][key] == state['environment'][key], (api, host, key)
+            trace = rows(path.with_suffix('.log'))
+            assert trace and all(r['allocation_failures'] == 0 for r in trace)
+            assert not any(s in log_text(path.with_suffix('.log')) for s in ('VUID-', 'Validation Error', 'DEVICE_REMOVED'))
+            vx, vy, vw, vh = sample['exploration']['viewport']
+            images[api, host] = np.asarray(Image.open(path.with_suffix('.png')).convert('RGB').crop((vx, vy, vx+vw, vy+vh)), dtype=float)
+    for (api, host), pixels in images.items():
+        error = float(np.abs(pixels-images['d3d12', 'runtime']).mean())
+        assert error < 1.5, (api, host, 'signage parity', error)
+        report['parity'].append({'api': api, 'host': host, 'mae_255': error})
+    (root/'signage-verification.json').write_text(json.dumps(report, indent=2)+'\n')
+    print('PASS actual sign emission in authored puddle, unchanged lighting and three-API/host parity')
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
     parser.add_argument('--performance', action='store_true')
+    parser.add_argument('--signage', action='store_true')
     args = parser.parse_args()
-    (performance if args.performance else visual)(args.root)
+    (signage if args.signage else performance if args.performance else visual)(args.root)

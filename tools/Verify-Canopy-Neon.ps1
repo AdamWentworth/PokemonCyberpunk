@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('matrix','controls','showcase','battle','reflections','reflection-performance')][string]$Stage='matrix',
+    [ValidateSet('matrix','controls','showcase','battle','reflections','reflection-performance','signage')][string]$Stage='matrix',
     [string]$OutputRoot='artifacts/continuous-canopy'
 )
 $ErrorActionPreference='Stop'
@@ -27,6 +27,25 @@ if($Stage -eq 'matrix') {
         $options.DisablePlanarReflections=($mode -eq 'off')
         & "$PSScriptRoot/Verify-SkyWeather.ps1" @options -OutputRoot "$root/performance-$mode"
     } }
+} elseif($Stage -eq 'signage') {
+    $scene.wes_spawn=@(-18,.9,-5)
+    $scene | ConvertTo-Json -Depth 25 | Set-Content "$root/view-signage.json"
+    $base.StationEncounter="$root/view-signage.json";$base.DisableRain=$true;$base.CameraYaw=-.6
+    foreach($api in @('d3d12','opengl','vulkan')) {
+        & "$PSScriptRoot/Verify-SkyWeather.ps1" @base -OnlyRenderer $api -OutputRoot "$root/signage"
+    }
+    # Exclude post-process glow from the emission-only reflection oracle.
+    $base.DisableBloom=$true
+    & "$PSScriptRoot/Verify-SkyWeather.ps1" @base -OnlyRenderer d3d12 -OnlyHost runtime -OutputRoot "$root/signage-isolated"
+    # Disable emitted glyphs only: keep proxy lighting, fixture gain and weather
+    # identical so their reflected shapes can be isolated from broad illumination.
+    $signProfile=Get-Content "$project/.phlosion/outskirt-station/v1/profile.json" -Raw | ConvertFrom-Json
+    foreach($fixture in $signProfile.fixtures) {
+        if($fixture.id -in @('main-sign','booze-sign','open-sign')) { $fixture.emission=0 }
+    }
+    $signProfile | ConvertTo-Json -Depth 25 | Set-Content "$root/signage-off-profile.json"
+    & "$PSScriptRoot/Verify-SkyWeather.ps1" @base -OnlyRenderer d3d12 -OnlyHost runtime `
+        -OutdoorProfilePath "$root/signage-off-profile.json" -OutputRoot "$root/signage-isolated-off"
 } elseif($Stage -eq 'reflections') {
     $base.OnlyRenderer='d3d12';$base.OnlyHost='runtime'
     foreach($mode in @('reflection-off','reflection-dry-off','reflection-oblique-off','reflection-visible','reflection-visible-off','reflection-legacy','reflection-legacy-off')) {

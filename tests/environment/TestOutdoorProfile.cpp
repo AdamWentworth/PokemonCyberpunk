@@ -117,6 +117,35 @@ int main(int argc,char** argv) try {
     CHECK(binding.state()==battleBinding.state());
     CHECK(binding.update(paused,true)[0][2]>1.f);
     CHECK((binding.update(paused,false)[0]==std::array<float,3>{}));
+    // Capture must retain signs/screens, suppress analytic rectangles only, and
+    // leave normal emission/state intact across field and battle passes.
+    auto captureProfile=fixtureProfile;
+    captureProfile.fixtures[0].rectangle=rectProfile.fixtures[0].rectangle;
+    auto signFixture=fixtureProfile.fixtures[0];
+    signFixture.id="sign";signFixture.material="Sign";
+    captureProfile.fixtures.push_back(signFixture);
+    auto captureAsset=fixtureAsset;
+    captureAsset.materials.resize(3);captureAsset.materials[1].name="Sign";
+    captureAsset.materials[2].emissiveFactor={.2f,.4f,.6f};
+    captureAsset.primitives.push_back(captureAsset.primitives[0]);
+    captureAsset.primitives[1].materialIndex=1;
+    OutskirtFixtureBinding captureBinding;
+    captureBinding.bind(captureAsset,&captureProfile);
+    for(auto condition:{FixtureCondition::Healthy,FixtureCondition::Dim,FixtureCondition::Flicker,FixtureCondition::Dead}) {
+        captureProfile.fixtures[0].condition=captureProfile.fixtures[1].condition=condition;
+        const auto mainSpan=captureBinding.update(paused,true);
+        const std::vector<std::array<float,3>> main(mainSpan.begin(),mainSpan.end());
+        const auto mainState=captureBinding.state();
+        const auto reflected=captureBinding.update(paused,true,true);
+        CHECK((reflected[0]==std::array<float,3>{}));
+        CHECK(reflected[1]==main[1]&&reflected[2]==main[2]);
+        CHECK(captureBinding.state()==mainState);
+        CHECK(captureBinding.update(paused,true)[0]==main[0]);
+        const auto disabled=captureBinding.update(paused,false,true);
+        CHECK((disabled[0]==std::array<float,3>{}&&disabled[1]==std::array<float,3>{}));
+    }
+    captureBinding.bind(captureAsset,nullptr);
+    CHECK(captureBinding.update(paused,true,true).empty());
     fixtureAsset.nodes[0].name="Wrong target"; rejected=false;
     try { binding.bind(fixtureAsset,&fixtureProfile); } catch(const std::exception&) { rejected=true; }
     CHECK(rejected);

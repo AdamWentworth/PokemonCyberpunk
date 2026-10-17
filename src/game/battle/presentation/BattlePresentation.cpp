@@ -729,7 +729,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     if (environment_.enabled) options.excludedNodes = atmosphereBackdropNodes_;
     options.environment=surfaces_->materialEnvironment(environment_);
     options.emissiveFactors=fixtures_.update(environment_,
-        cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr));
+        cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr),reflection!=nullptr);
     const bool drewField = drawGltfSceneAsset(renderer, *assets_->field(), assets_->fieldPose(),
                                                options, stats, &error);
     require(drewField, error); }

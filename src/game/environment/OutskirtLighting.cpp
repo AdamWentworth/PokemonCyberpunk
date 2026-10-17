@@ -57,7 +57,7 @@ float outskirtFixtureGain(const OutdoorProfile& profile,const OutdoorFixture& fi
 }
 void OutskirtFixtureBinding::bind(const engine::render::gltf::scene::GltfSceneAsset& asset,
     const OutdoorProfile* profile) {
-    profile_=nullptr; materials_.clear(); factors_.clear(); gains_.clear();
+    profile_=nullptr; materials_.clear(); factors_.clear(); reflectionFactors_.clear(); gains_.clear();
     if (!profile||profile->fixtures.empty()) return;
     validateOutdoorProfileGeometry(*profile,asset.sourceIdentity);
     std::vector<std::size_t> bindings;
@@ -79,7 +79,7 @@ void OutskirtFixtureBinding::bind(const engine::render::gltf::scene::GltfSceneAs
     materials_=std::move(bindings); gains_.resize(materials_.size()); profile_=profile;
 }
 std::span<const std::array<float,3>> OutskirtFixtureBinding::update(
-    const engine::render::WorldEnvironmentLighting& atmosphere,bool enabled) {
+    const engine::render::WorldEnvironmentLighting& atmosphere,bool enabled,bool reflectionCapture) {
     if (!profile_) return {};
     for (std::size_t i=0;i<materials_.size();++i) {
         const auto& fixture=profile_->fixtures[i];
@@ -87,7 +87,13 @@ std::span<const std::array<float,3>> OutskirtFixtureBinding::update(
         for (std::size_t c=0;c<3;++c)
             factors_[materials_[i]][c]=fixture.color[c]*fixture.emission*gains_[i];
     }
-    return factors_;
+    if (!reflectionCapture) return factors_;
+    reflectionFactors_=factors_;
+    // The direct area-light BRDF already reflects these luminous rectangles.
+    // Keep signs/screens and other emission in the live scene reflection.
+    for (std::size_t i=0;i<materials_.size();++i)
+        if (profile_->fixtures[i].rectangle) reflectionFactors_[materials_[i]]={};
+    return reflectionFactors_;
 }
 nlohmann::json OutskirtFixtureBinding::state() const {
     auto result=nlohmann::json::array();

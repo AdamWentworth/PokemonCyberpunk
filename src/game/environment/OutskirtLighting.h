@@ -16,12 +16,13 @@ class OutskirtFixtureBinding {
 public:
     void bind(const engine::render::gltf::scene::GltfSceneAsset&, const OutdoorProfile*);
     std::span<const std::array<float,3>> update(
-        const engine::render::WorldEnvironmentLighting&, bool enabled);
+        const engine::render::WorldEnvironmentLighting&, bool enabled, bool reflectionCapture = false);
     nlohmann::json state() const;
 private:
     const OutdoorProfile* profile_ = nullptr;
     std::vector<std::size_t> materials_;
     std::vector<std::array<float,3>> factors_;
+    std::vector<std::array<float,3>> reflectionFactors_;
     std::vector<float> gains_;
 };
 // Experimental fixtures are opt-in until corresponding scene assets exist.
