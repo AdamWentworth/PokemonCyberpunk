@@ -873,6 +873,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         engine::render::drawWorldRectShadows(*localShadows,environment_,[&](const auto& view) { drawGeometry(true,view.viewProjection.data()); });
     }
     if (reflectScene) {
+        BattlePerformance trace("battle-reflections",tick);
         auto* planar=dynamic_cast<render::IWorldPlanarReflection*>(&renderer);
         const auto reflected=render::makeWorldPlanarReflectionView(glm::value_ptr(viewProjection),baseOptions.cameraPosition,surfaces_->reflectionPlaneHeight(),width,height);
         require(planar && planar->beginWorldPlanarReflection(reflected),"Battle reflection pass unavailable");

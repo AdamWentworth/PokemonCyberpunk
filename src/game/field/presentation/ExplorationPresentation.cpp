@@ -479,6 +479,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             render::drawWorldRectShadows(*localShadows,lastEnvironment_,[&](const auto& view) { drawGeometry(true,view.viewProjection.data()); });
         }
         if (reflectScene) {
+            cyberpunk::battle::presentation::BattlePerformance trace("field-reflections",s.ticks());
             auto* planar=dynamic_cast<render::IWorldPlanarReflection*>(&renderer);
             const auto reflected=render::makeWorldPlanarReflectionView(glm::value_ptr(vp),baseOptions.cameraPosition,surfaces_->reflectionPlaneHeight(),width,height);
             require(planar && planar->beginWorldPlanarReflection(reflected),"Field reflection pass unavailable");
