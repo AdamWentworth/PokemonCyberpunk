@@ -30,10 +30,11 @@ set(POKEMON_MODELS_BUILD_TESTS OFF CACHE BOOL "Adapter tests" FORCE)
 set(POKEMON_MODELS_BUILD_TOOLS ON CACHE BOOL "Offline model cooker" FORCE)
 set(POKEMON_MODELS_BUILD_PLUGINS ON CACHE BOOL "Model providers" FORCE)
 add_subdirectory("${POKEMON_MODEL_SUPPORT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/pokemon-model-support")
-pokemon_compose_material_profile(TARGET CyberpunkModelMaterialShaders
+include("${PHLOSION_ENGINE_ROOT}/cmake/ComposeMaterialProfile.cmake")
+phlosion_compose_material_profile(TARGET CyberpunkModelMaterialShaders
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/materials/world"
     FIELD_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field"
-    ENGINE_ROOT "${PHLOSION_ENGINE_ROOT}")
+    SOURCE_DIRECTORY "${POKEMON_MODEL_SUPPORT_SOURCE_DIR}/shaders/character")
 # Game-owned recovered rain helpers compose into the shared material profiles.
 include(cmake/ComposeCp2077Rain.cmake)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_rain.glsl" _rain_glsl)

@@ -84,7 +84,8 @@ Cyberpunk builds `PokemonModelPreviewPlugin.dll` for inspection and
 `PokemonModelRuntime.dll` for battle rendering in its own CMake graph. Selecting
 a prefab does not place it in the scene.
 
-CMake composes the shared character shaders and profile into ignored Cyberpunk
+CMake uses the engine's material composer to assemble its general surface shaders
+with the Pokemon-specific extensions and profile into ignored Cyberpunk
 outputs. Autochess field/terrain programs are not part of that profile. Source-stage
 lighting reads the shared catalog's `probes` directory through
 `PHLOSION_MODEL_PROBE_ROOT`. The preview matrix checks Bulbasaur's green and
