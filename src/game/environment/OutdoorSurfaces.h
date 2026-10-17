@@ -14,6 +14,7 @@ public:
     nlohmann::json state() const;
     float impactWater(glm::vec3 point,glm::vec3 normal,const engine::render::WorldEnvironmentLighting&) const;
     std::span<const RainImpactRegion> rainTargets() const {return rainTargets_;}
+    float reflectionPlaneHeight() const noexcept { return reflectionPlaneHeight_; }
 private:
     IRenderBackend::WorldTextureData texture(const engine::render::WorldEnvironmentLighting& = {}) const;
     std::array<engine::render::WorldWeatherShelter,4> shelters_{};
@@ -26,5 +27,6 @@ private:
     std::string key_;
     std::size_t shelterCount_=0, rejected_=0;
     float amount_=0;
+    float reflectionPlaneHeight_=0;
 };
 } // namespace cyberpunk::environment

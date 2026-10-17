@@ -1,3 +1,4 @@
+#include "engine/render/IWorldPlanarReflection.h"
 #include "engine/render/IWorldLocalShadow.h"
 #include "game/battle/QuickAttackTrail.h"
 #include "game/battle/presentation/BattlePresentation.h"
@@ -692,7 +693,11 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     options.prewarmOnly = prewarming;
     options.materialMode = 2;
     options.environment = environment_;
-    if (!prewarming && environment_.enabled) {
+    const bool reflectScene = !prewarming && environment_.enabled && atmosphere_ && surfaces_ && rain_ && rain_->profile() &&
+        environment_.puddleAmount>.02f && !engine::env::flagEnabled("PHLOSION_DISABLE_PLANAR_REFLECTIONS") &&
+        !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE") &&
+        !engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER");
+    if (!prewarming && environment_.enabled && !reflectScene) {
         require(atmosphere_ != nullptr,"Battle atmosphere must be prewarmed");
         atmosphere_->draw(renderer,scope_,environment_,options.cameraPosition,
             glm::value_ptr(viewProjection),width,height);
@@ -706,8 +711,16 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         options.tint={tint.r,tint.g,tint.b,1};
     }
     const auto baseOptions = options;
-    auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr) {
+    auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr) {
     auto options = baseOptions;
+    if (reflection) {
+        options.viewProjectionMatrix=reflection->viewProjection;
+        options.cullingViewProjection=reflection->viewProjection;
+        options.cameraPosition=reflection->cameraPosition;
+        options.cameraTarget[1]=2*reflection->height-options.cameraTarget[1];
+        options.cameraForward[1]=-options.cameraForward[1];
+        options.surfaceWidth=reflection->width; options.surfaceHeight=reflection->heightPixels;
+    }
     if (shadowMatrix && !engine::env::flagEnabled("PHLOSION_DISABLE_SHADOW_CULLING")) {
         options.cullingViewProjection.emplace();
         std::copy_n(shadowMatrix,16,options.cullingViewProjection->begin());
@@ -721,13 +734,13 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
                                                options, stats, &error);
     require(drewField, error); }
     options.cullingViewProjection.reset();
-    if (!prewarming) foliage_->draw(renderer,scope_,environment_,cameraPose_.position,shadowMatrix ? shadowMatrix : glm::value_ptr(viewProjection),width,height,shadowPass);
+    if (!prewarming) foliage_->draw(renderer,scope_,environment_,glm::make_vec3(options.cameraPosition.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass);
     if(boundary_) boundary_->draw(renderer,options);
     options.excludedNodes = {};
     options.emissiveFactors = {};
     options.environment=environment_;
     options.tint={1,1,1,1};
-    if (!prewarming && !shadowPass && (vfxPlugin_.activeCount() > 0 || arriving())) {
+    if (!prewarming && !shadowPass && !reflection && (vfxPlugin_.activeCount() > 0 || arriving())) {
         // Compose actors and effects over the arena color. Actors then write
         // fresh depth, so their bodies still occlude depth-tested particles.
         auto* depth = dynamic_cast<IWorldDepthControl*>(&renderer);
@@ -755,14 +768,14 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             std::copy_n(glm::value_ptr(placement), 16, options.instanceTransform.begin());
             require(drawGltfSceneAsset(renderer, *assets_->models()[index], pose,
                                        options, stats, &error), error);
-            if (!prewarming && !shadowPass && arriving() && index>=4) {
+            if (!prewarming && !shadowPass && !reflection && arriving() && index>=4) {
                 // Willie retains his skeletal throw. Bone_20 is the terminal
                 // right-hand attachment; its ball orientation is a host binding.
                 const auto hand=placement * pose.global[assets_->heldBallNodes()[index-4]];
                 arrival_->renderHeldBall(renderer,index,arrivalTime,hand,cameraPose_,
                     glm::value_ptr(viewProjection),width,height,environment_);
             }
-            if (!shadowPass && static_cast<int>(index) == trail.actor) {
+            if (!shadowPass && !reflection && static_cast<int>(index) == trail.actor) {
                 for (std::size_t i = 0; i < trail.ghosts.size(); ++i) {
                     if (trail.ghosts[i].alpha <= 0) continue;
                     const auto& ghostPose = animation_->sampleTrailPose(trail, i);
@@ -802,21 +815,21 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             std::copy_n(glm::value_ptr(placedPosition), 3, frame.position);
             frame.yawRadians = actor.yawRadians;
             frame.scale = actor.scale * arrivalScale(index);
-            std::copy_n(glm::value_ptr(cameraPose_.position), 3, frame.cameraPosition);
-            std::copy_n(glm::value_ptr(cameraPose_.lookTarget), 3, frame.cameraTarget);
+            std::copy_n(options.cameraPosition.data(), 3, frame.cameraPosition);
+            std::copy_n(options.cameraTarget.data(), 3, frame.cameraTarget);
             std::copy_n(glm::value_ptr(cameraPose_.up), 3, frame.cameraUp);
             frame.verticalFovDegrees = cameraPose_.verticalFovDegrees;
             frame.nearPlane = cameraPose_.nearPlane;
             frame.farPlane = cameraPose_.farPlane;
-            frame.width = width;
-            frame.height = height;
+            frame.width = options.surfaceWidth;
+            frame.height = options.surfaceHeight;
             auto drawModel = [&] {
                 if (!plugins_.model().render(plugins_.model().context, &frame))
                     throw std::runtime_error(std::string("Native battle Pokemon render failed: ") +
                         plugins_.model().lastError(plugins_.model().context));
             };
             drawModel();
-            if (!shadowPass && static_cast<int>(index) == trail.actor) {
+            if (!shadowPass && !reflection && static_cast<int>(index) == trail.actor) {
                 frame.translucent = true;
                 frame.unlit = true;
                 frame.animation = trail.attack.animation->c_str();
@@ -858,6 +871,15 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
         require(localShadows != nullptr, "Local-shadow renderer required");
         engine::render::drawWorldRectShadows(*localShadows,environment_,[&](const auto& view) { drawGeometry(true,view.viewProjection.data()); });
+    }
+    if (reflectScene) {
+        auto* planar=dynamic_cast<render::IWorldPlanarReflection*>(&renderer);
+        const auto reflected=render::makeWorldPlanarReflectionView(glm::value_ptr(viewProjection),baseOptions.cameraPosition,surfaces_->reflectionPlaneHeight(),width,height);
+        require(planar && planar->beginWorldPlanarReflection(reflected),"Battle reflection pass unavailable");
+        atmosphere_->draw(renderer,scope_,environment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
+        drawGeometry(false,nullptr,&reflected);
+        require(planar->endWorldPlanarReflection(),"Battle reflection pass close failed");
+        atmosphere_->draw(renderer,scope_,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
     }
     drawGeometry(false);
     if(prewarming) {

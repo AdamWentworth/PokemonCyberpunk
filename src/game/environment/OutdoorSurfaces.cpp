@@ -62,6 +62,12 @@ OutdoorSurfaces::OutdoorSurfaces(const OutdoorRain& cover,const std::string& ide
         }
         for (auto i : {0u,1u,2u,0u,2u,3u}) indices_.push_back(first+i);
     }
+    if (!pockets_.empty()) {
+        std::vector<float> heights;
+        for (const auto& pocket : pockets_) heights.push_back(pocket.center.y+.018f);
+        std::sort(heights.begin(),heights.end());
+        reflectionPlaneHeight_=heights[heights.size()/2];
+    }
     for (int y=0;y<64;++y) for (int x=0;x<64;++x) {
         const float u=(x+.5f)/32-1,v=(y+.5f)/32-1;
         const auto i=static_cast<std::size_t>(y*64+x)*4;
@@ -122,6 +128,6 @@ nlohmann::json OutdoorSurfaces::state() const {
     return {{"enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER")},
         {"puddles_enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_PUDDLES")},
         {"puddles",vertices_.size()/4},{"rejected_puddles",rejected_},{"shelters",shelterCount_},
-        {"visible_amount",amount_}};
+        {"visible_amount",amount_},{"reflection_plane_y",reflectionPlaneHeight_}};
 }
 } // namespace cyberpunk::environment

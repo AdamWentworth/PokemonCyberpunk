@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('matrix','controls','showcase','battle')][string]$Stage='matrix',
+    [ValidateSet('matrix','controls','showcase','battle','reflections','reflection-performance')][string]$Stage='matrix',
     [string]$OutputRoot='artifacts/continuous-canopy'
 )
 $ErrorActionPreference='Stop'
@@ -20,6 +20,24 @@ if($Stage -eq 'matrix') {
 } elseif($Stage -eq 'battle') {
     $base.Remove('StationEncounter');$base.CameraPitch=.18
     & "$PSScriptRoot/Verify-SkyWeather.ps1" @base -Battle -OutputRoot "$root/rain-battle"
+} elseif($Stage -eq 'reflection-performance') {
+    $base.OnlyHost='runtime';$base.Performance=$true
+    foreach($api in @('opengl','vulkan','d3d12')) { foreach($mode in @('off','on')) {
+        $options=$base.Clone();$options.OnlyRenderer=$api
+        $options.DisablePlanarReflections=($mode -eq 'off')
+        & "$PSScriptRoot/Verify-SkyWeather.ps1" @options -OutputRoot "$root/performance-$mode"
+    } }
+} elseif($Stage -eq 'reflections') {
+    $base.OnlyRenderer='d3d12';$base.OnlyHost='runtime'
+    foreach($mode in @('reflection-off','reflection-dry-off','reflection-oblique-off','reflection-visible','reflection-visible-off','reflection-legacy','reflection-legacy-off')) {
+        $options=$base.Clone()
+        if($mode -notin @('reflection-visible','reflection-legacy')) { $options.DisablePlanarReflections=$true }
+        if($mode -eq 'reflection-dry-off') { $options.WeatherPreset='clear';$options.WetnessReviewSeconds=0 }
+        if($mode -eq 'reflection-oblique-off') { $options.CameraYaw=-.42 }
+        if($mode -like 'reflection-visible*') { $options.DisableRain=$true }
+        if($mode -like 'reflection-legacy*') { $options.DisableSceneRadiance=$true }
+        & "$PSScriptRoot/Verify-SkyWeather.ps1" @options -OutputRoot "$root/$mode"
+    }
 } else {
     $base.OnlyRenderer='d3d12';$base.OnlyHost='runtime'
     foreach($mode in @('lights-off','puddles-off','bloom-off','dry','noon','oblique','oblique-off')) {
