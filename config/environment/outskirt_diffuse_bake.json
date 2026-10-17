@@ -1,0 +1,13 @@
+{
+  "schema": "phlosion-diffuse-bake-v1",
+  "grid": {
+    "origin": [-24, 0.45, -34],
+    "spacing": [5.3333333, 3.3, 6.6666667],
+    "counts": [4, 2, 4],
+    "fade_distance": 3
+  },
+  "rays": 2048,
+  "max_distance": 40,
+  "area_samples_u": 32,
+  "area_samples_v": 2
+}

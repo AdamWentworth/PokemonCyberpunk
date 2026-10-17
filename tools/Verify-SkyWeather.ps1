@@ -28,7 +28,11 @@ param(
     [switch]$NightLightsPreview,
     [switch]$DisableNightLights,
     [switch]$DisableBloom,
+    [switch]$DisableSceneRadiance,
     [switch]$DisableDirectionalShadows,
+    [switch]$DisableLocalShadows,
+    [switch]$DisableShadowCulling,
+    [switch]$DisableDiffuseBounce,
     [switch]$DisableCloudLayers,
     [switch]$DisableRain,
     [switch]$DisableSurfaceWeather,
@@ -37,7 +41,8 @@ param(
     [switch]$WeatherAudioOutput,
     [switch]$CaptureWeatherAudio,
     [ValidateSet('','opaque','caster-off','receiver-off','masked','skinned','blend','unlit')][string]$ShadowCalibration='',
-    [ValidateSet('','diffuse','specular','rotated','back','off')][string]$RectLightCalibration='',
+    [ValidateSet('','diffuse','specular','rotated','back','off','shadow')][string]$RectLightCalibration='',
+    [ValidateSet('','pink','blue','both','off','metal','metal-off','blocked','outside')][string]$DiffuseCalibration='',
     [string]$ReplayPath = '',
     [double]$CameraPitch = 0.08,
     [double]$CameraYaw = 0,
@@ -78,6 +83,7 @@ New-Item -ItemType Directory -Force -Path $output | Out-Null
 if ($Battle -and ($Calibration -or $SkyOnly -or $Interior)) { throw '-Battle requires the outdoor encounter' }
 if ($ShadowCalibration -and -not $Calibration) { throw '-ShadowCalibration requires -Calibration' }
 if ($RectLightCalibration -and -not $Calibration) { throw '-RectLightCalibration requires -Calibration' }
+if ($DiffuseCalibration -and -not $Calibration) { throw '-DiffuseCalibration requires -Calibration' }
 if ($NightLightCalibration -and -not $Calibration) { throw '-NightLightCalibration requires -Calibration' }
 if (-not $PSBoundParameters.ContainsKey('CaptureFrame')) {
     if ($Performance) { $CaptureFrame=240 }
@@ -105,10 +111,15 @@ $inputs.PHLOSION_EXPLORATION_AUTOMATION = '1'
 $inputs.PHLOSION_ENVIRONMENT_CALIBRATION = if ($SkyOnly) { 'sky' } elseif ($Calibration) { '1' } else { '0' }
 $inputs.PHLOSION_NIGHT_LIGHT_CALIBRATION = if ($NightLightCalibration) { '1' } else { '0' }
 $inputs.PHLOSION_RECT_LIGHT_CALIBRATION = $RectLightCalibration
+$inputs.PHLOSION_DIFFUSE_PROBE_CALIBRATION = $DiffuseCalibration
 $inputs.PHLOSION_ENABLE_NIGHT_LIGHTS = if ($NightLightsPreview) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_NIGHT_LIGHTS = if ($DisableNightLights) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_SCENE_RADIANCE = if ($DisableSceneRadiance) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_BLOOM = if ($DisableBloom) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_DIRECTIONAL_SHADOWS = if ($DisableDirectionalShadows) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_LOCAL_SHADOWS = if ($DisableLocalShadows) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_SHADOW_CULLING = if ($DisableShadowCulling) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_DIFFUSE_BOUNCE = if ($DisableDiffuseBounce) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_CLOUD_LAYERS = if ($DisableCloudLayers) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_RAIN = if ($DisableRain) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_SURFACE_WEATHER = if ($DisableSurfaceWeather) { '1' } else { '0' }

@@ -1,3 +1,4 @@
+#include "engine/render/IWorldLocalShadow.h"
 #include "game/battle/QuickAttackTrail.h"
 #include "game/battle/presentation/BattlePresentation.h"
 #include "game/battle/presentation/BattlePerformance.h"
@@ -73,6 +74,7 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
     rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*assets_->field(),atmosphereBackdropNodes_,
         inputs.outdoorProfile ? &*inputs.outdoorProfile : nullptr,inputs.rainStyle);
     fixtures_.bind(*assets_->field(),rain_->profile());
+    diffuse_.bind(*assets_->field(),rain_->profile());
     foliage_=std::make_unique<cyberpunk::environment::OutdoorFoliage>(assets_->field()->sourcePath,
         inputs.outdoorProfile?inputs.outdoorProfile->id:"");
     surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,assets_->field()->sourceIdentity);
@@ -600,7 +602,8 @@ void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int
     environment_ = cyberpunk::environment::outskirtLighting(environment,
         cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr), rain_ ? rain_->profile() : nullptr);
     if(rain_) environment_=rain_->presentationEnvironment(environment_);
-    cyberpunk::environment::configureOutskirtBloom(renderer,rain_?rain_->profile():nullptr,environment_.enabled);
+    cyberpunk::environment::configureOutskirtPost(renderer,rain_?rain_->profile():nullptr,environment_);
+    diffuse_.apply(renderer,environment_);
     BattlePerformance drawTrace("draw-battle", tick);
     const int hostTick = tick;
     tick = advanceArrival(hostTick);
@@ -642,6 +645,9 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
     auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
     require(shadows != nullptr, "Directional-shadow renderer required");
     shadows->prewarmWorldDirectionalShadow(2048);
+    auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
+    require(localShadows != nullptr, "Local-shadow renderer required");
+    localShadows->prewarmWorldLocalShadows();
     const auto previousCamera=cameraPose_;
     cameraPose_=arrival_ ? arrival_->camera(0,16.0f/9.0f) : battleFloorCameraPose(0,16.0f/9.0f,arenaOffset_);
     drawScene(renderer,0,0,640,360,0,true);
@@ -700,8 +706,12 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         options.tint={tint.r,tint.g,tint.b,1};
     }
     const auto baseOptions = options;
-    auto drawGeometry = [&](bool shadowPass) {
+    auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr) {
     auto options = baseOptions;
+    if (shadowMatrix && !engine::env::flagEnabled("PHLOSION_DISABLE_SHADOW_CULLING")) {
+        options.cullingViewProjection.emplace();
+        std::copy_n(shadowMatrix,16,options.cullingViewProjection->begin());
+    }
     { BattlePerformance fieldTrace(prewarming ? "prepare-field" : shadowPass ? "shadow-field" : "draw-field", hostTick);
     if (environment_.enabled) options.excludedNodes = atmosphereBackdropNodes_;
     options.environment=surfaces_->materialEnvironment(environment_);
@@ -710,7 +720,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     const bool drewField = drawGltfSceneAsset(renderer, *assets_->field(), assets_->fieldPose(),
                                                options, stats, &error);
     require(drewField, error); }
-    if (!prewarming) foliage_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height,shadowPass);
+    options.cullingViewProjection.reset();
+    if (!prewarming) foliage_->draw(renderer,scope_,environment_,cameraPose_.position,shadowMatrix ? shadowMatrix : glm::value_ptr(viewProjection),width,height,shadowPass);
     if(boundary_) boundary_->draw(renderer,options);
     options.excludedNodes = {};
     options.emissiveFactors = {};
@@ -840,8 +851,13 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     const auto shadowView = cyberpunk::environment::outskirtDirectionalShadow(environment_,
         !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
     if (!prewarming && shadows && shadows->beginWorldDirectionalShadow(shadowView)) {
-        drawGeometry(true);
+        drawGeometry(true,shadowView.viewProjection.data());
         require(shadows->endWorldDirectionalShadow(), "Battle shadow pass close failed");
+    }
+    if (!prewarming && !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_SHADOWS")) {
+        auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
+        require(localShadows != nullptr, "Local-shadow renderer required");
+        engine::render::drawWorldRectShadows(*localShadows,environment_,[&](const auto& view) { drawGeometry(true,view.viewProjection.data()); });
     }
     drawGeometry(false);
     if(prewarming) {
@@ -913,6 +929,7 @@ nlohmann::json BattlePresentation::environmentState() const {
         {"uniforms",render::packWorldEnvironment(environment_)},
         {"point_lights",render::packWorldPointLights(environment_)},
         {"fixtures",fixtures_.state()},
+        {"diffuse_bounce",diffuse_.state()},
         {"foliage",foliage_->state()},{"animation_seconds",environment_.animationSeconds},
         {"directional_shadow",{{"matrix",shadow.viewProjection},{"parameters",shadow.parameters}}}};
 }

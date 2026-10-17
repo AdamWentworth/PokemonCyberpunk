@@ -1,6 +1,7 @@
 """Continuous, independently emissive canopy rails for the derived station."""
+import math
 import bpy
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 
 def build(frame, solid, fixture, records, bounds, xyz):
@@ -9,19 +10,22 @@ def build(frame, solid, fixture, records, bounds, xyz):
     low = Vector([min(b[0][i] for b in boxes) for i in range(3)])
     high = Vector([max(b[1][i] for b in boxes) for i in range(3)])
     middle = (low + high) * .5
-    height = low.z + (high.z-low.z)*.65
+    # Fit a downward-facing bevel beneath the fascia instead of emitting only
+    # away from the forecourt. Keep the lens's upper edge clear of the fascia.
+    height = low.z - .055
     metal = solid('Canopy rails | aged graphite channel', (.055,.065,.075), .64, .55)
     trim = solid('Canopy rails | mounting clips', (.12,.13,.14), .7, .65)
     placeholder = solid('Canopy rails | diffuser placeholder', (.08,.08,.08))
     objects, lenses = [], []
 
     def box(name, center, u, v, n, length, width, depth, material):
-        # All rail axes are aligned with the existing rectangular canopy.
         bpy.ops.mesh.primitive_cube_add(size=1, location=center)
         obj = bpy.context.object
         obj.name = name
-        obj.dimensions = [abs(u[i])*length+abs(v[i])*width+abs(n[i])*depth for i in range(3)]
-        bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+        obj.dimensions = (length, width, depth)
+        obj.rotation_mode = 'QUATERNION'
+        obj.rotation_quaternion = Matrix((u, v, n)).transposed().to_quaternion()
+        bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
         obj.data.materials.append(material)
         bevel = obj.modifiers.new('Channel edge', 'BEVEL')
         bevel.width = .008
@@ -54,12 +58,15 @@ def build(frame, solid, fixture, records, bounds, xyz):
         objects.append(obj)
         lenses.append(obj)
 
-    # Outward emitting fascia planes meet at the canopy corners.
+    # Four continuous bevels emit outwards and down into the forecourt. A
+    # 60-degree downward normal reaches its centre at player/ground height.
     west,east,south,north = low.x-.025,high.x+.025,low.y-.025,high.y+.025
-    rail('canopy-pink-south',(middle.x,south,height),(1,0,0),(0,0,1),east-west,.12,True)
-    rail('canopy-pink-north',(middle.x,north,height),(-1,0,0),(0,0,1),east-west,.12,True)
-    rail('canopy-pink-west',(west,middle.y,height),(0,-1,0),(0,0,1),north-south,.12,True)
-    rail('canopy-pink-east',(east,middle.y,height),(0,1,0),(0,0,1),north-south,.12,True)
+    down = math.sin(math.radians(60))
+    out = math.cos(math.radians(60))
+    rail('canopy-pink-south',(middle.x,south,height),(1,0,0),(0,-down,out),east-west,.12,True)
+    rail('canopy-pink-north',(middle.x,north,height),(-1,0,0),(0,down,out),east-west,.12,True)
+    rail('canopy-pink-west',(west,middle.y,height),(0,-1,0),(-down,0,out),north-south,.12,True)
+    rail('canopy-pink-east',(east,middle.y,height),(0,1,0),(down,0,out),north-south,.12,True)
     # Mount below the lowest beam, with a broad lens that remains readable at
     # grazing gameplay angles instead of rasterizing into subpixel dashes.
     ceiling = min(bounds(o)[0][2] for o in frame if o.get('category')=='beam')-.10

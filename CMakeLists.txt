@@ -95,6 +95,7 @@ add_library(cyberpunk_game STATIC
     src/game/environment/WeatherAudio.cpp
     src/game/environment/WeatherAcoustics.cpp
     src/game/environment/OutskirtLighting.cpp
+    src/game/environment/OutskirtDiffuse.cpp
     src/game/field/FieldMenu.cpp
     src/game/field/WorldMapTravel.cpp
     src/game/battle/presentation/BattleMenus.cpp

@@ -366,7 +366,7 @@ if (-not $SkipBuild) {
     if (-not (Test-Path -LiteralPath (Join-Path $engineBuild 'CMakeCache.txt') -PathType Leaf)) {
         throw "Configure the engine's build-presentation directory first: $engineBuild"
     }
-    & cmake --build $engineBuild --config $Configuration --target PhlosionEditor
+    & cmake --build $engineBuild --config $Configuration --target PhlosionEditor PhlosionDiffuseProbeBake
     if ($LASTEXITCODE -ne 0) { throw 'Engine editor build failed' }
     if (-not (Test-Path -LiteralPath (Join-Path $gameBuild 'CMakeCache.txt') -PathType Leaf)) {
         if (-not $env:VCPKG_ROOT) { throw 'Set VCPKG_ROOT to configure the game adapter' }
@@ -378,6 +378,9 @@ if (-not $SkipBuild) {
     }
     & cmake --build $gameBuild --config $Configuration --target CyberpunkRuntime CyberpunkEditorPlugin CyberpunkBattleVfx CyberpunkBattleRules PokemonModelRuntime PokemonModelPreviewPlugin
     if ($LASTEXITCODE -ne 0) { throw 'Game adapter build failed' }
+}
+if ($OutskirtStation) {
+    & (Join-Path $PSScriptRoot 'Prepare-Outskirt-Bounce.ps1') -Configuration $Configuration
 }
 foreach ($path in @($editor, $editorPlugin, $gamePlugin, $rulesPlugin, $modelPreviewPlugin, $modelRuntimePlugin)) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing executable: $path" }
@@ -572,6 +575,9 @@ try {
             $nativeExitCode = $LASTEXITCODE
         } finally { $ErrorActionPreference = 'Stop' }
         if ($nativeExitCode -ne 0) { throw "Editor probe exited $nativeExitCode; see $log" }
+        if (Select-String -LiteralPath $log -SimpleMatch 'Requested editor renderer failed' -Quiet) {
+            throw "Editor probe fell back from the requested renderer; see $log"
+        }
         $expectedFiles = if ($ProbeSceneSwitch -or $ProbeRainComparisons) { @($locationTrace,$screenshot) } else { @($handshake,$screenshot) }
         foreach ($path in $expectedFiles) {
             if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or
@@ -611,6 +617,11 @@ try {
                 if ($rectangles.Count -ne 64 -or $sourceCount -ne $(if ($isStation) {@($stationProfile.fixtures | Where-Object { $_.rectangle }).Count} else {0})) {
                     throw "Scene retained stale or missing rectangular lights: $locationTrace"
                 }
+                $bounce=$sample.environment.diffuse_bounce
+                if ($bounce.probes -ne $(if ($isStation) {32} else {0}) -or
+                    $bounce.sources -ne $sourceCount -or (!$isStation -and $bounce.enabled)) {
+                    throw "Scene retained stale or missing diffuse transport: $locationTrace"
+                }
                 $observedStyle = if ($sample.precipitation.style) { $sample.precipitation.style } else { 'current' }
                 if ($sample.comparison -or $observedStyle -ne $RainStyle -or
                     $sample.day_cycling -ne ($EnvironmentPreset -eq 'cycle') -or
@@ -632,6 +643,9 @@ try {
             return
         }
         $state = Get-Content -LiteralPath $handshake -Raw | ConvertFrom-Json
+        if ($state.api -ne $Renderer -or $state.host -ne 'editor') {
+            throw "Editor probe used $($state.api)/$($state.host), requested $Renderer/editor; see $output/editor.log"
+        }
         if ($state.schema -ne 'phlosion-outskirt-encounter-v1' -or
             $state.mode -ne 'overworld' -or @($state.imports).Count -ne $(if ($SkipOpening) { 3 } else { 12 }) -or
             $state.exploration.case -ne 'outskirt-encounter' -or

@@ -1,4 +1,5 @@
 #pragma once
+#include "game/environment/OutskirtDiffuse.h"
 #include "game/field/ExplorationSession.h"
 #include "game/field/presentation/StationBoundary.h"
 #include "engine/render/AnimationStateMachine.h"
@@ -44,6 +45,7 @@ private:
     std::unique_ptr<cyberpunk::environment::WeatherAcoustics> acoustics_;
     render::WorldEnvironmentLighting lastEnvironment_;
     cyberpunk::environment::OutskirtFixtureBinding fixtures_;
+    cyberpunk::environment::OutskirtDiffuseBinding diffuse_;
     std::array<std::shared_ptr<const render::gltf::scene::GltfSceneAsset>,10> assets_;
     std::array<render::gltf::scene::GltfScenePose,10> poses_;
     std::shared_ptr<const render::gltf::scene::GltfSceneAsset> outskirt_, wes_, willie_;

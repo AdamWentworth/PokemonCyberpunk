@@ -4,6 +4,7 @@
 #include "engine/render/gltf/GltfSceneAsset.h"
 #include "engine/render/IRenderBackend.h"
 #include "engine/render/IWorldBloom.h"
+#include "engine/render/IWorldSceneRadiance.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -11,7 +12,13 @@
 #include <glm/gtc/type_ptr.hpp>
 
 namespace cyberpunk::environment {
-void configureOutskirtBloom(IRenderBackend& renderer,const OutdoorProfile* profile,bool enabled) {
+void configureOutskirtPost(IRenderBackend& renderer,const OutdoorProfile* profile,
+    const engine::render::WorldEnvironmentLighting& environment) {
+    const bool enabled=engine::render::packWorldEnvironment(environment)[0][3]>0;
+    auto* radiance=dynamic_cast<engine::render::IWorldSceneRadiance*>(&renderer);
+    if (!radiance) throw std::runtime_error("Scene radiance renderer required");
+    radiance->setWorldSceneRadianceExposure(enabled&&!engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")
+        ? environment.exposure : 0.f);
     if(auto* bloom=dynamic_cast<engine::render::IWorldBloom*>(&renderer))
         bloom->setWorldBloomStrength(profile&&enabled&&!engine::env::flagEnabled("PHLOSION_DISABLE_BLOOM")?.65f:0.f);
 }

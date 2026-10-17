@@ -1,3 +1,4 @@
+#include "engine/render/IWorldLocalShadow.h"
 #include "game/field/presentation/ExplorationPresentation.h"
 #include "game/field/OutskirtLocomotion.h"
 #include "game/environment/OutskirtLighting.h"
@@ -56,6 +57,7 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
         const auto* profile = encounter ? (encounter->outdoorProfile ? &*encounter->outdoorProfile : nullptr) : cyberpunk::environment::configuredOutdoorProfile();
         rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*outskirt_,atmosphereBackdropNodes_,profile,rainStyle);
         fixtures_.bind(*outskirt_,rain_->profile());
+        diffuse_.bind(*outskirt_,rain_->profile());
         foliage_=std::make_unique<cyberpunk::environment::OutdoorFoliage>(outskirt_->sourcePath,profile?profile->id:"");
         surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,outskirt_->sourceIdentity);
         acoustics_=std::make_unique<cyberpunk::environment::WeatherAcoustics>(*rain_,false);
@@ -196,15 +198,18 @@ void ExplorationPresentation::prewarmAtmosphere(IRenderBackend& renderer) {
         require(scope_!=0,"Could not create exploration GPU scope");
     }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
-    atmosphere_->prewarm(renderer,scope_);
-    if (rain_) rain_->prewarm(renderer,scope_);
-    if (surfaces_) surfaces_->prewarm(renderer,scope_);
-    if (foliage_) foliage_->prewarm(renderer,scope_);
     if (outskirtMode_ || calibration_) {
         auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
         require(shadows != nullptr, "Directional-shadow renderer required");
         shadows->prewarmWorldDirectionalShadow(2048);
+        auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
+        require(localShadows != nullptr, "Local-shadow renderer required");
+        localShadows->prewarmWorldLocalShadows();
     }
+    atmosphere_->prewarm(renderer,scope_);
+    if (rain_) rain_->prewarm(renderer,scope_);
+    if (surfaces_) surfaces_->prewarm(renderer,scope_);
+    if (foliage_) foliage_->prewarm(renderer,scope_);
 }
 nlohmann::json ExplorationPresentation::environmentState() const {
     const auto shadow=render::packWorldDirectionalShadow(cyberpunk::environment::outskirtDirectionalShadow(lastEnvironment_,
@@ -225,6 +230,7 @@ nlohmann::json ExplorationPresentation::environmentState() const {
         {"point_lights",render::packWorldPointLights(lastEnvironment_)},
         {"rect_lights",render::packWorldRectLights(lastEnvironment_)},
         {"fixtures",fixtures_.state()},
+        {"diffuse_bounce",diffuse_.state()},
         {"foliage",foliage_?foliage_->state():nlohmann::json()},
         {"animation_seconds",lastEnvironment_.animationSeconds},
         {"directional_shadow",{{"matrix",shadow.viewProjection},{"parameters",shadow.parameters}}}};
@@ -242,17 +248,38 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         lastEnvironment_ = cyberpunk::environment::outskirtLighting(lastEnvironment_,
             cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr), rain_ ? rain_->profile() : nullptr);
     if(rain_) lastEnvironment_=rain_->presentationEnvironment(lastEnvironment_);
-    cyberpunk::environment::configureOutskirtBloom(renderer,rain_?rain_->profile():nullptr,lastEnvironment_.enabled);
     const auto rectControl=calibration_?env::get("PHLOSION_RECT_LIGHT_CALIBRATION").value_or(""):std::string();
     if (!rectControl.empty()) {
         require(rectControl=="diffuse" || rectControl=="specular" || rectControl=="rotated" ||
-            rectControl=="back" || rectControl=="off", "Unknown rectangle calibration");
+            rectControl=="back" || rectControl=="off" || rectControl=="shadow", "Unknown rectangle calibration");
         lastEnvironment_={}; lastEnvironment_.enabled=true;
         auto& light=lastEnvironment_.rectLights[0];
         light={{4,4,-3},30,{1.8f,0,0},{0,0,.25f},{4,4,4}};
+        if(rectControl=="shadow") light={{4,6,4},30,{.6f,0,0},{0,0,.25f},{120,120,120}};
         if(rectControl=="rotated") {light.halfU={0,0,-1.8f};light.halfV={.25f,0,0};}
         if(rectControl=="back") light.halfV[2]=-.25f;
         if(rectControl=="off") light.radiance={};
+    }
+    const auto diffuseControl=calibration_?env::get("PHLOSION_DIFFUSE_PROBE_CALIBRATION").value_or(""):std::string();
+    if(!diffuseControl.empty()) {lastEnvironment_={};lastEnvironment_.enabled=true;}
+    cyberpunk::environment::configureOutskirtPost(renderer,rain_?rain_->profile():nullptr,lastEnvironment_);
+    diffuse_.apply(renderer,lastEnvironment_);
+    if(!diffuseControl.empty()) {
+        require(diffuseControl=="pink"||diffuseControl=="blue"||diffuseControl=="both"||diffuseControl=="off"||
+            diffuseControl=="metal"||diffuseControl=="metal-off"||diffuseControl=="blocked"||diffuseControl=="outside","Unknown diffuse calibration");
+        render::WorldDiffuseProbeUniforms probe{};
+        if(diffuseControl!="off"&&diffuseControl!="metal-off") {
+            probe[0]={diffuseControl=="outside"?200.f:-20.f,-1,-20,1};probe[1]={40,20,40,2};probe[2]={2,2,2,0};
+            const std::array<float,3> pink{1,.015f,.2f},blue{.012f,.16f,1};
+            for(std::size_t i=0;i<8;++i) {
+                const auto offset=3+i*render::kDiffuseProbeStride;probe[offset][3]=1;
+                for(std::size_t c=0;c<3;++c) probe[offset][c]=
+                    ((diffuseControl!="blue"?pink[c]:0)+(diffuseControl!="pink"?blue[c]:0))/.282094792f;
+                for(std::size_t face=0;face<6;++face) probe[offset+9+face]=
+                    diffuseControl=="blocked"?std::array<float,4>{0,0,0,0}:std::array<float,4>{100,10000,0,0};
+            }
+        }
+        dynamic_cast<render::IWorldDiffuseProbes&>(renderer).setWorldDiffuseProbes(probe);
     }
     // Opaque sky covers the whole offscreen surface, also on reset/resize.
     std::array<IRenderBackend::WorldMeshVertex,4> sky{};
@@ -284,7 +311,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     options.materialMode=calibration_ ? 2 : 0;
     if (outskirtMode_) {
         const auto baseOptions = options;
-        auto drawGeometry = [&](bool shadowPass) {
+        auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr) {
         auto options = baseOptions;
         storyFrame_ = nlohmann::json::array();
         residentFrame_ = nlohmann::json::array();
@@ -305,13 +332,18 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             interiorPrepared_ = true;
         }
         options.materialMode = s.indoors() ? 240 : 2;
+        if (shadowMatrix && !engine::env::flagEnabled("PHLOSION_DISABLE_SHADOW_CULLING")) {
+            options.cullingViewProjection.emplace();
+            std::copy_n(shadowMatrix,16,options.cullingViewProjection->begin());
+        }
         if (lastEnvironment_.enabled) options.excludedNodes = atmosphereBackdropNodes_;
         if (surfaces_) options.environment=surfaces_->materialEnvironment(lastEnvironment_);
         if (!s.indoors()) options.emissiveFactors=fixtures_.update(lastEnvironment_,
             cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr));
         require(drawGltfSceneAsset(renderer, s.indoors() ? *interiorAsset_ : *outskirt_,
             s.indoors() ? interiorPose_ : outskirtPose_, options, stats, &error), error);
-        if (!s.indoors()&&foliage_) foliage_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height,shadowPass);
+        options.cullingViewProjection.reset();
+        if (!s.indoors()&&foliage_) foliage_->draw(renderer,scope_,lastEnvironment_,p.position,shadowMatrix ? shadowMatrix : glm::value_ptr(vp),width,height,shadowPass);
         if(!s.indoors() && boundary_) boundary_->draw(renderer,options);
         options.excludedNodes = {};
         options.emissiveFactors = {};
@@ -423,8 +455,14 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
         if (shadows && shadows->beginWorldDirectionalShadow(shadowView)) {
             cyberpunk::battle::presentation::BattlePerformance trace("field-shadow",s.ticks());
-            drawGeometry(true);
+            drawGeometry(true,shadowView.viewProjection.data());
             require(shadows->endWorldDirectionalShadow(), "Field shadow pass close failed");
+        }
+        if (!engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_SHADOWS")) {
+            auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
+            require(localShadows != nullptr, "Local-shadow renderer required");
+            cyberpunk::battle::presentation::BattlePerformance trace("field-local-shadows",s.ticks());
+            render::drawWorldRectShadows(*localShadows,lastEnvironment_,[&](const auto& view) { drawGeometry(true,view.viewProjection.data()); });
         }
         { cyberpunk::battle::presentation::BattlePerformance trace("field-geometry",s.ticks());
           drawGeometry(false); }
@@ -442,8 +480,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         const glm::mat4 transform=glm::translate(glm::mat4(1),center)*glm::rotate(glm::mat4(1),pitch,glm::vec3(1,0,0))*glm::scale(glm::mat4(1),half);
         std::copy_n(glm::value_ptr(transform),16,options.instanceTransform.begin()); GltfSceneDrawStats stats;std::string error;
         const auto shadowControl = calibration_ ? env::get("PHLOSION_SHADOW_CALIBRATION").value_or("") : std::string();
-        if (!shadowControl.empty() || !rectControl.empty()) {
-            require(!rectControl.empty() || shadowControl=="opaque" || shadowControl=="caster-off" || shadowControl=="receiver-off" ||
+        if (!shadowControl.empty() || !rectControl.empty() || !diffuseControl.empty()) {
+            require(!rectControl.empty() || !diffuseControl.empty() || shadowControl=="opaque" || shadowControl=="caster-off" || shadowControl=="receiver-off" ||
                 shadowControl=="masked" || shadowControl=="skinned" || shadowControl=="blend" || shadowControl=="unlit",
                 "Unknown public shadow calibration");
             const bool ground = half.y < .5f;
@@ -464,10 +502,11 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             material.materialMode=player && shadowControl=="unlit" ? 255 : 2;
             material.alphaMode=player && shadowControl=="masked" ? 1 : player && shadowControl=="blend" ? 2 : 0;
             material.alphaCutoff=.5f; material.metallicFactor=0; material.roughnessFactor=1;
-            if (!rectControl.empty() && rectControl!="diffuse") {
+            if (!rectControl.empty() && rectControl!="diffuse" && rectControl!="shadow") {
                 material.metallicFactor=1;material.roughnessFactor=.08f;
             }
             material.vertexColorMulR=material.vertexColorMulG=material.vertexColorMulB=.45f;
+            if(diffuseControl=="metal"||diffuseControl=="metal-off") material.metallicFactor=1;
             material.environment=lastEnvironment_;
             material.cameraPosX=p.position.x;material.cameraPosY=p.position.y;material.cameraPosZ=p.position.z;
             material.cameraForwardX=p.forward.x;material.cameraForwardY=p.forward.y;material.cameraForwardZ=p.forward.z;
@@ -513,6 +552,11 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if (shadows && shadows->beginWorldDirectionalShadow(shadowView)) {
             drawGeometry();
             require(shadows->endWorldDirectionalShadow(), "Calibration shadow pass close failed");
+        }
+        if (!engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_SHADOWS")) {
+            auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
+            require(localShadows != nullptr, "Local-shadow renderer required");
+            render::drawWorldRectShadows(*localShadows,lastEnvironment_,[&](const auto&) { drawGeometry(); });
         }
         drawGeometry();
         return;
