@@ -15,6 +15,7 @@ def measurements(path):
     gpu = [r['gpu_ms'] for r in trace if 30 <= r['frame'] < 230 and r['gpu_valid']]
     assert len(gpu) == 200, (path, 'incomplete warm GPU samples', len(gpu))
     stages = {}
+    cpu_stages = {}
     text = log_text(path)
     assert not any(s in text for s in ('VUID-', 'Validation Error', 'DEVICE_REMOVED', 'Transient frame buffer exhausted')), path
     for line in text.splitlines():
@@ -22,12 +23,17 @@ def measurements(path):
             sample = json.loads(line.split(' ', 1)[1])
             if 30 <= sample['tick'] < 230:
                 stages.setdefault(sample['stage'], []).append(sample['ms'])
+                if 'cpu_ms' in sample:
+                    cpu_stages.setdefault(sample['stage'], []).append(sample['cpu_ms'])
     assert len(stages.get('host-frame', [])) == 200, (path, 'incomplete host samples')
     assert len(stages.get('field-reflections', [])) == 200, (path, 'incomplete reflection scope samples')
+    if cpu_stages:
+        assert len(cpu_stages.get('host-frame', [])) == 200, (path, 'incomplete thread CPU samples')
     def summary(values):
-        return {'median_ms': float(np.median(values)), 'p99_ms': float(np.percentile(values, 99)),
+        return {'median_ms': float(np.median(values)), 'mean_ms': float(np.mean(values)), 'p99_ms': float(np.percentile(values, 99)),
                 'max_ms': float(np.max(values)), 'samples': len(values)}
-    return {'gpu': summary(gpu), 'host_scopes': {name: summary(values) for name, values in stages.items()}}
+    return {'gpu': summary(gpu), 'host_scopes': {name: summary(values) for name, values in stages.items()},
+            'thread_cpu_scopes': {name: summary(values) for name, values in cpu_stages.items()}}
 
 
 def main():
@@ -51,6 +57,7 @@ def main():
         assert np.array_equal(before, after), (api, 'optimization changed pixels',
                                                float(np.abs(before.astype(float)-after).mean()))
         control, candidate = (measurements(p.with_suffix('.log')) for p in (old_path, new_path))
+        assert bool(control['thread_cpu_scopes']) == bool(candidate['thread_cpu_scopes']), (api, 'changed diagnostic settings')
         gpu_saved = control['gpu']['median_ms']-candidate['gpu']['median_ms']
         host_saved = control['host_scopes']['host-frame']['median_ms']-candidate['host_scopes']['host-frame']['median_ms']
         report[api] = {'image_exact': True, 'control': control, 'candidate': candidate,

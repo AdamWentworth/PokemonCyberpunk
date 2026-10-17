@@ -49,10 +49,12 @@ param(
     [double]$CameraYaw = 0,
     [double]$WorldHour = -1,
     [switch]$Performance,
+    [switch]$PerformanceDiagnostics,
     [double]$CycleSeconds = 120,
     [ValidateRange(5,10000)][int]$CaptureFrame = 24
 )
 $ErrorActionPreference = 'Stop'
+if ($PerformanceDiagnostics -and -not $Performance) { throw '-PerformanceDiagnostics requires -Performance' }
 if ($Performance -and $SkipIntermediateDraws) { throw 'Performance requires every draw' }
 if ($Battle -and $SkipIntermediateDraws) { throw 'Battle captures require every exploration and battle draw' }
 if ($SkipIntermediateDraws -and !$DisableRain -and $WeatherPreset -ne 'clear') {
@@ -134,7 +136,7 @@ $inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
 $inputs.PHLOSION_WORLD_ENVIRONMENT_TRACE = '1'
 $inputs.PHLOSION_BATTLE_PERFORMANCE_TRACE = if ($Performance) { '1' } else { '0' }
 $inputs.PHLOSION_BATTLE_PERFORMANCE_DEFERRED = if ($Performance) { '1' } else { '0' }
-$inputs.PHLOSION_BATTLE_PERFORMANCE_DIAGNOSTICS = '0'
+$inputs.PHLOSION_BATTLE_PERFORMANCE_DIAGNOSTICS = if ($PerformanceDiagnostics) { '1' } else { '0' }
 $inputs.PHLOSION_BATTLE_SKIP_ARRIVAL = '1'
 $inputs.PHLOSION_BATTLE_CAPTURE_WITHOUT_OVERLAY = if ($Battle) { '1' } else { '0' }
 $inputs.PHLOSION_WORLD_HOUR = $WorldHour.ToString([Globalization.CultureInfo]::InvariantCulture)
