@@ -150,6 +150,8 @@ engine::render::WorldEnvironmentLighting outskirtLighting(
         for (const auto& fixture:profile->fixtures) {
             if (fixture.rectangle) {
                 auto light=*fixture.rectangle;
+                light.response=engine::env::flagEnabled("PHLOSION_USE_LTC_RECT_LIGHTS")
+                    ? engine::render::WorldRectLightResponse::Ltc : engine::render::WorldRectLightResponse::FiniteLine;
                 const float fixtureGain=outskirtFixtureGain(*profile,fixture,atmosphere,true);
                 for (auto& channel:light.radiance) channel*=fixtureGain;
                 result.rectLights.at(rectangle++)=light;

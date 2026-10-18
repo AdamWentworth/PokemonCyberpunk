@@ -20,6 +20,7 @@ def main():
     parser.add_argument('root', type=Path)
     parser.add_argument('--profile', type=Path, default=Path('.phlosion/outskirt-station/v1/profile.json'))
     parser.add_argument('--performance', action='store_true')
+    parser.add_argument('--response', choices=('finite-line','ltc'), default='finite-line')
     args = parser.parse_args()
     profile = read(args.profile)
     sources = [f for f in profile['fixtures'] if 'rectangle' in f]
@@ -52,6 +53,7 @@ def main():
                 rect = fixture['rectangle']
                 expected[i, 0] = [*rect['position'], rect['range']]
                 expected[i, 1, :3] = rect['half_u']
+                expected[i, 1, 3] = 1 if args.response == 'finite-line' else 0
                 expected[i, 2, :3] = rect['half_v']
                 expected[i, 3, :3] = np.array(rect['radiance']) * gains[fixture['id']]
             assert np.allclose(actual, expected, atol=2e-5), (api, host, 'fixture packet mismatch')
@@ -72,7 +74,7 @@ def main():
         error = float(np.abs(images[api, 'runtime']-images[api, 'editor']).mean())
         assert error < 1.5, (api, 'runtime/editor image parity', error)
         host_parity.append({'api': api, 'mae_255': error})
-    report = {'station': checks, 'parity': parity, 'host_parity': host_parity}
+    report = {'response': args.response, 'station': checks, 'parity': parity, 'host_parity': host_parity}
     if args.performance:
         performance = {}
         for api in APIS:

@@ -27,6 +27,7 @@ param(
     [switch]$NightLightCalibration,
     [switch]$NightLightsPreview,
     [switch]$DisableNightLights,
+    [switch]$UseLtcRectLights,
     [switch]$DisableBloom,
     [switch]$DisableSceneRadiance,
     [switch]$DisableDirectionalShadows,
@@ -118,6 +119,7 @@ $inputs.PHLOSION_RECT_LIGHT_CALIBRATION = $RectLightCalibration
 $inputs.PHLOSION_DIFFUSE_PROBE_CALIBRATION = $DiffuseCalibration
 $inputs.PHLOSION_ENABLE_NIGHT_LIGHTS = if ($NightLightsPreview) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_NIGHT_LIGHTS = if ($DisableNightLights) { '1' } else { '0' }
+$inputs.PHLOSION_USE_LTC_RECT_LIGHTS = if ($UseLtcRectLights) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_SCENE_RADIANCE = if ($DisableSceneRadiance) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_BLOOM = if ($DisableBloom) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_DIRECTIONAL_SHADOWS = if ($DisableDirectionalShadows) { '1' } else { '0' }

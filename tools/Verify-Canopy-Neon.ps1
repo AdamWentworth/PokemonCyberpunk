@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet('matrix','controls','showcase','battle','reflections','reflection-performance','signage')][string]$Stage='matrix',
-    [string]$OutputRoot='artifacts/continuous-canopy'
+    [string]$OutputRoot='artifacts/continuous-canopy',
+    [switch]$UseLtcRectLights
 )
 $ErrorActionPreference='Stop'
 $project=Split-Path $PSScriptRoot
@@ -12,7 +13,7 @@ $scene.PSObject.Properties.Remove('layout');$scene.wes_spawn=@(-16,.9,-8)
 $scene | ConvertTo-Json -Depth 25 | Set-Content "$root/view-front.json"
 $base=@{OutskirtStation=$true;StationEncounter="$root/view-front.json";OnlyAspect='16x9';
     OnlyPreset='night';CameraPitch=.10;RainStyle='hybrid-experiment';WeatherPreset='overcast';
-    RainPreset='heavy';WetnessReviewSeconds=45}
+    RainPreset='heavy';WetnessReviewSeconds=45;UseLtcRectLights=$UseLtcRectLights.IsPresent}
 if($Stage -eq 'matrix') {
     & "$PSScriptRoot/Verify-SkyWeather.ps1" @base -OutputRoot "$root/station-area"
 } elseif($Stage -eq 'showcase') {
