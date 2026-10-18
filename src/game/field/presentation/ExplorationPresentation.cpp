@@ -216,6 +216,8 @@ void ExplorationPresentation::prewarmAtmosphere(IRenderBackend& renderer) {
 nlohmann::json ExplorationPresentation::environmentState() const {
     const auto shadow=render::packWorldDirectionalShadow(cyberpunk::environment::outskirtDirectionalShadow(lastEnvironment_,
         !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS")));
+    std::array<std::uint32_t,16> filters{};
+    for(std::size_t i=0;i<filters.size();++i) filters[i]=static_cast<std::uint32_t>(lastEnvironment_.rectLights[i].shadowFilter);
     return {{"enabled",lastEnvironment_.enabled},{"sun_direction",lastEnvironment_.sunDirection},
         {"sun_radiance",lastEnvironment_.sunRadiance},{"ambient",lastEnvironment_.ambientRadiance},
         {"exposure",lastEnvironment_.exposure},{"haze_density",lastEnvironment_.hazeDensity},
@@ -231,6 +233,7 @@ nlohmann::json ExplorationPresentation::environmentState() const {
         {"cloud_layers_enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_CLOUD_LAYERS")},
         {"uniforms",render::packWorldEnvironment(lastEnvironment_)},
         {"point_lights",render::packWorldPointLights(lastEnvironment_)},
+        {"local_shadow_filters",filters},
         {"rect_lights",render::packWorldRectLights(lastEnvironment_)},
         {"fixtures",fixtures_.state()},
         {"diffuse_bounce",diffuse_.state()},

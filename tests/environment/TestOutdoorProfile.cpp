@@ -66,6 +66,7 @@ int main(int argc,char** argv) try {
     CHECK(rects.rectLights[0].radiance[0]==18&&rects.rectLights[1].radiance[0]==0);
     CHECK(rects.rectLights[0].halfV[2]==.2f);
     CHECK(rects.rectLights[0].response==engine::render::WorldRectLightResponse::FiniteLine);
+    CHECK(rects.rectLights[0].shadowFilter==engine::render::WorldLocalShadowFilter::DistanceMoments);
     CHECK(engine::render::packWorldRectLights(rects)[1][3]==1);
     CHECK(engine::render::packWorldRectLights(outskirtLighting(clock.snapshot(),false,&rectProfile))==
           engine::render::WorldRectLightUniforms{});

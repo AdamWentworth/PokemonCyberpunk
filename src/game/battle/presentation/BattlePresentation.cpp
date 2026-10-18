@@ -939,6 +939,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
 nlohmann::json BattlePresentation::environmentState() const {
     const auto shadow=render::packWorldDirectionalShadow(cyberpunk::environment::outskirtDirectionalShadow(environment_,
         !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS")));
+    std::array<std::uint32_t,16> filters{};
+    for(std::size_t i=0;i<filters.size();++i) filters[i]=static_cast<std::uint32_t>(environment_.rectLights[i].shadowFilter);
     return {{"enabled",environment_.enabled},{"sun_direction",environment_.sunDirection},
         {"sun_radiance",environment_.sunRadiance},{"ambient",environment_.ambientRadiance},
         {"exposure",environment_.exposure},{"haze_density",environment_.hazeDensity},
@@ -953,6 +955,7 @@ nlohmann::json BattlePresentation::environmentState() const {
         {"cloud_layers_enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_CLOUD_LAYERS")},
         {"uniforms",render::packWorldEnvironment(environment_)},
         {"point_lights",render::packWorldPointLights(environment_)},
+        {"local_shadow_filters",filters},
         {"fixtures",fixtures_.state()},
         {"diffuse_bounce",diffuse_.state()},
         {"foliage",foliage_->state()},{"animation_seconds",environment_.animationSeconds},

@@ -21,6 +21,7 @@ def main():
     parser.add_argument('--profile', type=Path, default=Path('.phlosion/outskirt-station/v1/profile.json'))
     parser.add_argument('--performance', action='store_true')
     parser.add_argument('--response', choices=('finite-line','ltc'), default='finite-line')
+    parser.add_argument('--shadow-filter', choices=('moments','pcf'))
     args = parser.parse_args()
     profile = read(args.profile)
     sources = [f for f in profile['fixtures'] if 'rectangle' in f]
@@ -42,6 +43,9 @@ def main():
             assert state['api'] == api and state['host'] == host
             assert state['imports'][0]['identity'] == profile['geometry_identity']
             env = state['environment']
+            if args.shadow_filter:
+                expected_filter = 1 if args.shadow_filter == 'moments' else 0
+                assert env['local_shadow_filters'] == [expected_filter]*6 + [0]*10, (api, host, 'shadow filter mismatch')
             gains = {f['id']: f['gain'] for f in env['fixtures']}
             emissions = {f['id']: f['emission'] for f in env['fixtures']}
             assert len(gains) == len(profile['fixtures'])
@@ -74,7 +78,7 @@ def main():
         error = float(np.abs(images[api, 'runtime']-images[api, 'editor']).mean())
         assert error < 1.5, (api, 'runtime/editor image parity', error)
         host_parity.append({'api': api, 'mae_255': error})
-    report = {'response': args.response, 'station': checks, 'parity': parity, 'host_parity': host_parity}
+    report = {'response': args.response, 'shadow_filter': args.shadow_filter, 'station': checks, 'parity': parity, 'host_parity': host_parity}
     if args.performance:
         performance = {}
         for api in APIS:

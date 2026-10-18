@@ -152,6 +152,8 @@ engine::render::WorldEnvironmentLighting outskirtLighting(
                 auto light=*fixture.rectangle;
                 light.response=engine::env::flagEnabled("PHLOSION_USE_LTC_RECT_LIGHTS")
                     ? engine::render::WorldRectLightResponse::Ltc : engine::render::WorldRectLightResponse::FiniteLine;
+                light.shadowFilter=engine::env::flagEnabled("PHLOSION_USE_PCF_LOCAL_SHADOWS")
+                    ? engine::render::WorldLocalShadowFilter::Pcf : engine::render::WorldLocalShadowFilter::DistanceMoments;
                 const float fixtureGain=outskirtFixtureGain(*profile,fixture,atmosphere,true);
                 for (auto& channel:light.radiance) channel*=fixtureGain;
                 result.rectLights.at(rectangle++)=light;
