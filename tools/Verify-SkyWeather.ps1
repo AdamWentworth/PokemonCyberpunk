@@ -33,6 +33,7 @@ param(
     [switch]$DisableLocalShadows,
     [switch]$DisableShadowCulling,
     [switch]$DisableDiffuseBounce,
+    [switch]$DisableLocalHaze,
     [switch]$DisablePlanarReflections,
     [switch]$DisableCloudLayers,
     [switch]$DisableRain,
@@ -124,6 +125,7 @@ $inputs.PHLOSION_DISABLE_LOCAL_SHADOWS = if ($DisableLocalShadows) { '1' } else 
 $inputs.PHLOSION_DISABLE_SHADOW_CULLING = if ($DisableShadowCulling) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_DIFFUSE_BOUNCE = if ($DisableDiffuseBounce) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_PLANAR_REFLECTIONS = if ($DisablePlanarReflections) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_LOCAL_HAZE = if ($DisableLocalHaze) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_CLOUD_LAYERS = if ($DisableCloudLayers) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_RAIN = if ($DisableRain) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_SURFACE_WEATHER = if ($DisableSurfaceWeather) { '1' } else { '0' }

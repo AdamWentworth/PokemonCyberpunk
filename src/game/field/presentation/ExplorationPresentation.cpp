@@ -1,6 +1,7 @@
 #include "engine/render/IWorldLocalShadow.h"
 #include "game/field/presentation/ExplorationPresentation.h"
 #include "engine/render/IWorldPlanarReflection.h"
+#include "engine/render/IWorldLocalHaze.h"
 #include "game/field/OutskirtLocomotion.h"
 #include "game/environment/OutskirtLighting.h"
 #include "game/battle/presentation/BattlePresentation.h"
@@ -218,6 +219,7 @@ nlohmann::json ExplorationPresentation::environmentState() const {
     return {{"enabled",lastEnvironment_.enabled},{"sun_direction",lastEnvironment_.sunDirection},
         {"sun_radiance",lastEnvironment_.sunRadiance},{"ambient",lastEnvironment_.ambientRadiance},
         {"exposure",lastEnvironment_.exposure},{"haze_density",lastEnvironment_.hazeDensity},
+        {"local_haze_albedo",lastEnvironment_.localHazeAlbedo},{"local_haze_deferred",lastEnvironment_.localHazeDeferred},
         {"sun_angular_radius",lastEnvironment_.sunAngularRadius},{"moon_direction",lastEnvironment_.moonDirection},
         {"moon_radiance",lastEnvironment_.moonRadiance},{"moon_angular_radius",lastEnvironment_.moonAngularRadius},
         {"moon_phase",lastEnvironment_.moonPhase},{"star_intensity",lastEnvironment_.starIntensity},
@@ -302,7 +304,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     if (lastEnvironment_.enabled && atmosphere_) {
         const auto& pose=activeCamera;
         const auto skyVp=reviewMatrix?glm::make_mat4(reviewMatrix):viewProjection(pose,width,height);
-        if (!reflectScene) atmosphere_->draw(renderer,scope_,lastEnvironment_,{pose.position.x,pose.position.y,pose.position.z},glm::value_ptr(skyVp),width,height);
+        if (!outskirtMode_ || calibrationSkyOnly_) atmosphere_->draw(renderer,scope_,lastEnvironment_,{pose.position.x,pose.position.y,pose.position.z},glm::value_ptr(skyVp),width,height);
     } else {
     require(scopes_->beginWorldResourceScope(scope_),"Sky scope admission failed");
     renderer.drawWorldIndexedMeshTexturedCached("exploration-sky",sky.data(),sky.size(),indices.data(),indices.size(),&texture,glm::value_ptr(identity),width,height);
@@ -485,15 +487,18 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             require(planar && planar->beginWorldPlanarReflection(reflected),"Field reflection pass unavailable");
             atmosphere_->draw(renderer,scope_,lastEnvironment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
             drawGeometry(false,nullptr,&reflected);
+            render::drawWorldLocalHaze(renderer,lastEnvironment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
             require(planar->endWorldPlanarReflection(),"Field reflection pass close failed");
-            atmosphere_->draw(renderer,scope_,lastEnvironment_,baseOptions.cameraPosition,glm::value_ptr(vp),width,height);
         }
+        if (lastEnvironment_.enabled)
+            atmosphere_->draw(renderer,scope_,lastEnvironment_,baseOptions.cameraPosition,glm::value_ptr(vp),width,height);
         { cyberpunk::battle::presentation::BattlePerformance trace("field-geometry",s.ticks());
           drawGeometry(false); }
         if (surfaces_) {
             cyberpunk::battle::presentation::BattlePerformance trace("field-surfaces",s.ticks());
             surfaces_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height);
         }
+        render::drawWorldLocalHaze(renderer,lastEnvironment_,baseOptions.cameraPosition,glm::value_ptr(vp),width,height);
         if (rain_) {
             cyberpunk::battle::presentation::BattlePerformance trace("field-rain",s.ticks());
             rain_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height,rain,surfaces_.get());

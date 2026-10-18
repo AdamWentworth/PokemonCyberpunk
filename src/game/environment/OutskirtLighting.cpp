@@ -130,6 +130,10 @@ engine::render::WorldEnvironmentLighting outskirtLighting(
     auto result = atmosphere;
     result.pointLights = {};
     result.rectLights = {};
+    result.localHazeAlbedo = profile && !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_HAZE") &&
+        !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE") ? .55f : 0.f;
+    result.localHazeAnisotropy = .25f;
+    result.localHazeDeferred = true;
     const auto packet = engine::render::packWorldEnvironment(atmosphere);
     if (!fixturesEnabled || packet[0][3] == 0) return result;
     const float gain = daylightGain(atmosphere,profile?profile->daylightLightGain:0.f);

@@ -1,4 +1,5 @@
 #include "engine/render/IWorldPlanarReflection.h"
+#include "engine/render/IWorldLocalHaze.h"
 #include "engine/render/IWorldLocalShadow.h"
 #include "game/battle/QuickAttackTrail.h"
 #include "game/battle/presentation/BattlePresentation.h"
@@ -699,8 +700,6 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         !engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER");
     if (!prewarming && environment_.enabled && !reflectScene) {
         require(atmosphere_ != nullptr,"Battle atmosphere must be prewarmed");
-        atmosphere_->draw(renderer,scope_,environment_,options.cameraPosition,
-            glm::value_ptr(viewProjection),width,height);
     }
     const auto trail = animation_->trail(rulesFrame, clock);
     GltfSceneDrawStats stats;
@@ -879,9 +878,11 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         require(planar && planar->beginWorldPlanarReflection(reflected),"Battle reflection pass unavailable");
         atmosphere_->draw(renderer,scope_,environment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
         drawGeometry(false,nullptr,&reflected);
+        render::drawWorldLocalHaze(renderer,environment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
         require(planar->endWorldPlanarReflection(),"Battle reflection pass close failed");
-        atmosphere_->draw(renderer,scope_,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
     }
+    if (!prewarming && environment_.enabled)
+        atmosphere_->draw(renderer,scope_,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
     drawGeometry(false);
     if(prewarming) {
         if(arrival_)arrival_->prewarm(renderer);
@@ -889,6 +890,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     }
     BattleVfxFrame effectFrame;
     surfaces_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height);
+    render::drawWorldLocalHaze(renderer,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
     rain_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height,rainPresentation_,surfaces_.get());
     effectFrame.renderer = &renderer;
     effectFrame.viewProjection = glm::value_ptr(viewProjection);

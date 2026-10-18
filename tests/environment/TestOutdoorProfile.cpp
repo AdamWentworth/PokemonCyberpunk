@@ -79,6 +79,10 @@ int main(int argc,char** argv) try {
     reject(invalid);
     const auto authoredLights=outskirtLighting(clock.snapshot(),true,&profile);
     const auto legacyLights=outskirtLighting(clock.snapshot(),true,nullptr);
+    CHECK(authoredLights.localHazeAlbedo==.55f && authoredLights.localHazeAnisotropy==.25f);
+    CHECK(authoredLights.localHazeDeferred && engine::render::packWorldEnvironment(authoredLights)[18][2]==0);
+    CHECK(legacyLights.localHazeAlbedo==0);
+    CHECK(authoredLights.hazeDensity==clock.snapshot().hazeDensity);
     CHECK(authoredLights.pointLights[0].position==profile.lights[0].position);
     CHECK(legacyLights.pointLights[0].position!=profile.lights[0].position);
     CHECK(outskirtLighting(clock.snapshot(),true,&profile).pointLights[0].position==authoredLights.pointLights[0].position);
