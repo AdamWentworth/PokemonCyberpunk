@@ -5,7 +5,7 @@
       "name": "PhlosionEngine",
       "path": "Phlosion/PhlosionEngine",
       "cmake_variable": "PHLOSION_ENGINE_ROOT",
-      "revision": "98f80c1aff9565231c6fb0bd738d5f584b876385",
+      "revision": "6c9dcc23121ab4bc9a7fe30be395a7010bc53238",
       "repository": "https://github.com/AdamWentworth/PhlosionEngine.git"
     },
     {
@@ -13,13 +13,13 @@
       "path": "Phlosion/PokemonModelSupport",
       "cmake_variable": "POKEMON_MODEL_SUPPORT_SOURCE_DIR",
       "revision": "e4039c96ddfdfd9f22dce1270dfc4dcf8cac1940",
-      "repository": null
+      "repository": "https://github.com/AdamWentworth/PokemonModelSupport.git"
     },
     {
       "name": "VFXLibrary",
       "path": "VFX/VFXLibrary",
       "cmake_variable": "PHLOSION_VFX_LIBRARY_SOURCE_DIR",
-      "revision": "76d36a1801fc3a47fe57aeb5bfac3b21a536c71e",
+      "revision": "e64eebdeee43077a4cf1646e42470bf2b4990d3f",
       "repository": "https://github.com/AdamWentworth/VFXLibrary.git"
     }
   ]
