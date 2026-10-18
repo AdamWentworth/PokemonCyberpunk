@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Debug', 'RelWithDebInfo', 'Release')][string]$Configuration = 'Debug',
-    [ValidateSet('opengl','vulkan','d3d12')][string]$Renderer = 'opengl',
+    [ValidateSet('vulkan','d3d12')][string]$Renderer = (@(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1")))[0],
     [ValidateSet('first-turn','second-turn','opponent','reset','subframe','starter','umbreon-damage')][string]$Case = 'first-turn',
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string]$OutputSubdir,
     [ValidateSet('bite','confusion','moonlight','morning-sun','reflect','helping-hand','swift','quick-attack')][string[]]$Moves = @('bite','confusion'),

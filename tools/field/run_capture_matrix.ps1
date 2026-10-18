@@ -3,7 +3,7 @@ param(
     [string]$GameRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$EngineRoot = 'D:/Projects/Phlosion/PhlosionEngine',
     [string]$RunId = (Get-Date -Format 'yyyyMMdd-HHmmss'),
-    [string[]]$Apis = @('opengl','vulkan','d3d12'),
+    [string[]]$Apis = @(& (Join-Path $PSScriptRoot "../Get-ProjectRenderers.ps1")),
     [string[]]$Cases = @('walk','run','wall-blocked','ramp','stairs','trigger-active','camera-obstructed','recovered-reset'),
     [string[]]$Aspects = @('16:9','21:9'),
     [switch]$Probe,
@@ -44,6 +44,7 @@ New-Item -ItemType Directory -Force (Join-Path $project 'content') | Out-Null
 Copy-Item -LiteralPath $plugin -Destination $pluginDirectory
 $descriptor=Join-Path $project 'phlosion.project.json'
 $description=[ordered]@{
+    rendering=(Get-Content (Join-Path $PSScriptRoot '../../phlosion.project.json') -Raw | ConvertFrom-Json).rendering
     schema_version=2;project_id='pokemon-cyberpunk-preview-fixture';display_name='Cyberpunk Preview Course'
     content_mounts=@(@{id='fixture';root='content';required=$true})
     startup_scene=@{scene_id='fixture/scene'}

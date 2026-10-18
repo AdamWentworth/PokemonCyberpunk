@@ -2,7 +2,7 @@
 param(
     [string]$OutputRoot = 'artifacts/cp2077-v2',
     [ValidateSet('core','motion','interior','performance','comparison')][string]$Stage = 'core',
-    [ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer = '',
+    [ValidateSet('vulkan','d3d12')][string]$OnlyRenderer = '',
     [ValidateSet('wet','norain','dry','battle','night','current','v1')][string[]]$Views = @('wet','norain','dry','battle','night','current','v1')
 )
 $ErrorActionPreference = 'Stop'
@@ -34,7 +34,7 @@ if ($Stage -eq 'motion') {
     }
 }
 if ($Stage -eq 'performance') {
-    $apis=if ($OnlyRenderer) { @($OnlyRenderer) } else { @('opengl','vulkan','d3d12') }
+    $apis=if ($OnlyRenderer) { @($OnlyRenderer) } else { @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1")) }
     foreach ($renderer in $apis) { foreach ($style in @('current','cp2077-v2')) {
         & "$PSScriptRoot/Verify-SkyWeather.ps1" -OnlyPreset noon -OnlyAspect 16x9 -OnlyHost runtime -OnlyRenderer $renderer `
             -WeatherPreset overcast -RainPreset heavy -RainStyle $style -Performance -OutputRoot "$OutputRoot/performance/$renderer/$style"

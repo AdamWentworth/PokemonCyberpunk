@@ -1,4 +1,5 @@
 """Check low-rock contact/step-off and taller-rock blocking on all native hosts/APIs."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 from pathlib import Path
@@ -18,7 +19,7 @@ for group in ('rock-on', 'rock-probe', 'rock-block'):
     front = box['center'][2]+box['half_extents'][2]
     back = box['center'][2]-box['half_extents'][2]
     top = box['center'][1]+box['half_extents'][1]
-    for api, host in ((a, h) for a in ('opengl', 'vulkan', 'd3d12') for h in ('runtime', 'editor')):
+    for api, host in ((a, h) for a in APIS for h in ('runtime', 'editor')):
         path = args.root/group/f'16x9-noon-{api}-{host}.json'
         state = json.loads(path.read_text(encoding='utf-8-sig'))
         assert state['api'] == api and state['host'] == host

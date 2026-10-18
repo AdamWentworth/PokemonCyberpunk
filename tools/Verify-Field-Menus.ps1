@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer='',
+param([ValidateSet('vulkan','d3d12')][string]$OnlyRenderer='',
       [ValidateSet('16x9','21x9')][string]$OnlyAspect='',
       [ValidateSet('root','pda','snag','mail','items','balls','party','summary','closed')][string]$OnlyScreen='',
       [switch]$RuntimeOnly,[switch]$EditorOnly,[string]$OutputRoot='')

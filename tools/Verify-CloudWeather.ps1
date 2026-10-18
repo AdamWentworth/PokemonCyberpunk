@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$OutputRoot = 'artifacts/sky-weather/cloud-weather',
-    [ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer = '',
+    [ValidateSet('vulkan','d3d12')][string]$OnlyRenderer = '',
     [ValidateSet('runtime','editor')][string]$OnlyHost = '',
     [ValidateSet('16x9','21x9')][string]$OnlyAspect = '',
     [ValidateSet('noon','sunset','night')][string]$OnlyPreset = '',

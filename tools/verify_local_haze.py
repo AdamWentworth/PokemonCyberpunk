@@ -1,4 +1,5 @@
 """Check isolated canopy air lighting, disabled preservation and native parity."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 from pathlib import Path
@@ -29,7 +30,7 @@ def main():
     preservation = float(np.abs(old-disabled).mean())
     assert preservation < .1, ('disabled appearance changed', preservation)
     images, report = {}, {'disabled_baseline_mae_255': preservation, 'parity': []}
-    for api in ('opengl', 'vulkan', 'd3d12'):
+    for api in APIS:
         for host in ('runtime', 'editor'):
             state, pixels = capture(args.root/'air', api, host)
             assert state['exploration']['camera'] == off['exploration']['camera']
@@ -41,7 +42,7 @@ def main():
             images[api, host] = pixels
         difference = np.abs(images[api, 'runtime']-images[api, 'editor'])
         assert difference.mean() < .05, (api, 'host mismatch', difference.mean())
-    for api in ('opengl', 'vulkan'):
+    for api in tuple(api for api in APIS if api != "d3d12"):
         difference = np.abs(images[api, 'runtime']-images['d3d12', 'runtime'])
         assert difference.mean() < 1.5, (api, 'API mismatch', difference.mean())
         report['parity'].append({'api': api, 'mae_255': float(difference.mean())})
@@ -65,7 +66,7 @@ def main():
     assert report['oblique_changed_pixels'] > 5000
     if args.reference_root:
         report['full_resolution_comparison'] = []
-        for api in ('opengl', 'vulkan', 'd3d12'):
+        for api in APIS:
             _, reference = capture(args.reference_root/'air', api)
             error = abs(reference-images[api, 'runtime'])
             assert error.mean() < 1, (api, 'reduced-resolution image changed', error.mean())
@@ -74,7 +75,7 @@ def main():
     if args.cost_root:
         from verify_lighting_frame_cost import measurements
         report['frame_cost'] = []
-        for api in ('opengl', 'vulkan', 'd3d12'):
+        for api in APIS:
             states, timing = {}, {}
             for mode in ('off', 'on'):
                 states[mode], _ = capture(args.cost_root/mode, api)

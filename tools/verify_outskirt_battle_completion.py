@@ -1,4 +1,5 @@
 """Check interactive battle victory and return to the overworld."""
+from project_renderers import APIS, REFERENCE_API
 
 import json
 from itertools import product
@@ -45,7 +46,7 @@ def main(root: Path) -> None:
         states[(aspect, phase, api, host)] = state
     for aspect, phase in product(ASPECTS, PHASES):
         for host in HOSTS:
-            reference = images[(aspect, phase, "opengl", host)]
+            reference = images[(aspect, phase, REFERENCE_API, host)]
             for api in APIS[1:]:
                 difference = compare(reference, images[(aspect, phase, api, host)])
                 assert difference["mae_8bit"] <= 1.0 and difference["changed_over_8_ratio"] <= .05, (

@@ -1,4 +1,5 @@
 """Check the isolated CP2077 preview's native renderer/audio evidence."""
+from project_renderers import APIS, REFERENCE_API
 import array
 import json
 from pathlib import Path
@@ -7,7 +8,7 @@ import wave
 
 root = Path(sys.argv[1])
 results = []
-for api in ("opengl", "vulkan", "d3d12"):
+for api in APIS:
     for host in ("runtime", "editor"):
         stem = f"16x9-night-{api}-{host}"
         state = json.loads((root / (stem + ".json")).read_text(encoding="utf-8-sig"))

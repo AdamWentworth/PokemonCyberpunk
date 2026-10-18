@@ -1,4 +1,5 @@
 """Check shrub visibility against disabled controls and the previous material."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 from pathlib import Path
@@ -29,7 +30,7 @@ def verify(root, package):
         roi=np.s_[low[1]:high[1],low[0]:high[0]]
         old_count=int((np.max(np.abs(old[roi]-off[roi]),axis=2)>8).sum())
         golden=None;runtime={}
-        for api in ('d3d12','opengl','vulkan'):
+        for api in APIS:
             for host in ('runtime','editor'):
                 state,image=capture(root,f'after-{distance}',api,host)
                 assert state['exploration']['camera']==camera

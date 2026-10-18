@@ -1,4 +1,5 @@
 """Sun/moon depth occlusion, independent box-ray probes and unchanged game state."""
+from project_renderers import APIS, REFERENCE_API
 import json
 import math
 import statistics
@@ -112,7 +113,7 @@ def verify(root, baseline=None):
             assert state["state"]==off_state["state"]
             report["probes"][label]=check_probes(state,on,off)
     for group,aspect,preset in product(("field","battle"),ASPECTS,PRESETS):
-        reference=images[group,aspect,preset,"opengl","runtime"]
+        reference=images[group,aspect,preset,REFERENCE_API,"runtime"]
         for api,host in product(APIS,HOSTS):
             diff=compare(reference,images[group,aspect,preset,api,host])
             assert diff["mae_8bit"] < 3.5 and diff["changed_over_8_ratio"] < .07, (group,aspect,preset,api,host,diff)

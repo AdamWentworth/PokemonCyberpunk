@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param([string]$OutputRoot='artifacts/sky-weather/rain',
-    [ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer='', [switch]$Performance)
+    [ValidateSet('vulkan','d3d12')][string]$OnlyRenderer='', [switch]$Performance)
 $ErrorActionPreference='Stop'
 $output=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot)
 $options=@{}

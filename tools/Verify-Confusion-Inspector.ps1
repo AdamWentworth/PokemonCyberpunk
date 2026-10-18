@@ -23,7 +23,7 @@ try {
     $env:PHLOSION_VFX_LIBRARY_ROOT = $libraryRoot.Replace('\', '/')
     foreach ($phase in @('attack', 'damage')) {
         $time = if ($phase -eq 'attack') { '0.83' } else { '0.5' }
-        foreach ($api in @('opengl', 'vulkan', 'd3d12')) {
+        foreach ($api in @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))) {
             $run = Join-Path $output "$api-$phase"
             New-Item -ItemType Directory -Path $run -Force | Out-Null
             $png = Join-Path $run 'capture.png'

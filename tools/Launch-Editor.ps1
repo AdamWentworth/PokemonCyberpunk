@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('opengl', 'vulkan', 'd3d12')]
-    [string]$Renderer = 'd3d12',
+    [ValidateSet('auto','vulkan', 'd3d12')]
+    [string]$Renderer = 'auto',
     [ValidateSet('Debug', 'RelWithDebInfo', 'Release')]
     [string]$Configuration = 'RelWithDebInfo',
     [ValidateSet('16:9', '21:9')]
@@ -54,6 +54,8 @@ function Copy-StagedFile([string]$Source, [string]$Destination) {
     }
 }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+& (Join-Path $PSScriptRoot 'Get-ProjectRenderers.ps1') -Requested @($Renderer)
+if ($Renderer -eq 'auto' -and $Probe) { $Renderer = @(& (Join-Path $PSScriptRoot 'Get-ProjectRenderers.ps1'))[0] }
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
 $rootOptions = @{}
 $referenceSkipOpening = $SkipOpening.IsPresent
@@ -483,7 +485,7 @@ $inputs.PHLOSION_FIELD_PROFILE_JSON = "$($paths.ProjectRoot)/config/scenes/outsk
 $inputs.PHLOSION_FIELD_UI_ROOT = $paths.FieldUiRoot
 $inputs.PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
 $inputs.PHLOSION_OUTSKIRT_LOCATION = if ($OutskirtStation) { 'station' } elseif ($OutskirtBlockout) { 'blockout' } else { 'colosseum' }
-$inputs.PHLOSION_EXPLORATION_API = $Renderer
+$inputs.PHLOSION_EXPLORATION_API = if ($Renderer -eq 'auto') { $null } else { $Renderer }
 $inputs.PHLOSION_WORLD_ENVIRONMENT = $EnvironmentPreset
 $inputs.PHLOSION_ENABLE_NIGHT_LIGHTS = if ($NightLightsPreview) { '1' } else { '0' }
 if ($SkyReview) {

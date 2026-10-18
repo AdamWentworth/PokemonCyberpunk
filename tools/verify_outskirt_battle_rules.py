@@ -1,4 +1,5 @@
 """Validate the interactive Outskirt battle in runtime/editor on native APIs."""
+from project_renderers import APIS, REFERENCE_API
 
 import hashlib
 import json
@@ -691,7 +692,7 @@ def resized_status(root: Path, viewport: str) -> None:
                              for member in state["battle"]["rules"]["party"]])
         captures[api] = data
     for api in APIS[1:]:
-        difference = compare(captures["opengl"], captures[api])
+        difference = compare(captures[REFERENCE_API], captures[api])
         assert difference["mae_8bit"] <= 1.0 and \
             difference["changed_over_8_ratio"] <= .05, (api, difference)
     print(f"PASS 3 {viewport} status captures, text fields and full-HP edges")
@@ -1013,12 +1014,12 @@ def main(root: Path, phases: dict[str, int] = PHASES,
             "turn": rules["turn"], "viewport_sha256": hashlib.sha256(data).hexdigest(),
             "content": metrics})
     for aspect, phase in product(ASPECTS, phases):
-        reference = states[(aspect, phase, "opengl", "runtime")]["battle"]["rules"]
+        reference = states[(aspect, phase, REFERENCE_API, "runtime")]["battle"]["rules"]
         for api, host in product(APIS, hosts):
             state = states[(aspect, phase, api, host)]["battle"]["rules"]
             assert state == reference, (aspect, phase, api, host, "rules")
         for host in hosts:
-            baseline = captured[(aspect, phase, "opengl", host)]
+            baseline = captured[(aspect, phase, REFERENCE_API, host)]
             for api in APIS[1:]:
                 difference = compare(baseline, captured[(aspect, phase, api, host)])
                 assert difference["mae_8bit"] <= 1.0 and difference["changed_over_8_ratio"] <= .05, (

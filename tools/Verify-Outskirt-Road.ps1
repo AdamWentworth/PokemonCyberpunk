@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('views','movement')][string]$Stage='views',
-    [ValidateSet('','opengl','vulkan','d3d12')][string]$OnlyRenderer='',
+    [ValidateSet('','vulkan','d3d12')][string]$OnlyRenderer='',
     [ValidateSet('','runtime','editor')][string]$OnlyHost='',
     [string]$OutputRoot='artifacts/road-v1/final'
 )

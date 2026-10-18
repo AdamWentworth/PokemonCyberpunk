@@ -1,4 +1,5 @@
 """V3 expected-content and regression checks, reusing the established v2 gates."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 from itertools import product
 import json
@@ -63,7 +64,7 @@ def comparison(root):
 <h1>Rain comparison</h1><p>Same camera, noon, heavy overcast, frame 120 and 45 seconds of wetness.
 V3 moves the recovered rain equations to the GPU and adds the source splash material subset.
 Retail visual parity remains unmeasured.</p>
-<label>Renderer <select id="api"><option>opengl</option><option>vulkan</option><option>d3d12</option></select></label>
+<label>Renderer <select id="api"><option>vulkan</option><option>d3d12</option></select></label>
 <label>Host <select id="host"><option>runtime</option><option>editor</option></select></label>
 <main><figure><figcaption>Current / R7</figcaption><a id="a0"><img id="i0" alt="R7 rain"></a></figure>
 <figure><figcaption>CP2077 v1 reconstruction</figcaption><a id="a1"><img id="i1" alt="V1 rain"></a></figure>

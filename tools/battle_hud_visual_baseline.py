@@ -4,6 +4,7 @@ The baseline stores only color statistics and difference hashes, never retail
 textures or screenshots. Detailed source-asset and text checks live in
 verify_outskirt_battle_rules.py.
 """
+from project_renderers import APIS, REFERENCE_API
 
 import argparse
 import hashlib
@@ -103,7 +104,7 @@ def record(root: Path, phases=PHASES) -> None:
         width, height = ASPECTS[aspect]
         for phase in phases:
             labels = [f"{aspect}-{phase}-{api}-runtime"
-                      for api in ("opengl", "vulkan", "d3d12")]
+                      for api in APIS]
             data = []
             for label in labels:
                 path = root / f"{label}.png"
@@ -139,7 +140,7 @@ if __name__ == "__main__":
         for aspect in ASPECTS:
             width, height = ASPECTS[aspect]
             for phase in PHASES:
-                for api in ("opengl", "vulkan", "d3d12"):
+                for api in APIS:
                     for host in ("runtime", "editor"):
                         label = f"{aspect}-{phase}-{api}-{host}"
                         path = args.root / f"{label}.png"

@@ -1,4 +1,5 @@
 """Validate private vegetation source payloads, planting clearances and captures."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import hashlib
 import json
@@ -78,7 +79,7 @@ def image_data(path):
 
 def oracle(root):
     report=[]
-    for api in ('opengl','vulkan','d3d12'):
+    for api in APIS:
         for time in (0,6):
             name=f'16x9-noon-{api}-runtime.json';gpu=root/f'gpu-{time}'/name;cpu=root/f'cpu-{time}'/name
             if not gpu.exists() or not cpu.exists():continue
@@ -104,7 +105,7 @@ def performance(root):
         assert len(gpu)==end-start and len(cpu)==end-start,path
         return state,dict(gpu=summarize(gpu),cpu=summarize(cpu),warm_frames=[start,end-1])
     result={}
-    for api in ('opengl','vulkan','d3d12'):
+    for api in APIS:
         paths=[root/f'performance-{mode}'/f'16x9-noon-{api}-runtime.log' for mode in ('off','on')]
         (off_state,off),(on_state,on)=[measure(p) for p in paths]
         assert off_state['exploration']['camera']==on_state['exploration']['camera']

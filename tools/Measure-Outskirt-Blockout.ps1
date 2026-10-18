@@ -2,7 +2,7 @@
 param([string]$OutputRoot = 'artifacts/agent-work/outskirt-blockout/performance')
 $ErrorActionPreference = 'Stop'
 $OutputRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot)
-foreach ($api in @('opengl','vulkan','d3d12')) {
+foreach ($api in @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))) {
     foreach ($variant in @('original','blockout')) {
         & (Join-Path $PSScriptRoot 'Verify-SkyWeather.ps1') -OutskirtBlockout:($variant -eq 'blockout') `
             -OnlyRenderer $api -OnlyHost runtime -OnlyAspect 16x9 -OnlyPreset noon -Performance `

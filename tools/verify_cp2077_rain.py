@@ -1,4 +1,5 @@
 """Verify the experimental source-derived mode independently of R7's geometry."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 from itertools import product
@@ -138,7 +139,7 @@ def gallery(root):
 Original textures and mesh inputs are recovered; REDengine material math is approximated. Sky, wet surfaces and lighting are shared.
 This is not a verified retail-game parity comparison. Audio is not included.</p>
 <label>Scene <select id="scene"><option value="blockout-night">Blockout at night</option><option value="field">Outskirt field</option><option value="battle">Battle</option><option value="dry">Dry control</option></select></label>
-<label>Renderer <select id="api"><option>opengl</option><option>vulkan</option><option>d3d12</option></select></label>
+<label>Renderer <select id="api"><option>vulkan</option><option>d3d12</option></select></label>
 <label>Host <select id="host"><option>runtime</option><option>editor</option></select></label>
 <main><section><h2>Current / Rain Dance</h2><img id="current"></section><section><h2>CP2077 reconstruction</h2><img id="source"></section></main>
 <p>Inspect depth layering, the fine streaks, small splashes, roof masking and behavior near lights. Motion/pause and cost evidence are separate JSON reports beside this page.</p>

@@ -1,4 +1,5 @@
 """Report matched 1080p full-frame W1 cost; this is not an isolated sky timer."""
+from project_renderers import APIS, REFERENCE_API
 import json
 import argparse
 import math
@@ -19,7 +20,7 @@ def verify(root, presets=("noon",)):
     report = {"surface": [1920, 1080], "warm_frames": [30, 229],
               "method": "Matched full GPU-frame and CPU host-frame measurements; includes complete environment rendering, not an isolated sky timer.",
               "renderers": {}}
-    for api in ("opengl", "vulkan", "d3d12"):
+    for api in APIS:
         result, scenes = {}, []
         for preset in ("legacy", *presets):
             path = root/f"perf-{preset}"/f"16x9-{preset}-{api}-runtime.log"

@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('views','oracle','distance','performance','rain')][string]$Stage='views',
-    [ValidateSet('','opengl','vulkan','d3d12')][string]$OnlyRenderer='',
+    [ValidateSet('','vulkan','d3d12')][string]$OnlyRenderer='',
     [ValidateSet('','runtime','editor')][string]$OnlyHost='',
     [ValidateRange(240,3000)][int]$PerformanceFrames=1000,
     [string]$OutputRoot
@@ -62,7 +62,7 @@ try {
         $path=Join-Path $OutputRoot 'performance-encounter.json'
         $scene | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $path -Encoding UTF8
         $common.BlockoutEncounter=$path;$common.CameraPitch=.16
-        $apis=if($OnlyRenderer){@($OnlyRenderer)}else{@('opengl','vulkan','d3d12')}
+        $apis=if($OnlyRenderer){@($OnlyRenderer)}else{@(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))}
         foreach($api in $apis){foreach($setting in @('off','on')) {
             $common.OnlyRenderer=$api
             $env:PHLOSION_DISABLE_FOLIAGE=if($setting -eq 'off'){'1'}else{'0'}

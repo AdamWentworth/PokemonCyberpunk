@@ -1,4 +1,5 @@
 """Qualify the game's walkable Outskirt scene in runtime and editor."""
+from project_renderers import APIS, REFERENCE_API
 
 import hashlib
 import json
@@ -205,7 +206,7 @@ def main(root: Path, phases: tuple[str, ...] = tuple(PHASES)) -> None:
             "support": state["exploration"]["support"],
             "animation": state["animation"]["state"], "content": metrics})
     for aspect, phase in product(ASPECTS, phases):
-        reference = states[(aspect, phase, "opengl", "runtime")]
+        reference = states[(aspect, phase, REFERENCE_API, "runtime")]
         for api, host in product(APIS, HOSTS):
             state = states[(aspect, phase, api, host)]
             for key in ("player", "velocity", "ground", "support", "sensor",
@@ -215,7 +216,7 @@ def main(root: Path, phases: tuple[str, ...] = tuple(PHASES)) -> None:
             assert state["animation"] == reference["animation"], (
                 aspect, phase, api, host, "animation")
         for host in HOSTS:
-            baseline = captures[(aspect, phase, "opengl", host)]
+            baseline = captures[(aspect, phase, REFERENCE_API, host)]
             for api in APIS[1:]:
                 difference = compare(baseline, captures[(aspect, phase, api, host)])
                 assert (difference["mae_8bit"] <= 1 and

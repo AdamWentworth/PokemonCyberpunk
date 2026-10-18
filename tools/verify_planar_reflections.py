@@ -1,4 +1,5 @@
 """Check matched station reflections and report their full-frame native cost."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 from pathlib import Path
@@ -62,7 +63,7 @@ def visual(root):
 
 def performance(root):
     report = {'surface': [1920, 1080], 'warm_frames': [30, 229], 'renderers': {}}
-    for api in ('opengl', 'vulkan', 'd3d12'):
+    for api in APIS:
         result, states = {}, []
         for mode in ('off', 'on'):
             path = root / f'performance-{mode}' / f'16x9-night-{api}-runtime.log'
@@ -113,7 +114,7 @@ def signage(root):
     changed = int(np.count_nonzero(puddle & (delta > 2)))
     assert changed > 10, ('missing reflected glyphs in forecourt puddle', changed)
     images, report = {}, {'reflected_glyph_pixels_over_2': changed, 'parity': []}
-    for api in ('opengl', 'vulkan', 'd3d12'):
+    for api in APIS:
         for host in ('runtime', 'editor'):
             path = root/'signage'/f'16x9-night-{api}-{host}.json'
             sample = json.loads(path.read_text(encoding='utf-8-sig'))

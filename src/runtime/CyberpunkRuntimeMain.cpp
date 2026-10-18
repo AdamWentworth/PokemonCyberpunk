@@ -1,3 +1,5 @@
+#include "ProjectRendererPolicy.h"
+#include "engine/render/LegacyOpenGL.h"
 #define SDL_MAIN_HANDLED
 #include "game/battle/BattleEncounter.h"
 #include "game/battle/presentation/BattlePerformance.h"
@@ -16,7 +18,7 @@
 #include <iostream>
 
 namespace {
-struct Arguments { std::string api="opengl",caseName="walk",replay,handshake,trace; int width=960,height=540,frames=0;bool hidden=false; };
+struct Arguments { std::string api="auto",caseName="walk",replay,handshake,trace; int width=960,height=540,frames=0;bool hidden=false; };
 struct Graphics {
     std::unique_ptr<Window> window;
     std::unique_ptr<IRenderBackend> renderer;
@@ -72,7 +74,7 @@ Graphics createGraphics(const Arguments& arguments) {
         throw std::runtime_error(
             "Failed to initialize GLAD for the exploration runtime.");
     }
-    graphics.renderer = std::make_unique<OpenGLRenderBackend>();
+    graphics.renderer = engine::render::createLegacyOpenGLBackend();
     return graphics;
 }
 
@@ -96,7 +98,17 @@ int main(int argc,char** argv) {
             else throw std::runtime_error("Unknown argument: "+v);
         }
         if(a.width<64||a.width>4096||a.height<64||a.height>4096||a.frames<0||a.frames>10000)throw std::runtime_error("Invalid window/frame bounds");
-        auto graphics=createGraphics(a); auto& renderer=*graphics.renderer;
+        const auto candidates = engine::render::rendererCandidates(projectRendererPolicy(), a.api);
+        Graphics graphics;
+        std::string errors;
+        for (const auto& candidate : candidates) {
+            a.api = candidate;
+            try { graphics = createGraphics(a); break; }
+            catch (const std::exception& error) { errors += candidate + ": " + error.what() + "; "; }
+        }
+        if (!graphics.renderer) throw std::runtime_error("No requested/enrolled renderer could start: " + errors);
+        if (!errors.empty()) std::cerr << "[Renderer] " << errors << "using enrolled renderer " << a.api << '\n';
+        auto& renderer=*graphics.renderer;
         renderer.setVSyncEnabled(!a.hidden);
         if(a.api!=renderer.backendId())throw std::runtime_error("Unexpected renderer fallback");
         if (a.caseName == "outskirt-battle" || a.caseName == "outskirt-encounter") {

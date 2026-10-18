@@ -1,4 +1,5 @@
 """Paired opt-in/off arena pixels, actor/HUD preservation and lifecycle gates."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 from pathlib import Path
@@ -14,7 +15,7 @@ report=[]
 images={}
 for case in cases:
     if args.case and case['label'] != args.case: continue
-    apis=APIS if case['label']=='peak' else ('opengl',)
+    apis=APIS if case['label']=='peak' else (REFERENCE_API,)
     for api in apis:
         for host in HOSTS:
             path=args.root/case['name']/f'16x9-resolving-{api}-{host}.json'
@@ -41,7 +42,7 @@ for case in cases:
 
 for label in dict.fromkeys(c['label'] for c in cases):
     if args.case and label != args.case: continue
-    for api in (APIS if label=='peak' else ('opengl',)):
+    for api in (APIS if label=='peak' else (REFERENCE_API,)):
         for host in HOSTS:
             on,onstate=images[(label,True,api,host)]
             off,offstate=images[(label,False,api,host)]
@@ -69,7 +70,7 @@ for label in dict.fromkeys(c['label'] for c in cases):
         assert parity['mae_8bit']<1 and parity['changed_over_8_ratio']<.01,(label,api,parity)
     if label=='peak':
         for api in APIS[1:]:
-            parity=compare(images[(label,True,'opengl','runtime')][0],images[(label,True,api,'runtime')][0])
+            parity=compare(images[(label,True,REFERENCE_API,'runtime')][0],images[(label,True,api,'runtime')][0])
             assert parity['mae_8bit']<1 and parity['changed_over_8_ratio']<.01,(api,parity)
 
 (args.root/f'report-{args.case or "all"}.json').write_text(json.dumps(report,indent=2))

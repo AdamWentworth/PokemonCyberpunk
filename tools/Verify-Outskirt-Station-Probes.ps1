@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$OutputRoot = 'artifacts/agent-work/outskirt-station/probes',
-    [ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer = '',
+    [ValidateSet('vulkan','d3d12')][string]$OnlyRenderer = '',
     [ValidateSet('runtime','editor')][string]$OnlyHost = '',
     [ValidateSet('pump','door','wall','shelter','lit','unlit','returned','roof-camera')][string]$OnlyProbe = ''
 )

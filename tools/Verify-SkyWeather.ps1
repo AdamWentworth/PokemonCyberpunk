@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Debug','RelWithDebInfo','Release')][string]$Configuration = 'RelWithDebInfo',
-    [ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer = '',
+    [ValidateSet('vulkan','d3d12')][string]$OnlyRenderer = '',
     [ValidateSet('legacy','noon','dawn','sunset','night','cycle')][string]$OnlyPreset = '',
     [ValidateSet('runtime','editor')][string]$OnlyHost = '',
     [ValidateSet('16x9','21x9')][string]$OnlyAspect = '',
@@ -167,7 +167,7 @@ $previous = @{}
 foreach ($name in $names) { $previous[$name]=[Environment]::GetEnvironmentVariable($name,'Process') }
 try {
     foreach ($name in $inputs.Keys) { [Environment]::SetEnvironmentVariable($name,$inputs[$name],'Process') }
-    $apis = if ($OnlyRenderer) { @($OnlyRenderer) } else { @('opengl','vulkan','d3d12') }
+    $apis = if ($OnlyRenderer) { @($OnlyRenderer) } else { @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1")) }
     $hosts = if ($OnlyHost) { @($OnlyHost) } else { @('runtime','editor') }
     $aspects = if ($OnlyAspect) { @($OnlyAspect) } elseif ($Performance) { @('16x9') } else { @('16x9','21x9') }
     $presets = if ($OnlyPreset) { @($OnlyPreset) } else { @('noon','sunset','night') }

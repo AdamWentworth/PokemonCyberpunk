@@ -133,6 +133,8 @@ add_library(cyberpunk_game STATIC
     src/game/field/presentation/ExplorationPresentation.cpp)
 target_include_directories(cyberpunk_game PUBLIC "${CYBERPUNK_GAME_ROOT}")
 target_compile_definitions(cyberpunk_game PRIVATE CYBERPUNK_PROJECT_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")
+include("${PHLOSION_ENGINE_ROOT}/cmake/ProjectRenderers.cmake")
+phlosion_project_renderers(cyberpunk_game "${CMAKE_CURRENT_SOURCE_DIR}/phlosion.project.json")
 target_link_libraries(cyberpunk_game PUBLIC Engine Phlosion::UI Phlosion::Camera Phlosion::AudioSdl Phlosion::VfxLibraryBridge engine_sdl_replay)
 target_link_libraries(cyberpunk_game PUBLIC Phlosion::Narrative Phlosion::Collision)
 add_executable(CyberpunkRuntime src/runtime/CyberpunkRuntimeMain.cpp)

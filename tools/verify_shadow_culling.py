@@ -1,4 +1,5 @@
 """Matched shadow-culling timings and unchanged rendered pixels/state."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 from pathlib import Path
@@ -25,8 +26,8 @@ def image_delta(before, after):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('root', type=Path)
-    parser.add_argument('--apis', nargs='+', choices=('opengl', 'vulkan', 'd3d12'),
-                        default=('opengl', 'vulkan', 'd3d12'))
+    parser.add_argument('--apis', nargs='+', choices=APIS,
+                        default=APIS)
     parser.add_argument('--baseline', type=Path, help='Previously accepted HDR native capture root')
     args = parser.parse_args()
     report = {'conditions': '1920x1080, clear night, HDR+bloom+all shadows on, warm frames [30,230)',
@@ -79,7 +80,7 @@ def main():
             difference = compare(reference, picture)
             assert difference['mae_8bit'] < 1.5 and difference['changed_over_8_ratio'] < .07, (path, difference)
             report['low_sun_parity'][path.stem] = difference
-        assert seen == {(api, host) for api in ('opengl', 'vulkan', 'd3d12') for host in ('runtime', 'editor')}
+        assert seen == {(api, host) for api in APIS for host in ('runtime', 'editor')}
     (args.root / 'verification.json').write_text(json.dumps(report, indent=2) + '\n')
     print('PASS: matched state, allocation health, warm sample counts and unchanged images')
 

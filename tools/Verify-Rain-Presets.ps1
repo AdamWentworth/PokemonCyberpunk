@@ -2,7 +2,7 @@
 param([string]$OutputRoot='artifacts/agent-work/rain-quality/r1-presets',
     [ValidateSet('noon','sunset','night')][string]$OnlyPreset='',
     [ValidateSet('light','steady','heavy')][string]$OnlyProfile='',
-    [ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer='',
+    [ValidateSet('vulkan','d3d12')][string]$OnlyRenderer='',
     [ValidateSet('field','battle')][string]$OnlyView='',
     [ValidateSet('16x9','21x9')][string]$OnlyAspect='',
     [switch]$SkipIntermediateDraws)

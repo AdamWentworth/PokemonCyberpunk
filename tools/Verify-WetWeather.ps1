@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param([string]$OutputRoot='artifacts/sky-weather/wet-surfaces',
-    [ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer='',
+    [ValidateSet('vulkan','d3d12')][string]$OnlyRenderer='',
     [switch]$Performance,
     [string]$DryBaseline='')
 $ErrorActionPreference='Stop'

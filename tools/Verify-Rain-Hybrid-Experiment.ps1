@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('switches','views','contacts','startup','rock','haze','source-controls')][string]$Stage='views',
-    [ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer,
+    [ValidateSet('vulkan','d3d12')][string]$OnlyRenderer,
     [string]$OutputRoot='artifacts/rain-hybrid-experiment'
 )
 $ErrorActionPreference='Stop'
@@ -12,7 +12,7 @@ foreach($name in @('PHLOSION_RAIN_INTENSITY','PHLOSION_WEATHER_AUDIO_STYLE','PHL
     $previous[$name]=[Environment]::GetEnvironmentVariable($name,'Process')
 }
 try {
-    $apis=if($OnlyRenderer){@($OnlyRenderer)}else{@('d3d12','opengl','vulkan')}
+    $apis=if($OnlyRenderer){@($OnlyRenderer)}else{@(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))}
     if($Stage -eq 'switches') {
         foreach($api in $apis) {
             & "$PSScriptRoot/Launch-Editor.ps1" -SkipBuild -Probe -ProbeRainComparisons -Renderer $api -ProbeOutputRoot "$OutputRoot/switches"

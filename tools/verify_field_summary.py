@@ -1,4 +1,5 @@
 """Qualify summary navigation, model composition, move permutations and native UI content."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 from pathlib import Path
@@ -31,7 +32,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('root', type=Path)
     p.add_argument('--screens', nargs='+', default=PHASES)
-    p.add_argument('--apis', nargs='+', default=['opengl','vulkan','d3d12'])
+    p.add_argument('--apis', nargs='+', default=APIS)
     p.add_argument('--aspects', nargs='+', default=['16x9','21x9'])
     p.add_argument('--hosts', nargs='+', default=['runtime','editor'])
     a = p.parse_args()

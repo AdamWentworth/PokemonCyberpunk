@@ -30,7 +30,7 @@ if ($Stage -in @('all','plan')) {
     Push-Location $paths.EngineRoot
     try {
         foreach($key in $inputs.Keys) {$saved[$key]=[Environment]::GetEnvironmentVariable($key,'Process');[Environment]::SetEnvironmentVariable($key,$inputs[$key],'Process')}
-        foreach($api in @('opengl','vulkan','d3d12')) {
+        foreach($api in @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))) {
             $dir=Join-Path $output "plan-$api"
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
             $env:PHLOSION_BACKEND_SCREENSHOT_PATH=Join-Path $dir 'editor.png'

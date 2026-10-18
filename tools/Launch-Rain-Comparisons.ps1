@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('opengl','vulkan','d3d12')][string]$Renderer='d3d12',
+    [ValidateSet('auto','vulkan','d3d12')][string]$Renderer='auto',
     [string]$RainComparison='rain/cp2077-heavy',
     [switch]$SkipBuild,
     [switch]$Detached

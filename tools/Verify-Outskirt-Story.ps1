@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer='',
+param([ValidateSet('vulkan','d3d12')][string]$OnlyRenderer='',
       [ValidateSet('spawn','approach','exit','exit-stride','exit-trudly','dialogue','trudly','boarding','seated','departure','pivot','pivot-end','complete','menu','battle','skip','rearmed','replay')][string]$OnlyPhase='',
       [ValidateSet('16x9','21x9')][string]$Aspect='16x9',
       [switch]$RuntimeOnly,[switch]$EditorOnly)

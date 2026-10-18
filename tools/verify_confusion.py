@@ -1,4 +1,5 @@
 """Check Confusion's distinct attack/damage presentation on every native API."""
+from project_renderers import APIS, REFERENCE_API
 
 import argparse
 import json
@@ -232,9 +233,9 @@ def main() -> None:
             "target_animation": battle["actors"][2]["animation"],
             "audio_peak": encounter["audio_peak"]})
     for aspect, phase, host in product(args.aspects, args.phases, args.hosts):
-        if "opengl" not in args.apis:
+        if REFERENCE_API not in args.apis:
             continue
-        baseline = captures[aspect, phase, "opengl", host]
+        baseline = captures[aspect, phase, REFERENCE_API, host]
         for api in args.apis:
             difference = compare(baseline, captures[aspect, phase, api, host])
             assert difference["mae_8bit"] <= 1.0 and \

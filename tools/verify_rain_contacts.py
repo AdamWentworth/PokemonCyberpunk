@@ -1,4 +1,5 @@
 """Check native contact persistence after moving the player/camera and pausing."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 from pathlib import Path
@@ -38,7 +39,7 @@ def verify(root):
                                    "player": a["exploration"]["player"], "camera": a["exploration"]["camera"],
                                    "resumed_pixels": compare(second, resumed)}
     for key, frames in images.items():
-        errors = [compare(reference, frame) for reference, frame in zip(images["opengl", "runtime"], frames)]
+        errors = [compare(reference, frame) for reference, frame in zip(images[REFERENCE_API, "runtime"], frames)]
         assert all(e["mae_8bit"] < 3.5 and e["changed_over_8_ratio"] < .07 for e in errors), (key, errors)
         report["/".join(key)]["parity"] = errors
     (root/"rain-contact-motion-report.json").write_text(json.dumps(report, indent=2)+"\n")

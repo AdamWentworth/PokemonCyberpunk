@@ -1,4 +1,5 @@
 """Check the actual room, resident poses, dialogue/input and location transitions."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 import math
@@ -16,7 +17,7 @@ def main():
     parser.add_argument('directory', type=Path)
     parser.add_argument('--phase', required=True)
     parser.add_argument('--aspect', default='16x9')
-    parser.add_argument('--apis', nargs='+', default=['opengl', 'vulkan', 'd3d12'])
+    parser.add_argument('--apis', nargs='+', default=APIS)
     parser.add_argument('--hosts', nargs='+', default=['runtime', 'editor'])
     parser.add_argument('--depot',type=Path,default=Path('D:/ProjectData/Research/PokemonColosseum/OutskirtInterior'))
     args = parser.parse_args()
@@ -71,12 +72,12 @@ def main():
                 x,y,w,h = field['viewport']; image = image.crop((x,y,x+w,y+h))
             assert min(image.size) >= 288 and max(ImageStat.Stat(image).stddev) > 25, base
             pixels = {}
-            reference_path = args.directory/f'{args.aspect}-resolving-opengl-runtime.png'
-            if api != 'opengl' and reference_path.exists():
+            reference_path = args.directory/f'{args.aspect}-resolving-{REFERENCE_API}-runtime.png'
+            if api != REFERENCE_API and reference_path.exists():
                 reference = Image.open(reference_path).convert('RGB')
                 reference = reference.resize(image.size,Image.Resampling.LANCZOS)
-                pixels['opengl_mean_error'] = sum(ImageStat.Stat(ImageChops.difference(image,reference)).mean)/3
-                assert pixels['opengl_mean_error'] < 3, (base,pixels)
+                pixels['reference_mean_error'] = sum(ImageStat.Stat(ImageChops.difference(image,reference)).mean)/3
+                assert pixels['reference_mean_error'] < 3, (base,pixels)
             if not outside and not args.phase.endswith('-menu'):
                 # A hidden Wes or solid additive overlay must not pass merely
                 # because the state says the correct location is loaded.

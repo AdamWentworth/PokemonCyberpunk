@@ -1,4 +1,5 @@
 """Verify road geometry, unchanged source/site, private provenance and budgets."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 from collections import Counter
 import hashlib
@@ -141,7 +142,7 @@ def captures(root, export, groups=('day','rain-night','battle','crossing')):
     report = []
     for group in groups:
         reference = None
-        for api in ('opengl','vulkan','d3d12'):
+        for api in APIS:
             for host in ('runtime','editor'):
                 hour = 'night' if group == 'rain-night' else 'noon'
                 path = root/group/f'16x9-{hour}-{api}-{host}.json'

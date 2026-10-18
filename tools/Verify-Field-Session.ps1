@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer='',
+param([ValidateSet('vulkan','d3d12')][string]$OnlyRenderer='',
       [ValidateSet('16x9','21x9')][string]$OnlyAspect='',[switch]$RuntimeOnly)
 $ErrorActionPreference='Stop'
 $gameRoot=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path

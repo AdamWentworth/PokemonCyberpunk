@@ -1,4 +1,5 @@
 """Native expected-content, traversal, resources and image parity for station layout."""
+from project_renderers import APIS, REFERENCE_API
 import json
 import sys
 from pathlib import Path
@@ -8,10 +9,10 @@ from verify_sky_weather_clock import log_text, rows
 root = Path(sys.argv[1])
 project = Path(__file__).resolve().parents[1]
 layout = json.loads((project / 'config/scenes/outskirt_station_layout.json').read_text())
-expected = {(api, host) for api in ('opengl', 'vulkan', 'd3d12') for host in ('runtime', 'editor')}
+expected = {(api, host) for api in APIS for host in ('runtime', 'editor')}
 reports = []
 plans = []
-for api in ('opengl', 'vulkan', 'd3d12'):
+for api in APIS:
     directory = root / f'plan-{api}'
     metrics = json.loads((directory / 'metrics.json').read_text())
     handles = metrics['project']['editor_contents']['layout_objects']
@@ -34,7 +35,7 @@ cast = json.loads((project / 'config/scenes/outskirt_battle_preview.json').read_
 for group in ('field', 'battle', 'exit', 'east'):
     reference = None
     observed = set()
-    for path in sorted((root / group).glob('16x9-noon-*-*.json'), key=lambda p: ('opengl-runtime' not in p.stem, p.name)):
+    for path in sorted((root / group).glob('16x9-noon-*-*.json'), key=lambda p: (f'{REFERENCE_API}-runtime' not in p.stem, p.name)):
         state = json.loads(path.read_text(encoding='utf-8-sig'))
         observed.add((state['api'], state['host']))
         field = state['exploration']

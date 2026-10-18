@@ -1,4 +1,5 @@
 """Check Bite remains visible when the editor advances three ticks per image."""
+from project_renderers import APIS, REFERENCE_API
 
 import argparse
 import json
@@ -151,7 +152,7 @@ def verify(root: Path, aspects: list[str], apis: list[str], phases: list[str]) -
                    for a, b in zip(damage_eyes, damage_eyes[1:])), (aspect, api)
     if set(apis) == set(APIS):
         for aspect, phase in product(aspects, phases):
-            reference = captures[(aspect, phase, "opengl")]
+            reference = captures[(aspect, phase, REFERENCE_API)]
             for api in ("vulkan", "d3d12"):
                 difference = compare(reference, captures[(aspect, phase, api)])
                 assert difference["mae_8bit"] <= 1.0 and \

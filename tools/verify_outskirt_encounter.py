@@ -1,4 +1,5 @@
 """Check the temporary Outskirt overworld-to-battle replay on native APIs."""
+from project_renderers import APIS, REFERENCE_API
 
 import hashlib
 import json
@@ -9,8 +10,7 @@ import subprocess
 import sys
 
 
-APIS = ("opengl", "vulkan", "d3d12")
-DISPLAY = {"opengl": "OpenGL", "vulkan": "Vulkan", "d3d12": "D3D12"}
+DISPLAY = {"vulkan": "Vulkan", "d3d12": "D3D12", "opengl": "OpenGL"}
 ASPECTS = {"16x9": (832, 468), "21x9": (840, 360)}
 PHASES = {"too-far": 8, "near": 44, "battle": 50, "impact": 140, "returned": 201}
 HOSTS = ("runtime", "editor")
@@ -189,7 +189,7 @@ def main(root: Path):
             "encounter_count": handshake["encounter_count"], "simulation_tick": handshake["exploration"]["tick"],
             "viewport_sha256": hashlib.sha256(data).hexdigest(), "content": metrics})
     for aspect, phase in product(ASPECTS, PHASES):
-        reference = states[(aspect, phase, "opengl", "runtime")]
+        reference = states[(aspect, phase, REFERENCE_API, "runtime")]
         for api, host in product(APIS, HOSTS):
             state = states[(aspect, phase, api, host)]
             for key in ("mode", "encounter_count", "last_outcome"):
@@ -201,12 +201,12 @@ def main(root: Path):
                 assert state["battle"]["encounter"] == reference["battle"]["encounter"], (aspect, phase, api, host)
                 assert state["battle"]["actors"] == reference["battle"]["actors"], (aspect, phase, api, host)
         for host in HOSTS:
-            baseline = captured[(aspect, phase, "opengl", host)]
+            baseline = captured[(aspect, phase, REFERENCE_API, host)]
             for api in APIS[1:]:
                 comparison = compare(baseline, captured[(aspect, phase, api, host)])
                 assert comparison["mae_8bit"] <= 1.0 and comparison["changed_over_8_ratio"] <= .05, (aspect, phase, host, api, comparison)
                 report["comparisons"].append({"aspect": aspect, "phase": phase, "host": host,
-                    "reference": "opengl", "api": api, **comparison})
+                    "reference": REFERENCE_API, "api": api, **comparison})
         for api in APIS:
             comparison = compare(captured[(aspect, phase, api, "runtime")],
                                  captured[(aspect, phase, api, "editor")])

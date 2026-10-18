@@ -1,4 +1,5 @@
 """Native expected-content checks for the recovered-equation comparison mode."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 from itertools import product
 import json
@@ -30,7 +31,7 @@ def check(state, dry=False):
 
 def parity(directory, hour='noon', dry=False):
     resources(directory)
-    reference = load(directory / f'16x9-{hour}-opengl-runtime')[1]
+    reference = load(directory / f'16x9-{hour}-{REFERENCE_API}-runtime')[1]
     result = {}
     for api, host in product(APIS, HOSTS):
         label = f'16x9-{hour}-{api}-{host}'
@@ -153,7 +154,7 @@ def comparison(root):
 <style>body{margin:24px;background:#121821;color:#e5edf8;font:16px system-ui}h1{font-size:24px}select{font:inherit;padding:6px;background:#263344;color:inherit;border:1px solid #6b8299;border-radius:4px}main{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}img{width:100%;border-radius:6px}figcaption{margin:12px 0}figure{margin:20px 0}p{max-width:1000px;line-height:1.5}.note{color:#a8bacf}@media(max-width:1100px){main{grid-template-columns:1fr}}</style>
 <h1>Rain comparison</h1><p>Same camera, noon, heavy overcast, frame 120 and 45 seconds of wetness.
 V2 uses recovered shader equations with Phlosion input adapters. Retail visual parity is unmeasured.</p>
-<label>Renderer <select id="api"><option>opengl</option><option>vulkan</option><option>d3d12</option></select></label>
+<label>Renderer <select id="api"><option>vulkan</option><option>d3d12</option></select></label>
 <label>Host <select id="host"><option>runtime</option><option>editor</option></select></label>
 <main><figure><figcaption>Current / R7</figcaption><a id="a0"><img id="i0" alt="R7 rain"></a></figure>
 <figure><figcaption>CP2077 v1 reconstruction</figcaption><a id="a1"><img id="i1" alt="V1 rain"></a></figure>

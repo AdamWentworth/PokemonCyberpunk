@@ -2,6 +2,7 @@
 param()
 
 $ErrorActionPreference = 'Stop'
+$policyReference = @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))[0]
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
 $libraryRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../VFX/VFXLibrary')).Path
@@ -23,7 +24,7 @@ try {
     $env:PHLOSION_VFX_LIBRARY_ROOT = $libraryRoot.Replace('\', '/')
     foreach ($phase in @('attack', 'damage')) {
         $time = if ($phase -eq 'attack') { '0.4' } else { '0.55' }
-        foreach ($api in @('opengl', 'vulkan', 'd3d12')) {
+        foreach ($api in @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))) {
             $run = Join-Path $output "$api-$phase"
             New-Item -ItemType Directory -Path $run -Force | Out-Null
             $png = Join-Path $run 'capture.png'
@@ -58,7 +59,7 @@ try {
         -Directory -Filter '0196_Espeon_SV-*')
     if ($models.Count -ne 1) { throw 'Expected one cooked Espeon for preview routing check' }
     $modelPath = "content/phlosion/objects/$($models[0].Name)/0196_Espeon_SV.phlo"
-    $run = Join-Path $output 'opengl-model'
+    $run = Join-Path $output "$policyReference-model"
     New-Item -ItemType Directory -Path $run -Force | Out-Null
     $modelPng = Join-Path $run 'capture.png'
     $env:PHLOSION_BACKEND_SCREENSHOT_PATH = $modelPng.Replace('\', '/')
@@ -69,7 +70,7 @@ try {
     try {
         $ErrorActionPreference = 'Continue'
         try {
-            & $editor "--project=$project" '--renderer=opengl' '--hidden' `
+            & $editor "--project=$project" "--renderer=$policyReference" '--hidden' `
                 '--no-auto-reload' '--frames=7' '--fixed-delta=0.016666667' `
                 "--asset-preview=$modelPath" '--asset-preview-time=0.7' `
                 "--state-directory=$(Join-Path $run 'state')" `

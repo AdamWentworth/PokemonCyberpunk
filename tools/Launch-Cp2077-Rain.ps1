@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('current','cp2077','cp2077-v2','cp2077-v3','cp2077-v4')][string]$RainStyle = 'cp2077-v4',
-    [ValidateSet('opengl','vulkan','d3d12')][string]$Renderer = 'd3d12',
+    [ValidateSet('auto','vulkan','d3d12')][string]$Renderer = 'auto',
     [ValidateSet('Debug','RelWithDebInfo','Release')][string]$Configuration = 'RelWithDebInfo',
     [ValidateSet('noon','night','sunset','cycle')][string]$EnvironmentPreset = 'noon',
     [ValidateSet('clear','cloudy','overcast','cycle')][string]$WeatherPreset = 'overcast',

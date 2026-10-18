@@ -1,4 +1,5 @@
 """Validate R4 authored sources, shared clocks, listener motion and native cost."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 import math
@@ -8,7 +9,6 @@ from verify_sky_weather_clock import rows
 from verify_sky_weather_performance import summarize
 from verify_weather_audio import check_audio_voices
 
-APIS=('opengl','vulkan','d3d12')
 HOSTS=('runtime','editor')
 
 

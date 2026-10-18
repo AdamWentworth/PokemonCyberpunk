@@ -1,4 +1,5 @@
 """World-ray celestial projection, authored size/detail and portable sky parity."""
+from project_renderers import APIS, REFERENCE_API
 import json
 import math
 import statistics
@@ -81,7 +82,7 @@ def verify(root):
         assert environments["moon",aspect,api,host] == environments["stars",aspect,api,host], "Camera rotation moved celestial inputs"
     for group, aspect in product(("sun", "moon", "stars"), ASPECTS):
         for api,host in product(APIS,HOSTS):
-            result = compare(images[group,aspect,"opengl","runtime"], images[group,aspect,api,host])
+            result = compare(images[group,aspect,REFERENCE_API,"runtime"], images[group,aspect,api,host])
             assert result["mae_8bit"] < 3.5 and result["changed_over_8_ratio"] < .07, (group,aspect,api,host,result)
             report["comparisons"][f"{group}-{aspect}-{api}-{host}"] = result
     (root/"celestial-report.json").write_text(json.dumps(report,indent=2)+"\n")

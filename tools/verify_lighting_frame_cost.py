@@ -1,4 +1,5 @@
 """Compare matched lighting optimization captures without relaxing image limits."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 from pathlib import Path
@@ -43,7 +44,7 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
     report = {}
-    for api in ('opengl', 'vulkan', 'd3d12'):
+    for api in APIS:
         stem = f'16x9-night-{api}-runtime'
         old_path, new_path = (root/f'{stem}.json' for root in (args.control, args.candidate))
         old, new = (json.loads(p.read_text(encoding='utf-8-sig')) for p in (old_path, new_path))

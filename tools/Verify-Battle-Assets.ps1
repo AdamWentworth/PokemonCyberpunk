@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('RelWithDebInfo','Debug')][string]$Configuration = 'RelWithDebInfo',
-    [ValidateSet('opengl','vulkan','d3d12')][string[]]$Backends = @('opengl','vulkan','d3d12'),
+    [ValidateSet('vulkan','d3d12')][string[]]$Backends = @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1")),
     [string[]]$Cases = @(),
     [string]$OutputRoot = '',
     [switch]$SkipReport

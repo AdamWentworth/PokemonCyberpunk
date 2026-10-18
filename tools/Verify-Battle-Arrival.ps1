@@ -59,7 +59,7 @@ try {
             ReplayOverride=$(if($case.Value.exit){$exitReplay}elseif($case.Value.reset){$resetReplay}else{'tests/outskirt_encounter_replay.json'})
             FrameOverride=$(if($case.Value.frame){$case.Value.frame}else{45+$case.Value.tick});OutputOverride=$caseOutput
         }
-        if($Probe -or -not $case.Value.matrix){$captureOptions.OnlyRenderer='opengl';$captureOptions.OnlyAspect='16x9';$captureOptions.RuntimeOnly=$true}
+        if($Probe -or -not $case.Value.matrix){$captureOptions.OnlyRenderer=(@(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1")))[0];$captureOptions.OnlyAspect='16x9';$captureOptions.RuntimeOnly=$true}
         if($OnlyAspect){$captureOptions.OnlyAspect=$OnlyAspect}
         & "$PSScriptRoot/Verify-Outskirt-Encounter.ps1" @captureOptions
         & py -3.13 "$PSScriptRoot/verify_battle_arrival.py" $out --cases $case.Name $(if($Probe){'--probe'}) $(if($OnlyAspect){'--aspect';$OnlyAspect})

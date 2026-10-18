@@ -1,4 +1,5 @@
 """Cloud/rain policy, precipitation content, dry controls and matched cost."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 import math
@@ -62,7 +63,7 @@ def matrix(root):
             assert state.get(key) == control.get(key), (key, "rain changed gameplay")
         report["visibility"][f"{view}/{label}"] = visible_rain(image, dry_image)
     for view, aspect, preset in product(("field", "battle"), ASPECTS, PRESETS):
-        _, reference = load(root/"controls"/view/f"{aspect}-{preset}-opengl-runtime")
+        _, reference = load(root/"controls"/view/f"{aspect}-{preset}-{REFERENCE_API}-runtime")
         for api, host in product(APIS, HOSTS):
             _, image = load(root/"controls"/view/f"{aspect}-{preset}-{api}-{host}")
             error = compare(reference, image)

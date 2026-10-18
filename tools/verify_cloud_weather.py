@@ -1,4 +1,5 @@
 """W3 weather content, shared field/battle state and existing renderer parity gates."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 import math
@@ -96,7 +97,7 @@ def verify(root):
                     check_native_response(day, night, actor["display_name"]))
 
     for view, weather, aspect, preset in product(("field", "battle"), WEATHER, ASPECTS, PRESETS):
-        reference = images[view, weather, aspect, preset, "opengl", "runtime"]
+        reference = images[view, weather, aspect, preset, REFERENCE_API, "runtime"]
         for api, host in product(APIS, HOSTS):
             result = compare(reference, images[view, weather, aspect, preset, api, host])
             assert result["mae_8bit"] < 3.5 and result["changed_over_8_ratio"] < .07, (view, weather, aspect, preset, api, host, result)
@@ -126,7 +127,7 @@ def verify_layers(root):
         report["visibility"][f"{weather}/{aspect}/{preset}/{api}"] = check_cloud_visibility(
             images[weather, aspect, preset, api, "on"], images[weather, aspect, preset, api, "off"], weather)
     for weather, aspect, preset, variant in product(("cloudy", "overcast"), ASPECTS, PRESETS, ("on", "off")):
-        reference = images[weather, aspect, preset, "opengl", variant]
+        reference = images[weather, aspect, preset, REFERENCE_API, variant]
         for api in APIS:
             result = compare(reference, images[weather, aspect, preset, api, variant])
             assert result["mae_8bit"] < 3.5 and result["changed_over_8_ratio"] < .07, (weather, aspect, preset, api, result)

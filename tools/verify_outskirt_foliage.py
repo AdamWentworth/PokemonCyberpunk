@@ -1,4 +1,5 @@
 """Verify the one-shrub native review, including content, motion and host parity."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import hashlib
 import json
@@ -81,7 +82,7 @@ def verify(root, package, close_only=False, shadow=False, scene_switch=False):
     manifest = json.loads((package/'manifest.json').read_text())
     for group in groups:
         poses[group] = set()
-        for api in ('opengl', 'vulkan', 'd3d12'):
+        for api in APIS:
             for host in ('runtime', 'editor'):
                 state, image = capture(root, group, api, host)
                 f = state['environment']['foliage']
@@ -106,7 +107,7 @@ def verify(root, package, close_only=False, shadow=False, scene_switch=False):
                 report['captures'].append(dict(group=group, api=api, host=host, **f))
         assert len(poses[group]) == 1, (group, poses[group])
         reference = images[group, 'd3d12', 'runtime']
-        for api in ('opengl', 'vulkan', 'd3d12'):
+        for api in APIS:
             for host in ('runtime', 'editor'):
                 delta = np.abs(images[group, api, host]-reference)
                 mae = float(delta.mean())
@@ -119,7 +120,7 @@ def verify(root, package, close_only=False, shadow=False, scene_switch=False):
                     assert np.abs(images[group, api, 'runtime']-images[group, api, host]).mean() < .1
                 report['comparisons'].append(dict(group=group, api=api, host=host, mae_8bit=mae))
     assert poses['time-0'] != poses['time-6']
-    for api in ('opengl', 'vulkan', 'd3d12'):
+    for api in APIS:
         for host in ('runtime', 'editor'):
             a, b, off = (images[g, api, host] for g in ('time-0', 'time-6', 'off'))
             present = np.max(np.abs(a-off), axis=2) > 8
@@ -153,7 +154,7 @@ def verify(root, package, close_only=False, shadow=False, scene_switch=False):
         report['cast_shadow_pixels'] = verify_shadow(root, package)
     if scene_switch:
         switches = []
-        for api in ('opengl', 'vulkan', 'd3d12'):
+        for api in APIS:
             path = root/'scene-switch'/f'{api}-16x9'/'locations.jsonl'
             samples = [json.loads(line) for line in path.read_text(encoding='utf-8-sig').splitlines()]
             assert len(samples) == 5, path

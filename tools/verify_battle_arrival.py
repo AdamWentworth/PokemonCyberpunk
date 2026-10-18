@@ -1,4 +1,5 @@
 """Check opening choreography against the accepted RAM export and native images."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import hashlib
 import json
@@ -22,7 +23,7 @@ def verify(root, names, probe, only_aspect=None):
     totals=[]
     for name in names:
         case = CASES[name]
-        combinations = product([only_aspect] if only_aspect else ASPECTS, APIS, HOSTS) if case.get('matrix') and not probe else [(only_aspect or '16x9','opengl','runtime')]
+        combinations = product([only_aspect] if only_aspect else ASPECTS, APIS, HOSTS) if case.get('matrix') and not probe else [(only_aspect or '16x9',REFERENCE_API,'runtime')]
         report, images, states, ball_regions = [], {}, {}, {}
         for aspect, api, host in combinations:
             label=f'{aspect}-resolving-{api}-{host}'
@@ -133,14 +134,14 @@ def verify(root, names, probe, only_aspect=None):
                            'image_sha256':hashlib.sha256(path.with_suffix('.png').read_bytes()).hexdigest()})
         comparisons=[]
         for (aspect,api,host),image in images.items():
-            ref=images[(aspect,'opengl','runtime')]
+            ref=images[(aspect,REFERENCE_API,'runtime')]
             diff=ImageChops.difference(ref,image)
             mae=sum(ImageStat.Stat(diff).mean)/3
             assert mae<2.0,(name,aspect,api,host,'image parity',mae)
-            close(states[(aspect,api,host)]['camera']['position'],states[(aspect,'opengl','runtime')]['camera']['position'])
+            close(states[(aspect,api,host)]['camera']['position'],states[(aspect,REFERENCE_API,'runtime')]['camera']['position'])
             comparison={'aspect':aspect,'api':api,'host':host,'mae_8bit':mae}
             if ball_regions:
-                ball_diff=ImageChops.difference(ball_regions[(aspect,'opengl','runtime')],ball_regions[(aspect,api,host)])
+                ball_diff=ImageChops.difference(ball_regions[(aspect,REFERENCE_API,'runtime')],ball_regions[(aspect,api,host)])
                 ball_mae=sum(ImageStat.Stat(ball_diff).mean)/3
                 assert ball_mae<2.0,(name,aspect,api,host,'ball material parity',ball_mae)
                 comparison['ball_mae_8bit']=ball_mae

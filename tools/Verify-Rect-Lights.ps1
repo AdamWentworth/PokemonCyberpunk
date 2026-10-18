@@ -2,7 +2,7 @@
 param(
     [ValidateSet('calibration','station','performance')][string]$Stage='calibration',
     [string]$OutputRoot='artifacts/rect-lights',
-    [ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer='',
+    [ValidateSet('vulkan','d3d12')][string]$OnlyRenderer='',
     [ValidateSet('runtime','editor')][string]$OnlyHost=''
 )
 $ErrorActionPreference='Stop'

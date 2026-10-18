@@ -1,4 +1,5 @@
 """Compare identical station captures before/after code-only optimizations."""
+from project_renderers import APIS, REFERENCE_API
 import json
 import statistics
 import sys
@@ -25,7 +26,7 @@ def measure(path):
                 for k, v in stages.items()})
 
 
-def compare(root, before='before', after='after', apis=('opengl', 'vulkan', 'd3d12')):
+def compare(root, before='before', after='after', apis=APIS):
     report = dict(surface=[1920, 1080], warm_frames=[30, 229], before=before, after=after, renderers={})
     for api in apis:
         paths = [root / label / f'16x9-noon-{api}-runtime.log' for label in (before, after)]
@@ -55,4 +56,4 @@ def compare(root, before='before', after='after', apis=('opengl', 'vulkan', 'd3d
 
 
 if __name__ == '__main__':
-    compare(Path(sys.argv[1]), *sys.argv[2:4], apis=tuple(sys.argv[4:]) or ('opengl', 'vulkan', 'd3d12'))
+    compare(Path(sys.argv[1]), *sys.argv[2:4], apis=tuple(sys.argv[4:]) or APIS)

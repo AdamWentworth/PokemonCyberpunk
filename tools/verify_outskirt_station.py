@@ -1,4 +1,5 @@
 """Expected-content and renderer parity checks for the detailed station."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 from pathlib import Path
@@ -8,19 +9,19 @@ from verify_sky_weather_clock import log_text, rows
 parser=argparse.ArgumentParser()
 parser.add_argument('root',type=Path)
 parser.add_argument('export',type=Path)
-parser.add_argument('--only-renderer',choices=('opengl','vulkan','d3d12'))
+parser.add_argument('--only-renderer',choices=APIS)
 parser.add_argument('--only-host',choices=('runtime','editor'))
 groups=('day-field','sunset-field','night-field','rain-field','day-battle','night-battle','rain-battle')
 parser.add_argument('--groups',nargs='+',choices=groups,default=groups)
 args=parser.parse_args()
-expected_captures={(api,host) for api in ([args.only_renderer] if args.only_renderer else ('opengl','vulkan','d3d12'))
+expected_captures={(api,host) for api in ([args.only_renderer] if args.only_renderer else APIS)
                    for host in ([args.only_host] if args.only_host else ('runtime','editor'))}
 manifest=json.loads((args.export/'manifest.json').read_text())
 profile=json.loads((args.export/'profile.json').read_text())
 expected={f['id']:f for f in profile['fixtures']}
 reports=[]
 for group in args.groups:
-    captures=sorted((args.root/group).glob('16x9-*-*-*.json'),key=lambda p:('opengl-runtime' not in p.stem,p.name))
+    captures=sorted((args.root/group).glob('16x9-*-*-*.json'),key=lambda p:(f'{REFERENCE_API}-runtime' not in p.stem,p.name))
     assert captures, f'Missing group {group}'
     reference=None
     observed=set()

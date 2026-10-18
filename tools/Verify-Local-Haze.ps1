@@ -9,7 +9,7 @@ $scene | ConvertTo-Json -Depth 25 | Set-Content "$root/view-front.json"
 $base=@{OutskirtStation=$true;StationEncounter="$root/view-front.json";OnlyAspect='16x9';
     OnlyPreset='night';CameraPitch=.10;RainStyle='hybrid-experiment';WeatherPreset='overcast';
     RainPreset='heavy';WetnessReviewSeconds=45;DisableRain=$true;DisableBloom=$true}
-foreach($api in @('d3d12','vulkan','opengl')) {
+foreach($api in @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))) {
     & "$PSScriptRoot/Verify-SkyWeather.ps1" @base -OnlyRenderer $api -OutputRoot "$root/air"
 }
 & "$PSScriptRoot/Verify-SkyWeather.ps1" @base -OnlyRenderer d3d12 -OnlyHost runtime -DisableLocalHaze -OutputRoot "$root/air-off"

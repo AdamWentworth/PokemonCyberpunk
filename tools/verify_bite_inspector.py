@@ -1,4 +1,5 @@
 """Check the project-owned Bite Inspector simulation on each native renderer."""
+from project_renderers import APIS, REFERENCE_API
 
 import json
 import sys
@@ -13,7 +14,7 @@ def main(root: Path) -> None:
     report = {"schema": "pokemon-cyberpunk-bite-inspector-v1", "captures": []}
     for phase in ("attack", "damage"):
         reference = None
-        for api in ("opengl", "vulkan", "d3d12"):
+        for api in APIS:
             run = root / f"{api}-{phase}"
             metrics = json.loads((run / "metrics.json").read_text(encoding="utf-8"))
             preview = metrics["asset_preview"]
@@ -44,7 +45,7 @@ def main(root: Path) -> None:
             report["captures"].append({"phase": phase, "api": api,
                 "active_elements": preview["active_element_count"],
                 "purple_pixels": purple, "difference": difference})
-    model = json.loads((root / "opengl-model/metrics.json").read_text(encoding="utf-8"))
+    model = json.loads((root / f"{REFERENCE_API}-model/metrics.json").read_text(encoding="utf-8"))
     preview = model["asset_preview"]
     assert preview["ready"] and preview["kind"] == "model"
     assert preview["id"].endswith("0196_Espeon_SV.phlo")

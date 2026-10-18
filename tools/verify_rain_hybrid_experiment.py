@@ -1,4 +1,5 @@
 """Verify captured hybrid content, clocks, PCM, resource health and API image agreement."""
+from project_renderers import APIS, REFERENCE_API
 import array
 import json
 import math
@@ -22,7 +23,7 @@ def main():
         folder = root / f'views-{strength}'
         for host in ('runtime', 'editor'):
             images = {}
-            for api in ('d3d12', 'opengl', 'vulkan'):
+            for api in APIS:
                 stem = folder / f'16x9-night-{api}-{host}'
                 state = json.loads(stem.with_suffix('.json').read_text())
                 rain, audio, env = (state[k] for k in ('precipitation', 'weather_audio', 'environment'))
@@ -50,7 +51,7 @@ def main():
                                      pcm_frames=frames, pcm_rms=rms, trace_rows=len(traces),
                                      retained_bytes=max(r['retained_bytes'] for r in traces)))
                 images[api] = Image.open(stem.with_suffix('.png')).convert('RGB')
-            for api in ('opengl', 'vulkan'):
+            for api in tuple(api for api in APIS if api != "d3d12"):
                 assert images[api].size == images['d3d12'].size
                 mae = sum(ImageStat.Stat(ImageChops.difference(images[api], images['d3d12'])).mean) / 3
                 assert mae <= 3.5, (strength, host, api, mae)
@@ -59,7 +60,7 @@ def main():
     for view in ('hard', 'puddle'):
         folder = root / 'contacts' / view
         reference = Image.open(folder / '16x9-night-d3d12-runtime.png').convert('RGB')
-        for api in ('d3d12', 'opengl', 'vulkan'):
+        for api in APIS:
             stem = folder / f'16x9-night-{api}-runtime'
             state = json.loads(stem.with_suffix('.json').read_text())
             rain = state['precipitation']

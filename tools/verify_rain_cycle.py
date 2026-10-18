@@ -1,4 +1,5 @@
 """Verify the shared automatic rain cycle in native traces and optional PCM."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 from array import array
 from itertools import product
@@ -12,7 +13,6 @@ from verify_local_rain_audio import check_local
 from verify_rain_weather import load
 from verify_outskirt_encounter import compare
 
-APIS = ('opengl', 'vulkan', 'd3d12')
 HOSTS = ('runtime', 'editor')
 
 

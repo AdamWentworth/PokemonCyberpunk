@@ -1,4 +1,5 @@
 """Expected-content checks for W1; original visual oracles stay unchanged."""
+from project_renderers import APIS, REFERENCE_API
 import json
 import math
 import sys
@@ -89,7 +90,7 @@ def verify(root):
         for preset in PRESETS[1:]:
             assert states[aspect,preset,api,host] == first, "lighting changed gameplay state"
     for aspect, preset in product(ASPECTS, PRESETS):
-        reference = images[aspect,preset,"opengl","runtime"]
+        reference = images[aspect,preset,REFERENCE_API,"runtime"]
         for api, host in product(APIS, HOSTS):
             result = compare(reference, images[aspect,preset,api,host])
             assert result["mae_8bit"] < 3.5 and result["changed_over_8_ratio"] < .07, (aspect,preset,api,host,result)

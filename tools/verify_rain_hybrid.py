@@ -1,4 +1,5 @@
 """Compare hybrid rain with the preserved art and matched warm native timings."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 from itertools import product
@@ -22,7 +23,7 @@ def baseline(root):
                                   'width_variation', 'brightness_min', 'spray_opacity', 'spray_radius', 'spray_height'))
     report = {}
     for view, profile in product(('field', 'battle'), ('light', 'steady', 'heavy', 'dry')):
-        label = '16x9-noon-opengl-runtime'
+        label = f'16x9-noon-{REFERENCE_API}-runtime'
         old, old_image = load(root/'baseline-native'/view/profile/label)
         new, new_image = load(root/'matrix'/view/profile/label)
         for field in ('environment', 'exploration', 'battle', 'animation', 'imports'):

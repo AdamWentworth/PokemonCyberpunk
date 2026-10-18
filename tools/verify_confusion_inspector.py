@@ -1,4 +1,5 @@
 """Verify Confusion's portable Inspector previews on the three native APIs."""
+from project_renderers import APIS, REFERENCE_API
 
 import json
 import sys
@@ -13,7 +14,7 @@ def main(root: Path) -> None:
     report = {"schema": "pokemon-cyberpunk-confusion-inspector-v1", "captures": []}
     for phase in ("attack", "damage"):
         reference = None
-        for api in ("opengl", "vulkan", "d3d12"):
+        for api in APIS:
             run = root / f"{api}-{phase}"
             metrics = json.loads((run / "metrics.json").read_text(encoding="utf-8"))
             preview = metrics["asset_preview"]

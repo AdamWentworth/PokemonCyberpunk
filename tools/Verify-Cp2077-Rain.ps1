@@ -28,7 +28,7 @@ if ($Stage -eq 'motion') {
     }
 }
 if ($Stage -eq 'performance') {
-    foreach ($api in @('opengl','vulkan','d3d12')) {
+    foreach ($api in @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))) {
         foreach ($style in @('current','cp2077')) {
             & "$PSScriptRoot/Verify-SkyWeather.ps1" -OnlyPreset noon -OnlyAspect 16x9 -OnlyHost runtime -OnlyRenderer $api `
                 -WeatherPreset overcast -RainPreset heavy -RainStyle $style -Performance -OutputRoot "$OutputRoot/performance/$api/$style"

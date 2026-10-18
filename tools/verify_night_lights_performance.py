@@ -1,4 +1,5 @@
 """Matched enabled/disabled local-light cost using the same 1080p binary."""
+from project_renderers import APIS, REFERENCE_API
 import json
 import sys
 from pathlib import Path
@@ -11,7 +12,7 @@ from verify_sky_weather_performance import summarize
 def verify(root):
     report = {"surface": [1920, 1080], "warm_frames": [30, 229],
               "median_delta_budget_ms": 1.0, "renderers": {}}
-    for api in ("opengl", "vulkan", "d3d12"):
+    for api in APIS:
         result, states = {}, []
         for variant in ("off", "on"):
             path = root/f"perf-{variant}"/f"16x9-night-{api}-runtime.log"

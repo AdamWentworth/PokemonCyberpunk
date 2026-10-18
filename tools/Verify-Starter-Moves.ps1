@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug','RelWithDebInfo')][string]$Configuration = 'RelWithDebInfo',
     [string]$OnlyCase = '',
-    [ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer = '',
+    [ValidateSet('vulkan','d3d12')][string]$OnlyRenderer = '',
     [ValidateSet('16x9','21x9')][string]$OnlyAspect = '',
     [switch]$RuntimeOnly,
     [switch]$SkipReport,

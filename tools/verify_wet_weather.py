@@ -1,4 +1,5 @@
 """Wetness, authored puddles, shared audio/clock and original renderer/cost gates."""
+from project_renderers import APIS, REFERENCE_API
 from verify_weather_audio import check_audio_voices
 import argparse
 import json
@@ -90,7 +91,7 @@ def matrix(root, baseline=None):
             if actor['display_name'] in ('Espeon','Umbreon','Poochyena'):
                 report['native_night_response'][f'{variant}/{aspect}/{api}/{host}/{actor["display_name"]}']=check_native_response(day,night,actor['display_name'])
     for view,variant,aspect,preset in product(('field','battle'),('on','off','no-puddles','dry'),ASPECTS,PRESETS):
-        reference=images[view,variant,aspect,preset,'opengl','runtime']
+        reference=images[view,variant,aspect,preset,REFERENCE_API,'runtime']
         for api,host in product(APIS,HOSTS):
             error=compare(reference,images[view,variant,aspect,preset,api,host])
             assert error['mae_8bit']<3.5 and error['changed_over_8_ratio']<.07,(view,variant,aspect,preset,api,host,error)

@@ -1,4 +1,5 @@
 """Matched 1080p solar/lunar shadow cost, independent of authored fixture cost."""
+from project_renderers import APIS, REFERENCE_API
 import json
 import sys
 from pathlib import Path
@@ -10,7 +11,7 @@ def verify(root):
     report={"surface":[1920,1080],"warm_frames":[30,229],
             "median_delta_budget_ms":1.5,"captures":{}}
     for preset in ("noon","night"):
-        for api in ("opengl","vulkan","d3d12"):
+        for api in APIS:
             result,states={},[]
             for variant in ("off","on"):
                 path=root/f"perf-{variant}"/f"16x9-{preset}-{api}-runtime.log"

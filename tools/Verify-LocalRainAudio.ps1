@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$OutputRoot='artifacts/agent-work/rain-quality/r4-local',
-    [ValidateSet('','opengl','vulkan','d3d12')][string]$OnlyRenderer='',
+    [ValidateSet('','vulkan','d3d12')][string]$OnlyRenderer='',
     [switch]$SkipDeviceProbe,
     [switch]$Performance
 )
@@ -14,7 +14,7 @@ if($OnlyRenderer){$rendererOptions.OnlyRenderer=$OnlyRenderer}
 if($Performance) {
     $prior=[Environment]::GetEnvironmentVariable('PHLOSION_DISABLE_LOCAL_RAIN_AUDIO','Process')
     try {
-        foreach($api in @('opengl','vulkan','d3d12')) {
+        foreach($api in @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))) {
             if($OnlyRenderer -and $api -ne $OnlyRenderer){continue}
             foreach($time in @('noon','night')) {
                 foreach($variant in @('off','on')) {

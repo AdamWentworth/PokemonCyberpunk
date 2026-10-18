@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('opengl','vulkan','d3d12')][string]$Renderer = 'opengl',
+    [ValidateSet('auto','vulkan','d3d12')][string]$Renderer = 'auto',
     [ValidateSet('16:9','21:9')][string]$GameAspect = '16:9',
     [ValidateSet('legacy','noon','dawn','sunset','night','cycle')][string]$EnvironmentPreset = 'cycle',
     [ValidateSet('clear','cloudy','overcast','cycle')][string]$WeatherPreset = 'cycle',

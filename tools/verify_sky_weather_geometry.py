@@ -1,4 +1,5 @@
 """Independent known-normal and sun-projection checks for the public W1 fixture."""
+from project_renderers import APIS, REFERENCE_API
 import json
 import math
 import statistics
@@ -7,7 +8,6 @@ from itertools import product
 from pathlib import Path
 from PIL import Image
 
-APIS = ("opengl", "vulkan", "d3d12")
 HOSTS = ("runtime", "editor")
 ASPECTS = ("16x9", "21x9")
 

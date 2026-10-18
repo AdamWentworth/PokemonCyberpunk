@@ -1,4 +1,5 @@
 """Check native menu state, modal movement/camera gating, content and renderer parity."""
+from project_renderers import APIS, REFERENCE_API
 import argparse,json
 from pathlib import Path
 from PIL import Image, ImageStat, ImageChops
@@ -6,7 +7,7 @@ from PIL import Image, ImageStat, ImageChops
 def main():
     p=argparse.ArgumentParser(description=__doc__);p.add_argument('root',type=Path)
     p.add_argument('--screens',nargs='+',default=['root','pda','snag','mail','items','balls','party','summary','closed'])
-    p.add_argument('--apis',nargs='+',default=['opengl','vulkan','d3d12']);p.add_argument('--aspects',nargs='+',default=['16x9','21x9'])
+    p.add_argument('--apis',nargs='+',default=APIS);p.add_argument('--aspects',nargs='+',default=['16x9','21x9'])
     p.add_argument('--hosts',nargs='+',default=['runtime','editor']);a=p.parse_args();rows=[];parity=[]
     for screen in a.screens:
       for aspect in a.aspects:

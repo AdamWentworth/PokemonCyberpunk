@@ -24,7 +24,7 @@ if($Stage -eq 'matrix') {
     & "$PSScriptRoot/Verify-SkyWeather.ps1" @base -Battle -OutputRoot "$root/rain-battle"
 } elseif($Stage -eq 'reflection-performance') {
     $base.OnlyHost='runtime';$base.Performance=$true
-    foreach($api in @('opengl','vulkan','d3d12')) { foreach($mode in @('off','on')) {
+    foreach($api in @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))) { foreach($mode in @('off','on')) {
         $options=$base.Clone();$options.OnlyRenderer=$api
         $options.DisablePlanarReflections=($mode -eq 'off')
         & "$PSScriptRoot/Verify-SkyWeather.ps1" @options -OutputRoot "$root/performance-$mode"
@@ -33,7 +33,7 @@ if($Stage -eq 'matrix') {
     $scene.wes_spawn=@(-18,.9,-5)
     $scene | ConvertTo-Json -Depth 25 | Set-Content "$root/view-signage.json"
     $base.StationEncounter="$root/view-signage.json";$base.DisableRain=$true;$base.CameraYaw=-.6
-    foreach($api in @('d3d12','opengl','vulkan')) {
+    foreach($api in @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))) {
         & "$PSScriptRoot/Verify-SkyWeather.ps1" @base -OnlyRenderer $api -OutputRoot "$root/signage"
     }
     # Exclude post-process glow from the emission-only reflection oracle.

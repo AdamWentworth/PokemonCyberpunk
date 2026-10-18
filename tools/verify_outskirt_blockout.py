@@ -1,4 +1,5 @@
 """Expected-content checks for the playable Blender blockout capture matrix."""
+from project_renderers import APIS, REFERENCE_API
 import json
 from pathlib import Path
 import sys
@@ -13,7 +14,7 @@ for group in ('day-field', 'night-field', 'rain-field', 'day-battle', 'night-bat
     captures = sorted((root/group).glob('*-*-*.json'))
     assert captures, f'No captures in {group}'
     reference = None
-    for path in sorted(captures, key=lambda p: ('opengl-runtime' not in p.stem,p.name)):
+    for path in sorted(captures, key=lambda p: (f'{REFERENCE_API}-runtime' not in p.stem,p.name)):
         state = json.loads(path.read_text(encoding='utf-8-sig'))
         assert state['schema'] == 'phlosion-outskirt-encounter-v1', path
         assert state['mode'] == ('battle' if group.endswith('battle') else 'overworld'), path

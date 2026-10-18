@@ -2,7 +2,7 @@
 param(
     [ValidateSet('Debug','RelWithDebInfo','Release')][string]$Configuration='RelWithDebInfo',
     [string]$OutputRoot='artifacts/sky-weather/celestials',
-    [ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer='',
+    [ValidateSet('vulkan','d3d12')][string]$OnlyRenderer='',
     [ValidateSet('runtime','editor')][string]$OnlyHost=''
 )
 $ErrorActionPreference='Stop'

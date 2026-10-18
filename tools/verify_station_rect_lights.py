@@ -1,4 +1,5 @@
 """Check native canopy source alignment/state, renderer parity and matched cost."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 from pathlib import Path
@@ -7,9 +8,6 @@ import numpy as np
 from PIL import Image
 from verify_sky_weather_clock import rows, log_text
 from verify_sky_weather_performance import summarize
-
-APIS = ('opengl', 'vulkan', 'd3d12')
-
 
 def read(path):
     return json.loads(path.read_text(encoding='utf-8-sig'))

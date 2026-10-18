@@ -1,10 +1,10 @@
 """Native rectangle-light checks: independent mirror rays, controls and API parity."""
+from project_renderers import APIS, REFERENCE_API
 import argparse,json,math
 from pathlib import Path
 import numpy as np
 from PIL import Image
 
-APIS=('opengl','vulkan','d3d12')
 HOSTS=('runtime','editor')
 
 def capture(root,group,api,host):
@@ -77,7 +77,7 @@ def main():
       for host in ([args.host] if args.host else HOSTS):
        for group in ('specular','rotated'):
         reference=images[('d3d12',host,group)]
-        for api in ('opengl','vulkan'):
+        for api in tuple(api for api in APIS if api != "d3d12"):
             delta=abs(images[(api,host,group)]-reference)
             mae=float(delta.mean());assert mae<1.5,(api,host,group,'API pixel divergence',mae)
             parity.append({'api':api,'host':host,'group':group,'mae':mae})

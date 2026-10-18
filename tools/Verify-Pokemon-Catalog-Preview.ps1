@@ -2,11 +2,12 @@
 param(
     [ValidateSet('Debug','RelWithDebInfo')][string]$Configuration = 'RelWithDebInfo',
     [string]$OutputDirectory = 'artifacts/pokemon-catalog-preview',
-    [string[]]$Backends = @('opengl', 'vulkan', 'd3d12'),
+    [string[]]$Backends = @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1")),
     [string[]]$Cases = @()
 )
 
 $ErrorActionPreference = 'Stop'
+$policyReference = @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))[0]
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
 $modelSupportRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PokemonModelSupport')).Path
@@ -87,7 +88,7 @@ if ($Cases.Count) {
     if ($unknown.Count) { throw "Unknown preview cases: $($unknown -join ', ')" }
     $matrix = @($matrix | Where-Object { $_.Name -in $Cases })
 }
-if (-not $matrix.Count -or @($Backends | Where-Object { $_ -notin @('opengl','vulkan','d3d12') }).Count) {
+if (-not $matrix.Count -or @($Backends | Where-Object { $_ -notin @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1")) }).Count) {
     throw 'Choose valid preview cases and renderer APIs.'
 }
 
@@ -322,9 +323,9 @@ try {
             }
             Write-Host "PASS $($case.Name)/${backend}: $($preview.vertex_count) vertices, $($preview.bone_count) bones"
         }
-        if ($images.ContainsKey('opengl')) {
-            foreach ($backend in @($Backends | Where-Object { $_ -ne 'opengl' })) {
-                $difference = Compare-RenderParityImages -ReferencePath $images.opengl `
+        if ($images.ContainsKey($policyReference)) {
+            foreach ($backend in @($Backends | Where-Object { $_ -ne $policyReference })) {
+                $difference = Compare-RenderParityImages -ReferencePath $images[$policyReference] `
                     -CandidatePath $images[$backend] `
                     -PixelChannelTolerance $limits.pixelChannelTolerance
                 if ($difference.MeanAbsoluteError -gt $limits.meanAbsoluteError -or
@@ -332,7 +333,7 @@ try {
                     $difference.ChangedPixelRatio -gt $limits.changedPixelRatio) {
                     throw "Model visual parity failed: $($case.Name)/$backend ($($difference.MeanAbsoluteError) MAE)"
                 }
-                Write-Host "PASS parity $($case.Name): opengl/$backend MAE=$($difference.MeanAbsoluteError)"
+                Write-Host "PASS parity $($case.Name): $policyReference/$backend MAE=$($difference.MeanAbsoluteError)"
             }
         }
         $caseImages[$case.Name] = $images

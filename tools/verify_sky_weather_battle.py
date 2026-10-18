@@ -1,4 +1,5 @@
 """Check shared field/battle atmosphere, native cast response and API/host parity."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 from itertools import product
@@ -91,7 +92,7 @@ def verify(root, field_root=None):
             if actor["display_name"] in ("Espeon", "Umbreon", "Poochyena"):
                 report["native_response"][f"{aspect}-{api}-{host}-{actor['display_name']}"] = check_native_response(*regions, actor["display_name"])
     for aspect, preset in product(ASPECTS, PRESETS):
-        reference = images[aspect,preset,"opengl","runtime"]
+        reference = images[aspect,preset,REFERENCE_API,"runtime"]
         for api, host in product(APIS, HOSTS):
             result = compare(reference, images[aspect,preset,api,host])
             assert result["mae_8bit"] < 3.5 and result["changed_over_8_ratio"] < .07, (aspect,preset,api,host,result)

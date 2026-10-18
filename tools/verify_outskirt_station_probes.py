@@ -1,4 +1,5 @@
 """Assert observed traversal, roof audio, local illumination and battle return."""
+from project_renderers import APIS, REFERENCE_API
 import json
 from pathlib import Path
 import sys
@@ -12,13 +13,13 @@ from verify_sky_weather_clock import rows as trace_rows, log_text
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('root',type=Path)
-parser.add_argument('--only-renderer',choices=('opengl','vulkan','d3d12'))
+parser.add_argument('--only-renderer',choices=APIS)
 parser.add_argument('--only-host',choices=('runtime','editor'))
 groups=('pump','door','wall','shelter','lit','unlit','returned','roof-camera')
 parser.add_argument('--groups',nargs='+',choices=groups,default=groups)
 args=parser.parse_args()
 root=args.root
-expected_captures={(api,host) for api in ([args.only_renderer] if args.only_renderer else ('opengl','vulkan','d3d12'))
+expected_captures={(api,host) for api in ([args.only_renderer] if args.only_renderer else APIS)
                    for host in ([args.only_host] if args.only_host else ('runtime','editor'))}
 rows = []
 for group in args.groups:

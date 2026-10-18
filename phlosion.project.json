@@ -1,4 +1,13 @@
 {
+  "rendering": {
+    "windows": [
+      "d3d12",
+      "vulkan"
+    ],
+    "linux": [
+      "vulkan"
+    ]
+  },
   "schema_version": 2,
   "project_id": "pokemon-cyberpunk",
   "display_name": "PokemonCyberpunk",

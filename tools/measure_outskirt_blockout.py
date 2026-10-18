@@ -1,4 +1,5 @@
 """Measure scene replacement cost; retain the established review thresholds."""
+from project_renderers import APIS, REFERENCE_API
 import json
 from pathlib import Path
 import argparse
@@ -14,7 +15,7 @@ root=args.root
 report={'surface':[1920,1080],'warm_frames':[30,229],
         'scope':f'{args.baseline} versus {args.candidate}, heavy rain, same binary and weather. Geometry, framing and light placement intentionally differ; this is whole-scene cost, not an isolated lighting or rain benchmark.',
         'review_thresholds_ms':{'gpu_delta':1.5,'cpu_delta':2,'hitch':50},'renderers':{}}
-for api in ('opengl','vulkan','d3d12'):
+for api in APIS:
     result={}
     for variant in (args.baseline,args.candidate):
         path=root/variant/f'16x9-noon-{api}-runtime.log'

@@ -1,4 +1,5 @@
 """Check the hybrid surface/haze iteration against native snapshots and prior evidence."""
+from project_renderers import APIS, REFERENCE_API
 import array
 import json
 import math
@@ -12,7 +13,7 @@ from verify_rain_hybrid_experiment import log_rows
 def main():
     root = Path(sys.argv[1] if len(sys.argv) > 1 else 'artifacts/rain-hybrid-v2')
     records, differences = [], []
-    apis = ('d3d12', 'opengl', 'vulkan')
+    apis = APIS
 
     def read(folder, api, host='runtime'):
         stem = root / folder / f'16x9-night-{api}-{host}'

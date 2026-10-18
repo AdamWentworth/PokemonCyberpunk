@@ -2,13 +2,13 @@
 param(
     [ValidateSet('public','station','controls','battle','performance')][string]$Stage='public',
     [string]$OutputRoot='artifacts/lighting-foundation/bounce',
-    [string[]]$Apis=@('opengl','vulkan','d3d12')
+    [string[]]$Apis=@(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))
 )
 $ErrorActionPreference='Stop'
 $project=Split-Path $PSScriptRoot
 $root=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot)
 New-Item -ItemType Directory -Force -Path $root|Out-Null
-foreach($api in $Apis){if($api -notin @('opengl','vulkan','d3d12')){throw "Unsupported API: $api"}}
+foreach($api in $Apis){if($api -notin @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))){throw "Unsupported API: $api"}}
 $base=@{OnlyAspect='16x9';OnlyPreset='night';WeatherPreset='clear';RainStyle='hybrid-experiment';DisableRain=$true;DisableBloom=$true}
 if($Stage -eq 'public'){
     foreach($mode in @('both','off','metal','metal-off')){

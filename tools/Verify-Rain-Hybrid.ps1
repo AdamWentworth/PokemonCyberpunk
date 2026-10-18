@@ -42,7 +42,7 @@ if ($Stage -in @('all','interior')) {
 }
 if ($Stage -in @('all','performance')) {
     foreach ($view in @('field','battle')) {
-        foreach ($api in @('opengl','vulkan','d3d12')) {
+        foreach ($api in @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))) {
             foreach ($variant in @('off','on')) {
                 & "$PSScriptRoot/Verify-SkyWeather.ps1" -OnlyRenderer $api -OnlyHost runtime -OnlyAspect 16x9 -OnlyPreset noon `
                     -WeatherPreset overcast -RainPreset heavy -Performance -Battle:($view -eq 'battle') `
@@ -57,13 +57,13 @@ if ($Stage -in @('all','review')) {
     '{"schema":"phlosion-sdl-replay-v1","events":[{"frame":2,"type":"wheel","y":5},{"frame":8,"type":"mouse","down":true},{"frame":9,"type":"motion","x":35,"y":-12},{"frame":10,"type":"mouse","down":false}]}' |
         Set-Content -LiteralPath $replay -Encoding UTF8
     foreach ($profile in @('light','steady','heavy')) {
-        & "$PSScriptRoot/Verify-SkyWeather.ps1" -OnlyPreset noon -OnlyRenderer opengl -OnlyHost runtime -OnlyAspect 16x9 `
+        & "$PSScriptRoot/Verify-SkyWeather.ps1" -OnlyPreset noon -OnlyRenderer (@(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1")))[0] -OnlyHost runtime -OnlyAspect 16x9 `
             -WeatherPreset overcast -RainPreset $profile -WetnessReviewSeconds 45 -CaptureFrame 120 `
             -ReplayPath $replay -OutputRoot "$root/close/$profile"
     }
     # Twelve consecutive native samples at 30 Hz, all intervening draws retained.
     foreach ($frame in 96..107) {
-        & "$PSScriptRoot/Verify-SkyWeather.ps1" -OnlyPreset noon -OnlyRenderer opengl -OnlyHost runtime -OnlyAspect 16x9 `
+        & "$PSScriptRoot/Verify-SkyWeather.ps1" -OnlyPreset noon -OnlyRenderer (@(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1")))[0] -OnlyHost runtime -OnlyAspect 16x9 `
             -WeatherPreset overcast -RainPreset heavy -WetnessReviewSeconds 45 -CaptureFrame ($frame*2) `
             -ReplayPath $replay -OutputRoot "$root/motion/frame-$($frame*2)"
     }

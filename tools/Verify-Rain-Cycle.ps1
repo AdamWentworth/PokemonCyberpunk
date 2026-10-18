@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$OutputRoot='artifacts/agent-work/rain-quality/r5-cycle',
-    [ValidateSet('','opengl','vulkan','d3d12')][string]$OnlyRenderer=''
+    [ValidateSet('','vulkan','d3d12')][string]$OnlyRenderer=''
 )
 $ErrorActionPreference='Stop'
 $projectRoot=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path

@@ -21,7 +21,7 @@ foreach ($case in $cases) {
         OutputOverride=(Join-Path $output $case.name)
     }
     # Peak/off qualifies all APIs; phase boundaries and reset cover both hosts on GL.
-    if ($case.label -ne 'peak') { $arguments.OnlyRenderer = 'opengl' }
+    if ($case.label -ne 'peak') { $arguments.OnlyRenderer = (@(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1")))[0] }
     # Reset rewinds the battle tick; the normal capture fast-forward threshold
     # would otherwise suppress world draws after R.
     if ($case.label -eq 'reset') { $arguments.NoFastForward = $true }

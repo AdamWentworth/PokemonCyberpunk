@@ -23,7 +23,7 @@ if($Stage -eq 'views') {
         OnlyPreset='night';CameraPitch=.10;RainStyle='hybrid-experiment';WeatherPreset='clear';
         Performance=$true;OnlyHost='runtime'}
     # Both sides retain local shadows, HDR and normal bloom. Only culling changes.
-    foreach($api in @('opengl','vulkan','d3d12')) {
+    foreach($api in @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))) {
         & "$PSScriptRoot/Verify-SkyWeather.ps1" @base -OnlyRenderer $api -DisableShadowCulling -OutputRoot "$root/performance-off"
         & "$PSScriptRoot/Verify-SkyWeather.ps1" @base -OnlyRenderer $api -OutputRoot "$root/performance-on"
     }

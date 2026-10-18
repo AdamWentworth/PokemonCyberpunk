@@ -1,4 +1,5 @@
 """Expected state and recovered-map pixels for native travel captures."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import hashlib
 import json
@@ -11,7 +12,7 @@ def main():
     parser.add_argument('directory', type=Path)
     parser.add_argument('--phase', required=True)
     parser.add_argument('--aspect', default='16x9')
-    parser.add_argument('--apis', nargs='+', default=['opengl', 'vulkan', 'd3d12'])
+    parser.add_argument('--apis', nargs='+', default=APIS)
     parser.add_argument('--hosts', nargs='+', default=['runtime', 'editor'])
     parser.add_argument('--retail-reference', type=Path, default=Path(
         'D:/ProjectData/Research/PokemonColosseum/WorldMap/20261007-retail-match/exit-south.png'))

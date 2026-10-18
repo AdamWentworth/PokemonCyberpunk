@@ -1,4 +1,5 @@
 """World-space local-light controls, real scene/native response and API parity."""
+from project_renderers import APIS, REFERENCE_API
 import json
 import sys
 from itertools import product
@@ -93,7 +94,7 @@ def verify(root):
         check_probes(*gains)
         report["probes"][label] = gains
     for group, aspect in product(("field", "battle"), ASPECTS):
-        reference = images[group, aspect, "opengl", "runtime"]
+        reference = images[group, aspect, REFERENCE_API, "runtime"]
         for api, host in product(APIS, HOSTS):
             diff = compare(reference, images[group, aspect, api, host])
             assert diff["mae_8bit"] < 3.5 and diff["changed_over_8_ratio"] < .07, (group, aspect, api, host, diff)

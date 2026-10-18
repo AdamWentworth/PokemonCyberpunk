@@ -1,4 +1,5 @@
 """Expected-content oracle for the native Outskirt narrative matrix."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 import math
@@ -11,7 +12,7 @@ def main():
     parser.add_argument('directory', type=Path)
     parser.add_argument('--phase', required=True)
     parser.add_argument('--aspect', default='16x9')
-    parser.add_argument('--apis', nargs='+', default=['opengl', 'vulkan', 'd3d12'])
+    parser.add_argument('--apis', nargs='+', default=APIS)
     parser.add_argument('--hosts', nargs='+', default=['runtime', 'editor'])
     args = parser.parse_args()
     expected = {'spawn':'awaiting-approach', 'approach':'awaiting-approach', 'rearmed':'awaiting-approach', 'exit-stride':'leave-stand', 'exit': 'leave-stand', 'exit-trudly': 'leave-stand', 'replay': 'leave-stand', 'skip': 'complete', 'dialogue': 'folly-dialogue', 'trudly': 'trudly-dialogue',

@@ -1,4 +1,5 @@
 """Close, animated Inspector captures; GPU jobs deliberately run sequentially."""
+from project_renderers import APIS, REFERENCE_API
 import json
 import os
 from pathlib import Path
@@ -21,7 +22,7 @@ for actor, clip, offset in actors:
     sheet = Image.new('RGB', (272 * len(samples), 214 * 3))
     for column, (seconds, yaw) in enumerate(samples):
         baseline = None
-        for row, api in enumerate(('opengl', 'vulkan', 'd3d12')):
+        for row, api in enumerate(APIS):
             label = f'{actor}-{seconds}-{api}'
             env['PHLOSION_BACKEND_SCREENSHOT_PATH'] = str(OUT / f'{label}.png')
             args = [str(ENGINE / 'build-presentation/RelWithDebInfo/PhlosionEditor.exe'),

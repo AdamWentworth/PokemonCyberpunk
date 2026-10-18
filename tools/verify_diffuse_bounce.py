@@ -1,4 +1,5 @@
 """Public irradiance oracle, native parity and bounded station contribution."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 from pathlib import Path
@@ -7,7 +8,6 @@ from PIL import Image
 from verify_sky_weather_clock import rows
 from verify_sky_weather_performance import summarize
 
-APIS = ('opengl', 'vulkan', 'd3d12')
 HOSTS = ('runtime', 'editor')
 
 
@@ -40,7 +40,7 @@ def parity(directory):
     assert set(pictures) == {(a, h) for a in APIS for h in HOSTS}, (directory, pictures.keys())
     report = {}
     for key, image in pictures.items():
-        d = delta(pictures[('opengl', 'runtime')], image)
+        d = delta(pictures[(REFERENCE_API, 'runtime')], image)
         assert d['mae_255'] < 1.5 and d['changed_over_8_ratio'] < .07, (directory, key, d)
         report['/'.join(key)] = d
     return pictures, report

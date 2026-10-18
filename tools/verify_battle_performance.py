@@ -1,4 +1,5 @@
 """Validate full-render traces; fixed simulation steps do not replace wall timing."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import json
 from pathlib import Path
@@ -6,7 +7,7 @@ from pathlib import Path
 
 def verify(root, reentry=False):
     reports=[]
-    expected={f"16x9-resolving-{api}-{host}.log" for api in ("opengl","vulkan","d3d12") for host in ("runtime","editor")}
+    expected={f"16x9-resolving-{api}-{host}.log" for api in APIS for host in ("runtime","editor")}
     for path in sorted(root.glob("*.log")):
         raw=path.read_bytes()
         log=raw.decode("utf-16" if raw.startswith(b"\xff\xfe") else "utf-8",errors="replace")

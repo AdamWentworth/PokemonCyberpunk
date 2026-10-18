@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$OutputRoot = 'artifacts/agent-work/outskirt-blockout/matrix',
-    [ValidateSet('opengl','vulkan','d3d12')][string]$OnlyRenderer = '',
+    [ValidateSet('vulkan','d3d12')][string]$OnlyRenderer = '',
     [ValidateSet('runtime','editor')][string]$OnlyHost = ''
 )
 $ErrorActionPreference = 'Stop'

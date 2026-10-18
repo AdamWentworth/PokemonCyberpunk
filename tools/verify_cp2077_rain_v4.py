@@ -1,4 +1,5 @@
 """V4 uses the existing v3 visual/performance gates with retail binding checks."""
+from project_renderers import APIS, REFERENCE_API
 import argparse
 import copy
 from itertools import product
@@ -68,7 +69,7 @@ def comparison(root):
 V4 uses the captured mesh, authored anchors, group variation and mask sampling. Retail visual parity remains unmeasured.
 Lighting, wind integration, shelter, instance count, dynamic mip bias and splash placement still use Phlosion adapters.</p>
 __PERFORMANCE_NOTE__
-<label>API<select id="api"><option>opengl</option><option>vulkan</option><option>d3d12</option></select></label>
+<label>API<select id="api"><option>vulkan</option><option>d3d12</option></select></label>
 <label>Host<select id="host"><option>runtime</option><option>editor</option></select></label>
 <main><figure><figcaption>Current / R7</figcaption><a id="a0"><img id="i0" alt="Current rain"></a></figure>
 <figure><figcaption>V3 — centroid anchors</figcaption><a id="a1"><img id="i1" alt="V3 rain"></a></figure>

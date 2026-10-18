@@ -1,4 +1,5 @@
 """Check that a knockout keeps Bite on its original target through the hit."""
+from project_renderers import APIS, REFERENCE_API
 
 import argparse
 import json
@@ -57,9 +58,9 @@ def main() -> None:
             assert bite_visible_pixels(data, *ASPECTS[aspect]) > 250, label
         captured[aspect, api, host] = data
     for aspect, host in product(args.aspects, args.hosts):
-        if "opengl" not in args.apis:
+        if REFERENCE_API not in args.apis:
             continue
-        reference = captured[aspect, "opengl", host]
+        reference = captured[aspect, REFERENCE_API, host]
         for api in args.apis:
             difference = compare(reference, captured[aspect, api, host])
             assert difference["mae_8bit"] <= 1.0 and \

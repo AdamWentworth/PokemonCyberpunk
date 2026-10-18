@@ -1,4 +1,5 @@
 """Validate resolved rain presets, gameplay content, dry controls and renderer parity."""
+from project_renderers import APIS, REFERENCE_API
 from verify_weather_audio import check_audio_voices
 import argparse
 import json
@@ -120,7 +121,7 @@ def verify(root, times=("noon", "sunset", "night"), profiles=("light", "steady",
                 if actor["display_name"] in ("Espeon", "Umbreon", "Poochyena"):
                     check_native_response(day, night, actor["display_name"])
     for view, profile, aspect, time in product(("field", "battle"), (*profiles, "dry"), aspects, times):
-        reference = images[view, profile, aspect, time, "opengl", "runtime"]
+        reference = images[view, profile, aspect, time, REFERENCE_API, "runtime"]
         for api, host in product(APIS, HOSTS):
             key = (view, profile, aspect, time, api, host)
             error = compare(reference, images[key])
