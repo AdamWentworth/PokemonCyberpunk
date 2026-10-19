@@ -5,7 +5,12 @@ from pathlib import Path
 import shutil
 import struct
 import subprocess
-from prepare_cp2077_rain_v2 import fnv
+def fnv(data):
+    result = 14695981039346656037
+    for byte in data:
+        result = ((result ^ byte) * 1099511628211) & 0xffffffffffffffff
+    return f'{result:016x}'
+
 
 
 def verify(executable, package, output):

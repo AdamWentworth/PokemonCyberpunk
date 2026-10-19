@@ -1,0 +1,75 @@
+{
+  "schema": "cyberpunk.asset-lock/v1",
+  "packages": [
+    {
+      "id": "cp2077-rain-v1",
+      "owner": "research",
+      "release": "cp2077-rain-v1/2026-10-18",
+      "manifest_sha256": "2138cb76150ce0594959790ecd1d638be56139f2525a5caec57d9094e5ac76a1",
+      "target": ".phlosion/cp2077-rain/v1"
+    },
+    {
+      "id": "cp2077-rain-v2",
+      "owner": "research",
+      "release": "cp2077-rain-v2/2026-10-18",
+      "manifest_sha256": "66436e77235307c120043afae09666d8f70282a8fff8d898db59944492a7ee6f",
+      "target": ".phlosion/cp2077-rain/v2"
+    },
+    {
+      "id": "cp2077-rain-v3",
+      "owner": "research",
+      "release": "cp2077-rain-v3/2026-10-18",
+      "manifest_sha256": "e02029886a3bedfe8a1a19dfe8637c65347d2bce9882a22781ae723caa539c3c",
+      "target": ".phlosion/cp2077-rain/v3"
+    },
+    {
+      "id": "cp2077-rain-v4",
+      "owner": "research",
+      "release": "cp2077-rain-v4/2026-10-18",
+      "manifest_sha256": "132643c84ab49c2398dd1cb77d7921976a89462d52f9d9c3d04db681fa67f10b",
+      "target": ".phlosion/cp2077-rain/v4"
+    },
+    {
+      "id": "cp2077-rain-audio-v1",
+      "owner": "research",
+      "release": "cp2077-rain-audio-v1/2026-10-18",
+      "manifest_sha256": "9670241f7ca634aa2b7f7db48966d6cb796fafc104d9ac3e08c78c2351e6652c",
+      "target": ".phlosion/cp2077-rain/audio-v1"
+    },
+    {
+      "id": "outskirt-station-v1",
+      "owner": "game",
+      "release": "outskirt-station-v1/2026-10-18",
+      "manifest_sha256": "633d978bc63c896f632d73a2cc12b5c15cb43e12499c769d49539138dd05765f",
+      "target": ".phlosion/outskirt-station/v1"
+    },
+    {
+      "id": "outskirt-foliage-v1",
+      "owner": "game",
+      "release": "outskirt-foliage-v1/2026-10-18",
+      "manifest_sha256": "31b7ad8259c53400ed90e4a76cdc54e7bf0e8bc1695480a998ab50eab21ad536",
+      "target": ".phlosion/outskirt-station/v1/foliage"
+    },
+    {
+      "id": "outskirt-vegetation-v1",
+      "owner": "game",
+      "release": "outskirt-vegetation-v1/2026-10-18",
+      "manifest_sha256": "4abc1d697ab501fbf4190e09ae1ceefa19fa2f2917569481b7e08bcbf9ff6bd9",
+      "target": ".phlosion/outskirt-station/v1/vegetation"
+    },
+    {
+      "id": "cp2077-foliage-catalog-v1",
+      "owner": "research",
+      "release": "cp2077-foliage-catalog-v1/2026-10-18",
+      "manifest_sha256": "29aa9b78cb05f12b0362a0c14d5935cf43db9a0d0595d1d2ae2d596c045fc8a9",
+      "target": ".phlosion/cp2077-catalogs/foliage-v1"
+    },
+    {
+      "id": "cp2077-vegetation-catalog-v1",
+      "owner": "research",
+      "release": "cp2077-vegetation-catalog-v1/2026-10-18",
+      "manifest_sha256": "c908e29df032c96296d8b355ce756824d9e47afa6f5349deaf1f346b57724838",
+      "target": ".phlosion/cp2077-catalogs/vegetation-v1"
+    }
+  ]
+}

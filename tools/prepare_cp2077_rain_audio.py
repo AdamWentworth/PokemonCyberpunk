@@ -3,7 +3,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import shutil
+from asset_packages import read_lock, transfer
 import wave
 
 
@@ -33,30 +33,11 @@ def verify(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=Path("D:/Projects/Research/CyberpunkRainResearch/evidence/cp2077-audio/source.json"))
     parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parents[1] / ".phlosion/cp2077-rain/audio-v1")
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
-    if not args.verify_only:
-        source = json.loads(args.source.read_text())
-        assert source["schema"] == "cyberpunk.rain-audio-source/v1"
-        assert [x["id"] for x in source["layers"]] == [75260803, 115524181]
-        args.output.mkdir(parents=True, exist_ok=True)
-        layers = []
-        for layer in source["layers"]:
-            original = Path(layer["wav"])
-            assert sha(original) == layer["sha256"]
-            target = args.output / f'{layer["id"]}.wav'
-            if target.exists() and sha(target) != layer["sha256"]:
-                raise RuntimeError(f"Refusing to replace changed audio: {target}")
-            if not target.exists():
-                shutil.copyfile(original, target)
-            layers.append(dict(id=layer["id"], file=target.name, frames=layer["frames"],
-                               sha256=layer["sha256"], fnv64=fnv(target.read_bytes())))
-        manifest = dict(schema="cyberpunk.cp2077-rain-audio/v1", event=source["event"],
-                        source_manifest=str(args.source), source_sha256=sha(args.source), layers=layers,
-                        mix="Two original mono loops at equal gain; linear intensity and 450ms shelter gain are Phlosion preview adapters, not measured Wwise parity.")
-        (args.output / "audio.json").write_text(json.dumps(manifest, indent=2) + "\n")
+    entry = next(e for e in read_lock() if e['id'] == 'cp2077-rain-audio-v1')
+    transfer(entry, verify_only=args.verify_only, target=args.output)
     verify(args.output)
 
 

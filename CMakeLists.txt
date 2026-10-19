@@ -468,4 +468,12 @@ if (BUILD_TESTING)
         add_test(NAME CyberpunkPortable${_effect}
             COMMAND CyberpunkPortable${_effect}Contracts "${PHLOSION_VFX_LIBRARY_SOURCE_DIR}/effects/colosseum/${_effect_dir}")
     endforeach()
+    find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
+    if (Python3_Interpreter_FOUND)
+        add_test(NAME CyberpunkEnvironmentPackages
+            COMMAND "${Python3_EXECUTABLE}" -m unittest discover
+                -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools" -p test_asset_packages.py -v)
+    else()
+        message(STATUS "Python 3.11+ unavailable; run the documented environment package tests separately")
+    endif()
 endif()

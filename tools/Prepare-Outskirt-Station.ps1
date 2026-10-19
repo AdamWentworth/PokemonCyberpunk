@@ -12,6 +12,13 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 if (!$OutputRoot) { $OutputRoot = Join-Path $projectRoot '.phlosion/outskirt-station/v1' }
 $OutputRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot)
+# Explicit source arguments or -Force select the authoring workflow.
+$authoring = $Force -or @('SourceBlend','GroundSource','RockSource','RoadSource' | Where-Object { $PSBoundParameters.ContainsKey($_) }).Count -gt 0
+if (!$authoring) {
+    & (Join-Path $PSScriptRoot 'Prepare-EnvironmentPackage.ps1') -Id 'outskirt-station-v1' -OutputRoot $OutputRoot
+    & (Join-Path $PSScriptRoot 'Prepare-Outskirt-Foliage.ps1') -OutputRoot (Join-Path $OutputRoot 'foliage')
+    return
+}
 $SourceBlend = (Resolve-Path -LiteralPath $SourceBlend).Path
 $GroundSource = (Resolve-Path -LiteralPath $GroundSource).Path
 $RockSource = (Resolve-Path -LiteralPath $RockSource).Path
@@ -53,7 +60,7 @@ if (!$Force -and (Test-Path -LiteralPath $manifestPath)) {
         if ($current) { $current = $roadInput.Value -eq (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() }
     }
     if ($current) {
-        & (Join-Path $PSScriptRoot 'Prepare-Outskirt-Foliage.ps1') -OutputRoot (Join-Path $OutputRoot 'foliage')
+        & (Join-Path $PSScriptRoot 'Prepare-Outskirt-Foliage.ps1') -OutputRoot (Join-Path $OutputRoot 'foliage') -Force
         Write-Host "Detailed station export current: $OutputRoot"; return
     }
 }
@@ -63,4 +70,4 @@ $log = Join-Path $OutputRoot 'export.log'
 if ($LASTEXITCODE -ne 0) { Get-Content -LiteralPath $log -Tail 35; throw "Detailed station export failed. See $log" }
 if ((Get-FileHash -LiteralPath $SourceBlend -Algorithm SHA256).Hash.ToLowerInvariant() -ne $sourceHash) { throw 'Source Blender file changed during export' }
 Write-Host "Exported detailed Outskirt station: $OutputRoot"
-& (Join-Path $PSScriptRoot 'Prepare-Outskirt-Foliage.ps1') -OutputRoot (Join-Path $OutputRoot 'foliage')
+& (Join-Path $PSScriptRoot 'Prepare-Outskirt-Foliage.ps1') -OutputRoot (Join-Path $OutputRoot 'foliage') -Force
