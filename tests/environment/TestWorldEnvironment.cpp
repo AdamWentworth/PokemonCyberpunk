@@ -1,6 +1,7 @@
 #define SDL_MAIN_HANDLED
 #include "game/environment/WorldEnvironmentInput.h"
 #include "game/environment/OutskirtLighting.h"
+#include "game/environment/OutskirtShadowCache.h"
 #include "game/environment/OutdoorRain.h"
 #include "engine/render/gltf/GltfSceneAsset.h"
 #include "engine/render/AtmosphereSky.h"
@@ -18,6 +19,25 @@ template<class F> void rejected(F action) { bool failed=false;try { action(); } 
 }
 int main() {
     try {
+    {
+        using namespace engine::render::gltf::scene;
+        GltfSceneAsset asset;asset.sourceIdentity="cache-field";asset.generation=1;asset.nodes.resize(1);
+        GltfScenePose pose;pose.assetIdentity=asset.sourceIdentity;pose.assetGeneration=1;pose.global={glm::mat4(1)};
+        const auto key=cyberpunk::environment::outskirtShadowCacheKey(1,asset,pose,{});
+        check(key.scene==1 && key.revision!=0,"Rigid field cache not eligible");
+        pose.global[0][3].x=2;
+        check(cyberpunk::environment::outskirtShadowCacheKey(1,asset,pose,{})!=key,"Moved field node retained cache identity");
+        pose.global[0]=glm::mat4(1);
+        const std::array excluded{0};
+        check(cyberpunk::environment::outskirtShadowCacheKey(1,asset,pose,excluded)!=key,"Removed field node retained cache identity");
+        check(cyberpunk::environment::outskirtShadowCacheKey(2,asset,pose,{})!=key,"Scene replacement retained cache identity");
+        asset.generation=pose.assetGeneration=2;
+        check(cyberpunk::environment::outskirtShadowCacheKey(1,asset,pose,{})!=key,"Reimported geometry/alpha retained cache identity");
+        asset.skins.resize(1);
+        check(!cyberpunk::environment::outskirtShadowCacheKey(1,asset,pose,{}).scene,"Skinned field entered static cache");
+        asset.skins.clear();asset.animations.resize(1);
+        check(!cyberpunk::environment::outskirtShadowCacheKey(1,asset,pose,{}).scene,"Animated field entered static cache");
+    }
     using cyberpunk::environment::WorldEnvironment;
     WorldEnvironment legacy;legacy.configure("legacy");
     check(engine::render::packWorldEnvironment(legacy.snapshot())==engine::render::WorldEnvironmentUniforms{},"Legacy is not disabled");

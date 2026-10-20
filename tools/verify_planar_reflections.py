@@ -14,19 +14,21 @@ from verify_sky_weather_performance import summarize
 
 def visual(root):
     report = {}
-    for on_name, off_name in (
+    pairs = [(REFERENCE_API, on, off) for on, off in (
         ('station-area', 'reflection-off'),
         ('oblique', 'reflection-oblique-off'),
         ('reflection-visible', 'reflection-visible-off'),
         ('dry', 'reflection-dry-off'),
         ('reflection-legacy', 'reflection-legacy-off'),
-    ):
-        state, scene, on = capture(root, on_name)
-        off_state, off_scene, off = capture(root, off_name)
+    )]
+    pairs += [(api, 'station-area', 'reflection-off') for api in APIS if api != REFERENCE_API]
+    for api, on_name, off_name in pairs:
+        state, scene, on = capture(root, on_name, api=api)
+        off_state, off_scene, off = capture(root, off_name, api=api)
         for key in ('exploration', 'environment', 'imports', 'surfaces'):
             assert state[key] == off_state[key], (on_name, 'unmatched state', key)
         for group in (on_name, off_name):
-            log = root / group / '16x9-night-d3d12-runtime.log'
+            log = root / group / f'16x9-night-{api}-runtime.log'
             timing = rows(log)
             assert timing and all(r['allocation_failures'] == 0 for r in timing)
             assert not any(s in log_text(log) for s in ('VUID-', 'Validation Error', 'DEVICE_REMOVED'))
@@ -44,21 +46,56 @@ def visual(root):
             scale = 2 * np.tan(np.pi / 8) / h
             rays = forward + (x[..., None] + .5 - w / 2) * scale * right - (y[..., None] + .5 - h / 2) * scale * up
             assert not changed[rays[..., 1] >= 0].any(), (on_name, 'reflection above receiver horizon')
-            if on_name == 'reflection-visible':
-                # Check the reflected player's projected position independently
-                # of the broad light footprint, with precipitation disabled.
-                plane = state['surfaces']['reflection_plane_y']
-                point = np.array(scene['player'], dtype=float)
-                point[1] = 2 * plane - point[1]
-                offset = point - eye
-                focal = h / (2 * np.tan(np.pi / 8))
-                px = int(w / 2 + focal * (offset @ right) / (offset @ forward))
-                py = int(h / 2 - focal * (offset @ up) / (offset @ forward))
-                region = changed[max(0, py - 30):min(h, py + 30), max(0, px - 20):min(w, px + 20)]
-                assert region.sum() > 100, 'missing reflected actor at mirror projection'
-        report[on_name] = {'changed_over_3': int(changed.sum()), 'mae_255': float(delta.mean()), 'max_255': float(delta.max())}
+        key = on_name if api == REFERENCE_API else f'{on_name}-{api}'
+        report[key] = {'changed_over_3': int(changed.sum()), 'mae_255': float(delta.mean()), 'max_255': float(delta.max())}
+    report.update(actors(root))
     (root / 'reflection-verification.json').write_text(json.dumps(report, indent=2) + '\n')
-    print('PASS wet/front/oblique/actor reflections, unaffected sky and exact dry/legacy controls')
+    print('PASS scene reflection on every enrolled API, front/oblique/actor views, unaffected sky and exact dry/legacy controls')
+
+
+def actors(root):
+    report = {}
+    for api in APIS:
+        state, scene, on = capture(root, 'reflection-actor-on', api=api)
+        off_state, _, off = capture(root, 'reflection-actor-off', api=api)
+        for key in ('exploration', 'environment', 'imports', 'surfaces'):
+            assert state[key] == off_state[key], (api, 'unmatched isolated actor', key)
+        for mode in ('on', 'off'):
+            log = root / f'reflection-actor-{mode}' / f'16x9-night-{api}-runtime.log'
+            timing = rows(log)
+            assert timing and all(r['allocation_failures'] == 0 for r in timing)
+            assert not any(s in log_text(log) for s in ('VUID-', 'Validation Error', 'DEVICE_REMOVED'))
+        eye, forward, right, up = basis(scene)
+        h, w = on.shape[:2]
+        player = np.array(scene['player'], dtype=float)
+        assert (w,h)==(1920,1080), (api, 'actor reflection requires the full-HD view')
+        plane = state['surfaces']['reflection_plane_y']
+        corners = []
+        for dx in (-.7, .7):
+            for dy in (-.9, 1.4):
+                for dz in (-.45, .45):
+                    point = player + [dx, dy, dz]
+                    point[1] = 2 * plane - point[1]
+                    offset = point - eye
+                    assert offset @ forward > 0
+                    focal = h / (2 * np.tan(np.pi / 8) * (offset @ forward))
+                    corners.append([w / 2 + focal * (offset @ right), h / 2 - focal * (offset @ up)])
+        # Allow the existing rough-reflection filter and normal perturbation.
+        bounds = np.array(corners)
+        lo = np.floor(bounds.min(axis=0) - 8).astype(int)
+        hi = np.ceil(bounds.max(axis=0) + 8).astype(int)
+        y, x = np.mgrid[:h, :w]
+        mask = (x >= lo[0]) & (x <= hi[0]) & (y >= lo[1]) & (y <= hi[1])
+        delta = np.abs(on - off)
+        changed = delta.max(axis=2) > 3
+        assert changed[mask].sum() > 100, (api, 'missing isolated reflected player')
+        assert delta[~mask].max() == 0, (api, 'actor control changed other scene pixels')
+        report[f'isolated-actor-{api}'] = {'changed_over_3': int(changed.sum()),
+            'max_255': float(delta.max()), 'bounds_xy': [lo.tolist(), hi.tolist()],
+            'outside_bounds_exact': True}
+    (root / 'actor-reflection-verification.json').write_text(json.dumps(report, indent=2) + '\n')
+    print('PASS isolated reflected player on every enrolled API; other scene pixels unchanged')
+    return report
 
 
 def performance(root):
@@ -139,5 +176,6 @@ if __name__ == '__main__':
     parser.add_argument('root', type=Path)
     parser.add_argument('--performance', action='store_true')
     parser.add_argument('--signage', action='store_true')
+    parser.add_argument('--actors', action='store_true')
     args = parser.parse_args()
-    (signage if args.signage else performance if args.performance else visual)(args.root)
+    (actors if args.actors else signage if args.signage else performance if args.performance else visual)(args.root)

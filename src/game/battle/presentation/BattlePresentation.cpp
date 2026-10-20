@@ -1,6 +1,10 @@
 #include "engine/render/IWorldPlanarReflection.h"
+#include "engine/render/IWorldContactVisibility.h"
+#include "engine/render/IWorldScreenReflection.h"
 #include "engine/render/IWorldLocalHaze.h"
 #include "engine/render/IWorldLocalShadow.h"
+#include "game/environment/OutskirtShadowCache.h"
+#include "game/environment/OutskirtReflections.h"
 #include "game/battle/QuickAttackTrail.h"
 #include "game/battle/presentation/BattlePresentation.h"
 #include "game/battle/presentation/BattlePerformance.h"
@@ -710,8 +714,10 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         options.tint={tint.r,tint.g,tint.b,1};
     }
     const auto baseOptions = options;
-    auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr) {
+    auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr,
+                            render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool contactDepth = false, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr) {
     auto options = baseOptions;
+    if(localFace)cyberpunk::environment::applyOutskirtReflectionView(options,*localFace);
     if (reflection) {
         options.viewProjectionMatrix=reflection->viewProjection;
         options.cullingViewProjection=reflection->viewProjection;
@@ -728,10 +734,11 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     if (environment_.enabled) options.excludedNodes = atmosphereBackdropNodes_;
     options.environment=surfaces_->materialEnvironment(environment_);
     options.emissiveFactors=fixtures_.update(environment_,
-        cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr),reflection!=nullptr);
-    const bool drewField = drawGltfSceneAsset(renderer, *assets_->field(), assets_->fieldPose(),
+        cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr),reflection!=nullptr || screenSource || localFace);
+    const bool drewField = casters==render::WorldShadowCasters::Dynamic || drawGltfSceneAsset(renderer, *assets_->field(), assets_->fieldPose(),
                                                options, stats, &error);
     require(drewField, error); }
+    if(casters==render::WorldShadowCasters::Static) return;
     options.cullingViewProjection.reset();
     if (!prewarming) foliage_->draw(renderer,scope_,environment_,glm::make_vec3(options.cameraPosition.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass);
     if(boundary_) boundary_->draw(renderer,options);
@@ -739,7 +746,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     options.emissiveFactors = {};
     options.environment=environment_;
     options.tint={1,1,1,1};
-    if (!prewarming && !shadowPass && !reflection && (vfxPlugin_.activeCount() > 0 || arriving())) {
+    if (!prewarming && !shadowPass && !reflection && !contactDepth && !screenSource && (vfxPlugin_.activeCount() > 0 || arriving())) {
         // Compose actors and effects over the arena color. Actors then write
         // fresh depth, so their bodies still occlude depth-tested particles.
         auto* depth = dynamic_cast<IWorldDepthControl*>(&renderer);
@@ -869,7 +876,23 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     if (!prewarming && !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_SHADOWS")) {
         auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
         require(localShadows != nullptr, "Local-shadow renderer required");
-        engine::render::drawWorldRectShadows(*localShadows,environment_,[&](const auto& view) { drawGeometry(true,view.viewProjection.data()); });
+        const auto key=cyberpunk::environment::outskirtShadowCacheKey(scope_,*assets_->field(),assets_->fieldPose(),atmosphereBackdropNodes_);
+        engine::render::drawWorldRectShadowsCached(*localShadows,environment_,key,[&](const auto& view,auto casters) {
+            drawGeometry(true,view.viewProjection.data(),nullptr,casters);
+        },engine::env::flagEnabled("PHLOSION_REFRESH_STATIC_SHADOW_CACHE"));
+    }
+    if (width>=16 && height>=16 && !prewarming && environment_.enabled && rain_ && rain_->profile() &&
+        !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTIONS") &&
+        !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
+        auto* local=dynamic_cast<render::IWorldLocalReflection*>(&renderer);
+        const auto probe=cyberpunk::environment::outskirtReflectionProbe(width,height);
+        require(local && local->beginWorldLocalReflection(probe),"Local reflection capture unavailable");
+        for(int face=0;face<render::worldLocalReflectionViewCount;++face) {
+            const auto view=render::makeWorldLocalReflectionFace(probe,face);
+            atmosphere_->draw(renderer,scope_,environment_,view.position,view.viewProjection.data(),view.resolution,view.resolution);
+            drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::Static,false,true,&view);
+            require(local->endWorldLocalReflectionFace(),"Local reflection capture failed");
+        }
     }
     if (reflectScene) {
         BattlePerformance trace("battle-reflections",tick);
@@ -880,6 +903,24 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         drawGeometry(false,nullptr,&reflected);
         render::drawWorldLocalHaze(renderer,environment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
         require(planar->endWorldPlanarReflection(),"Battle reflection pass close failed");
+    }
+    if (!prewarming && environment_.enabled &&
+        rain_ && rain_->profile() &&
+        !engine::env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY")) {
+        BattlePerformance trace("battle-contact-depth",tick);
+        render::drawWorldContactVisibility(renderer,glm::value_ptr(viewProjection),width,height,[&]{
+            drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,true);
+        });
+    }
+    if (!prewarming && environment_.enabled && rain_ && rain_->profile() &&
+        !engine::env::flagEnabled("PHLOSION_DISABLE_SCREEN_REFLECTIONS") &&
+        !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
+        BattlePerformance trace("battle-screen-reflection-source",tick);
+        auto* screen=dynamic_cast<render::IWorldScreenReflection*>(&renderer);
+        require(screen && screen->beginWorldScreenReflection(render::packWorldScreenReflection(glm::value_ptr(viewProjection),width,height)),"Battle screen reflection source unavailable");
+        atmosphere_->draw(renderer,scope_,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
+        drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,true);
+        require(screen->endWorldScreenReflection(),"Battle screen reflection capture failed");
     }
     if (!prewarming && environment_.enabled)
         atmosphere_->draw(renderer,scope_,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);

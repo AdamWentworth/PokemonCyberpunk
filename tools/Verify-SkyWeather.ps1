@@ -33,10 +33,16 @@ param(
     [switch]$DisableSceneRadiance,
     [switch]$DisableDirectionalShadows,
     [switch]$DisableLocalShadows,
+    [switch]$DisableStaticShadowCache,
+    [switch]$RefreshStaticShadowCache,
     [switch]$DisableShadowCulling,
     [switch]$DisableDiffuseBounce,
     [switch]$DisableLocalHaze,
     [switch]$DisablePlanarReflections,
+    [switch]$DisableContactVisibility,
+    [switch]$DisableScreenReflections,
+    [switch]$DisableLocalReflections,
+    [switch]$DisableReflectedPlayer,
     [switch]$DisableCloudLayers,
     [switch]$DisableRain,
     [switch]$DisableSurfaceWeather,
@@ -50,9 +56,11 @@ param(
     [string]$ReplayPath = '',
     [double]$CameraPitch = 0.08,
     [double]$CameraYaw = 0,
+    [double]$CameraDistance = 7,
     [double]$WorldHour = -1,
     [switch]$Performance,
     [switch]$PerformanceDiagnostics,
+    [switch]$FullHdCapture,
     [double]$CycleSeconds = 120,
     [ValidateRange(5,10000)][int]$CaptureFrame = 24
 )
@@ -65,6 +73,7 @@ if ($SkipIntermediateDraws -and !$DisableRain -and $WeatherPreset -ne 'clear') {
 }
 if ($Performance -and $OnlyHost -ne 'runtime') { throw '-Performance measures a 1920x1080 runtime surface; use -OnlyHost runtime' }
 if ($Performance -and $OnlyAspect -eq '21x9') { throw '-Performance requires the 16x9 surface' }
+if ($FullHdCapture -and ($OnlyHost -ne 'runtime' -or $OnlyAspect -eq '21x9')) { throw '-FullHdCapture requires the 16x9 runtime surface' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
 $pathOptions = @{}
@@ -126,9 +135,15 @@ $inputs.PHLOSION_DISABLE_SCENE_RADIANCE = if ($DisableSceneRadiance) { '1' } els
 $inputs.PHLOSION_DISABLE_BLOOM = if ($DisableBloom) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_DIRECTIONAL_SHADOWS = if ($DisableDirectionalShadows) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_LOCAL_SHADOWS = if ($DisableLocalShadows) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_STATIC_SHADOW_CACHE = if ($DisableStaticShadowCache) { '1' } else { '0' }
+$inputs.PHLOSION_REFRESH_STATIC_SHADOW_CACHE = if ($RefreshStaticShadowCache) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_SHADOW_CULLING = if ($DisableShadowCulling) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_DIFFUSE_BOUNCE = if ($DisableDiffuseBounce) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_PLANAR_REFLECTIONS = if ($DisablePlanarReflections) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_CONTACT_VISIBILITY = if ($DisableContactVisibility) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_SCREEN_REFLECTIONS = if ($DisableScreenReflections) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_LOCAL_REFLECTIONS = if ($DisableLocalReflections) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_REFLECTED_PLAYER = if ($DisableReflectedPlayer) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_LOCAL_HAZE = if ($DisableLocalHaze) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_CLOUD_LAYERS = if ($DisableCloudLayers) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_RAIN = if ($DisableRain) { '1' } else { '0' }
@@ -148,6 +163,7 @@ $inputs.PHLOSION_BATTLE_CAPTURE_WITHOUT_OVERLAY = if ($Battle) { '1' } else { '0
 $inputs.PHLOSION_WORLD_HOUR = $WorldHour.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_EXPLORATION_CAMERA_PITCH = $CameraPitch.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_EXPLORATION_CAMERA_YAW = $CameraYaw.ToString([Globalization.CultureInfo]::InvariantCulture)
+$inputs.PHLOSION_EXPLORATION_CAMERA_DISTANCE = $CameraDistance.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_WORLD_CYCLE_SECONDS = $CycleSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_WORLD_WEATHER = $WeatherPreset
 $inputs.PHLOSION_RAIN_PRESET = $RainPreset
@@ -169,7 +185,7 @@ try {
     foreach ($name in $inputs.Keys) { [Environment]::SetEnvironmentVariable($name,$inputs[$name],'Process') }
     $apis = if ($OnlyRenderer) { @($OnlyRenderer) } else { @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1")) }
     $hosts = if ($OnlyHost) { @($OnlyHost) } else { @('runtime','editor') }
-    $aspects = if ($OnlyAspect) { @($OnlyAspect) } elseif ($Performance) { @('16x9') } else { @('16x9','21x9') }
+    $aspects = if ($OnlyAspect) { @($OnlyAspect) } elseif ($Performance -or $FullHdCapture) { @('16x9') } else { @('16x9','21x9') }
     $presets = if ($OnlyPreset) { @($OnlyPreset) } else { @('noon','sunset','night') }
     Push-Location $paths.EngineRoot
     try {
@@ -178,7 +194,7 @@ try {
             $env:PHLOSION_WEATHER_AUDIO_CAPTURE = if ($CaptureWeatherAudio) { Join-Path $output "$label.wav" } else { $null }
             $png=Join-Path $output "$label.png"; $state=Join-Path $output "$label.json"; $log=Join-Path $output "$label.log"
             $frame=$CaptureFrame+[int]($hostName -eq 'editor')
-            $width=if ($Performance) { 1920 } elseif ($aspect -eq '21x9') { 840 } else { 832 }; $height=if ($Performance) { 1080 } elseif ($aspect -eq '21x9') { 360 } else { 468 }
+            $width=if ($Performance -or $FullHdCapture) { 1920 } elseif ($aspect -eq '21x9') { 840 } else { 832 }; $height=if ($Performance -or $FullHdCapture) { 1080 } elseif ($aspect -eq '21x9') { 360 } else { 468 }
             $env:PHLOSION_WORLD_ENVIRONMENT=$preset
             $env:PHLOSION_EXPLORATION_API=$api
             $env:PHLOSION_EXPLORATION_HANDSHAKE=$state
