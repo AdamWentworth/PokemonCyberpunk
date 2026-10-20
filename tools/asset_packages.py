@@ -11,7 +11,7 @@ import tempfile
 PROJECT = Path(__file__).resolve().parents[1]
 LOCK = PROJECT / 'config/assets/environment_packages.json'
 ROOTS = {
-    'research': ('CP2077_PUBLISHED_ROOT', 'D:/ProjectData/Research/Cyberpunk2077/published'),
+    'research': ('CP2077_PUBLISHED_ROOT', 'D:/ProjectData/Games/PokemonCyberpunk/Published'),
     'game': ('CYBERPUNK_PUBLISHED_ROOT', 'D:/ProjectData/Games/PokemonCyberpunk/Published'),
 }
 

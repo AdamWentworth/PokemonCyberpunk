@@ -42,7 +42,7 @@ The ordinary legacy encounter tests do not enable this optional story package.
 ## Private source package
 
 The default depot is
-`D:/ProjectData/Research/PokemonColosseum/OutskirtOpening`. Dialogue and models
+`D:/Projects/Research/Pokemon/Colosseum/OutskirtOpening`. Dialogue and models
 are recovered locally, never committed as extracted game payloads. Recipes in
 `PokemonGCAssetResearch/tools/colosseum`:
 

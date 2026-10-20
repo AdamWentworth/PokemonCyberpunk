@@ -15,7 +15,7 @@ def main():
     parser.add_argument('--apis', nargs='+', default=APIS)
     parser.add_argument('--hosts', nargs='+', default=['runtime', 'editor'])
     parser.add_argument('--retail-reference', type=Path, default=Path(
-        'D:/ProjectData/Research/PokemonColosseum/WorldMap/20261007-retail-match/exit-south.png'))
+        'D:/Projects/Research/Pokemon/Colosseum/WorldMap/20261007-retail-match/exit-south.png'))
     args = parser.parse_args()
     records = []
     on_map = args.phase.endswith('map')

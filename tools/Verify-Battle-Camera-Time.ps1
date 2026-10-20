@@ -22,7 +22,7 @@ if ($Case -ne 'starter' -and @($Moves | Where-Object { $_ -notin @('bite','confu
 }
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
-$depot = 'D:/ProjectData/Research/PokemonColosseum'
+$depot = 'D:/Projects/Research/Pokemon/Colosseum'
 $output = Join-Path $projectRoot "artifacts/battle-camera-time/$Renderer"
 if ($OutputSubdir) { $output = Join-Path $output $OutputSubdir }
 elseif ($Case -ne 'first-turn') { $output = Join-Path $output $Case }

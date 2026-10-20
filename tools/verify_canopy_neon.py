@@ -7,8 +7,8 @@ import numpy as np
 from PIL import Image
 
 
-def capture(root, group, preset='night'):
-    path=root/group/f'16x9-{preset}-d3d12-runtime.json'
+def capture(root, group, preset='night', api='d3d12'):
+    path=root/group/f'16x9-{preset}-{api}-runtime.json'
     state=json.loads(path.read_text(encoding='utf-8-sig'))
     scene=state['exploration'];x,y,w,h=scene['viewport']
     pixels=np.asarray(Image.open(path.with_suffix('.png')).convert('RGB').crop((x,y,x+w,y+h)),dtype=float)

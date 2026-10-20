@@ -42,7 +42,7 @@ Source-to-PHAN comparison
 is `PokemonGCAssetResearch/tools/retarget/audit_umbreon_rings.py`.
 
 The comparison blend and reel are under
-`D:/ProjectData/Research/PokemonColosseum/Retargeting/UmbreonSV`. Research recipes,
+`D:/Projects/Research/Pokemon/Colosseum/Retargeting/UmbreonSV`. Research recipes,
 mapping, evidence and limits are documented in the sibling repository's
 `PokemonGCAssetResearch/docs/retarget/UMBREON_SV.md`.
 

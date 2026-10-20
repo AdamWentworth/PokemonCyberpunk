@@ -12,7 +12,7 @@ ENGINE = ROOT.parent.parent / 'Phlosion/PhlosionEngine'
 OUT = ROOT / 'artifacts/material-lunge-fix/materials'
 OUT.mkdir(parents=True, exist_ok=True)
 env = dict(os.environ, PHLOSION_VFX_LIBRARY_ROOT=str(ROOT.parent.parent / 'VFX/VFXLibrary'),
-    PHLOSION_COLOSSEUM_MODEL_ROOT='D:/ProjectData/Research/PokemonColosseum/BattleCast',
+    PHLOSION_COLOSSEUM_MODEL_ROOT='D:/Projects/Research/Pokemon/Colosseum/BattleCast',
     PHLOSION_EXPLORATION_CASE='walk', PHLOSION_BACKEND_SCREENSHOT_FRAME='5')
 reports = []
 actors = [('espeon', 1, 0), ('espeon-shiny', 1, 0), ('poochyena', 0, -.45),

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$ResearchRoot = 'D:/Projects/Research/PokemonSwitchAssetResearch',
+    [string]$ResearchRoot = 'D:/Projects/Research/Pokemon/PokemonSwitchAssetResearch',
     [string]$SourceProjectDepot = 'D:/ProjectData/Games/PokemonAutochess/Assets/pokemon-autochess',
     [string]$DepotRoot = 'D:/ProjectData/Games/PokemonCyberpunk/Assets',
     [string]$ModelSupportRoot = 'D:/Projects/Phlosion/PokemonModelSupport',

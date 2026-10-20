@@ -57,6 +57,14 @@ $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 & (Join-Path $PSScriptRoot 'Get-ProjectRenderers.ps1') -Requested @($Renderer)
 if ($Renderer -eq 'auto' -and $Probe) { $Renderer = @(& (Join-Path $PSScriptRoot 'Get-ProjectRenderers.ps1'))[0] }
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
+if ($DepotRoot -and -not (Test-Path -LiteralPath (Join-Path $DepotRoot 'publication-colosseum-runtime-v1.json') -PathType Leaf)) {
+    & (Join-Path $PSScriptRoot 'Verify-Colosseum-Sources.ps1') -DepotRoot $DepotRoot
+} else {
+    $contentOptions = @()
+    if ($DepotRoot) { $contentOptions = @('--target', $DepotRoot) }
+    & py -3.13 (Join-Path $PSScriptRoot 'asset_packages.py') ensure --id colosseum-runtime-v1 @contentOptions
+    if ($LASTEXITCODE -ne 0) { throw 'Prepared Colosseum runtime content is missing or changed.' }
+}
 $rootOptions = @{}
 $referenceSkipOpening = $SkipOpening.IsPresent
 foreach ($key in @('DepotRoot','BattleCastRoot','FieldUiRoot','ModelCatalogRoot')) {
@@ -255,11 +263,7 @@ if ((Get-FileHash -Algorithm SHA256 -LiteralPath $moveType).Hash -ne
     $moveFontRecord.font_id -ne 3 -or
     [string]$commandFontRecord.source_sha1 -ne '870e8b9693ca780782d80f22a6a4572d8ba9458f' -or
     [string]$moveFontRecord.source_sha1 -ne [string]$commandFontRecord.source_sha1 -or
-    (Get-FileHash -Algorithm SHA1 -LiteralPath $commandFontRecord.source).Hash.ToLowerInvariant() -ne
-        [string]$commandFontRecord.source_sha1 -or
     [string]$commandFontRecord.source_rel_sha256 -ne '0c89e679305f5e84eff3c774b542120c727ff350a0841cfc516235b3556df69e' -or
-    (Get-FileHash -Algorithm SHA256 -LiteralPath $commandFontRecord.source_rel).Hash.ToLowerInvariant() -ne
-        [string]$commandFontRecord.source_rel_sha256 -or
     (Get-FileHash -Algorithm SHA256 -LiteralPath $commandFont).Hash.ToLowerInvariant() -ne
         [string]$commandFontRecord.atlas_sha256 -or
     @($commandFontRecord.advances_ascii).Count -ne 96) {
@@ -279,8 +283,6 @@ if ((Get-FileHash -Algorithm SHA256 -LiteralPath $messageFont).Hash.ToLowerInvar
 if ($fontRecord.original_ipl_font -ne $false -or
     (Get-FileHash -Algorithm SHA256 -LiteralPath $font).Hash.ToLowerInvariant() -ne
         [string]$fontRecord.atlas_sha256 -or
-    (Get-FileHash -Algorithm SHA256 -LiteralPath $fontRecord.source).Hash.ToLowerInvariant() -ne
-        [string]$fontRecord.source_sha256 -or
     @($fontRecord.sources).Count -lt 4 -or
     [string]$fontRecord.gender_glyphs.male -ne '{' -or
     [string]$fontRecord.gender_glyphs.female -ne '}' -or
@@ -288,13 +290,6 @@ if ($fontRecord.original_ipl_font -ne $false -or
         -not ([string]$fontRecord.reference_glyphs).Contains([string]$_)
     }).Count -gt 0) {
     throw "GameCube battle font provenance differs: $fontManifest"
-}
-foreach ($sourceRecord in $fontRecord.sources) {
-    if (-not (Test-Path -LiteralPath $sourceRecord.path -PathType Leaf) -or
-        (Get-FileHash -Algorithm SHA256 -LiteralPath $sourceRecord.path).Hash.ToLowerInvariant() -ne
-            [string]$sourceRecord.sha256) {
-        throw "GameCube battle font source differs: $($sourceRecord.path)"
-    }
 }
 if ($faceManifest.archive_sha256 -ne
     'cdbee0b3dc2348e62b10a3482547ac1234d85b4b8800c749baf351f1471b9e50') {

@@ -161,7 +161,7 @@ def main(root: Path, phases: tuple[str, ...] = tuple(PHASES)) -> None:
     assert len(scene["collision"]["mesh_nodes"]) == 4
     assert {box["name"] for box in scene["collision"]["boxes"]} == {
         "approach", "train-right", "train-left"}
-    audit_path = Path("D:/ProjectData/Research/PokemonColosseum/OutskirtStand/outdoor_collision_audit.json")
+    audit_path = Path("D:/Projects/Research/Pokemon/Colosseum/OutskirtStand/outdoor_collision_audit.json")
     audit_bytes = audit_path.read_bytes()
     samples = json.loads(audit_bytes)["samples"]
     assert all(hit["object"] != "S1_out_mesh_0.002" for hit in samples["-2.0,-0.8"])

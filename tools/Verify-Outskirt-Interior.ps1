@@ -11,9 +11,9 @@ $phase=$phases.$OnlyPhase
 if(-not $phase){throw "Unknown interior phase: $OnlyPhase"}
 $environment=@{
     PHLOSION_OUTSKIRT_STORY_JSON="$gameRoot/config/scenes/outskirt_story.json"
-    PHLOSION_OUTSKIRT_STORY_ROOT='D:/ProjectData/Research/PokemonColosseum/OutskirtOpening'
+    PHLOSION_OUTSKIRT_STORY_ROOT='D:/Projects/Research/Pokemon/Colosseum/OutskirtOpening'
     PHLOSION_OUTSKIRT_INTERIOR_JSON="$gameRoot/config/scenes/outskirt_interior.json"
-    PHLOSION_OUTSKIRT_INTERIOR_ROOT='D:/ProjectData/Research/PokemonColosseum/OutskirtInterior'
+    PHLOSION_OUTSKIRT_INTERIOR_ROOT='D:/Projects/Research/Pokemon/Colosseum/OutskirtInterior'
     PHLOSION_FIELD_PROFILE_JSON="$gameRoot/config/scenes/outskirt_field_menu.json"
     PHLOSION_FIELD_UI_ROOT='D:/ProjectData/Games/PokemonCyberpunk/FieldMenus'
     PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM=$(if ($FullDraws) {'0'} else {[string]($phase.frame-8)})

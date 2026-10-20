@@ -45,7 +45,7 @@ if ($Cases.Count) {
 }
 $variables = @{
     PHLOSION_VFX_LIBRARY_ROOT = (Resolve-Path (Join-Path $root '../../VFX/VFXLibrary')).Path
-    PHLOSION_COLOSSEUM_MODEL_ROOT = 'D:/ProjectData/Research/PokemonColosseum/BattleCast'
+    PHLOSION_COLOSSEUM_MODEL_ROOT = 'D:/Projects/Research/Pokemon/Colosseum/BattleCast'
     PHLOSION_EXPLORATION_CASE = 'walk'
     PHLOSION_BACKEND_SCREENSHOT_PATH = ''
     PHLOSION_BACKEND_SCREENSHOT_FRAME = '5'

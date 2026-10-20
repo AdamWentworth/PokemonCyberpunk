@@ -8,7 +8,7 @@ $gameRoot=(Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $frames=[ordered]@{map=280;returned=420;'second-map'=750;'second-return'=850;'completed-map'=1800;'completed-return'=1900}
 $environment=@{
     PHLOSION_OUTSKIRT_STORY_JSON="$gameRoot/config/scenes/outskirt_story.json"
-    PHLOSION_OUTSKIRT_STORY_ROOT='D:/ProjectData/Research/PokemonColosseum/OutskirtOpening'
+    PHLOSION_OUTSKIRT_STORY_ROOT='D:/Projects/Research/Pokemon/Colosseum/OutskirtOpening'
     PHLOSION_FIELD_PROFILE_JSON="$gameRoot/config/scenes/outskirt_field_menu.json"
     PHLOSION_FIELD_UI_ROOT='D:/ProjectData/Games/PokemonCyberpunk/FieldMenus'
     PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM='0'

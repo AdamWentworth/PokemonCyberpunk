@@ -19,7 +19,7 @@ def main():
     parser.add_argument('--aspect', default='16x9')
     parser.add_argument('--apis', nargs='+', default=APIS)
     parser.add_argument('--hosts', nargs='+', default=['runtime', 'editor'])
-    parser.add_argument('--depot',type=Path,default=Path('D:/ProjectData/Research/PokemonColosseum/OutskirtInterior'))
+    parser.add_argument('--depot',type=Path,default=Path('D:/Projects/Research/Pokemon/Colosseum/OutskirtInterior'))
     args = parser.parse_args()
     publication = json.loads((args.depot/'interior.json').read_text(encoding='utf-8'))
     source_residents = {r['id']:r for r in publication['residents']}

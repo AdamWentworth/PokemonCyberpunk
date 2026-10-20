@@ -39,15 +39,15 @@ SCREENS = {"command": "command", "command-idle": "command", "second-command": "c
            "opponent-bite": "resolving",
            "opponent-bite-attack": "resolving", "opponent-bite-damage": "resolving",
            "next-turn": "command"}
-FACE_ROOT = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/colosseum_faces")
+FACE_ROOT = Path("D:/Projects/Research/Pokemon/Colosseum/BattleHud/colosseum_faces")
 FACES = ("umbreon", "espeon", "zigzagoon", "poochyena")
-FONT_ROOT = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/status_reference_font")
-COMMAND_ROOT = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/retail_fonts/font1")
-MOVE_FONT_ROOT = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/retail_fonts/font3")
-MESSAGE_FONT_ROOT = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/retail_fonts/font0")
-COMMAND_FRAME = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/vanilla/menu_009_upright.png")
-TARGET_ATLAS = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/vanilla/menu003_upright.png")
-MOVE_TYPE_ATLAS = Path("D:/ProjectData/Research/PokemonColosseum/BattleHud/vanilla/menu005_upright.png")
+FONT_ROOT = Path("D:/Projects/Research/Pokemon/Colosseum/BattleHud/status_reference_font")
+COMMAND_ROOT = Path("D:/Projects/Research/Pokemon/Colosseum/BattleHud/retail_fonts/font1")
+MOVE_FONT_ROOT = Path("D:/Projects/Research/Pokemon/Colosseum/BattleHud/retail_fonts/font3")
+MESSAGE_FONT_ROOT = Path("D:/Projects/Research/Pokemon/Colosseum/BattleHud/retail_fonts/font0")
+COMMAND_FRAME = Path("D:/Projects/Research/Pokemon/Colosseum/BattleHud/vanilla/menu_009_upright.png")
+TARGET_ATLAS = Path("D:/Projects/Research/Pokemon/Colosseum/BattleHud/vanilla/menu003_upright.png")
+MOVE_TYPE_ATLAS = Path("D:/Projects/Research/Pokemon/Colosseum/BattleHud/vanilla/menu005_upright.png")
 STATUS_NAMES = ("UMBREON", "ESPEON", "ZIGZAGOON", "POOCHYENA")
 
 # Frozen from the binary-derived camera_program_spec oracle with seed 64,

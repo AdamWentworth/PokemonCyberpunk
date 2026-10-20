@@ -274,7 +274,7 @@ if(BUILD_TESTING)
     if(EXISTS "D:/ProjectData/Games/PokemonCyberpunk/FieldMenus/field_ui.json")
         add_test(NAME CyberpunkFieldFlowPrivate COMMAND CyberpunkFieldFlowTests
             "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/field-flow-tests/$<CONFIG>"
-            "D:/ProjectData/Games/PokemonCyberpunk/FieldMenus" "D:/ProjectData/Research/PokemonColosseum")
+            "D:/ProjectData/Games/PokemonCyberpunk/FieldMenus" "D:/Projects/Research/Pokemon/Colosseum")
         set_tests_properties(CyberpunkFieldFlowPrivate PROPERTIES TIMEOUT 600)
     endif()
     add_executable(CyberpunkMoveDefinitionsTests tests/battle/TestMoveDefinitions.cpp)
@@ -299,9 +299,9 @@ if(BUILD_TESTING)
     endif()
     add_executable(CyberpunkBattleEncounterTests tests/battle/TestBattleEncounter.cpp)
     target_link_libraries(CyberpunkBattleEncounterTests PRIVATE cyberpunk_game)
-    if(EXISTS "D:/ProjectData/Research/PokemonColosseum/OutskirtStand/output/outskirt_outdoor_engine.glb")
+    if(EXISTS "D:/Projects/Research/Pokemon/Colosseum/OutskirtStand/output/outskirt_outdoor_engine.glb")
         add_test(NAME CyberpunkBattleEncounter COMMAND CyberpunkBattleEncounterTests
-            "D:/ProjectData/Research/PokemonColosseum" "${CMAKE_CURRENT_SOURCE_DIR}"
+            "D:/Projects/Research/Pokemon/Colosseum" "${CMAKE_CURRENT_SOURCE_DIR}"
             "${CMAKE_CURRENT_BINARY_DIR}/encounter-tests" "D:/ProjectData/Games/PokemonCyberpunk/BattlePreview")
         set_tests_properties(CyberpunkBattleEncounter PROPERTIES TIMEOUT 120)
     endif()
@@ -366,10 +366,10 @@ if(BUILD_TESTING)
     target_link_libraries(CyberpunkOutskirtInteriorTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkOutskirtInterior COMMAND CyberpunkOutskirtInteriorTests
         "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_interior.json")
-    if(EXISTS "D:/ProjectData/Research/PokemonColosseum/OutskirtInterior/interior.json")
+    if(EXISTS "D:/Projects/Research/Pokemon/Colosseum/OutskirtInterior/interior.json")
         add_test(NAME CyberpunkOutskirtInteriorAssets COMMAND CyberpunkOutskirtInteriorTests
             "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_interior.json"
-            "D:/ProjectData/Research/PokemonColosseum/OutskirtInterior")
+            "D:/Projects/Research/Pokemon/Colosseum/OutskirtInterior")
     endif()
     add_executable(CyberpunkWorldMapTests tests/WorldMapTravelTests.cpp)
     target_link_libraries(CyberpunkWorldMapTests PRIVATE cyberpunk_game)

@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$SourceBlend = 'D:/ProjectData/Authoring/Outskirt Stand concept/04_blender/blockout_v01/outskirt-stand-blockout-v01.blend',
+    [string]$SourceBlend = 'D:/Projects/Authoring/PokemonCyberpunk/OutskirtStand/04_blender/blockout_v01/outskirt-stand-blockout-v01.blend',
     [string]$Blender = 'C:/Program Files/Blender Foundation/Blender 4.5/blender.exe',
     [string]$OutputRoot,
     [switch]$Force

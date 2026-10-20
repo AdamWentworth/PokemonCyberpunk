@@ -14,8 +14,8 @@ course and its automated matrix unchanged. Set both paths to engine-subset GLBs
 from the private GameCube research depot, then launch the existing runtime:
 
 ```powershell
-$env:PHLOSION_OUTSKIRT_ENVIRONMENT_GLB = 'D:/ProjectData/Research/PokemonColosseum/OutskirtStand/output/outskirt_outdoor_engine.glb'
-$env:PHLOSION_OUTSKIRT_WES_GLB = 'D:/ProjectData/Research/PokemonColosseum/Wes/jacket/output/wes_field_controller_loops.glb'
+$env:PHLOSION_OUTSKIRT_ENVIRONMENT_GLB = 'D:/Projects/Research/Pokemon/Colosseum/OutskirtStand/output/outskirt_outdoor_engine.glb'
+$env:PHLOSION_OUTSKIRT_WES_GLB = 'D:/Projects/Research/Pokemon/Colosseum/Wes/jacket/output/wes_field_controller_loops.glb'
 .\build\Debug\CyberpunkPreviewRuntime.exe --api=d3d12 --case=outskirt
 ```
 
@@ -24,9 +24,9 @@ using `CyberpunkEditorPlugin`. The Game preview is labelled “Outskirt
 Stand (provisional)”. Stage and open the private preview project with:
 
 ```powershell
-& 'D:/Projects/Research/PokemonGCAssetResearch/tools/colosseum/run_outskirt_native.ps1' -SetupOnly
+& 'D:/Projects/Research/Pokemon/PokemonGCAssetResearch/tools/colosseum/run_outskirt_native.ps1' -SetupOnly
 $env:PHLOSION_EXPLORATION_CASE = 'outskirt'
-& 'D:/Projects/Phlosion/PhlosionEngine/build-presentation/Debug/PhlosionEditor.exe' --project='D:/ProjectData/Research/PokemonColosseum/OutskirtStand/editor-project/phlosion.project.json' --renderer=d3d12 --game-preview=exploration --play-game-preview --game-aspect=16:9
+& 'D:/Projects/Phlosion/PhlosionEngine/build-presentation/Debug/PhlosionEditor.exe' --project='D:/Projects/Research/Pokemon/Colosseum/OutskirtStand/editor-project/phlosion.project.json' --renderer=d3d12 --game-preview=exploration --play-game-preview --game-aspect=16:9
 ```
 
 The project descriptor lives in the private depot. The plugin contains no
@@ -46,7 +46,7 @@ fallback. The encounter maps left-stick magnitude through Colosseum's
 slow-walk, walk, and run speed zones, then blends Wes's poses from measured
 movement speed. Source materials are converted to the engine's opaque material
 subset and 256-pixel images. The private research guide at
-`D:/Projects/Research/PokemonGCAssetResearch/docs/colosseum/OUTSKIRT_STAND.md`
+`D:/Projects/Research/Pokemon/PokemonGCAssetResearch/docs/colosseum/OUTSKIRT_STAND.md`
 records source hashes, conversion limits, collision audit and the native
 idle/blend/walk/run/ramp/wall captures at 16:9 and 21:9.
 The game runs `tools/Verify-Outskirt-Encounter.ps1 -M2Scene` for 228 runtime/editor

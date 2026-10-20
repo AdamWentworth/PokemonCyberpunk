@@ -152,7 +152,7 @@ int main(int argc, char** argv) try {
     interrupted(inputs,false);
     if (argc==5) {
         auto native = inputs;
-        native.fieldPath="D:/ProjectData/Research/PokemonColosseum/OutskirtStand/output/outskirt_battle_engine.glb";
+        native.fieldPath="D:/Projects/Research/Pokemon/Colosseum/OutskirtStand/output/outskirt_battle_engine.glb";
         native.castScene=(project / "config/scenes/outskirt_battle_preview.json").string();
         native.castRoot="D:/ProjectData/Games/PokemonCyberpunk/BattlePreview";
         native.pokemonRoot=project.string(); native.modelPlugin=fixture;

@@ -1,11 +1,24 @@
 # Private publication layout and its existing runtime environment contract.
 # Resolve paths without touching the filesystem; launch/capture entry points own
 # validation and staging, so this also works before a publication is installed.
+function Resolve-CyberpunkProvenancePath {
+    param([Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$DepotRoot)
+    # Resolve frozen publication paths at read time; retain their original hashes.
+    $normalized = $Path.Replace('\','/')
+    foreach ($root in @('D:/ProjectData/Research/PokemonColosseum', 'D:/ProjectData/Research/Pokemon/Colosseum', 'D:/Projects/Research/Pokemon/Colosseum')) {
+        if ($normalized.Equals($root, [StringComparison]::OrdinalIgnoreCase)) { return $DepotRoot }
+        if ($normalized.StartsWith($root + '/', [StringComparison]::OrdinalIgnoreCase)) {
+            return Join-Path $DepotRoot $normalized.Substring($root.Length + 1)
+        }
+    }
+    return $Path
+}
+
 function Get-CyberpunkContentPaths {
     param(
         [Parameter(Mandatory)][string]$ProjectRoot,
         [ValidateSet('Debug','RelWithDebInfo','Release')][string]$Configuration = 'RelWithDebInfo',
-        [string]$DepotRoot = 'D:/ProjectData/Research/PokemonColosseum',
+        [string]$DepotRoot,
         [string]$BattleCastRoot = 'D:/ProjectData/Games/PokemonCyberpunk/BattlePreview',
         [string]$FieldUiRoot = 'D:/ProjectData/Games/PokemonCyberpunk/FieldMenus',
         [string]$BlockoutRoot,
@@ -17,6 +30,7 @@ function Get-CyberpunkContentPaths {
         $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
     }
     $projectPath = FullPath $ProjectRoot
+    if (-not $DepotRoot) { $DepotRoot = Join-Path $projectPath '.phlosion/colosseum-runtime/v1' }
     $depotPath = FullPath $DepotRoot
     $paths = @{
         ProjectRoot = $projectPath

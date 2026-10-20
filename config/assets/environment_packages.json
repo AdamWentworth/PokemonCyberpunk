@@ -70,6 +70,13 @@
       "release": "cp2077-vegetation-catalog-v1/2026-10-18",
       "manifest_sha256": "c908e29df032c96296d8b355ce756824d9e47afa6f5349deaf1f346b57724838",
       "target": ".phlosion/cp2077-catalogs/vegetation-v1"
+    },
+    {
+      "id": "colosseum-runtime-v1",
+      "owner": "game",
+      "release": "colosseum-runtime-v1/2026-10-18",
+      "manifest_sha256": "299399cfb1c778eb272fff7693a782d78b66886e40321ab1fd6854caa8a4d98b",
+      "target": ".phlosion/colosseum-runtime/v1"
     }
   ]
 }

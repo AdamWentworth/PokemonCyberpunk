@@ -1,11 +1,19 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../tools/CyberpunkContent.ps1')
 function Check($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+foreach ($recorded in @('D:\ProjectData\Research\PokemonColosseum\BattleHud\vanilla\Start.dol', 'D:/ProjectData/Research/Pokemon/colosseum/BattleHud/vanilla/Start.dol', 'D:/Projects/Research/Pokemon/colosseum/BattleHud/vanilla/Start.dol')) {
+    $resolved = Resolve-CyberpunkProvenancePath $recorded 'D:/Relocated Source'
+    Check ($resolved.Replace('\','/') -eq 'D:/Relocated Source/BattleHud/vanilla/Start.dol') 'Frozen provenance path ignored the relocated depot'
+}
+$unrelated = 'D:/ProjectData/Research/PokemonColosseum-copy/source.bin'
+Check ((Resolve-CyberpunkProvenancePath $unrelated 'D:/Relocated Source') -eq $unrelated) 'Provenance remapping crossed a directory boundary'
 $prior = [Environment]::GetEnvironmentVariables('Process')
 $project = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../artifacts/path-contract/Games/My Game')).Replace('\','/')
 $paths = Get-CyberpunkContentPaths -ProjectRoot $project -Configuration Release `
     -DepotRoot 'D:/Relocated Source' -BattleCastRoot 'D:/Relocated Cast' `
     -FieldUiRoot 'D:/Relocated UI' -ModelCatalogRoot 'D:/Relocated Models'
+$defaultPaths = Get-CyberpunkContentPaths -ProjectRoot $project
+Check ($defaultPaths.DepotRoot -eq "$project/.phlosion/colosseum-runtime/v1") 'Normal launch reaches into research instead of prepared game content'
 $plain = Get-CyberpunkBattleEnvironment -Paths $paths
 $rules = Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules
 Check ($paths.Field -eq 'D:/Relocated Source/OutskirtStand/output/outskirt_battle_engine.glb') 'Depot override lost'
@@ -36,7 +44,7 @@ try {
 $after = [Environment]::GetEnvironmentVariables('Process')
 Check ($prior.Count -eq $after.Count) 'Path resolution mutated environment'
 foreach ($key in $prior.Keys) { Check ($prior[$key] -eq $after[$key]) "Environment changed: $key" }
-foreach ($file in @('Launch-Editor.ps1','Launch-Colosseum-Outskirt.ps1','Launch-Outskirt-Station.ps1','Verify-Outskirt-Encounter.ps1','Launch-Outskirt-Blockout.ps1','Prepare-Outskirt-Blockout.ps1','Verify-SkyWeather.ps1')) {
+foreach ($file in @('Launch-Editor.ps1','Verify-Colosseum-Sources.ps1','Launch-Colosseum-Outskirt.ps1','Launch-Outskirt-Station.ps1','Verify-Outskirt-Encounter.ps1','Launch-Outskirt-Blockout.ps1','Prepare-Outskirt-Blockout.ps1','Verify-SkyWeather.ps1')) {
     $tokens=$null; $issues=$null
     [void][Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot "../tools/$file"),[ref]$tokens,[ref]$issues)
     Check ($issues.Count -eq 0) "$file parse errors: $issues"

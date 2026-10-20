@@ -1,10 +1,10 @@
 [CmdletBinding()]
 param(
-    [string]$SourceBlend = 'D:/ProjectData/Authoring/Outskirt Stand concept/04_blender/main_scene_v02/outskirt-stand-main-scene-v02.blend',
+    [string]$SourceBlend = 'D:/Projects/Authoring/PokemonCyberpunk/OutskirtStand/04_blender/main_scene_v02/outskirt-stand-main-scene-v02.blend',
     [string]$Blender = 'C:/Program Files/Blender Foundation/Blender 4.5/blender.exe',
-    [string]$GroundSource = 'D:/ProjectData/Authoring/Outskirt Stand concept/00_references/desert_scouting/raw',
-    [string]$RockSource = 'D:/ProjectData/Authoring/Outskirt Stand concept/00_references/desert_detail_v01/raw',
-    [string]$RoadSource = 'D:/ProjectData/Authoring/Outskirt Stand concept/00_references/desert_roads_v01/raw',
+    [string]$GroundSource = 'D:/Projects/Authoring/PokemonCyberpunk/OutskirtStand/00_references/desert_scouting/raw',
+    [string]$RockSource = 'D:/Projects/Authoring/PokemonCyberpunk/OutskirtStand/00_references/desert_detail_v01/raw',
+    [string]$RoadSource = 'D:/Projects/Authoring/PokemonCyberpunk/OutskirtStand/00_references/desert_roads_v01/raw',
     [string]$OutputRoot,
     [switch]$Force
 )
