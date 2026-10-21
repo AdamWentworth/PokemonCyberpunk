@@ -369,7 +369,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             s.indoors() ? interiorPose_ : outskirtPose_, options, stats, &error), error);
         if(casters==render::WorldShadowCasters::Static) return;
         options.cullingViewProjection.reset();
-        if (!s.indoors()&&foliage_) foliage_->draw(renderer,scope_,lastEnvironment_,glm::make_vec3(options.cameraPosition.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass);
+        if (!localFace && !s.indoors()&&foliage_) foliage_->draw(renderer,scope_,lastEnvironment_,glm::make_vec3(options.cameraPosition.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass);
         if(!s.indoors() && boundary_) boundary_->draw(renderer,options);
         options.excludedNodes = {};
         options.emissiveFactors = {};
@@ -440,7 +440,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     {"sample_seconds",seconds},{"position",{actor.position.x,actor.position.y,actor.position.z}}});
             }
         }
-        if (willie_ && !s.indoors()) {
+        const bool hideLocalNpc=localFace && env::flagEnabled("PHLOSION_EXPLORATION_AUTOMATION") &&
+            env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTED_NPC");
+        if (willie_ && !s.indoors() && !hideLocalNpc) {
             GltfScenePose williePose;
             require(sampleGltfScenePose(willie_, s.ticks() * cyberpunk::field::fixedDelta,
                                         willieIdleClip_, williePose, &error), error);
@@ -502,12 +504,12 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTIONS") &&
             !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
             auto* local=dynamic_cast<render::IWorldLocalReflection*>(&renderer);
-            const auto probe=cyberpunk::environment::outskirtReflectionProbe(width,height);
+            const auto probe=cyberpunk::environment::outskirtReflectionProbe(width,height,baseOptions.cameraPosition);
             require(local && local->beginWorldLocalReflection(probe),"Local reflection capture unavailable");
             for(int face=0;face<render::worldLocalReflectionViewCount;++face) {
                 const auto view=render::makeWorldLocalReflectionFace(probe,face);
                 atmosphere_->draw(renderer,scope_,lastEnvironment_,view.position,view.viewProjection.data(),view.resolution,view.resolution);
-                drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::Static,true,&view);
+                drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,true,&view);
                 require(local->endWorldLocalReflectionFace(),"Local reflection capture failed");
             }
         }

@@ -42,6 +42,7 @@ param(
     [switch]$DisableContactVisibility,
     [switch]$DisableScreenReflections,
     [switch]$DisableLocalReflections,
+    [switch]$DisableLocalReflectedNpc,
     [switch]$DisableReflectedPlayer,
     [switch]$DisableCloudLayers,
     [switch]$DisableRain,
@@ -143,6 +144,7 @@ $inputs.PHLOSION_DISABLE_PLANAR_REFLECTIONS = if ($DisablePlanarReflections) { '
 $inputs.PHLOSION_DISABLE_CONTACT_VISIBILITY = if ($DisableContactVisibility) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_SCREEN_REFLECTIONS = if ($DisableScreenReflections) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_LOCAL_REFLECTIONS = if ($DisableLocalReflections) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_LOCAL_REFLECTED_NPC = if ($DisableLocalReflectedNpc) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_REFLECTED_PLAYER = if ($DisableReflectedPlayer) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_LOCAL_HAZE = if ($DisableLocalHaze) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_CLOUD_LAYERS = if ($DisableCloudLayers) { '1' } else { '0' }

@@ -2,6 +2,7 @@
 #include "game/environment/WorldEnvironmentInput.h"
 #include "game/environment/OutskirtLighting.h"
 #include "game/environment/OutskirtShadowCache.h"
+#include "game/environment/OutskirtReflections.h"
 #include "game/environment/OutdoorRain.h"
 #include "engine/render/gltf/GltfSceneAsset.h"
 #include "engine/render/AtmosphereSky.h"
@@ -19,6 +20,16 @@ template<class F> void rejected(F action) { bool failed=false;try { action(); } 
 }
 int main() {
     try {
+    for(int face=0;face<engine::render::worldLocalReflectionViewCount;++face) {
+        auto probe=cyberpunk::environment::outskirtReflectionProbe(832,468,{25,2,8});
+        check(probe.position==std::array<float,3>{25,2,8} && probe.maximum==std::array<float,3>{16,12,4},"Camera capture changed the receiver influence region");
+        const auto view=engine::render::makeWorldLocalReflectionFace(probe,face);
+        engine::render::ModelRenderFrame model;
+        cyberpunk::environment::applyOutskirtReflectionView(model,view);
+        const auto actual=glm::perspective(glm::radians(model.verticalFovDegrees),float(model.width)/model.height,model.nearPlane,model.farPlane)*
+            glm::lookAt(glm::make_vec3(model.cameraPosition),glm::make_vec3(model.cameraTarget),glm::make_vec3(model.cameraUp));
+        for(int i=0;i<16;++i)check(std::abs(glm::value_ptr(actual)[i]-view.viewProjection[i])<.00001f,"Native actor reflection camera differs from field camera");
+    }
     {
         using namespace engine::render::gltf::scene;
         GltfSceneAsset asset;asset.sourceIdentity="cache-field";asset.generation=1;asset.nodes.resize(1);

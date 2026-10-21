@@ -740,7 +740,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     require(drewField, error); }
     if(casters==render::WorldShadowCasters::Static) return;
     options.cullingViewProjection.reset();
-    if (!prewarming) foliage_->draw(renderer,scope_,environment_,glm::make_vec3(options.cameraPosition.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass);
+    if (!localFace && !prewarming) foliage_->draw(renderer,scope_,environment_,glm::make_vec3(options.cameraPosition.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass);
     if(boundary_) boundary_->draw(renderer,options);
     options.excludedNodes = {};
     options.emissiveFactors = {};
@@ -774,14 +774,14 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             std::copy_n(glm::value_ptr(placement), 16, options.instanceTransform.begin());
             require(drawGltfSceneAsset(renderer, *assets_->models()[index], pose,
                                        options, stats, &error), error);
-            if (!prewarming && !shadowPass && !reflection && arriving() && index>=4) {
+            if (!prewarming && !shadowPass && !reflection && !localFace && arriving() && index>=4) {
                 // Willie retains his skeletal throw. Bone_20 is the terminal
                 // right-hand attachment; its ball orientation is a host binding.
                 const auto hand=placement * pose.global[assets_->heldBallNodes()[index-4]];
                 arrival_->renderHeldBall(renderer,index,arrivalTime,hand,cameraPose_,
                     glm::value_ptr(viewProjection),width,height,environment_);
             }
-            if (!shadowPass && !reflection && static_cast<int>(index) == trail.actor) {
+            if (!shadowPass && !reflection && !localFace && static_cast<int>(index) == trail.actor) {
                 for (std::size_t i = 0; i < trail.ghosts.size(); ++i) {
                     if (trail.ghosts[i].alpha <= 0) continue;
                     const auto& ghostPose = animation_->sampleTrailPose(trail, i);
@@ -829,13 +829,14 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             frame.farPlane = cameraPose_.farPlane;
             frame.width = options.surfaceWidth;
             frame.height = options.surfaceHeight;
+            if(localFace)cyberpunk::environment::applyOutskirtReflectionView(frame,*localFace);
             auto drawModel = [&] {
                 if (!plugins_.model().render(plugins_.model().context, &frame))
                     throw std::runtime_error(std::string("Native battle Pokemon render failed: ") +
                         plugins_.model().lastError(plugins_.model().context));
             };
             drawModel();
-            if (!shadowPass && !reflection && static_cast<int>(index) == trail.actor) {
+            if (!shadowPass && !reflection && !localFace && static_cast<int>(index) == trail.actor) {
                 frame.translucent = true;
                 frame.unlit = true;
                 frame.animation = trail.attack.animation->c_str();
@@ -885,12 +886,12 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTIONS") &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
         auto* local=dynamic_cast<render::IWorldLocalReflection*>(&renderer);
-        const auto probe=cyberpunk::environment::outskirtReflectionProbe(width,height);
+        const auto probe=cyberpunk::environment::outskirtReflectionProbe(width,height,baseOptions.cameraPosition);
         require(local && local->beginWorldLocalReflection(probe),"Local reflection capture unavailable");
         for(int face=0;face<render::worldLocalReflectionViewCount;++face) {
             const auto view=render::makeWorldLocalReflectionFace(probe,face);
             atmosphere_->draw(renderer,scope_,environment_,view.position,view.viewProjection.data(),view.resolution,view.resolution);
-            drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::Static,false,true,&view);
+            drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,true,&view);
             require(local->endWorldLocalReflectionFace(),"Local reflection capture failed");
         }
     }
