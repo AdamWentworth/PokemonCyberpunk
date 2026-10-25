@@ -918,7 +918,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
         BattlePerformance trace("battle-screen-reflection-source",tick);
         auto* screen=dynamic_cast<render::IWorldScreenReflection*>(&renderer);
-        require(screen && screen->beginWorldScreenReflection(render::packWorldScreenReflection(glm::value_ptr(viewProjection),width,height)),"Battle screen reflection source unavailable");
+        require(screen && screen->beginWorldScreenReflection(render::packWorldScreenReflection(glm::value_ptr(viewProjection),width,height,40.f,.12f,
+                !env::flagEnabled("PHLOSION_DISABLE_DEPTH_REUSE") && !arriving() && vfxPlugin_.activeCount()==0)),"Battle screen reflection source unavailable");
         atmosphere_->draw(renderer,scope_,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
         drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,true);
         require(screen->endWorldScreenReflection(),"Battle screen reflection capture failed");

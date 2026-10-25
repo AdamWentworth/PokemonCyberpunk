@@ -534,7 +534,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             !env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
             cyberpunk::battle::presentation::BattlePerformance trace("field-screen-reflection-source",s.ticks());
             auto* screen=dynamic_cast<render::IWorldScreenReflection*>(&renderer);
-            require(screen && screen->beginWorldScreenReflection(render::packWorldScreenReflection(glm::value_ptr(vp),width,height)),"Screen reflection source unavailable");
+            require(screen && screen->beginWorldScreenReflection(render::packWorldScreenReflection(glm::value_ptr(vp),width,height,40.f,.12f,
+                !env::flagEnabled("PHLOSION_DISABLE_DEPTH_REUSE"))),"Screen reflection source unavailable");
             atmosphere_->draw(renderer,scope_,lastEnvironment_,baseOptions.cameraPosition,glm::value_ptr(vp),width,height);
             drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,true);
             require(screen->endWorldScreenReflection(),"Screen reflection capture failed");
