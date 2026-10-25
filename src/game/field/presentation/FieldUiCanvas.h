@@ -116,7 +116,8 @@ struct Canvas {
     void options(const json& state,float x,float y,float step=29,Color selected=green) {
         int i=0;for(const auto& label:state.at("options")) {
             text(label,x,y+i*step,i==state.at("cursor").get<int>()?selected:white);
-            if(i==state.at("cursor").get<int>()) text(">",x-20,y+i*step,selected); ++i;
+            if(i==state.at("cursor").get<int>()) text(">",x-20,y+i*step,selected);
+            ++i;
         }
     }
 };

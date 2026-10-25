@@ -88,7 +88,8 @@ RainPresets loadRainPresets(const std::filesystem::path& path) {
                 throw std::runtime_error(std::string(invalid)+": inconsistent range");
             if (profile.visual.densityScale>1) throw std::runtime_error("density_scale: exceeds the shared candidate population");
             context=it.key()+"/audio";const auto& audio=it.value().at("audio");names.clear();
-            for (const auto& field : audioFields) names.emplace_back(field.name);keys(audio,names);
+            for (const auto& field : audioFields) names.emplace_back(field.name);
+            keys(audio,names);
             for (const auto& field : audioFields)
                 profile.audio.*field.member=number(audio,field.name,field.minimum,field.maximum);
             if (profile.audio.lightWeight!=(it.key()=="light"?1.f:0.f) ||

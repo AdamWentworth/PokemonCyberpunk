@@ -360,7 +360,8 @@ void Cp2077RainV2::draw(IRenderBackend& renderer,engine::render::WorldResourceSc
     auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);
     if(!scopes||!scopes->beginWorldResourceScope(scope)) throw std::runtime_error("V2 rain resource scope unavailable");
     try { for(const auto* batch:{&far_,&near_,&splash_}) {
-        if(batch->indices.empty()||!(mask&(batch==&splash_?2:1))) continue;const auto t=texture(*batch,true);
+        if(batch->indices.empty()||!(mask&(batch==&splash_?2:1))) continue;
+        const auto t=texture(*batch,true);
         if(gpuMotion_&&batch!=&splash_) renderer.drawWorldIndexedMeshTexturedCached(retailBindings_?(batch==&near_?"cp2077-v4-near":"cp2077-v4-far"):(batch==&near_?"cp2077-v3-near":"cp2077-v3-far"),
             batch->vertices.data(),batch->vertices.size(),batch->indices.data(),batch->indices.size(),&t,vp,width,height);
         else renderer.drawWorldIndexedMeshTextured(batch->vertices.data(),batch->vertices.size(),batch->indices.data(),batch->indices.size(),&t,vp,width,height);

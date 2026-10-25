@@ -15,7 +15,7 @@ namespace cyberpunk::battle {
 struct Move {
     std::string name, type, category;
     int power = 0, accuracy = 100, pp = 0, maxPp = 0, priority = 0;
-    std::string id;
+    std::string id{};
 };
 
 struct Pokemon {
@@ -30,7 +30,7 @@ enum class ActionKind { Move, Potion, Call };
 struct Action {
     ActionKind kind = ActionKind::Move;
     int actor = -1, target = -1, move = -1, priority = 0;
-    std::vector<int> targets;
+    std::vector<int> targets{};
 };
 
 class BattleSession {

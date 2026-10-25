@@ -131,7 +131,8 @@ DesertVegetation::DesertVegetation(const std::filesystem::path& root):data_(std:
                 x.weight0=f[19];x.weight1=f[20];x.weight2=f[21];x.weight3=f[22];
             }
             raw=read(root/(prefix+".u32"),count*4);std::memcpy(mesh.indices.data(),raw.data(),raw.size());
-            for(auto i:mesh.indices)require(i<n,"index outside mesh");s.lods.push_back(std::move(mesh));
+            for(auto i:mesh.indices)require(i<n,"index outside mesh");
+            s.lods.push_back(std::move(mesh));
         }
         d.species.push_back(std::move(s));
     }
@@ -160,7 +161,8 @@ void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResour
     auto& d=*data_;if(d.disabled||!e.enabled)return;
     d.seconds=d.overrideSeconds>=0?d.overrideSeconds:e.animationSeconds;
     glm::vec3 direction(e.precipitationWind[0],-e.precipitationWind[1],0);
-    if(d.reference)direction={.35f,.93675f,0};if(glm::length(direction)<1e-6f)direction={0,1,0};
+    if(d.reference)direction={.35f,.93675f,0};
+    if(glm::length(direction)<1e-6f)direction={0,1,0};
     auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);require(scopes&&scopes->beginWorldResourceScope(scope),"draw scope admission failed");
     d.lodCounts={};d.draws=0;d.triangles=0;d.checksum=14695981039346656037ull;
     const FoliageViewBounds bounds(vp);
@@ -184,7 +186,8 @@ void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResour
         }
         auto t=d.texture(s);t.environment=e;t.cameraPosX=camera.x;t.cameraPosY=camera.y;t.cameraPosZ=camera.z;t.materialRect1V=camera.x;t.materialRect1W=camera.y;t.materialRect1H=camera.z;
         for(std::size_t g=0;g<s.lods.size()*2;++g) {
-            if(s.groups[g].empty())continue;const auto& mesh=s.lods[g/2];t.materialTimeSec=float(g%2);
+            if(s.groups[g].empty())continue;
+            const auto& mesh=s.lods[g/2];t.materialTimeSec=float(g%2);
             const Vertex* vertices=mesh.vertices.data();auto key=mesh.key;
             if(d.cpuReference) {
                 d.referenceVertices=mesh.vertices;key+="/cpu/"+std::to_string(d.seconds);

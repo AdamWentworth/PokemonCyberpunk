@@ -212,7 +212,8 @@ void Cp2077Rain::build(const engine::render::WorldEnvironmentLighting& e,glm::ve
             const glm::vec2 uv((frame%2+((j==1||j==2)?.99f:.01f))*.5f,(frame/2+(j<2?.99f:.01f))*.5f);
             splash_.vertices.push_back(vertex(points[j],uv,{1,1,1},alpha,normal,side));
         }
-        for(auto j:{0u,1u,2u,0u,2u,3u})splash_.indices.push_back(base+j);++splashes_;
+        for(auto j:{0u,1u,2u,0u,2u,3u})splash_.indices.push_back(base+j);
+        ++splashes_;
     }
 }
 IRenderBackend::WorldTextureData Cp2077Rain::texture(const Batch& batch,bool normal) const {

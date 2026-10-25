@@ -46,7 +46,7 @@ glm::mat4 viewProjection(const camera::ExplorationCameraPose& p,int width,int he
 }
 ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk::field::OutskirtEncounterScene* encounter,
     cyberpunk::environment::RainStyle rainStyle)
-    : outskirtMode_(outskirt), faceMovement_(encounter != nullptr) {
+    : faceMovement_(encounter != nullptr), outskirtMode_(outskirt) {
     const auto calibration=env::get("PHLOSION_ENVIRONMENT_CALIBRATION").value_or("0");
     calibration_=calibration=="1" || calibration=="sky";
     calibrationSkyOnly_=calibration=="sky";

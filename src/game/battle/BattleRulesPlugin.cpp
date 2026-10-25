@@ -19,7 +19,13 @@ template <typename Fn> void invoke(void* opaque, Fn fn) noexcept {
 }
 } // namespace
 
-extern "C" __declspec(dllexport) bool phlosionBattleRulesPluginCreate(
+#if defined(_WIN32)
+#define BATTLE_RULES_EXPORT extern "C" __declspec(dllexport)
+#else
+#define BATTLE_RULES_EXPORT extern "C" __attribute__((visibility("default")))
+#endif
+
+BATTLE_RULES_EXPORT bool phlosionBattleRulesPluginCreate(
     std::uint32_t abi, const char* configPath,
     cyberpunk::battle::BattleRulesPluginApi* api) noexcept {
     using namespace cyberpunk::battle;
