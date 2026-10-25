@@ -95,6 +95,11 @@ engine::render::WorldEnvironmentLighting OutdoorSurfaces::materialEnvironment(
     const engine::render::WorldEnvironmentLighting& e) const {
     auto out=e;out.surfaceWeatherEnabled=e.enabled && !engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER");
     out.weatherShelters=shelters_;
+    if (e.enabled && !engine::env::flagEnabled("CYBERPUNK_DISABLE_REFLECTION_RESPONSE")) {
+        out.reflectionResponse={1.2f,1.3f,0,1};
+        out.reflectionResponseWeight=1;
+        out.reflectionAlbedoF90=true;
+    }
     return out;
 }
 IRenderBackend::WorldTextureData OutdoorSurfaces::texture(const engine::render::WorldEnvironmentLighting& e) const {
@@ -103,6 +108,7 @@ IRenderBackend::WorldTextureData OutdoorSurfaces::texture(const engine::render::
     t.wrapS=t.wrapT=33071;t.alphaMode=2;t.materialMode=2;t.textureSrgb=0;
     t.metallicFactor=0;t.roughnessFactor=.16f;
     t.environment=materialEnvironment(e);t.environment.waterSurface=true;
+    t.environment.reflectionResponseWeight=0;
     t.environment.surfaceWetness=1;t.environment.surfaceAbsorption=0;
     t.vertexColorMulA=std::clamp((e.puddleAmount-.02f)/.45f,0.f,1.f)*.60f;
     return t;

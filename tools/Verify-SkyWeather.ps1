@@ -40,8 +40,11 @@ param(
     [switch]$DisableLocalHaze,
     [switch]$DisablePlanarReflections,
     [switch]$DisableContactVisibility,
+    [switch]$LegacyContactVisibility,
+    [switch]$DisableContactHistory,
     [switch]$DisableScreenReflections,
     [switch]$DisableLocalReflections,
+    [switch]$DisableReflectionResponse,
     [switch]$DisableLocalReflectedNpc,
     [switch]$DisableReflectedPlayer,
     [switch]$DisableCloudLayers,
@@ -142,8 +145,11 @@ $inputs.PHLOSION_DISABLE_SHADOW_CULLING = if ($DisableShadowCulling) { '1' } els
 $inputs.PHLOSION_DISABLE_DIFFUSE_BOUNCE = if ($DisableDiffuseBounce) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_PLANAR_REFLECTIONS = if ($DisablePlanarReflections) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_CONTACT_VISIBILITY = if ($DisableContactVisibility) { '1' } else { '0' }
+$inputs.PHLOSION_LEGACY_CONTACT_VISIBILITY = if ($LegacyContactVisibility) { '1' } else { '0' }
+$inputs.PHLOSION_DISABLE_CONTACT_HISTORY = if ($DisableContactHistory) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_SCREEN_REFLECTIONS = if ($DisableScreenReflections) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_LOCAL_REFLECTIONS = if ($DisableLocalReflections) { '1' } else { '0' }
+$inputs.CYBERPUNK_DISABLE_REFLECTION_RESPONSE = if ($DisableReflectionResponse) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_LOCAL_REFLECTED_NPC = if ($DisableLocalReflectedNpc) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_REFLECTED_PLAYER = if ($DisableReflectedPlayer) { '1' } else { '0' }
 $inputs.PHLOSION_DISABLE_LOCAL_HAZE = if ($DisableLocalHaze) { '1' } else { '0' }
