@@ -1,3 +1,4 @@
+#include "engine/render/RenderPhaseProfile.h"
 #include "engine/render/IWorldLocalShadow.h"
 #include "game/environment/OutskirtShadowCache.h"
 #include "game/environment/OutskirtReflections.h"
@@ -248,6 +249,7 @@ nlohmann::json ExplorationPresentation::environmentState() const {
 void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::field::ExplorationSession& s,int width,int height,
     const render::WorldEnvironmentLighting& environment,const cyberpunk::environment::RainPresentation& rain,
     const camera::ExplorationCameraPose* reviewCamera,const float* reviewMatrix) {
+    engine::render::RenderPhaseScope viewPhase(renderer,"field-view");
     const auto& activeCamera=reviewCamera?*reviewCamera:s.cameraPose();
     storyFrame_ = nlohmann::json::array();
     residentFrame_ = nlohmann::json::array();
@@ -365,12 +367,17 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if (surfaces_) options.environment=surfaces_->materialEnvironment(lastEnvironment_);
         if (!s.indoors()) options.emissiveFactors=fixtures_.update(lastEnvironment_,
             cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr),reflection!=nullptr || screenSource || localFace);
+        { engine::render::RenderPhaseScope phase(renderer,"static-geometry");
         if(casters!=render::WorldShadowCasters::Dynamic) require(drawGltfSceneAsset(renderer, s.indoors() ? *interiorAsset_ : *outskirt_,
             s.indoors() ? interiorPose_ : outskirtPose_, options, stats, &error), error);
+        }
         if(casters==render::WorldShadowCasters::Static) return;
         options.cullingViewProjection.reset();
+    { engine::render::RenderPhaseScope phase(renderer,"foliage");
         if (!localFace && !s.indoors()&&foliage_) foliage_->draw(renderer,scope_,lastEnvironment_,glm::make_vec3(options.cameraPosition.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass);
+    }
         if(!s.indoors() && boundary_) boundary_->draw(renderer,options);
+    engine::render::RenderPhaseScope actorPhase(renderer,"actors");
         options.excludedNodes = {};
         options.emissiveFactors = {};
         options.environment=lastEnvironment_;
@@ -486,14 +493,14 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         const auto shadowView = cyberpunk::environment::outskirtDirectionalShadow(lastEnvironment_,
             !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
         if (shadows && shadows->beginWorldDirectionalShadow(shadowView)) {
-            cyberpunk::battle::presentation::BattlePerformance trace("field-shadow",s.ticks());
+            cyberpunk::battle::presentation::BattlePerformance trace("field-shadow",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"shadow");
             drawGeometry(true,shadowView.viewProjection.data());
             require(shadows->endWorldDirectionalShadow(), "Field shadow pass close failed");
         }
         if (!engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_SHADOWS")) {
             auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
             require(localShadows != nullptr, "Local-shadow renderer required");
-            cyberpunk::battle::presentation::BattlePerformance trace("field-local-shadows",s.ticks());
+            cyberpunk::battle::presentation::BattlePerformance trace("field-local-shadows",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"local-shadows");
             const auto key=s.indoors() ? render::WorldShadowCacheKey{} :
                 cyberpunk::environment::outskirtShadowCacheKey(scope_,*outskirt_,outskirtPose_,atmosphereBackdropNodes_);
             render::drawWorldRectShadowsCached(*localShadows,lastEnvironment_,key,[&](const auto& view,auto casters) {
@@ -503,7 +510,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if (width>=16 && height>=16 && lastEnvironment_.enabled && !s.indoors() && rain_ && rain_->profile() &&
             !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTIONS") &&
             !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
-            auto* local=dynamic_cast<render::IWorldLocalReflection*>(&renderer);
+            engine::render::RenderPhaseScope localPhase(renderer,"local-reflection-capture");
+        auto* local=dynamic_cast<render::IWorldLocalReflection*>(&renderer);
             const auto probe=cyberpunk::environment::outskirtReflectionProbe(width,height,baseOptions.cameraPosition);
             require(local && local->beginWorldLocalReflection(probe),"Local reflection capture unavailable");
             for(int face=0;face<render::worldLocalReflectionCaptureViewCount(probe);++face) {
@@ -514,7 +522,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             }
         }
         if (reflectScene) {
-            cyberpunk::battle::presentation::BattlePerformance trace("field-reflections",s.ticks());
+            cyberpunk::battle::presentation::BattlePerformance trace("field-reflections",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"reflections");
             auto* planar=dynamic_cast<render::IWorldPlanarReflection*>(&renderer);
             const auto reflected=render::makeWorldPlanarReflectionView(glm::value_ptr(vp),baseOptions.cameraPosition,surfaces_->reflectionPlaneHeight(),width,height);
             require(planar && planar->beginWorldPlanarReflection(reflected),"Field reflection pass unavailable");
@@ -526,13 +534,13 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if (lastEnvironment_.enabled && !s.indoors() &&
             rain_ && rain_->profile() &&
             !env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY")) {
-            cyberpunk::battle::presentation::BattlePerformance trace("field-contact-depth",s.ticks());
+            cyberpunk::battle::presentation::BattlePerformance trace("field-contact-depth",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"contact-depth");
             render::drawWorldContactVisibility(renderer,glm::value_ptr(vp),width,height,[&]{drawGeometry(false);});
         }
         if (lastEnvironment_.enabled && !s.indoors() && rain_ && rain_->profile() &&
             !env::flagEnabled("PHLOSION_DISABLE_SCREEN_REFLECTIONS") &&
             !env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
-            cyberpunk::battle::presentation::BattlePerformance trace("field-screen-reflection-source",s.ticks());
+            cyberpunk::battle::presentation::BattlePerformance trace("field-screen-reflection-source",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"screen-reflection-source");
             auto* screen=dynamic_cast<render::IWorldScreenReflection*>(&renderer);
             require(screen && screen->beginWorldScreenReflection(render::packWorldScreenReflection(glm::value_ptr(vp),width,height,40.f,.12f,
                 !env::flagEnabled("PHLOSION_DISABLE_DEPTH_REUSE"))),"Screen reflection source unavailable");
@@ -540,17 +548,21 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,true);
             require(screen->endWorldScreenReflection(),"Screen reflection capture failed");
         }
+        { engine::render::RenderPhaseScope phase(renderer,"sky");
         if (lastEnvironment_.enabled)
             atmosphere_->draw(renderer,scope_,lastEnvironment_,baseOptions.cameraPosition,glm::value_ptr(vp),width,height);
-        { cyberpunk::battle::presentation::BattlePerformance trace("field-geometry",s.ticks());
+        }
+        { cyberpunk::battle::presentation::BattlePerformance trace("field-geometry",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"geometry");
           drawGeometry(false); }
         if (surfaces_) {
-            cyberpunk::battle::presentation::BattlePerformance trace("field-surfaces",s.ticks());
+            cyberpunk::battle::presentation::BattlePerformance trace("field-surfaces",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"surfaces");
             surfaces_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height);
         }
+        { engine::render::RenderPhaseScope phase(renderer,"haze");
         render::drawWorldLocalHaze(renderer,lastEnvironment_,baseOptions.cameraPosition,glm::value_ptr(vp),width,height);
+        }
         if (rain_) {
-            cyberpunk::battle::presentation::BattlePerformance trace("field-rain",s.ticks());
+            cyberpunk::battle::presentation::BattlePerformance trace("field-rain",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"rain");
             rain_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height,rain,surfaces_.get());
         }
         return;

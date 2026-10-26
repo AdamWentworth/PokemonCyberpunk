@@ -1,3 +1,4 @@
+#include "engine/render/RenderPhaseProfile.h"
 #include "engine/render/IWorldPlanarReflection.h"
 #include "engine/render/IWorldContactVisibility.h"
 #include "engine/render/IWorldScreenReflection.h"
@@ -663,6 +664,7 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
 
 void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tick,int width,int height,
                               double presentationRemainderSeconds,bool prewarming) {
+    engine::render::RenderPhaseScope viewPhase(renderer,"battle-view");
     std::string error;
     const auto rulesDocument = usesRules() ? rulesState() : nlohmann::json();
     const BattleRulesView rulesFrame(rulesDocument);
@@ -731,6 +733,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         std::copy_n(shadowMatrix,16,options.cullingViewProjection->begin());
     }
     { BattlePerformance fieldTrace(prewarming ? "prepare-field" : shadowPass ? "shadow-field" : "draw-field", hostTick);
+    engine::render::RenderPhaseScope phase(renderer,"static-geometry");
     if (environment_.enabled) options.excludedNodes = atmosphereBackdropNodes_;
     options.environment=surfaces_->materialEnvironment(environment_);
     options.emissiveFactors=fixtures_.update(environment_,
@@ -740,8 +743,11 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     require(drewField, error); }
     if(casters==render::WorldShadowCasters::Static) return;
     options.cullingViewProjection.reset();
+    { engine::render::RenderPhaseScope phase(renderer,"foliage");
     if (!localFace && !prewarming) foliage_->draw(renderer,scope_,environment_,glm::make_vec3(options.cameraPosition.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass);
+    }
     if(boundary_) boundary_->draw(renderer,options);
+    engine::render::RenderPhaseScope actorPhase(renderer,"actors");
     options.excludedNodes = {};
     options.emissiveFactors = {};
     options.environment=environment_;
@@ -871,10 +877,12 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     const auto shadowView = cyberpunk::environment::outskirtDirectionalShadow(environment_,
         !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
     if (!prewarming && shadows && shadows->beginWorldDirectionalShadow(shadowView)) {
+        engine::render::RenderPhaseScope phase(renderer,"shadow");
         drawGeometry(true,shadowView.viewProjection.data());
         require(shadows->endWorldDirectionalShadow(), "Battle shadow pass close failed");
     }
     if (!prewarming && !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_SHADOWS")) {
+        engine::render::RenderPhaseScope phase(renderer,"local-shadows");
         auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
         require(localShadows != nullptr, "Local-shadow renderer required");
         const auto key=cyberpunk::environment::outskirtShadowCacheKey(scope_,*assets_->field(),assets_->fieldPose(),atmosphereBackdropNodes_);
@@ -885,6 +893,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     if (width>=16 && height>=16 && !prewarming && environment_.enabled && rain_ && rain_->profile() &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTIONS") &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
+        engine::render::RenderPhaseScope localPhase(renderer,"local-reflection-capture");
         auto* local=dynamic_cast<render::IWorldLocalReflection*>(&renderer);
         const auto probe=cyberpunk::environment::outskirtReflectionProbe(width,height,baseOptions.cameraPosition);
         require(local && local->beginWorldLocalReflection(probe),"Local reflection capture unavailable");
@@ -896,7 +905,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         }
     }
     if (reflectScene) {
-        BattlePerformance trace("battle-reflections",tick);
+        BattlePerformance trace("battle-reflections",tick); engine::render::RenderPhaseScope gpuPhase(renderer,"reflections");
         auto* planar=dynamic_cast<render::IWorldPlanarReflection*>(&renderer);
         const auto reflected=render::makeWorldPlanarReflectionView(glm::value_ptr(viewProjection),baseOptions.cameraPosition,surfaces_->reflectionPlaneHeight(),width,height);
         require(planar && planar->beginWorldPlanarReflection(reflected),"Battle reflection pass unavailable");
@@ -908,7 +917,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     if (!prewarming && environment_.enabled &&
         rain_ && rain_->profile() &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY")) {
-        BattlePerformance trace("battle-contact-depth",tick);
+        BattlePerformance trace("battle-contact-depth",tick); engine::render::RenderPhaseScope gpuPhase(renderer,"contact-depth");
         render::drawWorldContactVisibility(renderer,glm::value_ptr(viewProjection),width,height,[&]{
             drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,true);
         });
@@ -916,7 +925,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     if (!prewarming && environment_.enabled && rain_ && rain_->profile() &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_SCREEN_REFLECTIONS") &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
-        BattlePerformance trace("battle-screen-reflection-source",tick);
+        BattlePerformance trace("battle-screen-reflection-source",tick); engine::render::RenderPhaseScope gpuPhase(renderer,"screen-reflection-source");
         auto* screen=dynamic_cast<render::IWorldScreenReflection*>(&renderer);
         require(screen && screen->beginWorldScreenReflection(render::packWorldScreenReflection(glm::value_ptr(viewProjection),width,height,40.f,.12f,
                 !env::flagEnabled("PHLOSION_DISABLE_DEPTH_REUSE") && !arriving() && vfxPlugin_.activeCount()==0)),"Battle screen reflection source unavailable");
@@ -924,17 +933,25 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,true);
         require(screen->endWorldScreenReflection(),"Battle screen reflection capture failed");
     }
+    { engine::render::RenderPhaseScope phase(renderer,"sky");
     if (!prewarming && environment_.enabled)
         atmosphere_->draw(renderer,scope_,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
-    drawGeometry(false);
+    }
+    { engine::render::RenderPhaseScope phase(renderer,"geometry");drawGeometry(false); }
     if(prewarming) {
         if(arrival_)arrival_->prewarm(renderer);
         return;
     }
     BattleVfxFrame effectFrame;
+    { engine::render::RenderPhaseScope phase(renderer,"surfaces");
     surfaces_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height);
+    }
+    { engine::render::RenderPhaseScope phase(renderer,"haze");
     render::drawWorldLocalHaze(renderer,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
+    }
+    { engine::render::RenderPhaseScope phase(renderer,"rain");
     rain_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height,rainPresentation_,surfaces_.get());
+    }
     effectFrame.renderer = &renderer;
     effectFrame.viewProjection = glm::value_ptr(viewProjection);
     effectFrame.cameraPosition[0] = cameraPose_.position.x;
