@@ -888,7 +888,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         auto* local=dynamic_cast<render::IWorldLocalReflection*>(&renderer);
         const auto probe=cyberpunk::environment::outskirtReflectionProbe(width,height,baseOptions.cameraPosition);
         require(local && local->beginWorldLocalReflection(probe),"Local reflection capture unavailable");
-        for(int face=0;face<render::worldLocalReflectionViewCount;++face) {
+        for(int face=0;face<render::worldLocalReflectionCaptureViewCount(probe);++face) {
             const auto view=render::makeWorldLocalReflectionFace(probe,face);
             atmosphere_->draw(renderer,scope_,environment_,view.position,view.viewProjection.data(),view.resolution,view.resolution);
             drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,true,&view);

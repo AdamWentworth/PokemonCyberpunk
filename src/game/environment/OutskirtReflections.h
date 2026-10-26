@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/core/Environment.h"
 #include "engine/render/IWorldLocalReflection.h"
 #include "engine/render/ModelRenderPlugin.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
@@ -7,6 +8,8 @@ namespace cyberpunk::environment {
 inline engine::render::WorldLocalReflectionProbe outskirtReflectionProbe(int width,int height,
                                                                         const std::array<float,3>& cameraPosition) {
     engine::render::WorldLocalReflectionProbe probe;
+    if(!engine::env::flagEnabled("PHLOSION_DEPTH_TRACED_LOCAL_REFLECTIONS"))
+        probe.sampling=engine::render::WorldLocalReflectionSampling::PreparedRadiance;
     // Preserve camera-visible detail and avoid the fixed probe's edge-on views.
     // Receiver influence stays fixed as the capture follows the view.
     probe.position=cameraPosition;probe.minimum={-32,-3,-40};probe.maximum={16,12,4};probe.fade=4;
