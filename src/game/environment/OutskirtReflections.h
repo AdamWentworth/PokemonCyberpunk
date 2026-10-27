@@ -1,10 +1,28 @@
 #pragma once
 #include "engine/core/Environment.h"
 #include "engine/render/IWorldLocalReflection.h"
+#include "engine/render/IWorldScreenReflection.h"
+#include <string_view>
 #include "engine/render/ModelRenderPlugin.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
 
 namespace cyberpunk::environment {
+// These are reflection tiers, not whole-game graphics presets. Keep the
+// exhaustive renderer selectable for diagnostics and high-fidelity comparison.
+inline engine::render::WorldScreenReflectionSettings outskirtScreenReflectionSettings(std::string_view quality) {
+    if(engine::env::iequals(quality,"low"))return {32,.5f};
+    if(engine::env::iequals(quality,"medium"))return {64,.6f};
+    if(engine::env::iequals(quality,"high"))return {128,.7f};
+    if(engine::env::iequals(quality,"ultra"))return {256,.8f};
+    if(engine::env::iequals(quality,"reference"))return {};
+    throw std::invalid_argument("CYBERPUNK_REFLECTION_QUALITY must be low, medium, high, ultra or reference");
+}
+inline engine::render::WorldScreenReflectionSettings outskirtScreenReflectionSettings() {
+    static const auto value=outskirtScreenReflectionSettings(
+        engine::env::get("CYBERPUNK_REFLECTION_QUALITY").value_or("medium"));
+    return value;
+}
+
 inline engine::render::WorldLocalReflectionProbe outskirtReflectionProbe(int width,int height,
                                                                         const std::array<float,3>& cameraPosition) {
     engine::render::WorldLocalReflectionProbe probe;

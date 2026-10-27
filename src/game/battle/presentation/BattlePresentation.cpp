@@ -933,7 +933,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         BattlePerformance trace("battle-screen-reflection-source",tick); engine::render::RenderPhaseScope gpuPhase(renderer,"screen-reflection-source");
         auto* screen=dynamic_cast<render::IWorldScreenReflection*>(&renderer);
         require(screen && screen->beginWorldScreenReflection(render::packWorldScreenReflection(glm::value_ptr(viewProjection),width,height,40.f,.12f,
-                !env::flagEnabled("PHLOSION_DISABLE_DEPTH_REUSE") && !arriving() && vfxPlugin_.activeCount()==0)),"Battle screen reflection source unavailable");
+                !env::flagEnabled("PHLOSION_DISABLE_DEPTH_REUSE") && !arriving() && vfxPlugin_.activeCount()==0,cyberpunk::environment::outskirtScreenReflectionSettings())),"Battle screen reflection source unavailable");
         atmosphere_->draw(renderer,scope_,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
         drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,true);
         require(screen->endWorldScreenReflection(),"Battle screen reflection capture failed");
@@ -1011,7 +1011,9 @@ nlohmann::json BattlePresentation::environmentState() const {
         !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS")));
     std::array<std::uint32_t,16> filters{};
     for(std::size_t i=0;i<filters.size();++i) filters[i]=static_cast<std::uint32_t>(environment_.rectLights[i].shadowFilter);
-    return {{"enabled",environment_.enabled},{"sun_direction",environment_.sunDirection},
+    return {{"screen_reflection_max_steps",cyberpunk::environment::outskirtScreenReflectionSettings().maxSteps},
+        {"screen_reflection_roughness_cutoff",cyberpunk::environment::outskirtScreenReflectionSettings().roughnessCutoff},
+        {"enabled",environment_.enabled},{"sun_direction",environment_.sunDirection},
         {"sun_radiance",environment_.sunRadiance},{"ambient",environment_.ambientRadiance},
         {"exposure",environment_.exposure},{"haze_density",environment_.hazeDensity},
         {"sun_angular_radius",environment_.sunAngularRadius},{"moon_direction",environment_.moonDirection},

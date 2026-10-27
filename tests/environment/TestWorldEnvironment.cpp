@@ -20,6 +20,14 @@ template<class F> void rejected(F action) { bool failed=false;try { action(); } 
 }
 int main() {
     try {
+    const auto reference=cyberpunk::environment::outskirtScreenReflectionSettings("reference");
+    const auto medium=cyberpunk::environment::outskirtScreenReflectionSettings("MEDIUM");
+    check(reference.maxSteps==4096 && medium.maxSteps<reference.maxSteps &&
+          medium.roughnessCutoff<reference.roughnessCutoff,"Reflection preset does not bound the reference cost");
+    bool invalidQuality=false;
+    try{(void)cyberpunk::environment::outskirtScreenReflectionSettings("medum");}
+    catch(const std::invalid_argument&){invalidQuality=true;}
+    check(invalidQuality,"Unknown quality silently changed the requested budget");
     for(bool traced:{false,true}) {
 #if defined(_WIN32)
         check(_putenv_s("PHLOSION_DEPTH_TRACED_LOCAL_REFLECTIONS",traced?"1":"0")==0,"Reflection policy setup failed");

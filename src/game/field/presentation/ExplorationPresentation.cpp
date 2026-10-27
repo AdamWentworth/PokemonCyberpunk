@@ -224,7 +224,9 @@ nlohmann::json ExplorationPresentation::environmentState() const {
         !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS")));
     std::array<std::uint32_t,16> filters{};
     for(std::size_t i=0;i<filters.size();++i) filters[i]=static_cast<std::uint32_t>(lastEnvironment_.rectLights[i].shadowFilter);
-    return {{"enabled",lastEnvironment_.enabled},{"sun_direction",lastEnvironment_.sunDirection},
+    return {{"screen_reflection_max_steps",cyberpunk::environment::outskirtScreenReflectionSettings().maxSteps},
+        {"screen_reflection_roughness_cutoff",cyberpunk::environment::outskirtScreenReflectionSettings().roughnessCutoff},
+        {"enabled",lastEnvironment_.enabled},{"sun_direction",lastEnvironment_.sunDirection},
         {"sun_radiance",lastEnvironment_.sunRadiance},{"ambient",lastEnvironment_.ambientRadiance},
         {"exposure",lastEnvironment_.exposure},{"haze_density",lastEnvironment_.hazeDensity},
         {"local_haze_albedo",lastEnvironment_.localHazeAlbedo},{"local_haze_deferred",lastEnvironment_.localHazeDeferred},
@@ -547,7 +549,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             cyberpunk::battle::presentation::BattlePerformance trace("field-screen-reflection-source",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"screen-reflection-source");
             auto* screen=dynamic_cast<render::IWorldScreenReflection*>(&renderer);
             require(screen && screen->beginWorldScreenReflection(render::packWorldScreenReflection(glm::value_ptr(vp),width,height,40.f,.12f,
-                !env::flagEnabled("PHLOSION_DISABLE_DEPTH_REUSE"))),"Screen reflection source unavailable");
+                !env::flagEnabled("PHLOSION_DISABLE_DEPTH_REUSE"),cyberpunk::environment::outskirtScreenReflectionSettings())),"Screen reflection source unavailable");
             atmosphere_->draw(renderer,scope_,lastEnvironment_,baseOptions.cameraPosition,glm::value_ptr(vp),width,height);
             drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,true);
             require(screen->endWorldScreenReflection(),"Screen reflection capture failed");
