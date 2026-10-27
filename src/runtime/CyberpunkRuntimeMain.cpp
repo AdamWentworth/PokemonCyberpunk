@@ -313,7 +313,10 @@ int main(int argc,char** argv) {
                     if(image.identity.empty())throw std::runtime_error("Empty motion readback");
                     nlohmann::json ids=nlohmann::json::object();
                     std::size_t valid=0,moving=0,covered=0;
-                    std::array<std::size_t,4> surfaceClasses{};
+                    std::array<std::size_t,4> surfaceClasses{},surfaceModels{};
+                    for(std::size_t pixel=0;pixel<image.albedo.size();++pixel)
+                        if(image.materialClass[pixel]==1 || image.materialClass[pixel]==2)
+                            ++surfaceModels.at(image.albedo[pixel]>>30);
                     for(auto c:image.materialClass)++surfaceClasses.at(c);
                     for(std::size_t pixel=0;pixel<image.identity.size();++pixel) {
                         if(!image.identity[pixel])continue;
@@ -323,9 +326,13 @@ int main(int argc,char** argv) {
                         const bool moved=v[3]>.5f && (std::abs(v[0])+std::abs(v[1])>1e-7f);
                         moving+=moved;
                         auto& row=ids[std::to_string(image.identity[pixel])];
-                        if(row.is_null())row={{"pixels",0},{"valid",0},{"moving",0},{"surface_classes",std::array<int,4>{}}};
+                        if(row.is_null())row={{"pixels",0},{"valid",0},{"moving",0},{"surface_classes",std::array<int,4>{}},{"surface_models",std::array<int,4>{}}};
                         auto& classCount=row["surface_classes"][image.materialClass[pixel]];
                         classCount=classCount.get<int>()+1;
+                        if(image.materialClass[pixel]==1 || image.materialClass[pixel]==2) {
+                            auto& modelCount=row["surface_models"][image.albedo[pixel]>>30];
+                            modelCount=modelCount.get<int>()+1;
+                        }
                         row["pixels"]=row["pixels"].get<int>()+1;
                         row["valid"]=row["valid"].get<int>()+int(v[3]>.5f);
                         row["moving"]=row["moving"].get<int>()+int(moved);
@@ -334,7 +341,7 @@ int main(int argc,char** argv) {
                     if(!out)throw std::runtime_error("Cannot write motion diagnostic");
                     out<<nlohmann::json{{"width",image.width},{"height",image.height},{"covered",covered},
                         {"valid",valid},{"moving",moving},{"identities",ids},
-                        {"surface_classes",surfaceClasses},{"surface_texel_bytes",image.surfaceTexelBytes}}.dump(2);
+                        {"surface_classes",surfaceClasses},{"surface_models",surfaceModels},{"surface_texel_bytes",image.surfaceTexelBytes}}.dump(2);
                 }
                 cyberpunk::environment::traceEnvironment(worldEnvironment,renderer,frame,engine::editor::gameInputEnabled(context),
                     battle ? "battle" : session && session->indoors() ? "interior" : "field",&weatherAudio);
