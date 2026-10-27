@@ -1,3 +1,4 @@
+#include "engine/render/IWorldSurfaceBuffer.h"
 #include "engine/render/RenderPhaseProfile.h"
 #include "engine/render/IWorldPlanarReflection.h"
 #include "engine/render/IWorldContactVisibility.h"
@@ -918,9 +919,13 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         rain_ && rain_->profile() &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY")) {
         BattlePerformance trace("battle-contact-depth",tick); engine::render::RenderPhaseScope gpuPhase(renderer,"contact-depth");
-        render::drawWorldContactVisibility(renderer,glm::value_ptr(viewProjection),width,height,[&]{
+        const auto contactGeometry=[&]{
             drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,true);
-        });
+        };
+        if(engine::env::flagEnabled("PHLOSION_SHARED_SURFACE_CONTACT") || engine::env::flagEnabled("PHLOSION_SHARED_SURFACE_REFLECTIONS"))
+            render::drawWorldSurfaceContact(renderer,glm::value_ptr(viewProjection),width,height,contactGeometry);
+        else
+            render::drawWorldContactVisibility(renderer,glm::value_ptr(viewProjection),width,height,contactGeometry);
     }
     if (!prewarming && environment_.enabled && rain_ && rain_->profile() &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_SCREEN_REFLECTIONS") &&
@@ -932,6 +937,11 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         atmosphere_->draw(renderer,scope_,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
         drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,true);
         require(screen->endWorldScreenReflection(),"Battle screen reflection capture failed");
+        if(engine::env::flagEnabled("PHLOSION_SHARED_SURFACE_REFLECTIONS") &&
+           !engine::env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY") && !engine::env::flagEnabled("PHLOSION_DIAG_SKIP_SCREEN_TRACE")) {
+            auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
+            require(surface && surface->resolveWorldSurfaceScreenReflection(),"Shared surface reflection resolve failed");
+        }
     }
     { engine::render::RenderPhaseScope phase(renderer,"sky");
     if (!prewarming && environment_.enabled)

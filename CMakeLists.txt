@@ -76,6 +76,8 @@ set_target_properties(PokemonModelRuntime PokemonModelPreviewPlugin PokemonModel
 configure_file("${POKEMON_MODEL_SUPPORT_SOURCE_DIR}/config/character_materials.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/config/render/world_materials.json" COPYONLY)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/config/render/world_materials.json" _fol_profile)
+string(REPLACE "\"vulkan\": {" "\"vulkan\": {\n    \"surface\": \".phlosion/materials/world/world_surface.frag.spv\","
+    _fol_profile "${_fol_profile}")
 string(REPLACE "\"modes\": {" "\"modes\": {\n    \"238\": {\n      \"pbr_packing\": false,\n      \"opengl_debug_parameter\": false,\n      \"d3d12_debug_parameter\": false\n    }," _fol_profile "${_fol_profile}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/config/render/world_materials.json" CONTENT "${_fol_profile}\n" @ONLY)
 

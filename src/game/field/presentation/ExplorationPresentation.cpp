@@ -1,3 +1,4 @@
+#include "engine/render/IWorldSurfaceBuffer.h"
 #include "engine/render/RenderPhaseProfile.h"
 #include "engine/render/IWorldLocalShadow.h"
 #include "game/environment/OutskirtShadowCache.h"
@@ -535,7 +536,10 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             rain_ && rain_->profile() &&
             !env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY")) {
             cyberpunk::battle::presentation::BattlePerformance trace("field-contact-depth",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"contact-depth");
-            render::drawWorldContactVisibility(renderer,glm::value_ptr(vp),width,height,[&]{drawGeometry(false);});
+            if(env::flagEnabled("PHLOSION_SHARED_SURFACE_CONTACT") || env::flagEnabled("PHLOSION_SHARED_SURFACE_REFLECTIONS"))
+                render::drawWorldSurfaceContact(renderer,glm::value_ptr(vp),width,height,[&]{drawGeometry(false);});
+            else
+                render::drawWorldContactVisibility(renderer,glm::value_ptr(vp),width,height,[&]{drawGeometry(false);});
         }
         if (lastEnvironment_.enabled && !s.indoors() && rain_ && rain_->profile() &&
             !env::flagEnabled("PHLOSION_DISABLE_SCREEN_REFLECTIONS") &&
@@ -547,6 +551,11 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             atmosphere_->draw(renderer,scope_,lastEnvironment_,baseOptions.cameraPosition,glm::value_ptr(vp),width,height);
             drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,true);
             require(screen->endWorldScreenReflection(),"Screen reflection capture failed");
+            if(env::flagEnabled("PHLOSION_SHARED_SURFACE_REFLECTIONS") &&
+               !env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY") && !env::flagEnabled("PHLOSION_DIAG_SKIP_SCREEN_TRACE")) {
+                auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
+                require(surface && surface->resolveWorldSurfaceScreenReflection(),"Shared surface reflection resolve failed");
+            }
         }
         { engine::render::RenderPhaseScope phase(renderer,"sky");
         if (lastEnvironment_.enabled)
