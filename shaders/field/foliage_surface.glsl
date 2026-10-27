@@ -19,7 +19,7 @@ vec3 foliageLight(vec3 albedo,vec3 normal,vec4 tangent,vec3 normalTexel,
     record.orm=vec4(1.0,roughness,0.0,1.0);
     record.metallic=0.0;record.roughness=roughness;
     record.occlusion=1.0;record.dielectricSpecular=0.035;
-    storeWorldSurface(record,vec3(0.0,0.0,0.0));
+    storeWorldForwardSurface(record,vec3(0.0,0.0,0.0));
     return vec3(0.0,0.0,0.0);
 #endif
     float diffuse=max(nl,0.0)/3.14159265;

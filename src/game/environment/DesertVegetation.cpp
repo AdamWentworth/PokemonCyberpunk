@@ -199,7 +199,10 @@ void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResour
                 for(auto& v:d.referenceVertices) {
                     FoliageVertex source;source.position={v.x,v.y,v.z};source.normal={v.nx,v.ny,v.nz};source.tangent={v.tx,v.ty,v.tz};
                     source.extra[1]={v.joint0,v.joint1,v.joint2,v.joint3};source.extra[2]={v.weight0,v.weight1,v.weight2,v.weight3};
-                    const auto p=deformFoliage(source,state,seed,d.noise,512,512);v.x=p.x;v.y=p.y;v.z=p.z;
+                    const auto frame=deformFoliageFrame(source,state,seed,d.noise,512,512);
+                    v.x=frame.position.x;v.y=frame.position.y;v.z=frame.position.z;
+                    v.nx=frame.normal.x;v.ny=frame.normal.y;v.nz=frame.normal.z;
+                    v.tx=frame.tangent.x;v.ty=frame.tangent.y;v.tz=frame.tangent.z;
                 }
                 vertices=d.referenceVertices.data();
             }

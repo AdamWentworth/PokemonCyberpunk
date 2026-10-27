@@ -21,6 +21,11 @@ struct FoliageWindModel {
 };
 float foliageCurve(const std::array<float,20>& curve,float strength);
 glm::vec4 foliageNoise(std::span<const glm::vec4> pixels,int width,int height,glm::vec2 uv);
+struct FoliageDeformation {
+    glm::vec3 position{}, normal{}, tangent{};
+};
+FoliageDeformation deformFoliageFrame(const FoliageVertex&,const FoliageWindState&,glm::vec2 world,
+    std::span<const glm::vec4> noise,int noiseWidth,int noiseHeight);
 glm::vec3 deformFoliage(const FoliageVertex&,const FoliageWindState&,glm::vec2 world,
     std::span<const glm::vec4> noise,int noiseWidth,int noiseHeight);
 }

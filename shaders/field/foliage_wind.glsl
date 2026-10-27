@@ -8,6 +8,7 @@
         vec4 branch; FOL_SAMPLE(branch,uv)
         float amount=h/inv*(s[7].x+s[5].x+(sharedNoise.x-0.5)*s[5].y+(branch.x-0.5)*s[7].y);
         p+=amount*direction;p.z-=amount*0.87;
+ normal=normalize(normal-vec3(direction.xy*amount,0.0));
     } else {
     float h=max(p.z-(1.0/inv)*s[4].w,0.0)*inv;
     float angle=((s[5].z*2.0)*(sharedNoise.w-0.5)-s[5].z)*h;
@@ -20,6 +21,8 @@
     vec4 ripple; FOL_SAMPLE(ripple,s[8].xy+seed+p.xy*s[8].w)
     float rippleAmount=s[9].y*extra2.w*s[1].z*(ripple.y+0.5);
     p+=rippleAmount*(tangent+s[9].x*direction);
+ // Captured shrubs shimmer the tangent; grass above bends the normal.
+ tangent=normalize(tangent+vec3(direction.xy*(s[11].w*rippleAmount),0.0));
     vec3 branchDirection=normalize(extra2.xyz);
     float alignment=abs(dot(branchDirection,direction));
     float stiffness=1.0+(alignment*s[10].w-1.0)*(1.0-s[2].w);

@@ -27,6 +27,19 @@ int main(int argc,char** argv) {
         const std::array<glm::vec4,4> noise{glm::vec4(0),glm::vec4(1),glm::vec4(2),glm::vec4(3)};
         check(foliageNoise(noise,2,2,{.25f,.25f}).x==0&&foliageNoise(noise,2,2,{.5f,.5f}).x==1.5f,"Noise texel centers/interpolation");
         check(foliageNoise(noise,2,2,{-.25f,1.75f})==foliageNoise(noise,2,2,{.75f,.75f}),"Wrapped negative noise coordinates");
+        FoliageVertex leaf;leaf.position={0,0,.5f};leaf.normal={0,0,1};leaf.tangent={1,0,0};
+        leaf.extra[2]={1,0,0,1};
+        FoliageWindState wind{};wind[0]={0,1,0,0};wind[1]={1,0,1,0};wind[7].x=.2f;wind[12].w=1;
+        const std::array<glm::vec4,1> uniformNoise{glm::vec4(.5f)};
+        const auto grass=deformFoliageFrame(leaf,wind,{},uniformNoise,1,1);
+        check(glm::length(grass.position-glm::vec3(0,.075f,.43475f))<1e-6f,"Grass bend changed");
+        check(glm::length(grass.normal-glm::normalize(glm::vec3(0,-.075f,1)))<1e-6f&&grass.tangent==leaf.tangent,"Grass shading frame");
+        wind[12].w=0;wind[7].x=0;wind[9].y=.2f;wind[11].w=2;
+        const auto shrub=deformFoliageFrame(leaf,wind,{},uniformNoise,1,1);
+        check(glm::length(shrub.position-glm::vec3(.2f,0,.5f))<1e-6f&&shrub.normal==leaf.normal,"Shrub ripple changed");
+        check(glm::length(shrub.tangent-glm::normalize(glm::vec3(1,.4f,0)))<1e-6f,"Shrub tangent shimmer missing");
+        wind[11].w=0;
+        check(deformFoliageFrame(leaf,wind,{},uniformNoise,1,1).tangent==leaf.tangent,"Zero shimmer changed frame");
         for(int hz:{15,30,60,144}) {
             WorldEnvironment world;world.configure("noon");world.configureWeather("clear");
             for(int i=0;i<hz*10;++i)world.advance(1./hz,true);
@@ -76,6 +89,29 @@ int main(int argc,char** argv) {
             check(state.at("plants").get<int>()>100&&state.at("plants").get<int>()<=2048,"Mixed vegetation instance budget");
             check(state.at("species").size()==4&&state.at("texture_payload_bytes").get<std::size_t>()<24*1024*1024,"Vegetation texture/species contract");
             check(!state.at("distance_cull").get<bool>(),"Unexpected short foliage cutoff");
+        }
+        if(argc>3) {
+            const auto asset=loadFoliageAsset(argv[1]);
+            std::ifstream file(argv[3],std::ios::binary);
+            const auto read=[&](auto& value){check(bool(file.read(reinterpret_cast<char*>(&value),sizeof(value))),"Short foliage frame oracle");};
+            std::array<char,8> magic{};read(magic);check(std::string(magic.data(),magic.size())=="FOLFRM01","Invalid foliage frame oracle");
+            std::uint32_t cases=0;read(cases);check(cases>0&&cases<=1000,"Invalid foliage frame count");
+            float worst=0;std::size_t count=0;
+            for(std::uint32_t c=0;c<cases;++c) {
+                FoliageWindState state{};glm::vec2 seed{};std::uint32_t vertices=0;
+                read(state);read(seed);read(vertices);check(vertices>0&&vertices<=10000,"Invalid oracle vertex count");
+                for(std::uint32_t i=0;i<vertices;++i) {
+                    FoliageVertex vertex;read(vertex.position);read(vertex.normal);read(vertex.tangent);read(vertex.extra[1]);read(vertex.extra[2]);
+                    FoliageDeformation expected;read(expected.position);read(expected.normal);read(expected.tangent);
+                    const auto actual=deformFoliageFrame(vertex,state,seed,asset.noise,asset.noiseWidth,asset.noiseHeight);
+                    for(auto pair:{std::pair{actual.position,expected.position},std::pair{actual.normal,expected.normal},std::pair{actual.tangent,expected.tangent}})
+                        for(int k=0;k<3;++k){check(std::isfinite(pair.first[k]),"Nonfinite foliage frame");worst=std::max(worst,std::abs(pair.first[k]-pair.second[k]));}
+                    ++count;
+                }
+            }
+            check(file.peek()==std::char_traits<char>::eof(),"Trailing foliage frame oracle bytes");
+            check(worst<3e-5f,"Foliage frame differs from retained DXIL instructions");
+            std::cout<<"Source frame comparisons: "<<count<<", max component error: "<<worst<<'\n';
         }
         std::cout<<"Foliage CPU contracts passed\n";return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

@@ -35,7 +35,7 @@ glm::vec4 foliageNoise(std::span<const glm::vec4> pixels,int width,int height,gl
     return (pixels[y*width+x]*(1-f.x)+pixels[y*width+xx]*f.x)*(1-f.y)+
         (pixels[yy*width+x]*(1-f.x)+pixels[yy*width+xx]*f.x)*f.y;
 }
-glm::vec3 deformFoliage(const FoliageVertex& v,const FoliageWindState& s,glm::vec2 world,
+FoliageDeformation deformFoliageFrame(const FoliageVertex& v,const FoliageWindState& s,glm::vec2 world,
     std::span<const glm::vec4> noise,int width,int height) {
     const auto sample=[&](glm::vec2 uv){return foliageNoise(noise,width,height,uv);};
     auto p=v.position;const glm::vec3 direction(s[0]);const float inv=s[1].x;
@@ -45,7 +45,8 @@ glm::vec3 deformFoliage(const FoliageVertex& v,const FoliageWindState& s,glm::ve
         auto uv=glm::vec2(s[6])+world+s[6].w*glm::vec2(v.extra[2]);uv.x+=(1/inv)*s[7].z*h;
         const auto branch=sample(uv);
         const float amount=h/inv*(s[7].x+s[5].x+(shared.x-.5f)*s[5].y+(branch.x-.5f)*s[7].y);
-        p+=amount*direction;p.z-=amount*.87f;return p;
+        p+=amount*direction;p.z-=amount*.87f;
+        return {p,glm::normalize(v.normal-glm::vec3(direction.x*amount,direction.y*amount,0)),v.tangent};
     }
     const float h=std::max(p.z-(1/inv)*s[4].w,0.f)*inv;
     const float angle=((s[5].z*2)*(shared.w-.5f)-s[5].z)*h;
@@ -71,6 +72,11 @@ glm::vec3 deformFoliage(const FoliageVertex& v,const FoliageWindState& s,glm::ve
     const float amount=((v.extra[1].w*s[1].y)*stiffness)*(branch.y*s[7].y+s[7].x);
     p+=amount*adjusted;
     p+=glm::cross(glm::cross(branchDirection,adjusted),adjusted)*(amount*.57f);
-    return p;
+    const auto tangent=glm::normalize(v.tangent+glm::vec3(direction.x,direction.y,0)*(s[11].w*rippleAmount));
+    return {p,v.normal,tangent};
+}
+glm::vec3 deformFoliage(const FoliageVertex& v,const FoliageWindState& s,glm::vec2 world,
+    std::span<const glm::vec4> noise,int width,int height) {
+    return deformFoliageFrame(v,s,world,noise,width,height).position;
 }
 }
