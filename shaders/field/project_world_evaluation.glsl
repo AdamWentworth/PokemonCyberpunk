@@ -3,9 +3,10 @@ if (materialMode == 245.0) {
     writeWorldColor(vec4(encodeWorldSurfaceColor(splash.rgb),splash.a));return;
 }
 if (materialMode >= 241.0 && materialMode <= 244.0) {
-    writeWorldColor(vec4(encodeWorldSurfaceColor(cp2077Rain(baseColorTexture,lightProjectionTexture,vertexUv,
+    vec4 rain=cp2077Rain(baseColorTexture,lightProjectionTexture,vertexUv,
         gl_FragCoord.xy,vertexColor.rgb,vertexSourceUv1,vertexSourceUv2,
-        worldSpecializedMaterial.rect0.xy,worldSpecializedMaterial.timingFlagsAtlas.x,(materialMode==241.0||materialMode==243.0),worldSpecializedMaterial.rect1.x,vertexGenerated.xy)),1.0));
+        worldSpecializedMaterial.rect0.xy,worldSpecializedMaterial.timingFlagsAtlas.x,(materialMode==241.0||materialMode==243.0),worldSpecializedMaterial.rect1.x,vertexGenerated.xy);
+    writeWorldColor(vec4(encodeWorldSurfaceColor(rain.rgb),rain.a));
     return;
 }
 if (materialMode == 240.0) {

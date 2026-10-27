@@ -5,8 +5,9 @@ if (uMaterialMode == 245.0) {
     FragColor=vec4(resolveWorldSceneColor(splash.rgb),splash.a);FragBlendAlpha=vec4(0.0);return;
 }
 if (uMaterialMode >= 241.0 && uMaterialMode <= 244.0) {
-    FragColor=vec4(resolveWorldSceneColor(cp2077Rain(uTexture,uLightProjectionTexture,vUv,
-        gl_FragCoord.xy,vColor.rgb,vSourceUv1,vSourceUv2,uMaterialRect0.xy,uMaterialTimeSec,(uMaterialMode==241.0||uMaterialMode==243.0),uMaterialRect1.x,vGenerated.xy)),1.0);
+    vec4 rain=cp2077Rain(uTexture,uLightProjectionTexture,vUv,
+        gl_FragCoord.xy,vColor.rgb,vSourceUv1,vSourceUv2,uMaterialRect0.xy,uMaterialTimeSec,(uMaterialMode==241.0||uMaterialMode==243.0),uMaterialRect1.x,vGenerated.xy);
+    FragColor=vec4(resolveWorldSceneColor(rain.rgb),rain.a);
     FragBlendAlpha=vec4(0.0);
     return;
 }

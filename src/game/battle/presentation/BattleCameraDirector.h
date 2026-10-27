@@ -58,6 +58,7 @@ public:
                const BattleCameraScene& scene);
     const engine::camera::BattleCameraPose& pose() const noexcept { return cameraPose_; }
     const std::string& phase() const noexcept { return phase_; }
+    std::string motionShot() const;
     bool active(const BattleRulesView& rules, bool authored) const;
     std::optional<engine::camera::BattleCameraPose> effectPose(const BattleRulesView& rules,
         int phase, glm::vec3 origin, float aspect) const;
@@ -106,6 +107,7 @@ private:
     int cameraMotion_ = 0;
     double cameraMotionSeconds_ = 0.0;
     BattleIdleShot cameraIdleShot_{};
+    std::uint64_t idleShotSerial_ = 0;
     glm::vec3 cameraIdleAim_{0.0f};
     bool cameraIdleAimValid_ = false;
     int cameraPreviousSubject_ = -1;

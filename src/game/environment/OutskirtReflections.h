@@ -3,26 +3,37 @@
 #include "engine/render/IWorldLocalReflection.h"
 #include "engine/render/IWorldScreenReflection.h"
 #include <string_view>
+#include "engine/render/WorldTemporalReflection.h"
 #include "engine/render/ModelRenderPlugin.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
 
 namespace cyberpunk::environment {
-// These are reflection tiers, not whole-game graphics presets. Keep the
-// exhaustive renderer selectable for diagnostics and high-fidelity comparison.
-inline engine::render::WorldScreenReflectionSettings outskirtScreenReflectionSettings(std::string_view quality) {
-    if(engine::env::iequals(quality,"low"))return {32,.5f};
-    if(engine::env::iequals(quality,"medium"))return {64,.6f};
-    if(engine::env::iequals(quality,"high"))return {128,.7f};
-    if(engine::env::iequals(quality,"ultra"))return {256,.8f};
-    if(engine::env::iequals(quality,"reference"))return {};
-    throw std::invalid_argument("CYBERPUNK_REFLECTION_QUALITY must be low, medium, high, ultra or reference");
+// All quality levels use the same temporal renderer. Low omits SSR; the
+// engine's individual Low SSR variant remains available to native diagnostics.
+inline engine::render::WorldTemporalReflectionQuality outskirtGraphicsQuality(std::string_view quality) {
+    using Q=engine::render::WorldTemporalReflectionQuality;
+    if(engine::env::iequals(quality,"low"))return Q::Low;
+    if(engine::env::iequals(quality,"medium"))return Q::Medium;
+    if(engine::env::iequals(quality,"high"))return Q::High;
+    if(engine::env::iequals(quality,"ultra"))return Q::Ultra;
+    throw std::invalid_argument("Graphics quality must be low, medium, high or ultra");
 }
-inline engine::render::WorldScreenReflectionSettings outskirtScreenReflectionSettings() {
-    static const auto value=outskirtScreenReflectionSettings(
-        engine::env::get("CYBERPUNK_REFLECTION_QUALITY").value_or("medium"));
-    return value;
+inline engine::render::WorldTemporalReflectionQuality outskirtTemporalReflectionQuality() {
+    return outskirtGraphicsQuality(engine::env::get("CYBERPUNK_GRAPHICS_QUALITY").value_or(
+        engine::env::get("CYBERPUNK_REFLECTION_QUALITY").value_or("medium")));
 }
-
+inline bool outskirtScreenReflectionsEnabled() {
+    return outskirtTemporalReflectionQuality()!=engine::render::WorldTemporalReflectionQuality::Low;
+}
+inline int outskirtReflectionSteps() {
+    return outskirtScreenReflectionsEnabled()?engine::render::worldTemporalReflectionBudget(outskirtTemporalReflectionQuality()).steps:0;
+}
+inline float outskirtReflectionRoughness() {
+    return outskirtScreenReflectionsEnabled()?engine::render::worldTemporalReflectionBudget(outskirtTemporalReflectionQuality()).probeRoughness:0.f;
+}
+inline int outskirtReflectionRays() {
+    return outskirtScreenReflectionsEnabled()?engine::render::worldTemporalReflectionBudget(outskirtTemporalReflectionQuality()).rays:0;
+}
 inline engine::render::WorldLocalReflectionProbe outskirtReflectionProbe(int width,int height,
                                                                         const std::array<float,3>& cameraPosition) {
     engine::render::WorldLocalReflectionProbe probe;

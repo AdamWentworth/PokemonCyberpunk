@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/render/WorldMotionHistory.h"
 #include "game/environment/FoliageWind.h"
 #include "game/environment/DesertVegetation.h"
 #include "engine/render/IRenderBackend.h"
@@ -26,7 +27,8 @@ public:
     OutdoorFoliage(const std::string& scenePath,const std::string& profileId);
     void prewarm(IRenderBackend&,engine::render::WorldResourceScopeId) const;
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,
-        const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,const float* vp,int width,int height,bool shadow);
+        const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,const float* vp,int width,int height,bool shadow,
+        engine::render::WorldMotionHistory* motion=nullptr);
     nlohmann::json state() const;
     std::uint64_t additionalResourceBudget() const { return vegetation_?32ull*1024*1024:0; }
 private:

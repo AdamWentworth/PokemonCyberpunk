@@ -149,6 +149,9 @@ BattlePresentation::~BattlePresentation() {
 }
 
 void BattlePresentation::release() {
+    if(auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(scopes_))
+        for(std::uint64_t view=1;view<=motionViews_.size();++view)
+            surface->releaseWorldTemporalView(std::uint64_t(scope_)*8+view);
     prewarmed_=false;
     menus_.reset();
     if (scopes_ && scope_) {
@@ -205,6 +208,7 @@ void BattlePresentation::setFieldState(const nlohmann::json& state) {
 }
 
 void BattlePresentation::reset() {
+    invalidateMotionHistory();
     arrivalTick_ = -1;
     recallStart_ = recallTick_ = -1; cancelled_ = false;
     if (arrival_) arrival_->reset();
@@ -282,6 +286,7 @@ void BattlePresentation::navigationFrame(float deltaSeconds) {
 }
 
 void BattlePresentation::cancel() {
+    invalidateMotionHistory();
     cancelled_ = true;
     if (animation_) animation_->reset();
     if (arrival_) arrivalTick_ = arrival_->duration();
@@ -600,7 +605,9 @@ void BattlePresentation::sampleFrameCamera(int hostTick, int tick, int width, in
 void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int height,
                          bool cameraProbeAllowed,
                          double presentationRemainderSeconds,
-                         const render::WorldEnvironmentLighting& environment,const cyberpunk::environment::RainPresentation& rain) {
+                         const render::WorldEnvironmentLighting& environment,const cyberpunk::environment::RainPresentation& rain,unsigned motionView) {
+    require(motionView<motionViews_.size(),"Invalid battle motion view");
+    motionView_=motionView;
     rainPresentation_=rain;
     if (tick < 0 || width <= 0 || height <= 0 ||
         !std::isfinite(presentationRemainderSeconds) ||
@@ -686,7 +693,9 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
                     cameraPose_.nearPlane, cameraPose_.farPlane);
     camera.setPosition(cameraPose_.position);
     camera.lookAt(cameraPose_.lookTarget, cameraPose_.up);
-    const glm::mat4 viewProjection = camera.getProjectionMatrix() * camera.getViewMatrix();
+    glm::mat4 viewProjection = camera.getProjectionMatrix() * camera.getViewMatrix();
+    const bool temporalScene=!prewarming;
+    if(temporalScene)render::jitterWorldTemporalProjection(glm::value_ptr(viewProjection),width,height,motionViews_[motionView_].frame+1);
     GltfSceneDrawOptions options;
     std::copy_n(glm::value_ptr(viewProjection), 16, options.viewProjectionMatrix.begin());
     options.surfaceWidth = width;
@@ -718,8 +727,9 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     }
     const auto baseOptions = options;
     auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr,
-                            render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool contactDepth = false, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr) {
+                            render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool contactDepth = false, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr, render::WorldMotionHistory* motion=nullptr) {
     auto options = baseOptions;
+    options.motionHistory=motion;options.motionObject=1;
     if(localFace)cyberpunk::environment::applyOutskirtReflectionView(options,*localFace);
     if (reflection) {
         options.viewProjectionMatrix=reflection->viewProjection;
@@ -745,9 +755,9 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     if(casters==render::WorldShadowCasters::Static) return;
     options.cullingViewProjection.reset();
     { engine::render::RenderPhaseScope phase(renderer,"foliage");
-    if (!localFace && !prewarming) foliage_->draw(renderer,scope_,environment_,glm::make_vec3(options.cameraPosition.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass);
+    if (!localFace && !prewarming) foliage_->draw(renderer,scope_,environment_,glm::make_vec3(options.cameraPosition.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass,motion);
     }
-    if(boundary_) boundary_->draw(renderer,options);
+    if(boundary_) {auto boundaryOptions=options;boundaryOptions.motionObject=2;boundary_->draw(renderer,boundaryOptions);}
     engine::render::RenderPhaseScope actorPhase(renderer,"actors");
     options.excludedNodes = {};
     options.emissiveFactors = {};
@@ -779,6 +789,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
                 glm::scale(glm::mat4(1.0f), glm::vec3(actor.scale * arrivalScale(index))) *
                 glm::translate(glm::mat4(1.0f), modelOffset);
             std::copy_n(glm::value_ptr(placement), 16, options.instanceTransform.begin());
+            options.motionObject=16+index;
             require(drawGltfSceneAsset(renderer, *assets_->models()[index], pose,
                                        options, stats, &error), error);
             if (!prewarming && !shadowPass && !reflection && !localFace && arriving() && index>=4) {
@@ -814,6 +825,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             BattlePerformance nativeTrace(prewarming ? "prepare-native" : shadowPass ? "shadow-native" : "draw-native", hostTick, static_cast<int>(index));
             render::ModelRenderFrame frame;
             frame.prewarmOnly = prewarming;
+            frame.motionHistory=motion;frame.motionObject=16+index;
             frame.environment = environment_;
             frame.groundPlaneEnabled = true;
             frame.groundClearance = 0.0025f;
@@ -869,6 +881,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
                 glm::rotate(glm::mat4(1.0f), index < 2 ? 0.0f : 3.14159265f,
                             glm::vec3(0.0f, 1.0f, 0.0f));
             std::copy_n(glm::value_ptr(placement), 16, options.instanceTransform.begin());
+            options.motionObject=16+index;
             require(drawGltfSceneAsset(renderer, *assets_->wes(), animation_->standInPose(index),
                                        options, stats, &error), error);
         }
@@ -915,14 +928,44 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         render::drawWorldLocalHaze(renderer,environment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
         require(planar->endWorldPlanarReflection(),"Battle reflection pass close failed");
     }
-    if (!prewarming && environment_.enabled &&
+    const bool nativeMotion=!prewarming && (temporalScene || env::flagEnabled("PHLOSION_NATIVE_MOTION"));
+    std::unique_ptr<render::WorldMotionCapture> motionCapture;
+    render::WorldTemporalView temporalView;
+    auto& motionState=motionViews_[motionView_];
+    std::string motionShot;
+    if(!prewarming && (nativeMotion || env::flagEnabled("PHLOSION_CAPTURE_MOTION_HISTORY"))) {
+        motionShot=freeCamera_.active() ? "free" : departing() ? "recall" : arriving() ?
+            "arrival/"+std::to_string(arrival_->cameraShot(arrivalTime)) : cameraDirector_.motionShot();
+        render::WorldMotionView view;
+        view.identity=motionView_+1;view.generation=1;view.frame=++motionState.frame;
+        ++motionFrames_;view.width=width;view.height=height;
+        view.viewProjection=baseOptions.viewProjectionMatrix;
+        view.reset=!motionState.valid || motionState.shot!=motionShot ||
+            glm::distance(motionState.camera,cameraPose_.position)>3.f ||
+            glm::dot(motionState.forward,cameraPose_.forward)<.5f;
+        motionCapture=std::make_unique<render::WorldMotionCapture>(motionHistory_,view);
+        temporalView={std::uint64_t(scope_)*8+view.identity,view.generation,view.frame,width,height,!motionHistory_.validView()};
+    }
+    if (nativeMotion || (!prewarming && environment_.enabled &&
         rain_ && rain_->profile() &&
-        !engine::env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY")) {
+        !engine::env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY"))) {
         BattlePerformance trace("battle-contact-depth",tick); engine::render::RenderPhaseScope gpuPhase(renderer,"contact-depth");
         const auto contactGeometry=[&]{
             drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,true);
         };
-        if(engine::env::flagEnabled("PHLOSION_SHARED_SURFACE_CONTACT") || engine::env::flagEnabled("PHLOSION_SHARED_SURFACE_REFLECTIONS"))
+        if(nativeMotion) {
+            auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
+            require(surface && surface->beginWorldSurfaceBuffer(glm::value_ptr(viewProjection),width,height),
+                "Native battle motion surface unavailable");
+            try {
+                drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,true,false,nullptr,&motionHistory_);
+                require(surface->endWorldSurfaceBuffer(),"Native battle motion capture failed");
+                if(temporalScene)require(surface->beginWorldTemporalScene(temporalView),"Temporal battle begin failed");
+                if(!env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY"))
+                    require(surface->resolveWorldSurfaceContact(render::packWorldContactVisibility(glm::value_ptr(viewProjection),width,height,.8f,.015f)),
+                        "Native battle motion contact resolve failed");
+            } catch(...) {surface->clearWorldSurfaceBuffer();throw;}
+        } else if(engine::env::flagEnabled("PHLOSION_SHARED_SURFACE_CONTACT") || engine::env::flagEnabled("PHLOSION_SHARED_SURFACE_REFLECTIONS"))
             render::drawWorldSurfaceContact(renderer,glm::value_ptr(viewProjection),width,height,contactGeometry);
         else
             render::drawWorldContactVisibility(renderer,glm::value_ptr(viewProjection),width,height,contactGeometry);
@@ -930,24 +973,24 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     if (!prewarming && environment_.enabled && rain_ && rain_->profile() &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_SCREEN_REFLECTIONS") &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
-        BattlePerformance trace("battle-screen-reflection-source",tick); engine::render::RenderPhaseScope gpuPhase(renderer,"screen-reflection-source");
-        auto* screen=dynamic_cast<render::IWorldScreenReflection*>(&renderer);
-        require(screen && screen->beginWorldScreenReflection(render::packWorldScreenReflection(glm::value_ptr(viewProjection),width,height,40.f,.12f,
-                !env::flagEnabled("PHLOSION_DISABLE_DEPTH_REUSE") && !arriving() && vfxPlugin_.activeCount()==0,cyberpunk::environment::outskirtScreenReflectionSettings())),"Battle screen reflection source unavailable");
-        atmosphere_->draw(renderer,scope_,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
-        drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,true);
-        require(screen->endWorldScreenReflection(),"Battle screen reflection capture failed");
-        if(engine::env::flagEnabled("PHLOSION_SHARED_SURFACE_REFLECTIONS") &&
-           !engine::env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY") && !engine::env::flagEnabled("PHLOSION_DIAG_SKIP_SCREEN_TRACE")) {
+        if(temporalScene && cyberpunk::environment::outskirtScreenReflectionsEnabled()) {
+            engine::render::RenderPhaseScope phase(renderer,"temporal-reflection");
+            render::WorldTemporalReflectionView reflection;
+            reflection.camera=baseOptions.cameraPosition;
+            const auto reflectionView=camera.getViewMatrix();
+            std::copy_n(glm::value_ptr(reflectionView),16,reflection.worldToView.begin());
+            reflection.quality=cyberpunk::environment::outskirtTemporalReflectionQuality();
             auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
-            require(surface && surface->resolveWorldSurfaceScreenReflection(),"Shared surface reflection resolve failed");
+            require(surface && surface->resolveWorldTemporalReflection(reflection),"Temporal reflection trace failed");
         }
     }
     { engine::render::RenderPhaseScope phase(renderer,"sky");
     if (!prewarming && environment_.enabled)
         atmosphere_->draw(renderer,scope_,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
     }
-    { engine::render::RenderPhaseScope phase(renderer,"geometry");drawGeometry(false); }
+    { engine::render::RenderPhaseScope phase(renderer,"geometry");
+      drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,false,nullptr,
+          motionCapture && !nativeMotion ? &motionHistory_ : nullptr); }
     if(prewarming) {
         if(arrival_)arrival_->prewarm(renderer);
         return;
@@ -1004,6 +1047,11 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         {rulesFrame.document["party"][0]["hp"].get<int>()>0,rulesFrame.document["party"][1]["hp"].get<int>()>0},
         cameraPose_,glm::value_ptr(viewProjection),width,height);
     menus_.drawWorld(renderer, width, height);
+    if(motionCapture) {
+        motionCapture->commit();nativeMotion_=nativeMotion;
+        motionState.camera=cameraPose_.position;motionState.forward=cameraPose_.forward;
+        motionState.shot=std::move(motionShot);motionState.valid=true;
+    } else invalidateMotionHistory();
 }
 
 nlohmann::json BattlePresentation::environmentState() const {
@@ -1011,8 +1059,10 @@ nlohmann::json BattlePresentation::environmentState() const {
         !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS")));
     std::array<std::uint32_t,16> filters{};
     for(std::size_t i=0;i<filters.size();++i) filters[i]=static_cast<std::uint32_t>(environment_.rectLights[i].shadowFilter);
-    return {{"screen_reflection_max_steps",cyberpunk::environment::outskirtScreenReflectionSettings().maxSteps},
-        {"screen_reflection_roughness_cutoff",cyberpunk::environment::outskirtScreenReflectionSettings().roughnessCutoff},
+    return {{"screen_reflection_algorithm",cyberpunk::environment::outskirtScreenReflectionsEnabled()?"temporal-stochastic-v1":"disabled-by-low-quality"},
+        {"screen_reflection_base_rays",cyberpunk::environment::outskirtReflectionRays()},
+        {"screen_reflection_max_steps",cyberpunk::environment::outskirtReflectionSteps()},
+        {"screen_reflection_roughness_cutoff",cyberpunk::environment::outskirtReflectionRoughness()},
         {"enabled",environment_.enabled},{"sun_direction",environment_.sunDirection},
         {"sun_radiance",environment_.sunRadiance},{"ambient",environment_.ambientRadiance},
         {"exposure",environment_.exposure},{"haze_density",environment_.hazeDensity},
@@ -1092,6 +1142,20 @@ void BattlePresentation::drawOverlay(IRenderBackend& renderer, int width, int he
     renderer.drawDebugQuads(quads.data(), count, width, height);
 }
 
+void BattlePresentation::invalidateMotionHistory() {
+    nativeMotion_=false;motionHistory_.clear();
+    for(auto& view:motionViews_) view.valid=false;
+}
+nlohmann::json BattlePresentation::motionState() const {
+    const auto s=motionHistory_.stats();
+    nlohmann::json actorIds=nlohmann::json::object();
+    if(assets_->authoredCast())for(std::size_t i=0;i<assets_->actors().size();++i)
+        actorIds[assets_->actors()[i].slot]=motionHistory_.imageIdentities(motionView_+1,16+i);
+    return {{"actor_identities",actorIds},{"objects",s.objects},{"valid_previous",s.valid},{"deformed",s.deformed},
+        {"deformation_changed",s.deformationChanged},{"rigid_changed",s.rigidChanged},
+        {"deformation_bytes",s.deformationBytes},{"rendered_views",motionFrames_},
+        {"stage",nativeMotion_ ? "native-battle-velocity" : "pose-producers-only"}};
+}
 nlohmann::json BattlePresentation::imports() const {
     return assets_->imports();
 }
@@ -1137,7 +1201,7 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
     const auto& action = usesRules() ? rules.at("current_action") : rules;
     const bool cameraActive = cameraDirector_.active(rulesView, assets_->authoredCast());
     const auto environment = moveEnvironmentColor(rulesView, 0);
-    nlohmann::json result = {{"tick", tick}, {"phase", cameraDirector_.phase()}, {"viewport", viewport},
+    nlohmann::json result = {{"motion_history",motionState()},{"tick", tick}, {"phase", cameraDirector_.phase()}, {"viewport", viewport},
             {"rules", rules}, {"interactive", usesRules()},
             {"move_environment", {{"enabled", assets_->moveEnvironmentEnabled()},
                 {"active", environment.active}, {"multiplier", environment.multiplier}}},

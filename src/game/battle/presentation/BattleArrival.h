@@ -28,6 +28,7 @@ public:
     float scale(std::size_t actor, double tick) const;
     float idleSeconds(std::size_t actor, double tick) const;
     engine::camera::BattleCameraPose camera(double tick, float aspect) const;
+    std::size_t cameraShot(double tick) const;
     void audioAt(int tick, engine::audio::AudioMixer& mixer) const;
     void render(IRenderBackend&, double tick, const engine::camera::BattleCameraPose&,
                 const float* viewProjection, int width, int height,

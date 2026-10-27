@@ -1,7 +1,6 @@
 #define SDL_MAIN_HANDLED
 #include "game/environment/Cp2077RainV2.h"
 #include "game/environment/Cp2077SplashMath.h"
-#include "engine/platform/Window.h"
 #include "engine/render/IWorldDepthControl.h"
 #include <glad/glad.h>
 #include <SDL.h>
@@ -11,6 +10,7 @@
 #include <cstring>
 #include <iostream>
 #include <map>
+#include <memory>
 #include <stdexcept>
 
 using namespace cyberpunk::environment;
@@ -86,7 +86,21 @@ int main(int argc,char** argv) try {
     if(argc==2) {Cp2077RainV2 validate(argv[1],true,true);return 0;}
     CHECK(argc==4||argc==5);SDL_SetMainReady();
     struct Lifetime {~Lifetime(){SDL_Quit();}} lifetime;
-    Window window("Rain GPU contracts",64,64,Window::GraphicsApi::OpenGL,false,false);
+    // This shader oracle uses its own context, even when the game's OpenGL
+    // renderer is disabled. It does not enroll the game in that backend.
+    CHECK(SDL_Init(SDL_INIT_VIDEO)==0);
+    CHECK(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3)==0);
+    CHECK(SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,3)==0);
+    CHECK(SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_CORE)==0);
+    std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
+        SDL_CreateWindow("Rain GPU contracts",SDL_WINDOWPOS_UNDEFINED,SDL_WINDOWPOS_UNDEFINED,
+            64,64,SDL_WINDOW_OPENGL|SDL_WINDOW_HIDDEN),SDL_DestroyWindow);
+    CHECK(window);
+    struct Context {
+        SDL_GLContext value;
+        ~Context(){if(value)SDL_GL_DeleteContext(value);}
+    } context{SDL_GL_CreateContext(window.get())};
+    CHECK(context.value);
     CHECK(gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress)));
     std::string body=read(argv[3]);const auto token=body.find("CP_OUTPUT");CHECK(token!=std::string::npos);
     body.replace(token,9,"tfPosition=rainWorld;tfFactors=vec3(rainScalar,rainCover,rainClip.w);tfQ=rainQ;");

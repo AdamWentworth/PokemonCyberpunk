@@ -4,8 +4,9 @@
     outSrgb=resolveWorldSceneColor(splash.rgb);outA=splash.a;
   }
   if (uMaterialMode >= 241.0f && uMaterialMode <= 244.0f) {
-    outSrgb = resolveWorldSceneColor(cp2077Rain(i));
-    outA = 1.0f;
+    float4 rain=cp2077Rain(i);
+    outSrgb = resolveWorldSceneColor(rain.rgb);
+    outA = rain.a;
   }
 #endif
   if (uMaterialMode == 240.0f) {

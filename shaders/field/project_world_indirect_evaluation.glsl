@@ -3,10 +3,11 @@ if (materialMode == 245.0) {
     writeWorldColor(vec4(encodeWorldSurfaceColor(splash.rgb),splash.a));return;
 }
 if (materialMode >= 241.0 && materialMode <= 244.0) {
-    writeWorldColor(vec4(encodeWorldSurfaceColor(cp2077Rain(baseColorTextures[nonuniformEXT(materialIndex)],
+    vec4 rain=cp2077Rain(baseColorTextures[nonuniformEXT(materialIndex)],
         lightProjectionTextures[nonuniformEXT(materialIndex)],vertexUv,gl_FragCoord.xy,
         vertexColor.rgb,vertexSourceUv1,vertexSourceUv2,drawState.specializedRect0.xy,
-        drawState.specializedTimingFlagsAtlas.x,(materialMode==241.0||materialMode==243.0),drawState.specializedRect1.x,vertexGenerated.xy)),1.0));
+        drawState.specializedTimingFlagsAtlas.x,(materialMode==241.0||materialMode==243.0),drawState.specializedRect1.x,vertexGenerated.xy);
+    writeWorldColor(vec4(encodeWorldSurfaceColor(rain.rgb),rain.a));
     return;
 }
 if (materialMode == 240.0) {

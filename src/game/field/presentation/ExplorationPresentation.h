@@ -25,7 +25,8 @@ public:
     void draw(IRenderBackend& renderer, const cyberpunk::field::ExplorationSession& session, int width, int height,
         const engine::render::WorldEnvironmentLighting& environment = {},
         const cyberpunk::environment::RainPresentation& rain = {},
-        const camera::ExplorationCameraPose* reviewCamera=nullptr,const float* reviewMatrix=nullptr);
+        const camera::ExplorationCameraPose* reviewCamera=nullptr,const float* reviewMatrix=nullptr,
+        bool captureMotion=true,unsigned motionView=0);
     void prewarmAtmosphere(IRenderBackend& renderer);
     nlohmann::json environmentState() const;
     nlohmann::json rainState() const { return rain_?rain_->state():nlohmann::json(); }
@@ -34,10 +35,28 @@ public:
     cyberpunk::environment::WeatherAudioFrame weatherAudioFrame(const camera::ExplorationCameraPose& pose,bool indoors) const {
         return {pose.position,glm::cross(pose.forward,pose.up),acoustics_?acoustics_->sources():std::span<const cyberpunk::environment::RainSoundSource>{},indoors};
     }
+    void invalidateMotionHistory() {nativeMotion_=false;motionHistory_.clear();for(auto& v:motionViews_)v.valid=false;}
     void release();
+    nlohmann::json motionState() const {
+        const auto s=motionHistory_.stats();
+        return {{"objects",s.objects},{"valid_previous",s.valid},{"deformed",s.deformed},
+            {"deformation_bytes",s.deformationBytes},{"rendered_views",motionFrame_},
+            {"rigid_changed",s.rigidChanged},{"deformation_changed",s.deformationChanged},
+            {"stage",nativeMotion_?"native-field-velocity":"pose-producers-only"}};
+    }
     nlohmann::json imports() const;
     nlohmann::json animationState() const;
 private:
+    bool nativeMotion_=false;
+    render::WorldMotionHistory motionHistory_;
+    std::unordered_map<std::string,std::uint64_t> motionActors_;
+    std::uint64_t motionFrame_=0;
+    struct MotionViewState {
+        glm::vec3 camera{},forward{};
+        std::uint64_t frame=0;
+        bool valid=false;
+    };
+    std::array<MotionViewState,2> motionViews_;
     std::unique_ptr<render::AtmosphereSky> atmosphere_;
     std::unique_ptr<cyberpunk::environment::OutdoorRain> rain_;
     std::unique_ptr<cyberpunk::environment::OutdoorSurfaces> surfaces_;

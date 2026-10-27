@@ -138,8 +138,8 @@ void OutdoorFoliage::update(const engine::render::WorldEnvironmentLighting& e) {
     lastSeconds_=seconds;lastDirection_=direction;
 }
 void OutdoorFoliage::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
-    const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp,int width,int height,bool shadow) {
-    if(vegetation_){vegetation_->draw(renderer,scope,e,camera,vp,width,height,shadow);return;}
+    const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp,int width,int height,bool shadow,engine::render::WorldMotionHistory* motion) {
+    if(vegetation_){vegetation_->draw(renderer,scope,e,camera,vp,width,height,shadow,motion);return;}
     if (vertices_.empty()||disabled_||!e.enabled) return;
     update(e);
     if(shadow) shadowChecksum_=checksum_;else visibleChecksum_=checksum_;

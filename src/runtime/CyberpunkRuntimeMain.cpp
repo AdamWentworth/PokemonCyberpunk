@@ -1,3 +1,5 @@
+#include "engine/render/IWorldSurfaceBuffer.h"
+#include <fstream>
 #include "ProjectRendererPolicy.h"
 #include "engine/render/LegacyOpenGL.h"
 #define SDL_MAIN_HANDLED
@@ -6,6 +8,7 @@
 #include "game/field/presentation/ExplorationPresentation.h"
 #include "engine/input/SdlInputReplay.h"
 #include "game/environment/WorldEnvironmentInput.h"
+#include "game/environment/OutskirtReflections.h"
 #include "game/environment/WorldEnvironmentDiagnostics.h"
 #include "game/environment/WeatherAudio.h"
 #include "engine/core/Environment.h"
@@ -18,7 +21,7 @@
 #include <iostream>
 
 namespace {
-struct Arguments { std::string api="auto",caseName="walk",replay,handshake,trace; int width=960,height=540,frames=0;bool hidden=false; };
+struct Arguments { std::string api="auto",caseName="walk",replay,handshake,trace,quality; int width=960,height=540,frames=0;bool hidden=false; };
 struct Graphics {
     std::unique_ptr<Window> window;
     std::unique_ptr<IRenderBackend> renderer;
@@ -87,6 +90,7 @@ int main(int argc,char** argv) {
         for(int i=1;i<argc;++i) {
             const std::string v=argv[i]; auto value=[&](const char* prefix){return v.substr(std::strlen(prefix));};
             if(v.starts_with("--api="))a.api=value("--api=");
+            else if(v.starts_with("--quality="))a.quality=value("--quality=");
             else if(v.starts_with("--case="))a.caseName=value("--case=");
             else if(v.starts_with("--input-replay="))a.replay=value("--input-replay=");
             else if(v.starts_with("--handshake="))a.handshake=value("--handshake=");
@@ -98,6 +102,16 @@ int main(int argc,char** argv) {
             else throw std::runtime_error("Unknown argument: "+v);
         }
         if(a.width<64||a.width>4096||a.height<64||a.height>4096||a.frames<0||a.frames>10000)throw std::runtime_error("Invalid window/frame bounds");
+        if(!a.quality.empty()) {
+            (void)cyberpunk::environment::outskirtGraphicsQuality(a.quality);
+#if defined(_WIN32)
+            if(_putenv_s("CYBERPUNK_GRAPHICS_QUALITY",a.quality.c_str())!=0)
+#else
+            if(setenv("CYBERPUNK_GRAPHICS_QUALITY",a.quality.c_str(),1)!=0)
+#endif
+                throw std::runtime_error("Cannot set graphics quality");
+        }
+        (void)cyberpunk::environment::outskirtTemporalReflectionQuality();
         const auto candidates = engine::render::rendererCandidates(projectRendererPolicy(), a.api);
         Graphics graphics;
         std::string errors;
@@ -228,6 +242,7 @@ int main(int argc,char** argv) {
                             const bool changed = encounter->tick({0,0,width,height});
                             battle = encounter->activeBattle();
                             if (changed) {
+                                presentation->invalidateMotionHistory();
                                 worldChanged=true;accumulator=0;break;
                             }
                         } else session->tick();
@@ -243,7 +258,7 @@ int main(int argc,char** argv) {
                 const auto rain = worldEnvironment.rainSnapshot((replay || a.hidden) ? 0 :
                     std::clamp(accumulator,0.0,1.0/60.0),engine::editor::gameInputEnabled(context));
                 if(battle && presentation && battle->needsSceneSnapshot()) {
-                    presentation->draw(renderer,*session,width,height,environment,rain);
+                    presentation->draw(renderer,*session,width,height,environment,rain,nullptr,nullptr,false);
                     battle->seedSceneSnapshot(renderer);
                     renderer.beginWorldSceneColorPass(width,height);
                 }
@@ -251,11 +266,71 @@ int main(int argc,char** argv) {
                     (replay || a.hidden) ? 0.0 : std::clamp(accumulator,0.0,1.0/60.0),environment,rain);
                 else presentation->draw(renderer,*session,width,height,environment,rain);
                 if(!battle)session->drawFieldMenuWorld(renderer,width,height);
+                const auto temporalPath=engine::env::get("PHLOSION_TEMPORAL_READBACK_PATH").value_or("");
+                const bool temporalReadback=frame==capture && !temporalPath.empty();
+                auto* temporalSurface=temporalReadback?dynamic_cast<engine::render::IWorldSurfaceBuffer*>(&renderer):nullptr;
+                if(temporalReadback && (!temporalSurface || !temporalSurface->resolveWorldTemporalScene() || !temporalSurface->captureWorldTemporalScene()))
+                    throw std::runtime_error("Temporal image readback unavailable");
+                const auto motionPath=engine::env::get("PHLOSION_MOTION_READBACK_PATH").value_or("");
+                const bool motionReadback=frame==capture && !motionPath.empty();
+                auto* motionSurface=motionReadback?dynamic_cast<engine::render::IWorldSurfaceBuffer*>(&renderer):nullptr;
+                if(motionReadback && (!motionSurface || !motionSurface->captureWorldSurfaceMotion()))
+                    throw std::runtime_error("Motion image readback unavailable");
                 if(battle)battle->finishScenePass(renderer,encounter->ticks());
                 else renderer.endWorldSceneColorPass();
                 if(battle)battle->drawOverlay(renderer,width,height);
                 else session->drawFieldOverlay(renderer,width,height);
                 renderer.endFrame();
+                if(temporalReadback) {
+                    const auto image=temporalSurface->readWorldTemporalScene();
+                    if(image.color.empty()||image.mask.empty()||image.feedback.empty())throw std::runtime_error("Empty temporal diagnostic");
+                    std::size_t reactive=0,rejected=0,fullyReactive=0;float maximum=0,minReactive=1;double meanReactive=0;
+                    for(const auto& pixel:image.color) {
+                        for(float v:pixel)if(!std::isfinite(v))throw std::runtime_error("Nonfinite temporal scene");
+                        reactive+=pixel[3]>.1f;fullyReactive+=pixel[3]>=.99f;minReactive=std::min(minReactive,pixel[3]);meanReactive+=pixel[3];maximum=std::max(maximum,std::max({pixel[0],pixel[1],pixel[2]}));
+                    }
+                    for(const auto& pixel:image.mask)rejected+=pixel[2]>.5f;
+                    for(const auto& pixel:image.feedback)for(float v:pixel)if(!std::isfinite(v))throw std::runtime_error("Nonfinite temporal feedback");
+                    std::size_t reflectionHits=0;float reflectionMaximum=0;double reflectionConfidence=0;
+                    for(const auto& pixel:image.reflection) {
+                        for(float v:pixel)if(!std::isfinite(v)||v<0)throw std::runtime_error("Invalid temporal reflection");
+                        reflectionHits+=pixel[3]>.05f;reflectionConfidence+=pixel[3];
+                        reflectionMaximum=std::max(reflectionMaximum,std::max({pixel[0],pixel[1],pixel[2]}));
+                    }
+                    std::ofstream out(temporalPath);
+                    if(!out)throw std::runtime_error("Cannot write temporal diagnostic");
+                    out<<nlohmann::json{{"width",image.width},{"height",image.height},{"pixels",image.color.size()},
+                        {"mask_pixels",image.mask.size()},{"history_rejected",rejected},{"reactive_pixels",reactive},{"fully_reactive_pixels",fullyReactive},
+                        {"minimum_reactivity",minReactive},{"mean_reactivity",meanReactive/image.color.size()},
+                        {"reflection_pixels",image.reflection.size()},{"reflection_hits",reflectionHits},
+                        {"reflection_mean_confidence",image.reflection.empty()?0:reflectionConfidence/image.reflection.size()},
+                        {"reflection_maximum_radiance",reflectionMaximum},
+                        {"reflection_depth_width",image.reflectionDepthWidth},{"reflection_depth_height",image.reflectionDepthHeight},
+                        {"maximum_radiance",maximum},{"feedback_width",image.feedbackWidth},{"feedback_height",image.feedbackHeight}}.dump(2);
+                }
+                if(motionReadback) {
+                    const auto image=motionSurface->readWorldSurfaceMotion();
+                    if(image.identity.empty())throw std::runtime_error("Empty motion readback");
+                    nlohmann::json ids=nlohmann::json::object();
+                    std::size_t valid=0,moving=0,covered=0;
+                    for(std::size_t pixel=0;pixel<image.identity.size();++pixel) {
+                        if(!image.identity[pixel])continue;
+                        ++covered;const auto& v=image.velocity[pixel];
+                        for(float c:v)if(!std::isfinite(c))throw std::runtime_error("Nonfinite native motion");
+                        valid+=v[3]>.5f;
+                        const bool moved=v[3]>.5f && (std::abs(v[0])+std::abs(v[1])>1e-7f);
+                        moving+=moved;
+                        auto& row=ids[std::to_string(image.identity[pixel])];
+                        if(row.is_null())row={{"pixels",0},{"valid",0},{"moving",0}};
+                        row["pixels"]=row["pixels"].get<int>()+1;
+                        row["valid"]=row["valid"].get<int>()+int(v[3]>.5f);
+                        row["moving"]=row["moving"].get<int>()+int(moved);
+                    }
+                    std::ofstream out(motionPath);
+                    if(!out)throw std::runtime_error("Cannot write motion diagnostic");
+                    out<<nlohmann::json{{"width",image.width},{"height",image.height},{"covered",covered},
+                        {"valid",valid},{"moving",moving},{"identities",ids}}.dump(2);
+                }
                 cyberpunk::environment::traceEnvironment(worldEnvironment,renderer,frame,engine::editor::gameInputEnabled(context),
                     battle ? "battle" : session && session->indoors() ? "interior" : "field",&weatherAudio);
                 if(frame==capture) {

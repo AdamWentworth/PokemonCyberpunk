@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/render/WorldMotionHistory.h"
 #include "engine/render/IRenderBackend.h"
 #include "engine/render/IWorldResourceScope.h"
 #include <filesystem>
@@ -13,7 +14,8 @@ public:
     ~DesertVegetation();
     void prewarm(IRenderBackend&,engine::render::WorldResourceScopeId) const;
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,
-        const engine::render::WorldEnvironmentLighting&,glm::vec3,const float*,int,int,bool);
+        const engine::render::WorldEnvironmentLighting&,glm::vec3,const float*,int,int,bool,
+        engine::render::WorldMotionHistory* motion=nullptr);
     nlohmann::json state() const;
 private:
     struct Data;

@@ -324,7 +324,8 @@ void Cp2077RainV2::buildSplashes(glm::vec3 camera,const float* vp,glm::vec3 ligh
 IRenderBackend::WorldTextureData Cp2077RainV2::texture(const Batch& batch,bool depth) const {
     IRenderBackend::WorldTextureData t;
     t.key=t.cacheKey=batch.image.key.c_str();t.rgba=batch.image.pixels.data();t.width=batch.image.width;t.height=batch.image.height;
-    t.materialMode=&batch==&near_?241:242;t.alphaMode=2;t.blendMode=1;t.textureSrgb=0;
+    // Rain RGB already contains mask/depth coverage; retain alpha separately for history.
+    t.materialMode=&batch==&near_?241:242;t.alphaMode=2;t.blendMode=3;t.textureSrgb=0;
     t.wrapS=t.wrapT=&batch==&near_?33071:10497;t.directionalShadowCaster=t.directionalShadowReceiver=0;
     const auto index=&batch==&near_?0u:1u;
     t.rgba=maskBytes_[index].data();t.mipLevels=maskMips_[index].data();t.mipLevelCount=static_cast<std::uint32_t>(maskMips_[index].size());

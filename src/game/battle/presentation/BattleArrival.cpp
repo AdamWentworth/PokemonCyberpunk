@@ -86,6 +86,11 @@ float BattleArrival::idleSeconds(std::size_t actor, double tick) const {
     return static_cast<float>((16.0 + std::max(0.0, tick-flight_.at(actor)-50.0)*.5)/30.0);
 }
 
+std::size_t BattleArrival::cameraShot(double tick) const {
+    const int frame=static_cast<int>(std::clamp(tick-cameraStart_,0.0,double(camera_.size()-1)));
+    return std::upper_bound(cameraCuts_.begin(),cameraCuts_.end(),frame)-cameraCuts_.begin();
+}
+
 engine::camera::BattleCameraPose BattleArrival::camera(double tick, float aspect) const {
     const double frame = std::clamp(tick-cameraStart_, 0.0, double(camera_.size()-1));
     const auto first = static_cast<std::size_t>(frame);

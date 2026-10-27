@@ -264,6 +264,17 @@ std::optional<camera::BattleCameraPose> BattleCameraDirector::effectPose(
         std::max(0.0, age - moveCameraCallbackSeconds), origin + active->follow.current, aspect);
 }
 
+std::string BattleCameraDirector::motionShot() const {
+    // Authored shot selection, independent of distance moved between samples.
+    auto key=phase_+"/"+std::to_string(cameraSubject_)+"/"+std::to_string(cameraMotion_)+
+        "/"+std::to_string(idleShotSerial_)+"/"+std::to_string(moveCameraCache_.turn)+
+        "/"+std::to_string(moveCameraCache_.actionIndex)+"/"+std::to_string(cameraGroupTurn_)+
+        "/"+std::to_string(cameraGroupAction_);
+    for(const auto& phase:moveCameraCache_.phases)
+        key+="/"+std::to_string(phase ? phase->startRulesTick : -1);
+    return key;
+}
+
 void BattleCameraDirector::writeState(nlohmann::json& result) const {
     result["camera_subject"] = cameraSubject_;
     result["camera_group"] = nlohmann::json::array();
@@ -753,6 +764,7 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                         ? scene.actors[cameraSubject_].cameraSourceHeightMax : .9f;
                     const float subjectSpan = scene.authored
                         ? scene.actors[cameraSubject_].cameraSourceSpan : focusHeight * 1.4f;
+                    ++idleShotSerial_;
                     cameraIdleShot_ = makeBattleIdleShot(root, yaw, focusHeight,
                         sourceHeightMax, subjectSpan, trainer,
                         scene.authored && scene.actors[cameraSubject_].cameraSourceFovKeys,

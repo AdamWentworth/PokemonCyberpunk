@@ -116,12 +116,17 @@ int main(int argc, char** argv) try {
     camera.reset();
     rules["screen"]="resolving";
     rules["current_action"]={{"kind","move"},{"actor",0},{"target",2},{"targets",{2}},{"vfx_cue","bite"}};
+    std::string previousMotionShot;
     for (int tick=0; tick<=220; ++tick) {
         rules["action_delay"]=tick;
         camera.advance(rules,tick,scene);
         camera.frame(rules,tick,16.0f/9,0,scene);
         const auto state=evidence(camera);
+        const auto motionShot=camera.motionShot();
+        if(tick==56 || tick==161) CHECK(motionShot!=previousMotionShot);
+        previousMotionShot=motionShot;
         camera.frame(rules,tick,21.0f/9,1.0/240.0,scene);
+        CHECK(camera.motionShot()==motionShot);
         CHECK(evidence(camera)["move_camera_random"]==state["move_camera_random"]);
         if(tick==55) CHECK(state["move_camera_phases"].empty());
         if(tick==56) CHECK(state["camera_subject"]==0 && state["move_camera_phases"].size()==1);

@@ -26,7 +26,7 @@ SamplerState gSampCC:register(s0);SamplerState gSampRR:register(s1);
 PSIn main(uint id:SV_VertexID) {PSIn o;float2 p=float2((id<<1)&2,id&2);o.pos=float4(p*2-1,0,1)*float(id+1);o.uv=uv;o.col=1;o.sourceUv1=float2(0.6,0.9);o.sourceUv2=float2(5,1);o.generated=float3(asuint(payload)&65535u,asuint(payload)>>16,0);return o;}
 )HLSL";
         const std::string pixel=declarations+read(path)+R"HLSL(
-float4 main(PSIn i):SV_TARGET {if(mipProbe>0.5) return cp2077Mask(uv+(i.pos.xy-0.5)*gradient,true,mode==243);i.pos.xy=0;return float4(cp2077Rain(i),1);}
+float4 main(PSIn i):SV_TARGET {if(mipProbe>0.5) return cp2077Mask(uv+(i.pos.xy-0.5)*gradient,true,mode==243);i.pos.xy=0;return cp2077Rain(i);}
 )HLSL";
         const auto compile=[&](const std::string& source,const char* profile) {
             ComPtr<ID3DBlob> code,errors;const auto hr=D3DCompile(source.data(),source.size(),"rain-pixels",nullptr,nullptr,"main",profile,D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&code,&errors);

@@ -1,3 +1,4 @@
+#include "engine/render/IWorldSurfaceBuffer.h"
 #include "game/environment/DesertVegetation.h"
 #include "game/environment/FoliageWind.h"
 #include "game/environment/FoliageVisibility.h"
@@ -45,12 +46,13 @@ struct Image {
 };
 struct Maps {Image color,normal,surface;};
 struct Mesh {std::string key;std::vector<Vertex> vertices;std::vector<std::uint32_t> indices;};
-struct Plant {glm::vec3 position;Instance instance;float radius=4;};
+struct Plant {glm::vec3 position;Instance instance;std::uint64_t motionId=0;float radius=4;};
 struct Species {
     std::string id;std::size_t maps=0;float cutoff=.3f;FoliageWindModel wind;
     std::array<float,64> palette{};std::vector<Mesh> lods;std::vector<Plant> plants;
     // Each LOD has an outgoing/full group and a complementary incoming group.
     std::array<std::vector<Instance>,6> groups;
+    std::array<std::vector<std::uint64_t>,6> motionIds;
 };
 }
 struct DesertVegetation::Data {
@@ -145,6 +147,7 @@ DesertVegetation::DesertVegetation(const std::filesystem::path& root):data_(std:
         plant.radius=4*scale;
         plant.instance.modelMatrix={c,0,-s,0,-s,0,-c,0,0,scale,0,0,plant.position.x,plant.position.y,plant.position.z,1};
         plant.instance.vertexColorMulR=plant.instance.vertexColorMulG=plant.instance.vertexColorMulB=number(p.at("tint"),.5f,1.5f);
+        plant.motionId=(1ull<<32)+(d.plants+1);
         it->plants.push_back(plant);++d.plants;if(d.single)break;
     }
     for(auto& s:d.species)for(auto& g:s.groups)g.reserve(s.plants.size());
@@ -157,7 +160,7 @@ void DesertVegetation::prewarm(IRenderBackend& renderer,engine::render::WorldRes
     renderer.prewarmWorldIndexedMeshInstances(d.plants);require(scopes->endWorldResourceScope(),"scope close failed");
 }
 void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
-    const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp,int width,int height,bool shadow) {
+    const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp,int width,int height,bool shadow,engine::render::WorldMotionHistory* motion) {
     auto& d=*data_;if(d.disabled||!e.enabled)return;
     d.seconds=d.overrideSeconds>=0?d.overrideSeconds:e.animationSeconds;
     glm::vec3 direction(e.precipitationWind[0],-e.precipitationWind[1],0);
@@ -171,6 +174,7 @@ void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResour
         const auto state=s.wind.state(d.strength,d.seconds,direction);std::memcpy(s.palette.data(),state.data(),52*sizeof(float));
         for(float f:s.palette){d.checksum^=std::bit_cast<std::uint32_t>(f);d.checksum*=1099511628211ull;}
         for(auto& g:s.groups)g.clear();
+        for(auto& ids:s.motionIds)ids.clear();
         for(const auto& p:s.plants) {
             // Cull against this pass's matrix: light view for shadows, camera
             // view for color. Off-camera shrubs may still cast visible shadows.
@@ -181,8 +185,8 @@ void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResour
                 if(distance>=d.distances[1])lod=1;else if(distance>d.distances[0])blend=(distance-d.distances[0])/(d.distances[1]-d.distances[0]);
                 if(s.lods.size()>2&&distance>d.distances[2]){lod=1;blend=(distance-d.distances[2])/(d.distances[3]-d.distances[2]);if(distance>=d.distances[3]){lod=2;blend=0;}}
             }
-            auto instance=p.instance;instance.vertexColorMulA=1-blend;s.groups[lod*2].push_back(instance);++d.lodCounts[lod];
-            if(blend>0){instance.vertexColorMulA=blend;s.groups[(lod+1)*2+1].push_back(instance);++d.lodCounts[lod+1];}
+            auto instance=p.instance;instance.vertexColorMulA=1-blend;s.groups[lod*2].push_back(instance);if(motion)s.motionIds[lod*2].push_back(p.motionId);++d.lodCounts[lod];
+            if(blend>0){instance.vertexColorMulA=blend;s.groups[(lod+1)*2+1].push_back(instance);if(motion)s.motionIds[(lod+1)*2+1].push_back(p.motionId);++d.lodCounts[lod+1];}
         }
         auto t=d.texture(s);t.environment=e;t.cameraPosX=camera.x;t.cameraPosY=camera.y;t.cameraPosZ=camera.z;t.materialRect1V=camera.x;t.materialRect1W=camera.y;t.materialRect1H=camera.z;
         for(std::size_t g=0;g<s.lods.size()*2;++g) {
@@ -199,6 +203,20 @@ void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResour
                 }
                 vertices=d.referenceVertices.data();
             }
+            std::vector<engine::render::WorldMotionSample> motionSamples;
+            if(motion && !d.cpuReference)motionSamples.reserve(s.groups[g].size());
+            if(motion && !d.cpuReference) for(std::size_t i=0;i<s.groups[g].size();++i) {
+                engine::render::WorldMotionObject object;
+                object.identity={s.motionIds[g][i],g/2};
+                object.revision=1;object.materialMode=238;
+                object.model=t.modelMatrix;object.instance=s.groups[g][i].modelMatrix;
+                object.matrixCount=4;object.deformation=s.palette;
+                object.materialParameters={t.materialTimeSec,t.materialFlags,0,0,
+                    t.materialRect0U,t.materialRect0V,t.materialRect0W,t.materialRect0H,
+                    t.materialRect1U,t.materialRect1V,t.materialRect1W,t.materialRect1H};
+                motionSamples.push_back(motion->submit(object));
+            }
+            engine::render::WorldSurfaceMotionDraw motionDraw(renderer,motion,motionSamples);
             renderer.drawWorldIndexedMeshTexturedCachedInstanced(key.c_str(),vertices,mesh.vertices.size(),mesh.indices.data(),mesh.indices.size(),&t,s.groups[g].data(),s.groups[g].size(),vp,width,height);
             ++d.draws;d.triangles+=mesh.indices.size()/3*s.groups[g].size();
         }

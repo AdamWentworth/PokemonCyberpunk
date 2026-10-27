@@ -162,8 +162,12 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
 }
 ExplorationPresentation::~ExplorationPresentation() { release(); }
 void ExplorationPresentation::release() {
+    if(auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(scopes_))
+        for(std::uint64_t view=1;view<=motionViews_.size();++view)
+            surface->releaseWorldTemporalView(std::uint64_t(scope_)*8+view);
     if (scopes_ && scope_) { if (!scopes_->requestWorldResourceScopeRelease(scope_)) std::terminate(); scope_=0; scopes_=nullptr; }
     interiorPrepared_ = false;
+    motionHistory_.clear();motionActors_.clear();motionFrame_=0;motionViews_={};
 }
 nlohmann::json ExplorationPresentation::imports() const {
     nlohmann::json j=nlohmann::json::array();
@@ -224,8 +228,10 @@ nlohmann::json ExplorationPresentation::environmentState() const {
         !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS")));
     std::array<std::uint32_t,16> filters{};
     for(std::size_t i=0;i<filters.size();++i) filters[i]=static_cast<std::uint32_t>(lastEnvironment_.rectLights[i].shadowFilter);
-    return {{"screen_reflection_max_steps",cyberpunk::environment::outskirtScreenReflectionSettings().maxSteps},
-        {"screen_reflection_roughness_cutoff",cyberpunk::environment::outskirtScreenReflectionSettings().roughnessCutoff},
+    return {{"screen_reflection_algorithm",cyberpunk::environment::outskirtScreenReflectionsEnabled()?"temporal-stochastic-v1":"disabled-by-low-quality"},
+        {"screen_reflection_base_rays",cyberpunk::environment::outskirtReflectionRays()},
+        {"screen_reflection_max_steps",cyberpunk::environment::outskirtReflectionSteps()},
+        {"screen_reflection_roughness_cutoff",cyberpunk::environment::outskirtReflectionRoughness()},
         {"enabled",lastEnvironment_.enabled},{"sun_direction",lastEnvironment_.sunDirection},
         {"sun_radiance",lastEnvironment_.sunRadiance},{"ambient",lastEnvironment_.ambientRadiance},
         {"exposure",lastEnvironment_.exposure},{"haze_density",lastEnvironment_.hazeDensity},
@@ -251,7 +257,7 @@ nlohmann::json ExplorationPresentation::environmentState() const {
 }
 void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::field::ExplorationSession& s,int width,int height,
     const render::WorldEnvironmentLighting& environment,const cyberpunk::environment::RainPresentation& rain,
-    const camera::ExplorationCameraPose* reviewCamera,const float* reviewMatrix) {
+    const camera::ExplorationCameraPose* reviewCamera,const float* reviewMatrix,bool captureMotion,unsigned motionView) {
     engine::render::RenderPhaseScope viewPhase(renderer,"field-view");
     const auto& activeCamera=reviewCamera?*reviewCamera:s.cameraPose();
     storyFrame_ = nlohmann::json::array();
@@ -323,17 +329,25 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     require(scopes_->endWorldResourceScope(),"Sky scope close failed");
     }
     if (calibrationSkyOnly_) return;
-    GltfSceneDrawOptions options; const auto vp=reviewMatrix?glm::make_mat4(reviewMatrix):viewProjection(activeCamera,width,height);
+    GltfSceneDrawOptions options; auto vp=reviewMatrix?glm::make_mat4(reviewMatrix):viewProjection(activeCamera,width,height);
+    const bool temporalScene=outskirtMode_ && captureMotion;
+    if(temporalScene)render::jitterWorldTemporalProjection(glm::value_ptr(vp),width,height,motionViews_.at(motionView).frame+1);
     std::copy_n(glm::value_ptr(vp),16,options.viewProjectionMatrix.begin()); options.surfaceWidth=width;options.surfaceHeight=height;
     const auto& p=activeCamera;options.cameraPosition={p.position.x,p.position.y,p.position.z};options.cameraTarget={p.lookTarget.x,p.lookTarget.y,p.lookTarget.z};options.cameraForward={p.forward.x,p.forward.y,p.forward.z};options.resourceScope=scope_;
     options.environment=lastEnvironment_;
     // Public color-coded course, using the existing unlit material mode.
     options.materialMode=calibration_ ? 2 : 0;
     if (outskirtMode_) {
+        const auto motionObject = [&](const std::string& name) {
+            auto [it,inserted]=motionActors_.try_emplace(name,motionActors_.size()+1);
+            return it->second;
+        };
         const auto baseOptions = options;
         auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr,
-                                render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr) {
+                                render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr, render::WorldMotionHistory* motion=nullptr) {
         auto options = baseOptions;
+        options.motionHistory=motion;
+        if(motion)options.motionObject=motionObject(s.indoors()?"interior":"outskirt");
         if(localFace)cyberpunk::environment::applyOutskirtReflectionView(options,*localFace);
         if (reflection) {
             options.viewProjectionMatrix=reflection->viewProjection;
@@ -377,9 +391,12 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if(casters==render::WorldShadowCasters::Static) return;
         options.cullingViewProjection.reset();
     { engine::render::RenderPhaseScope phase(renderer,"foliage");
-        if (!localFace && !s.indoors()&&foliage_) foliage_->draw(renderer,scope_,lastEnvironment_,glm::make_vec3(options.cameraPosition.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass);
+        if (!localFace && !s.indoors()&&foliage_) foliage_->draw(renderer,scope_,lastEnvironment_,glm::make_vec3(options.cameraPosition.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass,motion);
     }
-        if(!s.indoors() && boundary_) boundary_->draw(renderer,options);
+        if(!s.indoors() && boundary_) {
+            if(motion)options.motionObject=motionObject("boundary");
+            boundary_->draw(renderer,options);
+        }
     engine::render::RenderPhaseScope actorPhase(renderer,"actors");
         options.excludedNodes = {};
         options.emissiveFactors = {};
@@ -433,6 +450,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         const bool hideReflectedPlayer = reflection &&
             env::flagEnabled("PHLOSION_EXPLORATION_AUTOMATION") &&
             env::flagEnabled("PHLOSION_DISABLE_REFLECTED_PLAYER");
+        if(motion)options.motionObject=motionObject("wes");
         if (!hideReflectedPlayer)
             require(drawGltfSceneAsset(renderer, *wes_, pose, options, stats, &error), error);
         if (s.indoors()) {
@@ -445,6 +463,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 const auto transform = glm::translate(glm::mat4(1),actor.position) *
                     glm::rotate(glm::mat4(1),actor.yaw,glm::vec3(0,1,0));
                 std::copy_n(glm::value_ptr(transform),16,options.instanceTransform.begin());
+                if(motion)options.motionObject=motionObject("resident/"+actor.id);
                 require(drawGltfSceneAsset(renderer,*residents_[i],actorPose,options,stats,&error),error);
                 residentFrame_.push_back({{"id",actor.id},{"clip",actor.clip},{"animation",actor.animation},
                     {"sample_seconds",seconds},{"position",{actor.position.x,actor.position.y,actor.position.z}}});
@@ -461,6 +480,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 glm::vec3(npc.x, npc.y - .9f, npc.z)) *
                 glm::rotate(glm::mat4(1), willieYawRadians_, glm::vec3(0, 1, 0));
             std::copy_n(glm::value_ptr(williePlacement), 16, options.instanceTransform.begin());
+            if(motion)options.motionObject=motionObject("willie");
             require(drawGltfSceneAsset(renderer, *willie_, williePose, options, stats, &error), error);
         }
         if (s.story() && !s.indoors()) {
@@ -486,6 +506,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     {"visible", actor.visible}, {"attached", actor.attached}});
                 if (!actor.visible) return;
                 std::copy_n(glm::value_ptr(transform), 16, options.instanceTransform.begin());
+                if(motion)options.motionObject=motionObject("story/"+actor.actor);
                 require(drawGltfSceneAsset(renderer, *asset, actorPose, options, stats, &error), error);
             };
             for (const auto& actor : frames) if (actor.actor == "truck") drawActor(actor);
@@ -534,11 +555,38 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             render::drawWorldLocalHaze(renderer,lastEnvironment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
             require(planar->endWorldPlanarReflection(),"Field reflection pass close failed");
         }
-        if (lastEnvironment_.enabled && !s.indoors() &&
+        const bool nativeMotion=captureMotion && (temporalScene || env::flagEnabled("PHLOSION_NATIVE_MOTION"));
+        std::unique_ptr<render::WorldMotionCapture> motionCapture;
+        render::WorldTemporalView temporalView;
+        require(motionView<motionViews_.size(),"Invalid field motion view");
+        auto& motionState=motionViews_[motionView];
+        if(captureMotion && (nativeMotion || env::flagEnabled("PHLOSION_CAPTURE_MOTION_HISTORY"))) {
+            render::WorldMotionView view;
+            view.identity=motionView+1;
+            view.generation=2*(static_cast<std::uint64_t>(s.resets())+1)+(s.indoors()?1:0);
+            ++motionFrame_;view.frame=++motionState.frame;view.width=width;view.height=height;
+            view.viewProjection=baseOptions.viewProjectionMatrix;
+            view.reset=!motionState.valid || glm::distance(motionState.camera,p.position)>3.f ||
+                glm::dot(motionState.forward,p.forward)<.5f;
+            motionCapture=std::make_unique<render::WorldMotionCapture>(motionHistory_,view);
+            temporalView={std::uint64_t(scope_)*8+view.identity,view.generation,view.frame,width,height,!motionHistory_.validView()};
+        }
+        if (nativeMotion || (lastEnvironment_.enabled && !s.indoors() &&
             rain_ && rain_->profile() &&
-            !env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY")) {
+            !env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY"))) {
             cyberpunk::battle::presentation::BattlePerformance trace("field-contact-depth",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"contact-depth");
-            if(env::flagEnabled("PHLOSION_SHARED_SURFACE_CONTACT") || env::flagEnabled("PHLOSION_SHARED_SURFACE_REFLECTIONS"))
+            if(nativeMotion) {
+                auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
+                require(surface && surface->beginWorldSurfaceBuffer(glm::value_ptr(vp),width,height),"Native motion surface unavailable");
+                try {
+                    drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,nullptr,&motionHistory_);
+                    require(surface->endWorldSurfaceBuffer(),"Native motion capture failed");
+                    if(temporalScene)require(surface->beginWorldTemporalScene(temporalView),"Temporal field begin failed");
+                    if(!env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY"))
+                        require(surface->resolveWorldSurfaceContact(render::packWorldContactVisibility(glm::value_ptr(vp),width,height,.8f,.015f)),
+                            "Native motion contact resolve failed");
+                } catch(...) {surface->clearWorldSurfaceBuffer();throw;}
+            } else if(env::flagEnabled("PHLOSION_SHARED_SURFACE_CONTACT") || env::flagEnabled("PHLOSION_SHARED_SURFACE_REFLECTIONS"))
                 render::drawWorldSurfaceContact(renderer,glm::value_ptr(vp),width,height,[&]{drawGeometry(false);});
             else
                 render::drawWorldContactVisibility(renderer,glm::value_ptr(vp),width,height,[&]{drawGeometry(false);});
@@ -546,17 +594,15 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if (lastEnvironment_.enabled && !s.indoors() && rain_ && rain_->profile() &&
             !env::flagEnabled("PHLOSION_DISABLE_SCREEN_REFLECTIONS") &&
             !env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
-            cyberpunk::battle::presentation::BattlePerformance trace("field-screen-reflection-source",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"screen-reflection-source");
-            auto* screen=dynamic_cast<render::IWorldScreenReflection*>(&renderer);
-            require(screen && screen->beginWorldScreenReflection(render::packWorldScreenReflection(glm::value_ptr(vp),width,height,40.f,.12f,
-                !env::flagEnabled("PHLOSION_DISABLE_DEPTH_REUSE"),cyberpunk::environment::outskirtScreenReflectionSettings())),"Screen reflection source unavailable");
-            atmosphere_->draw(renderer,scope_,lastEnvironment_,baseOptions.cameraPosition,glm::value_ptr(vp),width,height);
-            drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,true);
-            require(screen->endWorldScreenReflection(),"Screen reflection capture failed");
-            if(env::flagEnabled("PHLOSION_SHARED_SURFACE_REFLECTIONS") &&
-               !env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY") && !env::flagEnabled("PHLOSION_DIAG_SKIP_SCREEN_TRACE")) {
+            if(temporalScene && cyberpunk::environment::outskirtScreenReflectionsEnabled()) {
+                engine::render::RenderPhaseScope phase(renderer,"temporal-reflection");
+                render::WorldTemporalReflectionView reflection;
+                reflection.camera=baseOptions.cameraPosition;
+                const auto reflectionView=glm::lookAt(p.position,p.lookTarget,p.up);
+                std::copy_n(glm::value_ptr(reflectionView),16,reflection.worldToView.begin());
+                reflection.quality=cyberpunk::environment::outskirtTemporalReflectionQuality();
                 auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
-                require(surface && surface->resolveWorldSurfaceScreenReflection(),"Shared surface reflection resolve failed");
+                require(surface && surface->resolveWorldTemporalReflection(reflection),"Temporal reflection trace failed");
             }
         }
         { engine::render::RenderPhaseScope phase(renderer,"sky");
@@ -564,7 +610,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             atmosphere_->draw(renderer,scope_,lastEnvironment_,baseOptions.cameraPosition,glm::value_ptr(vp),width,height);
         }
         { cyberpunk::battle::presentation::BattlePerformance trace("field-geometry",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"geometry");
-          drawGeometry(false); }
+          drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,nullptr,
+              motionCapture && !nativeMotion?&motionHistory_:nullptr); }
         if (surfaces_) {
             cyberpunk::battle::presentation::BattlePerformance trace("field-surfaces",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"surfaces");
             surfaces_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height);
@@ -576,6 +623,10 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             cyberpunk::battle::presentation::BattlePerformance trace("field-rain",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"rain");
             rain_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height,rain,surfaces_.get());
         }
+        if(motionCapture) {
+            motionCapture->commit();nativeMotion_=nativeMotion;
+            motionState.camera=p.position;motionState.forward=p.forward;motionState.valid=true;
+        } else if(captureMotion) {invalidateMotionHistory();}
         return;
     }
     auto draw=[&](glm::vec3 center,glm::vec3 half,float pitch,int color) {
@@ -681,6 +732,7 @@ void writeHandshake(const std::string& path,const char* host,const std::string& 
     const auto animation = presentation.animationState();
     if (!animation.is_null()) j["animation"] = animation;
     if (presentation.environmentState()["enabled"].get<bool>()) j["environment"]=presentation.environmentState();
+    j["motion_history"]=presentation.motionState();
     j["precipitation"]=presentation.rainState();
     j["surfaces"]=presentation.surfaceState();
     j["weather_audio"]=weatherAudio;
@@ -699,6 +751,7 @@ void writeEncounterHandshake(const std::string& path, const char* host, const st
         {"last_outcome", lastOutcome}, {"exploration", session.state()},
         {"animation", presentation.animationState()},
         {"imports", battle ? battle->imports() : presentation.imports()}};
+    result["motion_history"]=battle ? battle->motionState() : presentation.motionState();
     const auto environment = battle ? battle->environmentState() : presentation.environmentState();
     result["precipitation"]=battle?battle->rainState():presentation.rainState();
     result["surfaces"]=battle?battle->surfaceState():presentation.surfaceState();

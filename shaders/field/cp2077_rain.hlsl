@@ -26,7 +26,7 @@ float4 cp2077Mask(float2 uv,bool retail,bool nearRain) {
     if(f==0.0f) return first;
     return lerp(first,cp2077MaskLevel(uv,level+1,nearRain),f);
 }
-float3 cp2077Rain(PSIn i) {
+float4 cp2077Rain(PSIn i) {
     float q=cp2077PixelQ(i.sourceUv2.y,i.generated.xy);
     bool retail=i.sourceUv2.y>=0.5f;
     bool nearRain=(uMaterialMode==241.0f||uMaterialMode==243.0f);
@@ -48,6 +48,6 @@ float3 cp2077Rain(PSIn i) {
     float fade=saturate((max(0.0f,sceneDepth-i.sourceUv2.x)-0.001f)*0.8333333134651184f);
     float lightingScalar=max(0.005f,saturate(i.sourceUv1.x*0.1f));
     float alpha=coverage*lightingScalar*i.sourceUv1.y*fade;
-    return max(i.col.rgb*(nearRain?9.5f:1.64383602f),0.01f)*alpha;
+    return float4(max(i.col.rgb*(nearRain?9.5f:1.64383602f),0.01f)*alpha,saturate(alpha));
 }
 #endif

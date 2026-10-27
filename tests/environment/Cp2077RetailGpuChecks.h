@@ -104,7 +104,7 @@ void retailPixels(const std::filesystem::path& package,const std::filesystem::pa
 #endif
     const std::string vs="#version 330 core\nuniform float payload;out float q;out vec2 qBits;void main(){q=1.0;qBits=vec2(floatBitsToUint(payload)&65535u,floatBitsToUint(payload)>>16);vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2-1,0,1)*float(gl_VertexID+1);}";
     const std::string fs="#version 330 core\nin float q;in vec2 qBits;uniform sampler2D maskTexture,depthTexture;uniform vec2 uv;uniform float time,gradient,bias;uniform bool nearRain,mipProbe;out vec4 color;\n"+
-        read(shaderPath)+"\nvoid main(){if(mipProbe) color=cp2077Mask(maskTexture,uv+(gl_FragCoord.xy-vec2(0.5))*gradient,true,nearRain,bias);else color=vec4(cp2077Rain(maskTexture,depthTexture,uv,vec2(0),vec3(1),vec2(0.6,0.9),vec2(5,q),vec2(1,-0.1),time,nearRain,-2.0625,qBits),1);}";
+        read(shaderPath)+"\nvoid main(){if(mipProbe) color=cp2077Mask(maskTexture,uv+(gl_FragCoord.xy-vec2(0.5))*gradient,true,nearRain,bias);else color=cp2077Rain(maskTexture,depthTexture,uv,vec2(0),vec3(1),vec2(0.6,0.9),vec2(5,q),vec2(1,-0.1),time,nearRain,-2.0625,qBits);}";
     GLuint program=glCreateProgram();
     for(const auto& [kind,source]:{std::pair<GLenum,std::string>{GL_VERTEX_SHADER,vs},{GL_FRAGMENT_SHADER,fs}}) {
         const auto shader=glCreateShader(kind);const char* p=source.c_str();glShaderSource(shader,1,&p,nullptr);glCompileShader(shader);
@@ -155,12 +155,12 @@ void retailPixels(const std::filesystem::path& package,const std::filesystem::pa
             const float expected=(near?9.5f:1.64383602f)*coverage*.06f*.9f;
 #ifdef _WIN32
             const auto direct3d=d3d.run(uv,q,time,near);
-            maxD3DPixelError=std::max(maxD3DPixelError,std::abs(expected-direct3d[0]));
+            maxD3DPixelError=std::max({maxD3DPixelError,std::abs(expected-direct3d[0]),std::abs(coverage*.06f*.9f-direct3d[3])});
 #endif
             glUniform2fv(glGetUniformLocation(program,"uv"),1,glm::value_ptr(uv));glUniform1f(glGetUniformLocation(program,"payload"),q);glUniform1f(glGetUniformLocation(program,"time"),time);
             glClearColor(0,0,0,0);glClear(GL_COLOR_BUFFER_BIT);glDrawArrays(GL_TRIANGLES,0,3);
             std::array<float,4> actual{};glReadPixels(0,0,1,1,GL_RGBA,GL_FLOAT,actual.data());
-            maxError=std::max(maxError,std::abs(expected-actual[0]));visible+=actual[0]>.001f;++tested;
+            maxError=std::max({maxError,std::abs(expected-actual[0]),std::abs(coverage*.06f*.9f-actual[3])});visible+=actual[0]>.001f;++tested;
         }
         glUniform1i(glGetUniformLocation(program,"mipProbe"),1);
         for(float bias:{-5.64386f,-2.0625f}) for(float gradient:{.001f,.01f,.25f,2.f,16.f}) for(int y=0;y<4;++y) for(int x=0;x<4;++x) {

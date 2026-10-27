@@ -20,14 +20,36 @@ template<class F> void rejected(F action) { bool failed=false;try { action(); } 
 }
 int main() {
     try {
-    const auto reference=cyberpunk::environment::outskirtScreenReflectionSettings("reference");
-    const auto medium=cyberpunk::environment::outskirtScreenReflectionSettings("MEDIUM");
-    check(reference.maxSteps==4096 && medium.maxSteps<reference.maxSteps &&
-          medium.roughnessCutoff<reference.roughnessCutoff,"Reflection preset does not bound the reference cost");
-    bool invalidQuality=false;
-    try{(void)cyberpunk::environment::outskirtScreenReflectionSettings("medum");}
-    catch(const std::invalid_argument&){invalidQuality=true;}
-    check(invalidQuality,"Unknown quality silently changed the requested budget");
+    using Q=engine::render::WorldTemporalReflectionQuality;
+    for(const auto& [name,tier]:std::array<std::pair<const char*,Q>,4>{{
+            {"low",Q::Low},{"MEDIUM",Q::Medium},{"high",Q::High},{"ultra",Q::Ultra}}})
+        check(cyberpunk::environment::outskirtGraphicsQuality(name)==tier,"Quality parsing failed");
+    for(const char* name:{"medum","reference",""}) {
+        bool invalid=false;
+        try{(void)cyberpunk::environment::outskirtGraphicsQuality(name);}
+        catch(const std::invalid_argument&){invalid=true;}
+        check(invalid,"Unknown quality silently changed the requested renderer");
+    }
+    const auto setQuality=[](const char* name,const char* value) {
+#if defined(_WIN32)
+        check(_putenv_s(name,value)==0,"Quality setup failed");
+#else
+        check(setenv(name,value,1)==0,"Quality setup failed");
+#endif
+    };
+    setQuality("CYBERPUNK_GRAPHICS_QUALITY","");
+    setQuality("CYBERPUNK_REFLECTION_QUALITY","");
+    check(cyberpunk::environment::outskirtReflectionSteps()==12 &&
+          cyberpunk::environment::outskirtReflectionRays()==2,"Normal launch is not temporal Medium");
+    setQuality("CYBERPUNK_REFLECTION_QUALITY","ultra");
+    check(cyberpunk::environment::outskirtReflectionRays()==4,"Legacy quality alias failed");
+    setQuality("CYBERPUNK_GRAPHICS_QUALITY","low");
+    check(!cyberpunk::environment::outskirtScreenReflectionsEnabled() &&
+          cyberpunk::environment::outskirtReflectionRays()==0,"Low must omit SSR without replacing the renderer");
+    setQuality("CYBERPUNK_GRAPHICS_QUALITY","medium");
+    check(cyberpunk::environment::outskirtReflectionRays()==2,"Graphics quality must take precedence");
+    setQuality("CYBERPUNK_GRAPHICS_QUALITY","");
+    setQuality("CYBERPUNK_REFLECTION_QUALITY","");
     for(bool traced:{false,true}) {
 #if defined(_WIN32)
         check(_putenv_s("PHLOSION_DEPTH_TRACED_LOCAL_REFLECTIONS",traced?"1":"0")==0,"Reflection policy setup failed");

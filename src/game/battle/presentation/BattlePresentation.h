@@ -46,7 +46,7 @@ public:
               bool cameraProbeAllowed = true,
               double presentationRemainderSeconds = 0.0,
               const render::WorldEnvironmentLighting& environment = {},
-              const cyberpunk::environment::RainPresentation& rain = {});
+              const cyberpunk::environment::RainPresentation& rain = {}, unsigned motionView = 0);
     void drawOverlay(IRenderBackend& renderer, int width, int height) const;
     void reset();
     void setFieldState(const nlohmann::json& state);
@@ -86,9 +86,23 @@ public:
         return {cameraPose_.position,cameraPose_.right,acoustics_->sources(),false};
     }
     nlohmann::json imports() const;
+    nlohmann::json motionState() const;
+    void invalidateMotionHistory();
+
     nlohmann::json state(int tick, std::array<int, 4> viewport) const;
 
 private:
+    render::WorldMotionHistory motionHistory_;
+    struct MotionView {
+        std::uint64_t frame=0;
+        glm::vec3 camera{},forward{};
+        std::string shot;
+        bool valid=false;
+    };
+    std::array<MotionView,2> motionViews_{};
+    std::uint64_t motionFrames_=0;
+    unsigned motionView_=0;
+    bool nativeMotion_=false;
     bool captureWithoutOverlay_ = false;
     int captureFastForwardUntil_ = -1;
     void ensureScope(IRenderBackend& renderer);

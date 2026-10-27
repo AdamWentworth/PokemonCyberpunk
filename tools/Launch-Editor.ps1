@@ -2,6 +2,8 @@
 param(
     [ValidateSet('auto','vulkan', 'd3d12')]
     [string]$Renderer = 'auto',
+    [ValidateSet('low','medium','high','ultra')]
+    [string]$GraphicsQuality = 'medium',
     [ValidateSet('Debug', 'RelWithDebInfo', 'Release')]
     [string]$Configuration = 'RelWithDebInfo',
     [ValidateSet('16:9', '21:9')]
@@ -481,6 +483,7 @@ $inputs.PHLOSION_FIELD_UI_ROOT = $paths.FieldUiRoot
 $inputs.PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
 $inputs.PHLOSION_OUTSKIRT_LOCATION = if ($OutskirtStation) { 'station' } elseif ($OutskirtBlockout) { 'blockout' } else { 'colosseum' }
 $inputs.PHLOSION_EXPLORATION_API = if ($Renderer -eq 'auto') { $null } else { $Renderer }
+$inputs.CYBERPUNK_GRAPHICS_QUALITY = $GraphicsQuality
 $inputs.PHLOSION_WORLD_ENVIRONMENT = $EnvironmentPreset
 $inputs.PHLOSION_ENABLE_NIGHT_LIGHTS = if ($NightLightsPreview) { '1' } else { '0' }
 if ($SkyReview) {

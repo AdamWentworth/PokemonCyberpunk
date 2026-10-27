@@ -34,7 +34,7 @@ vec4 cp2077Mask(sampler2D maskTexture,vec2 uv,bool retail,bool nearRain,float bi
                 cp2077MaskChannel(maskTexture,uv,retail,nearRain,bias,2),
                 cp2077MaskChannel(maskTexture,uv,retail,nearRain,bias,3));
 }
-vec3 cp2077Rain(sampler2D maskTexture,sampler2D sceneDepthTexture,vec2 uv,
+vec4 cp2077Rain(sampler2D maskTexture,sampler2D sceneDepthTexture,vec2 uv,
                vec2 pixel,vec3 light,vec2 factors,vec2 depthAndQ,
                vec2 reconstruction,float time,bool nearRain,float maskLodBias,vec2 qBits) {
     float q=cp2077PixelQ(depthAndQ.y,qBits);
@@ -55,5 +55,5 @@ vec3 cp2077Rain(sampler2D maskTexture,sampler2D sceneDepthTexture,vec2 uv,
     float fade=clamp((max(0.0,sceneDepth-depthAndQ.x)-0.001)*0.8333333134651184,0.0,1.0);
     float lightingScalar=max(0.005,clamp(factors.x*0.1,0.0,1.0));
     float alpha=coverage*lightingScalar*factors.y*fade;
-    return max(light*(nearRain?9.5:1.64383602),vec3(0.01))*alpha;
+    return vec4(max(light*(nearRain?9.5:1.64383602),vec3(0.01))*alpha,clamp(alpha,0.0,1.0));
 }

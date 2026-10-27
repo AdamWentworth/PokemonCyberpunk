@@ -123,14 +123,14 @@ public:
             // The overhead authoring view is orthographic; source rain requires
             // perspective depth. Keep the layout readable without changing weather.
             if(layoutEditor_.planView) environment.rainIntensity=0;
-            presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,worldEnvironment_->rainSnapshot(),&pose,glm::value_ptr(vp));
+            presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,worldEnvironment_->rainSnapshot(),&pose,glm::value_ptr(vp),true,1);
             layoutEditor_.drawGuides(*c.renderer,vp,c.surfaceWidth,c.surfaceHeight);
             traceLocation(*c.renderer);
             return;
         }
         if(battle())battle()->draw(*c.renderer,encounter_->ticks(),c.surfaceWidth,c.surfaceHeight,false,
-            c.fixedUpdateRemainderSeconds,worldEnvironment_->snapshot(),worldEnvironment_->rainSnapshot());
-        else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,worldEnvironment_->snapshot(),worldEnvironment_->rainSnapshot());
+            c.fixedUpdateRemainderSeconds,worldEnvironment_->snapshot(),worldEnvironment_->rainSnapshot(),1);
+        else presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,worldEnvironment_->snapshot(),worldEnvironment_->rainSnapshot(),nullptr,nullptr,true,1);
         traceLocation(*c.renderer);
     }
     engine::editor::EditorProjectStats stats() const override {
@@ -264,6 +264,7 @@ public:
         weatherAudio_->advance(dt,worldEnvironment_->snapshot(),shelter,environmentActive_,worldEnvironment_->rainSnapshot().profile.audio,acousticFrame);
         if (encounter_) {
             if (encounter_->tick(battleViewport_)) {
+                presentation_->invalidateMotionHistory();
                 cameraUpdateTime_={};
                 gameTimeReset_=true;
             }
@@ -283,7 +284,7 @@ public:
         const auto environment = worldEnvironment_->snapshot(c.fixedUpdateRemainderSeconds,environmentActive_);
         const auto rain = worldEnvironment_->rainSnapshot(c.fixedUpdateRemainderSeconds,environmentActive_);
         if(battle() && presentation_ && battle()->needsSceneSnapshot()) {
-            presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,rain);
+            presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,rain,nullptr,nullptr,false);
             battle()->seedSceneSnapshot(*c.renderer);
             c.renderer->beginWorldSceneColorPass(c.surfaceWidth,c.surfaceHeight);
         }

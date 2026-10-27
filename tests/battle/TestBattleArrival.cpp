@@ -1,5 +1,6 @@
 #include "game/battle/presentation/BattleArrival.h"
 #include <iostream>
+#include <fstream>
 #include <stdexcept>
 
 namespace {
@@ -46,6 +47,16 @@ int main(int argc,char** argv) {
             check(std::abs(arrival.scale(i,launch+60)-.432006061f)<1e-6f,"Measured growth midpoint changed");
             check(arrival.scale(i,launch+72)==1,"Pokemon did not settle at its scene scale");
             check(std::abs(arrival.idleSeconds(i,launch+50)-16.f/30.f)<1e-6f,"Arrival idle phase changed");
+        }
+        const auto opening=nlohmann::json::parse(std::ifstream(argv[1]));
+        const auto firstDraw=opening.at("transition").at("updateTicks").at(opening.at("transition").at("holdUpdates").get<int>()-1).get<int>();
+        for(const auto& entry:opening.at("cameraCuts")) {
+            const int cut=entry.get<int>();
+            if(cut==0)continue;
+            check(arrival.cameraShot(firstDraw+cut-0.01)!=arrival.cameraShot(firstDraw+cut),
+                "Authored opening cut did not change motion history");
+            check(arrival.cameraShot(firstDraw+cut)==arrival.cameraShot(firstDraw+cut+.5),
+                "Opening interpolation spuriously changed motion history");
         }
         const auto pose=arrival.camera(arrival.flightTick(0)+51,16.f/9);
         check(glm::length(pose.position-glm::vec3(-1.1480194f,.8995311f,-.5114346f))<1e-5f,"Umbreon emergence camera differs from live RAM");
