@@ -13,6 +13,15 @@ vec3 foliageLight(vec3 albedo,vec3 normal,vec4 tangent,vec3 normalTexel,
     if(dot(n,view)<0.0)n=-n;
     vec3 light=environmentLightDirection();
     float nl=dot(n,light),roughness=clamp(surface.y,0.45,0.95);
+#ifdef PHLOSION_WORLD_SURFACE_CAPTURE
+    WorldSurfaceMaterial record;
+    record.albedo=clamp(albedo,0.0,1.0);record.normal=n;
+    record.orm=vec4(1.0,roughness,0.0,1.0);
+    record.metallic=0.0;record.roughness=roughness;
+    record.occlusion=1.0;record.dielectricSpecular=0.035;
+    storeWorldSurface(record,vec3(0.0,0.0,0.0));
+    return vec3(0.0,0.0,0.0);
+#endif
     float diffuse=max(nl,0.0)/3.14159265;
     float transmission=max(-nl,0.0)*surface.x*0.16;
     vec3 halfVector=normalize(view+light);
