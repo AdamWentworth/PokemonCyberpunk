@@ -622,6 +622,13 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if (lastEnvironment_.enabled)
             atmosphere_->draw(renderer,scope_,lastEnvironment_,baseOptions.cameraPosition,glm::value_ptr(vp),width,height);
         }
+        if(nativeMotion) {
+            auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
+            require(surface, "Field surface buffer unavailable");
+            if(surface->prefersWorldSurfaceDepthReuse())require(surface->restoreWorldSurfaceDepth(
+                render::packWorldContactVisibility(glm::value_ptr(vp),width,height,.8f,.015f)),
+                "Field surface depth reuse failed");
+        }
         { cyberpunk::battle::presentation::BattlePerformance trace("field-geometry",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"geometry");
           drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,nullptr,
               motionCapture && !nativeMotion?&motionHistory_:nullptr); }

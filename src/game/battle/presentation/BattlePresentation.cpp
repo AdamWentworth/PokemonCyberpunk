@@ -999,6 +999,13 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     if (!prewarming && environment_.enabled)
         atmosphere_->draw(renderer,scope_,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
     }
+    if(nativeMotion) {
+        auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
+        require(surface, "Battle surface buffer unavailable");
+        if(surface->prefersWorldSurfaceDepthReuse())require(surface->restoreWorldSurfaceDepth(
+            render::packWorldContactVisibility(glm::value_ptr(viewProjection),width,height,.8f,.015f)),
+            "Battle surface depth reuse failed");
+    }
     { engine::render::RenderPhaseScope phase(renderer,"geometry");
       drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,false,nullptr,
           motionCapture && !nativeMotion ? &motionHistory_ : nullptr); }
