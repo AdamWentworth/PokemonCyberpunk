@@ -1,3 +1,4 @@
+#include "engine/render/WorldSurfaceComposition.h"
 #include "engine/render/IWorldSurfaceBuffer.h"
 #include "engine/render/RenderPhaseProfile.h"
 #include "engine/render/IWorldPlanarReflection.h"
@@ -960,15 +961,16 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         };
         if(nativeMotion) {
             auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
-            require(surface && surface->beginWorldSurfaceBuffer(glm::value_ptr(viewProjection),width,height),
+            render::WorldClusteredLightingView lights;
+            lights.environment=surfaces_->materialEnvironment(environment_);lights.camera=baseOptions.cameraPosition;lights.forward=baseOptions.cameraForward;
+            require(surface && surface->beginWorldSurfaceCompositionCapture(glm::value_ptr(viewProjection),width,height,lights),
                 "Native battle motion surface unavailable");
             try {
                 drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,true,false,nullptr,&motionHistory_);
                 require(surface->endWorldSurfaceBuffer(),"Native battle motion capture failed");
                 {
                     engine::render::RenderPhaseScope phase(renderer,"clustered-lighting");
-                    render::WorldClusteredLightingView lights;
-                    lights.environment=environment_;lights.camera=baseOptions.cameraPosition;lights.forward=baseOptions.cameraForward;
+                    // Same view/profile as the evaluated primary surfaces.
                     require(surface->resolveWorldClusteredLighting(lights),"Clustered lighting failed");
                 }
                 if(temporalScene)require(surface->beginWorldTemporalScene(temporalView),"Temporal battle begin failed");
@@ -999,16 +1001,15 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     if (!prewarming && environment_.enabled)
         atmosphere_->draw(renderer,scope_,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
     }
-    if(nativeMotion) {
-        auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
-        require(surface, "Battle surface buffer unavailable");
-        if(surface->prefersWorldSurfaceDepthReuse())require(surface->restoreWorldSurfaceDepth(
-            render::packWorldContactVisibility(glm::value_ptr(viewProjection),width,height,.8f,.015f)),
-            "Battle surface depth reuse failed");
+    {
+        render::WorldClusteredLightingView lighting;
+        lighting.environment=surfaces_->materialEnvironment(environment_);lighting.camera=baseOptions.cameraPosition;lighting.forward=baseOptions.cameraForward;
+        render::WorldSurfaceComposition composition(renderer,nativeMotion,
+            render::packWorldContactVisibility(glm::value_ptr(viewProjection),width,height,.8f,.015f),lighting);
+        { engine::render::RenderPhaseScope phase(renderer,"geometry");
+          drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,false,nullptr,
+              motionCapture && !nativeMotion ? &motionHistory_ : nullptr); }
     }
-    { engine::render::RenderPhaseScope phase(renderer,"geometry");
-      drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,false,nullptr,
-          motionCapture && !nativeMotion ? &motionHistory_ : nullptr); }
     if(prewarming) {
         if(arrival_)arrival_->prewarm(renderer);
         return;

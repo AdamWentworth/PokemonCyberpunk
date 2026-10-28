@@ -1,3 +1,4 @@
+#include "engine/render/WorldSurfaceComposition.h"
 #include "engine/render/IWorldSurfaceBuffer.h"
 #include "engine/render/RenderPhaseProfile.h"
 #include "engine/render/IWorldLocalShadow.h"
@@ -584,14 +585,15 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             cyberpunk::battle::presentation::BattlePerformance trace("field-contact-depth",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"contact-depth");
             if(nativeMotion) {
                 auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
-                require(surface && surface->beginWorldSurfaceBuffer(glm::value_ptr(vp),width,height),"Native motion surface unavailable");
+                render::WorldClusteredLightingView lights;
+                lights.environment=surfaces_->materialEnvironment(lastEnvironment_);lights.camera=baseOptions.cameraPosition;lights.forward=baseOptions.cameraForward;
+                require(surface && surface->beginWorldSurfaceCompositionCapture(glm::value_ptr(vp),width,height,lights),"Native motion surface unavailable");
                 try {
                     drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,nullptr,&motionHistory_);
                     require(surface->endWorldSurfaceBuffer(),"Native motion capture failed");
                     {
                         engine::render::RenderPhaseScope phase(renderer,"clustered-lighting");
-                        render::WorldClusteredLightingView lights;
-                        lights.environment=lastEnvironment_;lights.camera=baseOptions.cameraPosition;lights.forward=baseOptions.cameraForward;
+                        // Same view/profile as the evaluated primary surfaces.
                         require(surface->resolveWorldClusteredLighting(lights),"Clustered lighting failed");
                     }
                     if(temporalScene)require(surface->beginWorldTemporalScene(temporalView),"Temporal field begin failed");
@@ -622,16 +624,15 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if (lastEnvironment_.enabled)
             atmosphere_->draw(renderer,scope_,lastEnvironment_,baseOptions.cameraPosition,glm::value_ptr(vp),width,height);
         }
-        if(nativeMotion) {
-            auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
-            require(surface, "Field surface buffer unavailable");
-            if(surface->prefersWorldSurfaceDepthReuse())require(surface->restoreWorldSurfaceDepth(
-                render::packWorldContactVisibility(glm::value_ptr(vp),width,height,.8f,.015f)),
-                "Field surface depth reuse failed");
+        {
+            render::WorldClusteredLightingView lighting;
+            lighting.environment=surfaces_?surfaces_->materialEnvironment(lastEnvironment_):lastEnvironment_;lighting.camera=baseOptions.cameraPosition;lighting.forward=baseOptions.cameraForward;
+            render::WorldSurfaceComposition composition(renderer,nativeMotion,
+                render::packWorldContactVisibility(glm::value_ptr(vp),width,height,.8f,.015f),lighting);
+            { cyberpunk::battle::presentation::BattlePerformance trace("field-geometry",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"geometry");
+              drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,nullptr,
+                  motionCapture && !nativeMotion?&motionHistory_:nullptr); }
         }
-        { cyberpunk::battle::presentation::BattlePerformance trace("field-geometry",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"geometry");
-          drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,nullptr,
-              motionCapture && !nativeMotion?&motionHistory_:nullptr); }
         if (surfaces_) {
             cyberpunk::battle::presentation::BattlePerformance trace("field-surfaces",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"surfaces");
             surfaces_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height);
