@@ -557,11 +557,19 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             cyberpunk::battle::presentation::BattlePerformance trace("field-reflections",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"reflections");
             auto* planar=dynamic_cast<render::IWorldPlanarReflection*>(&renderer);
             const auto reflected=render::makeWorldPlanarReflectionView(glm::value_ptr(vp),baseOptions.cameraPosition,surfaces_->reflectionPlaneHeight(),width,height);
+            { engine::render::RenderPhaseScope phase(renderer,"capture-begin");
             require(planar && planar->beginWorldPlanarReflection(reflected),"Field reflection pass unavailable");
+            }
+            { engine::render::RenderPhaseScope phase(renderer,"capture-sky");
             atmosphere_->draw(renderer,scope_,lastEnvironment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
+            }
             drawGeometry(false,nullptr,&reflected);
+            { engine::render::RenderPhaseScope phase(renderer,"capture-haze");
             render::drawWorldLocalHaze(renderer,lastEnvironment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
+            }
+            { engine::render::RenderPhaseScope phase(renderer,"capture-copy");
             require(planar->endWorldPlanarReflection(),"Field reflection pass close failed");
+            }
         }
         const bool nativeMotion=captureMotion && (temporalScene || env::flagEnabled("PHLOSION_NATIVE_MOTION"));
         std::unique_ptr<render::WorldMotionCapture> motionCapture;

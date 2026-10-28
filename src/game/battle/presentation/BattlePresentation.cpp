@@ -928,11 +928,19 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         BattlePerformance trace("battle-reflections",tick); engine::render::RenderPhaseScope gpuPhase(renderer,"reflections");
         auto* planar=dynamic_cast<render::IWorldPlanarReflection*>(&renderer);
         const auto reflected=render::makeWorldPlanarReflectionView(glm::value_ptr(viewProjection),baseOptions.cameraPosition,surfaces_->reflectionPlaneHeight(),width,height);
+        { engine::render::RenderPhaseScope phase(renderer,"capture-begin");
         require(planar && planar->beginWorldPlanarReflection(reflected),"Battle reflection pass unavailable");
+        }
+        { engine::render::RenderPhaseScope phase(renderer,"capture-sky");
         atmosphere_->draw(renderer,scope_,environment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
+        }
         drawGeometry(false,nullptr,&reflected);
+        { engine::render::RenderPhaseScope phase(renderer,"capture-haze");
         render::drawWorldLocalHaze(renderer,environment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
+        }
+        { engine::render::RenderPhaseScope phase(renderer,"capture-copy");
         require(planar->endWorldPlanarReflection(),"Battle reflection pass close failed");
+        }
     }
     const bool nativeMotion=!prewarming && (temporalScene || env::flagEnabled("PHLOSION_NATIVE_MOTION"));
     std::unique_ptr<render::WorldMotionCapture> motionCapture;
