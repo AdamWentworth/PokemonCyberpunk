@@ -899,8 +899,11 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         engine::render::RenderPhaseScope phase(renderer,"local-shadows");
         auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
         require(localShadows != nullptr, "Local-shadow renderer required");
-        const auto key=cyberpunk::environment::outskirtShadowCacheKey(scope_,*assets_->field(),assets_->fieldPose(),atmosphereBackdropNodes_);
-        engine::render::drawWorldRectShadowsCached(*localShadows,environment_,key,[&](const auto& view,auto casters) {
+        const auto contents=cyberpunk::environment::outskirtShadowCacheKey(scope_,*assets_->field(),assets_->fieldPose(),atmosphereBackdropNodes_);
+        const auto keyForLight=[&](auto light,const auto& view) {
+            return staticShadowKeys_.key(light,contents,*assets_->field(),assets_->fieldPose(),atmosphereBackdropNodes_,view);
+        };
+        engine::render::drawWorldRectShadowsCachedByLight(*localShadows,environment_,keyForLight,[&](const auto& view,auto casters) {
             drawGeometry(true,view.viewProjection.data(),nullptr,casters);
         },engine::env::flagEnabled("PHLOSION_REFRESH_STATIC_SHADOW_CACHE"));
     }

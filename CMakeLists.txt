@@ -446,6 +446,11 @@ if(BUILD_TESTING)
     add_test(NAME CyberpunkBattleVfxLifecycle COMMAND CyberpunkBattleVfxTests)
     set_tests_properties(CyberpunkBattleVfxLifecycle PROPERTIES
         ENVIRONMENT "PHLOSION_VFX_LIBRARY_ROOT=${PHLOSION_VFX_LIBRARY_SOURCE_DIR}")
+    add_executable(CyberpunkShadowCacheTests tests/field/TestOutskirtShadowCache.cpp)
+    target_link_libraries(CyberpunkShadowCacheTests PRIVATE Engine)
+    target_include_directories(CyberpunkShadowCacheTests PRIVATE "${CYBERPUNK_GAME_ROOT}")
+    add_test(NAME CyberpunkShadowCacheContracts COMMAND CyberpunkShadowCacheTests)
+
     add_executable(CyberpunkExplorationTests tests/field/TestExplorationFixture.cpp)
     target_link_libraries(CyberpunkExplorationTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkExplorationContracts COMMAND CyberpunkExplorationTests)

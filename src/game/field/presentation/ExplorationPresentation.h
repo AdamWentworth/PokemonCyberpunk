@@ -1,5 +1,6 @@
 #pragma once
 #include "game/environment/OutskirtDiffuse.h"
+#include "game/environment/OutskirtShadowCache.h"
 #include "game/field/ExplorationSession.h"
 #include "game/field/presentation/StationBoundary.h"
 #include "engine/render/AnimationStateMachine.h"
@@ -94,6 +95,7 @@ private:
     bool interiorPrepared_ = false;
     IWorldResourceScope* scopes_ = nullptr;
     render::WorldResourceScopeId scope_ = 0;
+    cyberpunk::environment::OutskirtShadowCache staticShadowKeys_;
 };
 void writeHandshake(const std::string& path, const char* host, const std::string& requested,
     const cyberpunk::field::ExplorationSession& session, const ExplorationPresentation& presentation, IRenderBackend& renderer,

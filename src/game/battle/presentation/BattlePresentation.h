@@ -2,6 +2,7 @@
 #include "game/field/presentation/StationBoundary.h"
 #include "game/environment/OutskirtLighting.h"
 #include "game/environment/OutskirtDiffuse.h"
+#include "game/environment/OutskirtShadowCache.h"
 
 #include "game/battle/BattleSequence.h"
 #include "game/battle/presentation/BattleArrival.h"
@@ -173,6 +174,7 @@ private:
     int automationActionTick_ = -1;
     IWorldResourceScope* scopes_ = nullptr;
     render::WorldResourceScopeId scope_ = 0;
+    cyberpunk::environment::OutskirtShadowCache staticShadowKeys_;
 };
 
 void writeBattleHandshake(const std::string& path, const char* host,

@@ -525,9 +525,13 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
             require(localShadows != nullptr, "Local-shadow renderer required");
             cyberpunk::battle::presentation::BattlePerformance trace("field-local-shadows",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"local-shadows");
-            const auto key=s.indoors() ? render::WorldShadowCacheKey{} :
+            const auto contents=s.indoors() ? render::WorldShadowCacheKey{} :
                 cyberpunk::environment::outskirtShadowCacheKey(scope_,*outskirt_,outskirtPose_,atmosphereBackdropNodes_);
-            render::drawWorldRectShadowsCached(*localShadows,lastEnvironment_,key,[&](const auto& view,auto casters) {
+            const auto keyForLight=[&](auto light,const auto& view) {
+                if(!contents.scene)return render::WorldShadowCacheKey{};
+                return staticShadowKeys_.key(light,contents,*outskirt_,outskirtPose_,atmosphereBackdropNodes_,view);
+            };
+            render::drawWorldRectShadowsCachedByLight(*localShadows,lastEnvironment_,keyForLight,[&](const auto& view,auto casters) {
                 drawGeometry(true,view.viewProjection.data(),nullptr,casters);
             },env::flagEnabled("PHLOSION_REFRESH_STATIC_SHADOW_CACHE"));
         }
