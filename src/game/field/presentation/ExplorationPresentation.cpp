@@ -581,6 +581,12 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 try {
                     drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,nullptr,&motionHistory_);
                     require(surface->endWorldSurfaceBuffer(),"Native motion capture failed");
+                    {
+                        engine::render::RenderPhaseScope phase(renderer,"clustered-lighting");
+                        render::WorldClusteredLightingView lights;
+                        lights.environment=lastEnvironment_;lights.camera=baseOptions.cameraPosition;lights.forward=baseOptions.cameraForward;
+                        require(surface->resolveWorldClusteredLighting(lights),"Clustered lighting failed");
+                    }
                     if(temporalScene)require(surface->beginWorldTemporalScene(temporalView),"Temporal field begin failed");
                     if(!env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY"))
                         require(surface->resolveWorldSurfaceContact(render::packWorldContactVisibility(glm::value_ptr(vp),width,height,.8f,.015f)),

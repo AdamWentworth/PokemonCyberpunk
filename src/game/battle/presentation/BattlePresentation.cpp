@@ -960,6 +960,12 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             try {
                 drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,true,false,nullptr,&motionHistory_);
                 require(surface->endWorldSurfaceBuffer(),"Native battle motion capture failed");
+                {
+                    engine::render::RenderPhaseScope phase(renderer,"clustered-lighting");
+                    render::WorldClusteredLightingView lights;
+                    lights.environment=environment_;lights.camera=baseOptions.cameraPosition;lights.forward=baseOptions.cameraForward;
+                    require(surface->resolveWorldClusteredLighting(lights),"Clustered lighting failed");
+                }
                 if(temporalScene)require(surface->beginWorldTemporalScene(temporalView),"Temporal battle begin failed");
                 if(!env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY"))
                     require(surface->resolveWorldSurfaceContact(render::packWorldContactVisibility(glm::value_ptr(viewProjection),width,height,.8f,.015f)),
