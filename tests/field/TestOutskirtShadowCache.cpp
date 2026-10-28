@@ -1,4 +1,6 @@
 #include "game/environment/OutskirtShadowCache.h"
+#include "game/environment/OutskirtReflections.h"
+#include <cstdlib>
 #include <iostream>
 #include <limits>
 using namespace engine::render;
@@ -20,6 +22,23 @@ int main() try {
         const auto contents=cyberpunk::environment::outskirtShadowCacheKey(7,asset,pose,{});
         return cache.key(0,contents,asset,pose,{},projection);
     };
+    const auto probeRevision=[&](std::uint64_t scope=7,std::span<const int> excluded={}) {
+        return cyberpunk::environment::outskirtProbeRevision(scope,asset,pose,excluded);
+    };
+    const auto probeInitial=probeRevision();
+    check(probeRevision(8)!=probeInitial,"Probe scene owner not distinguished");
+    check(probeRevision(7,std::array<int,1>{1})!=probeInitial,"Probe exclusion not invalidated");
+#ifdef _WIN32
+    _putenv_s("PHLOSION_DISABLE_STATIC_SHADOW_CACHE","1");
+#else
+    setenv("PHLOSION_DISABLE_STATIC_SHADOW_CACHE","1",1);
+#endif
+    check(probeRevision()==probeInitial,"Probe revision depends on shadow-cache policy");
+#ifdef _WIN32
+    _putenv_s("PHLOSION_DISABLE_STATIC_SHADOW_CACHE","");
+#else
+    unsetenv("PHLOSION_DISABLE_STATIC_SHADOW_CACHE");
+#endif
     const auto initial=key();
     check(cached(view)==initial && cached(view)==initial,"Stable memoized key changed");
     auto movedLight=light;movedLight.position[0]=100;
@@ -31,6 +50,7 @@ int main() try {
     check(initial.scene==7&&initial.revision,"Missing valid key");
     pose.global[1]=glm::translate(glm::mat4(1),glm::vec3(110,0,0));
     check(key()==initial,"Distant transform invalidated unrelated light");
+    check(probeRevision()!=probeInitial,"Probe scene transform not invalidated");
     pose.global[1]=glm::translate(glm::mat4(1),glm::vec3(1,0,0));
     check(!(key()==initial),"Entering caster not invalidated");
     check(cached(view)==key(),"Memoized entry missed changed scene contents");

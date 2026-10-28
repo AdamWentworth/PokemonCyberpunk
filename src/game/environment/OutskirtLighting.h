@@ -17,13 +17,17 @@ public:
     void bind(const engine::render::gltf::scene::GltfSceneAsset&, const OutdoorProfile*);
     std::span<const std::array<float,3>> update(
         const engine::render::WorldEnvironmentLighting&, bool enabled, bool reflectionCapture = false);
+    std::span<const std::array<float,3>> probeEmission() const {return probeFactors_;}
+    std::span<const float> probeChannels() const {return probeChannels_;}
+    std::array<std::array<float,4>,32> probeGains(const engine::render::WorldEnvironmentLighting&,bool) const;
     nlohmann::json state() const;
 private:
     const OutdoorProfile* profile_ = nullptr;
     std::vector<std::size_t> materials_;
     std::vector<std::array<float,3>> factors_;
     std::vector<std::array<float,3>> reflectionFactors_;
-    std::vector<float> gains_;
+    std::vector<float> gains_,probeChannels_;
+    std::vector<std::array<float,3>> probeFactors_;
 };
 // Experimental fixtures are opt-in until corresponding scene assets exist.
 bool outskirtFixturePreviewEnabled(const OutdoorProfile* profile = configuredOutdoorProfile());

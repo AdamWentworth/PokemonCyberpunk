@@ -34,16 +34,30 @@ inline float outskirtReflectionRoughness() {
 inline int outskirtReflectionRays() {
     return outskirtScreenReflectionsEnabled()?engine::render::worldTemporalReflectionBudget(outskirtTemporalReflectionQuality()).rays:0;
 }
-inline engine::render::WorldLocalReflectionProbe outskirtReflectionProbe(int width,int height,
-                                                                        const std::array<float,3>& cameraPosition) {
-    engine::render::WorldLocalReflectionProbe probe;
-    if(!engine::env::flagEnabled("PHLOSION_DEPTH_TRACED_LOCAL_REFLECTIONS"))
-        probe.sampling=engine::render::WorldLocalReflectionSampling::PreparedRadiance;
-    // Preserve camera-visible detail and avoid the fixed probe's edge-on views.
-    // Receiver influence stays fixed as the capture follows the view.
-    probe.position=cameraPosition;probe.minimum={-32,-3,-40};probe.maximum={16,12,4};probe.fade=4;
-    while(probe.resolution>std::min(width,height))probe.resolution/=2;
-    return probe;
+inline std::array<engine::render::WorldLocalReflectionProbe,2> outskirtPlacedProbes() {
+    std::array<engine::render::WorldLocalReflectionProbe,2> probes;
+    for(auto& p:probes){p.sampling=engine::render::WorldLocalReflectionSampling::PreparedRadiance;p.resolution=128;p.fade=5;}
+    probes[0].position={-16,2.3f,-24};probes[0].minimum={-34,-3,-40};probes[0].maximum={-3,12,6};
+    probes[1].position={0,2,-19.5f};probes[1].minimum={-14,-3,-40};probes[1].maximum={19,12,6};
+    return probes;
+}
+inline std::uint64_t outskirtProbeRevision(std::uint64_t scope,
+        const engine::render::gltf::scene::GltfSceneAsset& asset,
+        const engine::render::gltf::scene::GltfScenePose& pose,std::span<const int> excluded) {
+    using namespace engine::render::gltf::scene;
+    const auto probes=outskirtPlacedProbes();
+    const std::array<engine::render::WorldLocalReflectionUniforms,2> placement{
+        engine::render::packWorldLocalReflection(probes[0]),engine::render::packWorldLocalReflection(probes[1])};
+    const std::array<std::uint64_t,5> contents{scope,asset.generation,
+        gltfSceneContentHash(pose.global.data(),pose.global.size()*sizeof(glm::mat4)),
+        gltfSceneContentHash(excluded.data(),excluded.size_bytes()),
+        gltfSceneContentHash(placement.data(),sizeof(placement))};
+    const auto revision=gltfSceneContentHash(contents.data(),sizeof(contents));
+    return revision?revision:1;
+}
+inline unsigned outskirtProbeFaceBudget() {
+    using Q=engine::render::WorldTemporalReflectionQuality;
+    switch(outskirtTemporalReflectionQuality()){case Q::Low:return 1;case Q::Ultra:return 6;default:return 3;}
 }
 inline void applyOutskirtReflectionView(engine::render::gltf::scene::GltfSceneDrawOptions& options,
                                       const engine::render::WorldLocalReflectionFace& face) {

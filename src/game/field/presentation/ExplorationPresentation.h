@@ -1,3 +1,4 @@
+#include "engine/render/WorldPlacedProbes.h"
 #pragma once
 #include "game/environment/OutskirtDiffuse.h"
 #include "game/environment/OutskirtShadowCache.h"
@@ -96,6 +97,7 @@ private:
     IWorldResourceScope* scopes_ = nullptr;
     render::WorldResourceScopeId scope_ = 0;
     cyberpunk::environment::OutskirtShadowCache staticShadowKeys_;
+    engine::render::WorldPlacedProbes reflectionProbes_;
 };
 void writeHandshake(const std::string& path, const char* host, const std::string& requested,
     const cyberpunk::field::ExplorationSession& session, const ExplorationPresentation& presentation, IRenderBackend& renderer,

@@ -57,7 +57,9 @@ float outskirtFixtureGain(const OutdoorProfile& profile,const OutdoorFixture& fi
 }
 void OutskirtFixtureBinding::bind(const engine::render::gltf::scene::GltfSceneAsset& asset,
     const OutdoorProfile* profile) {
-    profile_=nullptr; materials_.clear(); factors_.clear(); reflectionFactors_.clear(); gains_.clear();
+    profile_=nullptr;probeChannels_.assign(asset.materials.size(),-1.f);probeFactors_.clear();
+    for(const auto& m:asset.materials)probeFactors_.push_back(m.emissiveFactor);
+    materials_.clear(); factors_.clear(); reflectionFactors_.clear(); gains_.clear();
     if (!profile||profile->fixtures.empty()) return;
     validateOutdoorProfileGeometry(*profile,asset.sourceIdentity);
     std::vector<std::size_t> bindings;
@@ -77,6 +79,11 @@ void OutskirtFixtureBinding::bind(const engine::render::gltf::scene::GltfSceneAs
     }
     for (const auto& material:asset.materials) factors_.push_back(material.emissiveFactor);
     materials_=std::move(bindings); gains_.resize(materials_.size()); profile_=profile;
+    if(materials_.size()>32)throw std::runtime_error("Probe emitter channel capacity exceeded");
+    for(std::size_t i=0;i<materials_.size();++i) {
+        const auto& f=profile_->fixtures[i];probeChannels_[materials_[i]]=float(i);
+        for(unsigned c=0;c<3;++c)probeFactors_[materials_[i]][c]=f.rectangle?0.f:f.color[c]*f.emission;
+    }
 }
 std::span<const std::array<float,3>> OutskirtFixtureBinding::update(
     const engine::render::WorldEnvironmentLighting& atmosphere,bool enabled,bool reflectionCapture) {
@@ -189,6 +196,19 @@ engine::render::WorldDirectionalShadowView outskirtDirectionalShadow(
     result.strength = .8f;
     result.depthBias = .00015f;
     result.normalOffset = .018f;
+    return result;
+}
+}
+
+namespace cyberpunk::environment {
+std::array<std::array<float,4>,32> OutskirtFixtureBinding::probeGains(
+    const engine::render::WorldEnvironmentLighting& environment,bool enabled) const {
+    std::array<std::array<float,4>,32> result;
+    result.fill({1,1,1,1});
+    if(profile_)for(std::size_t i=0;i<materials_.size();++i) {
+        const float gain=outskirtFixtureGain(*profile_,profile_->fixtures[i],environment,enabled);
+        result[i]={gain,gain,gain,1};
+    }
     return result;
 }
 }

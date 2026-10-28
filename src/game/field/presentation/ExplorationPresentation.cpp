@@ -344,7 +344,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         };
         const auto baseOptions = options;
         auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr,
-                                render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr, render::WorldMotionHistory* motion=nullptr) {
+                                render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr, render::WorldMotionHistory* motion=nullptr,bool probeCapture=false) {
         auto options = baseOptions;
         options.motionHistory=motion;
         if(motion)options.motionObject=motionObject(s.indoors()?"interior":"outskirt");
@@ -384,6 +384,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if (surfaces_) options.environment=surfaces_->materialEnvironment(lastEnvironment_);
         if (!s.indoors()) options.emissiveFactors=fixtures_.update(lastEnvironment_,
             cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr),reflection!=nullptr || screenSource || localFace);
+        if(probeCapture){options.emissiveFactors=fixtures_.probeEmission();options.probeEmissionChannels=fixtures_.probeChannels();}
         { engine::render::RenderPhaseScope phase(renderer,"static-geometry");
         if(casters!=render::WorldShadowCasters::Dynamic) require(drawGltfSceneAsset(renderer, s.indoors() ? *interiorAsset_ : *outskirt_,
             s.indoors() ? interiorPose_ : outskirtPose_, options, stats, &error), error);
@@ -535,20 +536,22 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 drawGeometry(true,view.viewProjection.data(),nullptr,casters);
             },env::flagEnabled("PHLOSION_REFRESH_STATIC_SHADOW_CACHE"));
         }
-        if (width>=16 && height>=16 && lastEnvironment_.enabled && !s.indoors() && rain_ && rain_->profile() &&
+        if (width>=128 && height>=128 && lastEnvironment_.enabled && !s.indoors() && rain_ && rain_->profile() &&
             !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTIONS") &&
             !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
-            engine::render::RenderPhaseScope localPhase(renderer,"local-reflection-capture");
-        auto* local=dynamic_cast<render::IWorldLocalReflection*>(&renderer);
-            const auto probe=cyberpunk::environment::outskirtReflectionProbe(width,height,baseOptions.cameraPosition);
-            require(local && local->beginWorldLocalReflection(probe),"Local reflection capture unavailable");
-            for(int face=0;face<render::worldLocalReflectionCaptureViewCount(probe);++face) {
-                const auto view=render::makeWorldLocalReflectionFace(probe,face);
-                atmosphere_->draw(renderer,scope_,lastEnvironment_,view.position,view.viewProjection.data(),view.resolution,view.resolution);
-                drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,true,&view);
-                require(local->endWorldLocalReflectionFace(),"Local reflection capture failed");
-            }
+
+            const auto probes=cyberpunk::environment::outskirtPlacedProbes();
+            constexpr std::array<std::uint64_t,2> ids{1,2};
+            const auto revision=cyberpunk::environment::outskirtProbeRevision(scope_,*outskirt_,outskirtPose_,atmosphereBackdropNodes_);
+            reflectionProbes_.update(renderer,ids,probes,revision,surfaces_->materialEnvironment(lastEnvironment_),
+                fixtures_.probeGains(lastEnvironment_,cyberpunk::environment::outskirtFixturePreviewEnabled(rain_->profile())),
+                cyberpunk::environment::outskirtProbeFaceBudget(),
+                [&](const auto& view){drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::Static,true,&view,nullptr,true);},
+                [&](const auto& view,const auto& lighting){
+                    atmosphere_->draw(renderer,scope_,lighting,view.position,view.viewProjection.data(),view.resolution,view.resolution);
+                });
         }
+
         if (reflectScene) {
             cyberpunk::battle::presentation::BattlePerformance trace("field-reflections",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"reflections");
             auto* planar=dynamic_cast<render::IWorldPlanarReflection*>(&renderer);

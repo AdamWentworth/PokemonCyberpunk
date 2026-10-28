@@ -50,17 +50,14 @@ int main() {
     check(cyberpunk::environment::outskirtReflectionRays()==2,"Graphics quality must take precedence");
     setQuality("CYBERPUNK_GRAPHICS_QUALITY","");
     setQuality("CYBERPUNK_REFLECTION_QUALITY","");
-    for(bool traced:{false,true}) {
-#if defined(_WIN32)
-        check(_putenv_s("PHLOSION_DEPTH_TRACED_LOCAL_REFLECTIONS",traced?"1":"0")==0,"Reflection policy setup failed");
-#else
-        check(setenv("PHLOSION_DEPTH_TRACED_LOCAL_REFLECTIONS",traced?"1":"0",1)==0,"Reflection policy setup failed");
-#endif
-        auto probe=cyberpunk::environment::outskirtReflectionProbe(832,468,{25,2,8});
+    const auto probes=cyberpunk::environment::outskirtPlacedProbes();
+    check(probes[0].position!=probes[1].position,"Placed probes share a capture position");
+    for(const auto& probe:probes) {
+        check(probe.sampling==engine::render::WorldLocalReflectionSampling::PreparedRadiance && probe.resolution==128,
+            "Placed probes must retain prepared radiance at the qualified size");
         const int count=engine::render::worldLocalReflectionCaptureViewCount(probe);
-        check(count==(traced?12:6),"Game reflection policy selected the wrong capture views");
+        check(count==6,"Placed probes require all six cube faces");
         for(int face=0;face<count;++face) {
-            check(probe.position==std::array<float,3>{25,2,8} && probe.maximum==std::array<float,3>{16,12,4},"Camera capture changed the receiver influence region");
             const auto view=engine::render::makeWorldLocalReflectionFace(probe,face);
             engine::render::ModelRenderFrame model;
             cyberpunk::environment::applyOutskirtReflectionView(model,view);
