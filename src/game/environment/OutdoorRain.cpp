@@ -97,9 +97,11 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
     lastRain_=settings;
     auto visible=environment;
     if (engine::env::flagEnabled("PHLOSION_DISABLE_RAIN")) visible.rainIntensity=0;
-    const auto contactQuery=[this,surfaces,&visible](glm::vec3 p,glm::vec3 d) {
+    const auto waterQuery=surfaces ? surfaces->impactWaterQuery(visible) :
+        RainSurfaceImpacts::WaterQuery([](glm::vec3,glm::vec3){return 0.f;});
+    const auto contactQuery=[this,&waterQuery](glm::vec3 p,glm::vec3 d) {
         auto hit=query(p,d);
-        if(hit&&surfaces) hit->water=surfaces->impactWater(hit->point,hit->normal,visible);
+        if(hit) hit->water=waterQuery(hit->point,hit->normal);
         if(hit&&hybrid_) hit->spawnImpact=RainHybridExperiment::spreadAt(hit->spawnImpact,hit->water);
         return hit;
     };
@@ -126,7 +128,7 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
         surfaceFrame_=surfaceImpacts_.build(visible,camera,settings.motion?settings.motion->generation:0,
             [this](glm::vec3 p,glm::vec3 d){return query(p,d);},
             surfaces?surfaces->rainTargets():std::span<const RainImpactRegion>{},
-            [&](glm::vec3 p,glm::vec3 n){return surfaces?surfaces->impactWater(p,n,visible):0.f;},*hybrid_);
+            waterQuery,*hybrid_);
         stats_=rain_.buildImpacts(visible,camera,surfaceFrame_.solid,hybrid_->visual(settings.profile.visual,visible.rainIntensity));
         waterStats_=waterRain_->buildImpacts(visible,camera,surfaceFrame_.water,
             hybrid_->waterVisual(settings.profile.visual,visible.rainIntensity),hybrid_->lifetime);

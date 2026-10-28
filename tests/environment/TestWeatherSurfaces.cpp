@@ -107,6 +107,24 @@ int main(int argc,char** argv) try {
     waterEnvironment.puddleAmount=.1f;
     const float filling=puddlesOnGround.impactWater({-6,0,5},{0,1,0},waterEnvironment);
     CHECK(filling>0 && filling<.2f);
+    // A presentation uses one coherent water response; the next observes changes.
+    const auto fillingQuery=puddlesOnGround.impactWaterQuery(waterEnvironment);
+    waterEnvironment.puddleAmount=.8f;
+    CHECK(fillingQuery({-6,0,5},{0,1,0})==filling);
+    CHECK(puddlesOnGround.impactWaterQuery(waterEnvironment)({-6,0,5},{0,1,0})>.99f);
+    for (const auto* flag : {"PHLOSION_DISABLE_SURFACE_WEATHER","PHLOSION_DISABLE_PUDDLES"}) {
+        setEnvironment(flag,"1");
+        const auto disabledQuery=puddlesOnGround.impactWaterQuery(waterEnvironment);
+        CHECK(disabledQuery({-6,0,5},{0,1,0})==0);
+        CHECK(fillingQuery({-6,0,5},{0,1,0})==filling);
+        setEnvironment(flag,"");
+        CHECK(disabledQuery({-6,0,5},{0,1,0})==0);
+        CHECK(puddlesOnGround.impactWaterQuery(waterEnvironment)({-6,0,5},{0,1,0})>.99f);
+    }
+    CHECK(fillingQuery({-6.9f,0,4.4f},{0,1,0})==0);
+    CHECK(fillingQuery({-6,3,5},{0,1,0})==0);
+    CHECK(fillingQuery({-6,0,5},{.5f,.8f,0})==0);
+    CHECK(fillingQuery({std::numeric_limits<float>::quiet_NaN(),0,5},{0,1,0})==0);
     waterEnvironment.enabled=false;
     CHECK(puddlesOnGround.impactWater({-6,0,5},{0,1,0},waterEnvironment)==0);
     OutdoorRain roof(scene,{});OutdoorSurfaces covered(roof,"roof");

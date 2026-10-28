@@ -13,6 +13,8 @@ public:
         const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,const float* vp,int width,int height);
     nlohmann::json state() const;
     float impactWater(glm::vec3 point,glm::vec3 normal,const engine::render::WorldEnvironmentLighting&) const;
+    // Borrowed for one presentation: freeze wetness and diagnostic flags once.
+    RainSurfaceImpacts::WaterQuery impactWaterQuery(const engine::render::WorldEnvironmentLighting&) const;
     std::span<const RainImpactRegion> rainTargets() const {return rainTargets_;}
     float reflectionPlaneHeight() const noexcept { return reflectionPlaneHeight_; }
 private:
