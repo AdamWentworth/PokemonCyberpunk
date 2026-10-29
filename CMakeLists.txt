@@ -175,6 +175,11 @@ target_include_directories(CyberpunkBattleRules PRIVATE
     "${CYBERPUNK_GAME_ROOT}")
 target_link_libraries(CyberpunkBattleRules PRIVATE nlohmann_json::nlohmann_json)
 set_target_properties(CyberpunkBattleRules PROPERTIES PREFIX "")
+# These modules exchange renderer interfaces with the hosts. Build them with the
+# same headers; stale model/VFX DLLs must never survive a normal host rebuild.
+add_dependencies(CyberpunkRuntime PokemonModelRuntime CyberpunkBattleVfx CyberpunkBattleRules)
+add_dependencies(CyberpunkEditorPlugin PokemonModelRuntime PokemonModelPreviewPlugin CyberpunkBattleVfx CyberpunkBattleRules)
+add_dependencies(CyberpunkExplorationGuard PokemonModelRuntime CyberpunkBattleVfx CyberpunkBattleRules)
 if(MSVC)
     foreach(target IN ITEMS cyberpunk_game CyberpunkRuntime CyberpunkEditorPlugin CyberpunkExplorationGuard CyberpunkBattleVfx CyberpunkBattleRules)
         target_compile_options(${target} PRIVATE /W4 /WX /permissive- /Zc:__cplusplus)

@@ -10,8 +10,8 @@
 namespace cyberpunk::battle::presentation {
 using namespace engine;
 
-// ABI 17 requires the shared surface weather world-environment layout.
-inline constexpr std::uint32_t battleVfxPluginAbi = 17;
+// ABI 18 requires the prepared-view renderer interface and texture layout.
+inline constexpr std::uint32_t battleVfxPluginAbi = 18;
 
 struct BattleEnvironmentColor {
     bool active = false;
