@@ -563,7 +563,35 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             { engine::render::RenderPhaseScope phase(renderer,"capture-sky");
             atmosphere_->draw(renderer,scope_,lastEnvironment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
             }
-            drawGeometry(false,nullptr,&reflected);
+            auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
+            render::WorldClusteredLightingView reflectedLights;
+            reflectedLights.environment=surfaces_->materialEnvironment(lastEnvironment_);
+            reflectedLights.camera=reflected.cameraPosition;reflectedLights.forward=baseOptions.cameraForward;
+            reflectedLights.forward[1]=-reflectedLights.forward[1];
+            {
+                engine::render::RenderPhaseScope phase(renderer,"capture-surfaces");
+                require(surface && surface->beginWorldSurfaceCompositionCapture(reflected.viewProjection.data(),
+                    reflected.width,reflected.heightPixels,reflectedLights),"Reflected surface capture unavailable");
+                try {
+                    // Local shadow derivatives need distinct receiver identities in this view.
+                    // This capture has no temporal consumer and must not advance primary history.
+                    render::WorldMotionHistory identities;
+                    render::WorldMotionView identityView{1,1,1,reflected.width,reflected.heightPixels,reflected.viewProjection,true};
+                    render::WorldMotionCapture identityCapture(identities,identityView);
+                    drawGeometry(false,nullptr,&reflected,render::WorldShadowCasters::All,false,nullptr,&identities);
+                    require(surface->endWorldSurfaceBuffer(),"Reflected surface capture failed");
+                } catch(...) {surface->clearWorldSurfaceBuffer();throw;}
+            }
+            {
+                engine::render::RenderPhaseScope phase(renderer,"capture-lighting");
+                require(surface->resolveWorldClusteredLighting(reflectedLights),"Reflected clustered lighting failed");
+            }
+            {
+                render::WorldSurfaceComposition composed(renderer,true,
+                    render::packWorldContactVisibility(reflected.viewProjection.data(),reflected.width,reflected.heightPixels,.8f,.015f),
+                    reflectedLights);
+                drawGeometry(false,nullptr,&reflected);
+            }
             { engine::render::RenderPhaseScope phase(renderer,"capture-haze");
             render::drawWorldLocalHaze(renderer,lastEnvironment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
             }
