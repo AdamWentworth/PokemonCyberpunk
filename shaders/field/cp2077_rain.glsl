@@ -4,29 +4,12 @@ float cp2077PixelQ(float payload,vec2 bits) {
     uvec2 rounded=uvec2(round(bits));
     return uintBitsToFloat(rounded.x|(rounded.y<<16));
 }
-// Captured MIN_MAG_MIP_LINEAR, anisotropy 1. Explicit taps avoid inheriting
-// the host's anisotropic filter and its API-specific implicit LOD bias.
-ivec2 cp2077MaskAddress(ivec2 p,ivec2 size,bool nearRain) {
-    return nearRain?clamp(p,ivec2(0),size-1):(p&(size-1));
-}
-float cp2077MaskLevel(sampler2D maskTexture,vec2 uv,int level,bool nearRain,int channel) {
-    ivec2 size=max(ivec2(1),(nearRain?ivec2(128):ivec2(1024,512))>>level);
-    vec2 p=(nearRain?clamp(uv,0.0,1.0):fract(uv))*vec2(size)-0.5;
-    ivec2 base=ivec2(floor(p));vec2 f=p-vec2(base);
-    float a=texelFetch(maskTexture,cp2077MaskAddress(base,size,nearRain),level)[channel];
-    float b=texelFetch(maskTexture,cp2077MaskAddress(base+ivec2(1,0),size,nearRain),level)[channel];
-    float c=texelFetch(maskTexture,cp2077MaskAddress(base+ivec2(0,1),size,nearRain),level)[channel];
-    float d=texelFetch(maskTexture,cp2077MaskAddress(base+ivec2(1,1),size,nearRain),level)[channel];
-    return mix(mix(a,b,f.x),mix(c,d,f.x),f.y);
-}
+// Captured trilinear filtering, with explicit LOD to retain the recovered bias.
 float cp2077MaskChannel(sampler2D maskTexture,vec2 uv,bool retail,bool nearRain,float bias,int channel) {
     if(!retail) return texture(maskTexture,uv)[channel];
     vec2 size=nearRain?vec2(128):vec2(1024,512);vec2 dx=dFdx(uv)*size,dy=dFdy(uv)*size;
     float lod=clamp(0.5*log2(max(max(dot(dx,dx),dot(dy,dy)),1.e-12))+bias,0.0,nearRain?7.0:10.0);
-    int level=int(floor(lod));float first=cp2077MaskLevel(maskTexture,uv,level,nearRain,channel);
-    float f=fract(lod);
-    if(f==0.0) return first;
-    return mix(first,cp2077MaskLevel(maskTexture,uv,level+1,nearRain,channel),f);
+    return textureLod(maskTexture,uv,lod)[channel];
 }
 vec4 cp2077Mask(sampler2D maskTexture,vec2 uv,bool retail,bool nearRain,float bias) {
     return vec4(cp2077MaskChannel(maskTexture,uv,retail,nearRain,bias,0),

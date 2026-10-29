@@ -5,26 +5,12 @@ float cp2077PixelQ(float payload,float2 bits) {
     if(payload<0.5f) return 0.0f;
     return asfloat((uint)round(bits.x)|((uint)round(bits.y)<<16));
 }
-int2 cp2077MaskAddress(int2 p,int2 size,bool nearRain) {
-    return nearRain?clamp(p,int2(0,0),size-1):(p&(size-1));
-}
-float4 cp2077MaskLevel(float2 uv,int level,bool nearRain) {
-    int2 size=max(int2(1,1),(nearRain?int2(128,128):int2(1024,512))>>level);
-    float2 p=(nearRain?saturate(uv):frac(uv))*float2(size)-0.5f;
-    int2 base=int2(floor(p));float2 f=p-float2(base);
-    float4 a=gTex.Load(int3(cp2077MaskAddress(base,size,nearRain),level));
-    float4 b=gTex.Load(int3(cp2077MaskAddress(base+int2(1,0),size,nearRain),level));
-    float4 c=gTex.Load(int3(cp2077MaskAddress(base+int2(0,1),size,nearRain),level));
-    float4 d=gTex.Load(int3(cp2077MaskAddress(base+int2(1,1),size,nearRain),level));
-    return lerp(lerp(a,b,f.x),lerp(c,d,f.x),f.y);
-}
 float4 cp2077Mask(float2 uv,bool retail,bool nearRain) {
     if(!retail) {if(nearRain) return gTex.Sample(gSampCC,uv);return gTex.Sample(gSampRR,uv);}
     float2 size=nearRain?float2(128,128):float2(1024,512);float2 dx=ddx(uv)*size,dy=ddy(uv)*size;
     float lod=clamp(0.5f*log2(max(max(dot(dx,dx),dot(dy,dy)),1.e-12f))+uLightProjectionUvRowU.x,0.0f,nearRain?7.0f:10.0f);
-    int level=(int)floor(lod);float4 first=cp2077MaskLevel(uv,level,nearRain);float f=frac(lod);
-    if(f==0.0f) return first;
-    return lerp(first,cp2077MaskLevel(uv,level+1,nearRain),f);
+    if(nearRain) return gTex.SampleLevel(gLinearCC,uv,lod);
+    return gTex.SampleLevel(gLinearRR,uv,lod);
 }
 float4 cp2077Rain(PSIn i) {
     float q=cp2077PixelQ(i.sourceUv2.y,i.generated.xy);

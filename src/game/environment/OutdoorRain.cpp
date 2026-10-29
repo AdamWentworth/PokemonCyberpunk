@@ -1,3 +1,4 @@
+#include "engine/render/RenderPhaseProfile.h"
 #include "game/environment/OutdoorRain.h"
 #include "game/environment/RainArt.h"
 #include "game/environment/OutdoorSurfaces.h"
@@ -132,8 +133,10 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
         stats_=rain_.buildImpacts(visible,camera,surfaceFrame_.solid,hybrid_->visual(settings.profile.visual,visible.rainIntensity));
         waterStats_=waterRain_->buildImpacts(visible,camera,surfaceFrame_.water,
             hybrid_->waterVisual(settings.profile.visual,visible.rainIntensity),hybrid_->lifetime);
-        rain_.draw(renderer,scope,vp,width,height,reviewMask_&2);
-        waterRain_->draw(renderer,scope,vp,width,height,reviewMask_&2);
+        { engine::render::RenderPhaseScope phase(renderer,"rain-solid-impacts");
+          rain_.draw(renderer,scope,vp,width,height,reviewMask_&2); }
+        { engine::render::RenderPhaseScope phase(renderer,"rain-water-impacts");
+          waterRain_->draw(renderer,scope,vp,width,height,reviewMask_&2); }
         return;
     }
     stats_=rain_.build(visible,camera,contactQuery,settings.profile.visual,

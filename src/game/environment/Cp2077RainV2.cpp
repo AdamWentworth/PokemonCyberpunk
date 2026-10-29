@@ -2,6 +2,7 @@
 #include "game/environment/Cp2077SplashMath.h"
 #include "engine/core/Environment.h"
 #include "engine/render/IWorldDepthControl.h"
+#include "engine/render/RenderPhaseProfile.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <stb_image.h>
 #include <cstring>
@@ -332,11 +333,13 @@ IRenderBackend::WorldTextureData Cp2077RainV2::texture(const Batch& batch,bool d
     t.materialTimeSec=static_cast<float>(seconds_);t.lightProjectionKey=depth?IWorldDepthControl::snapshotTextureKey:nullptr;
     t.materialRect0U=depthCoefficients_.x;t.materialRect0V=depthCoefficients_.y;
     if(retailBindings_) {
+        t.linearMipSampling=&batch==&near_?1u:2u;
         t.materialRect1U=maskLodBias_;
         // D3D packs rect slots as PBR factors. Depth Load does not use this UV row.
         t.lightProjectionUvRowU={maskLodBias_,depthCoefficients_.x,depthCoefficients_.y,0};
     }
     if(&batch==&splash_) {
+        t.linearMipSampling=0;
         t.materialMode=245;t.blendMode=0;t.wrapS=t.wrapT=10497;
         t.rgba=splashBytes_.data();t.mipLevels=splashMips_.data();t.mipLevelCount=9;
     } else if(gpuMotion_) {
@@ -357,11 +360,13 @@ void Cp2077RainV2::prewarm(IRenderBackend& renderer,engine::render::WorldResourc
 void Cp2077RainV2::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,const float* vp,int width,int height,unsigned mask) const {
     if(!(mask&3)||near_.indices.empty()) return;
     auto* depth=dynamic_cast<IWorldDepthControl*>(&renderer);
-    if(!depth||!depth->captureWorldDepthSnapshot()) throw std::runtime_error("V2 rain requires a scene-depth snapshot");
+    { engine::render::RenderPhaseScope phase(renderer,"rain-depth");
+      if(!depth||!depth->captureWorldDepthSnapshot()) throw std::runtime_error("V2 rain requires a scene-depth snapshot"); }
     auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);
     if(!scopes||!scopes->beginWorldResourceScope(scope)) throw std::runtime_error("V2 rain resource scope unavailable");
     try { for(const auto* batch:{&far_,&near_,&splash_}) {
         if(batch->indices.empty()||!(mask&(batch==&splash_?2:1))) continue;
+        engine::render::RenderPhaseScope phase(renderer,batch==&near_?"rain-near":batch==&far_?"rain-far":"rain-source-splash");
         const auto t=texture(*batch,true);
         if(gpuMotion_&&batch!=&splash_) renderer.drawWorldIndexedMeshTexturedCached(retailBindings_?(batch==&near_?"cp2077-v4-near":"cp2077-v4-far"):(batch==&near_?"cp2077-v3-near":"cp2077-v3-far"),
             batch->vertices.data(),batch->vertices.size(),batch->indices.data(),batch->indices.size(),&t,vp,width,height);

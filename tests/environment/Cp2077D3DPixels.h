@@ -9,12 +9,14 @@ struct RainD3DPixels {
     ComPtr<ID3D11ShaderResourceView> maskView,depthView;
     ComPtr<ID3D11Buffer> constants;
     ComPtr<ID3D11RasterizerState> raster;
+    ComPtr<ID3D11SamplerState> linearClamp,linearRepeat;
     explicit RainD3DPixels(const std::filesystem::path& path):gpu(path.parent_path()/"cp2077_motion.glsl") {
         const std::string declarations=R"HLSL(
 cbuffer Constants:register(b0) {float2 uv;float payload,time;float gradient,bias,mode,mipProbe;};
 struct PSIn {float4 pos:SV_POSITION;float2 uv:TEXCOORD0;float4 col:COLOR;float3 generated:TEXCOORD4;float2 sourceUv1:TEXCOORD5;float2 sourceUv2:TEXCOORD6;};
 Texture2D gTex:register(t0);Texture2D gLightProjectionTex:register(t6);
 SamplerState gSampCC:register(s0);SamplerState gSampRR:register(s1);
+SamplerState gLinearCC:register(s10);SamplerState gLinearRR:register(s11);
 #define uMaterialRect1U bias
 #define uLightProjectionUvRowU float4(bias,1,-0.1,0)
 #define uMaterialMode mode
@@ -40,6 +42,11 @@ float4 main(PSIn i):SV_TARGET {if(mipProbe>0.5) return cp2077Mask(uv+(i.pos.xy-0
         desc.Usage=D3D11_USAGE_DEFAULT;desc.CPUAccessFlags=0;desc.BindFlags=D3D11_BIND_SHADER_RESOURCE;desc.Format=DXGI_FORMAT_R32_FLOAT;
         const float depth=1;D3D11_SUBRESOURCE_DATA initial{&depth,4,0};ComPtr<ID3D11Texture2D> depthTexture;
         CHECK(SUCCEEDED(gpu.device->CreateTexture2D(&desc,&initial,&depthTexture)));CHECK(SUCCEEDED(gpu.device->CreateShaderResourceView(depthTexture.Get(),nullptr,&depthView)));
+        D3D11_SAMPLER_DESC sampler{};sampler.Filter=D3D11_FILTER_MIN_MAG_MIP_LINEAR;
+        sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;sampler.MaxLOD=D3D11_FLOAT32_MAX;sampler.MaxAnisotropy=1;
+        CHECK(SUCCEEDED(gpu.device->CreateSamplerState(&sampler,&linearClamp)));
+        sampler.AddressU=sampler.AddressV=sampler.AddressW=D3D11_TEXTURE_ADDRESS_WRAP;
+        CHECK(SUCCEEDED(gpu.device->CreateSamplerState(&sampler,&linearRepeat)));
         D3D11_BUFFER_DESC cb{};cb.ByteWidth=32;cb.BindFlags=D3D11_BIND_CONSTANT_BUFFER;CHECK(SUCCEEDED(gpu.device->CreateBuffer(&cb,nullptr,&constants)));
         D3D11_RASTERIZER_DESC rd{};rd.FillMode=D3D11_FILL_SOLID;rd.CullMode=D3D11_CULL_NONE;rd.DepthClipEnable=TRUE;CHECK(SUCCEEDED(gpu.device->CreateRasterizerState(&rd,&raster)));
     }
@@ -51,6 +58,7 @@ float4 main(PSIn i):SV_TARGET {if(mipProbe>0.5) return cp2077Mask(uv+(i.pos.xy-0
     }
     std::array<float,4> run(glm::vec2 uv,float payload,float time,bool nearRain,float gradient=0,float bias=-2.0625f,bool mipProbe=false) {
         const std::array<float,8> data{uv.x,uv.y,payload,time,gradient,bias,nearRain?243.f:244.f,mipProbe?1.f:0.f};gpu.context->UpdateSubresource(constants.Get(),0,nullptr,data.data(),0,0);
+        ID3D11SamplerState* samplers[]{linearClamp.Get(),linearRepeat.Get()};gpu.context->PSSetSamplers(10,2,samplers);
         ID3D11Buffer* cb=constants.Get();gpu.context->VSSetConstantBuffers(0,1,&cb);gpu.context->PSSetConstantBuffers(0,1,&cb);
         ID3D11ShaderResourceView* mask=maskView.Get();ID3D11ShaderResourceView* depth=depthView.Get();gpu.context->PSSetShaderResources(0,1,&mask);gpu.context->PSSetShaderResources(6,1,&depth);
         ID3D11RenderTargetView* view=rtv.Get();gpu.context->OMSetRenderTargets(1,&view,nullptr);gpu.context->RSSetState(raster.Get());const D3D11_VIEWPORT viewport{0,0,1,1,0,1};gpu.context->RSSetViewports(1,&viewport);
