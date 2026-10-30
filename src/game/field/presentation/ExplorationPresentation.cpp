@@ -231,6 +231,9 @@ nlohmann::json ExplorationPresentation::environmentState() const {
     for(std::size_t i=0;i<filters.size();++i) filters[i]=static_cast<std::uint32_t>(lastEnvironment_.rectLights[i].shadowFilter);
     return {{"scene_preparation",{{"static_revision_preparations",framePreparation_[0]},
         {"gltf_pose_samples",framePreparation_[1]},{"gltf_pose_draws",framePreparation_[2]}}},
+        {"scene_collection",{{"objects",frameCollection_.objects},{"views",frameCollection_.views},
+            {"requests",frameCollection_.requests},{"selection_builds",frameCollection_.selectionBuilds},
+            {"selection_reuses",frameCollection_.selectionReuses},{"parallel_batches",frameCollection_.parallelBatches}}},
         {"screen_reflection_algorithm",cyberpunk::environment::outskirtScreenReflectionsEnabled()?"temporal-stochastic-v1":"disabled-by-low-quality"},
         {"screen_reflection_base_rays",cyberpunk::environment::outskirtReflectionRays()},
         {"screen_reflection_max_steps",cyberpunk::environment::outskirtReflectionSteps()},
@@ -262,7 +265,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     const render::WorldEnvironmentLighting& environment,const cyberpunk::environment::RainPresentation& rain,
     const camera::ExplorationCameraPose* reviewCamera,const float* reviewMatrix,bool captureMotion,unsigned motionView) {
     engine::render::RenderPhaseScope viewPhase(renderer,"field-view");
-    framePreparation_={};
+    framePreparation_={};frameCollection_={};
     const auto& activeCamera=reviewCamera?*reviewCamera:s.cameraPose();
     storyFrame_ = nlohmann::json::array();
     residentFrame_ = nlohmann::json::array();
@@ -349,11 +352,12 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         const auto sceneRevision=prepareGltfSceneContentRevision(*outskirt_,outskirtPose_,atmosphereBackdropNodes_);
         ++framePreparation_[0];
         struct PreparedActor {
-            const GltfSceneAsset* asset;
+            std::shared_ptr<const GltfSceneAsset> asset;
             GltfScenePose pose;
             glm::mat4 placement;
             std::string identity;
             bool player=false,npc=false;
+            std::size_t collected=0;
         };
         std::vector<PreparedActor> preparedActors;
         {
@@ -404,7 +408,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 glm::vec3(center.x, center.y - .9f, center.z)) *
                 glm::rotate(glm::mat4(1), faceMovement_ ? wesFacingRadians_ : 0.0f,
                             glm::vec3(0, 1, 0));
-            preparedActors.push_back({wes_.get(),std::move(pose),placement,"wes",true,false});
+            preparedActors.push_back({wes_,std::move(pose),placement,"wes",true,false});
             if (s.indoors()) {
                 const auto& residents = s.interior()->definition().residents;
                 for (std::size_t i=0; i<residents.size(); ++i) {
@@ -415,7 +419,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     ++framePreparation_[1];
                     const auto transform = glm::translate(glm::mat4(1),actor.position) *
                         glm::rotate(glm::mat4(1),actor.yaw,glm::vec3(0,1,0));
-                    preparedActors.push_back({residents_[i].get(),std::move(actorPose),transform,"resident/"+actor.id});
+                    preparedActors.push_back({residents_[i],std::move(actorPose),transform,"resident/"+actor.id});
                     residentFrame_.push_back({{"id",actor.id},{"clip",actor.clip},{"animation",actor.animation},
                         {"sample_seconds",seconds},{"position",{actor.position.x,actor.position.y,actor.position.z}}});
                 }
@@ -429,7 +433,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 const glm::mat4 williePlacement = glm::translate(glm::mat4(1),
                     glm::vec3(npc.x, npc.y - .9f, npc.z)) *
                     glm::rotate(glm::mat4(1), willieYawRadians_, glm::vec3(0, 1, 0));
-                preparedActors.push_back({willie_.get(),std::move(williePose),williePlacement,"willie",false,true});
+                preparedActors.push_back({willie_,std::move(williePose),williePlacement,"willie",false,true});
             }
             if (s.story() && !s.indoors()) {
                 const auto frames = s.story()->actors();
@@ -454,10 +458,23 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                         {"sample_seconds", seconds}, {"anchor", {anchor.x, anchor.y, anchor.z}},
                         {"visible", actor.visible}, {"attached", actor.attached}});
                     if (!actor.visible) return;
-                    preparedActors.push_back({asset.get(),std::move(actorPose),transform,"story/"+actor.actor});
+                    preparedActors.push_back({asset,std::move(actorPose),transform,"story/"+actor.actor});
                 };
                 for (const auto& actor : frames) if (actor.actor == "truck") prepareActor(actor);
                 for (const auto& actor : frames) if (actor.actor != "truck") prepareActor(actor);
+            }
+        }
+        GltfSceneViewFamily family(&collectionScheduler_);
+        std::size_t collectedField=0;
+        {
+            engine::render::RenderPhaseScope phase(renderer,"scene-collect");
+            std::string error;
+            require(family.collect(s.indoors()?interiorAsset_:outskirt_,
+                s.indoors()?interiorPose_:outskirtPose_,options.instanceTransform,collectedField,&error),error);
+            for(auto& actor:preparedActors) {
+                std::array<float,16> placement;
+                std::copy_n(glm::value_ptr(actor.placement),16,placement.begin());
+                require(family.collect(actor.asset,actor.pose,placement,actor.collected,&error),error);
             }
         }
         const auto baseOptions = options;
@@ -501,11 +518,34 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if (!s.indoors()) options.emissiveFactors=fixtures_.update(lastEnvironment_,
             cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr),reflection!=nullptr || screenSource || localFace);
         if(probeCapture){options.emissiveFactors=fixtures_.probeEmission();options.probeEmissionChannels=fixtures_.probeChannels();}
-        { engine::render::RenderPhaseScope phase(renderer,"static-geometry");
-        if(casters!=render::WorldShadowCasters::Dynamic) require(drawGltfSceneAsset(renderer, s.indoors() ? *interiorAsset_ : *outskirt_,
-            s.indoors() ? interiorPose_ : outskirtPose_, options, stats, &error), error);
+        const bool hasStatic=casters!=render::WorldShadowCasters::Dynamic;
+        std::vector<GltfSceneViewRequest> requests;
+        if(hasStatic)requests.push_back({collectedField,options});
+        if(casters!=render::WorldShadowCasters::Static) {
+            auto actorOptions=options;
+            actorOptions.cullingViewProjection.reset();
+            actorOptions.excludedNodes={};actorOptions.emissiveFactors={};
+            actorOptions.environment=lastEnvironment_;actorOptions.materialMode=2;
+            for(const auto& actor:preparedActors) {
+                if(actor.npc && localFace && env::flagEnabled("PHLOSION_EXPLORATION_AUTOMATION") &&
+                   env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTED_NPC"))continue;
+                if(actor.player && reflection && env::flagEnabled("PHLOSION_EXPLORATION_AUTOMATION") &&
+                   env::flagEnabled("PHLOSION_DISABLE_REFLECTED_PLAYER"))continue;
+                if(motion)actorOptions.motionObject=motionObject(actor.identity);
+                std::copy_n(glm::value_ptr(actor.placement),16,actorOptions.instanceTransform.begin());
+                requests.push_back({actor.collected,actorOptions});
+            }
         }
-        if(casters==render::WorldShadowCasters::Static) return;
+        GltfSceneCollectedView collectedView;
+        {
+            engine::render::RenderPhaseScope phase(renderer,"view-collect");
+            require(family.prepareView(requests,collectedView,&error),error);
+            frameCollection_=family.stats();
+        }
+        { engine::render::RenderPhaseScope phase(renderer,"static-geometry");
+            if(hasStatic)require(collectedView.draw(renderer,0,stats,&error),error);
+        }
+        if(casters==render::WorldShadowCasters::Static)return;
         options.cullingViewProjection.reset();
     { engine::render::RenderPhaseScope phase(renderer,"foliage");
         if (!localFace && !s.indoors()&&foliage_) foliage_->draw(renderer,scope_,lastEnvironment_,glm::make_vec3(options.cameraPosition.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass,motion);
@@ -515,18 +555,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             boundary_->draw(renderer,options);
         }
     engine::render::RenderPhaseScope actorPhase(renderer,"actors");
-        options.excludedNodes = {};
-        options.emissiveFactors = {};
-        options.environment=lastEnvironment_;
-        options.materialMode = 2;
-        for(const auto& actor:preparedActors) {
-            if(actor.npc && localFace && env::flagEnabled("PHLOSION_EXPLORATION_AUTOMATION") &&
-               env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTED_NPC"))continue;
-            if(motion)options.motionObject=motionObject(actor.identity);
-            if(actor.player && reflection && env::flagEnabled("PHLOSION_EXPLORATION_AUTOMATION") &&
-               env::flagEnabled("PHLOSION_DISABLE_REFLECTED_PLAYER"))continue;
-            std::copy_n(glm::value_ptr(actor.placement),16,options.instanceTransform.begin());
-            require(drawGltfSceneAsset(renderer,*actor.asset,actor.pose,options,stats,&error),error);
+        for(std::size_t i=hasStatic?1:0;i<collectedView.size();++i) {
+            require(collectedView.draw(renderer,i,stats,&error),error);
             ++framePreparation_[2];
         }
         };

@@ -674,7 +674,7 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
 void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tick,int width,int height,
                               double presentationRemainderSeconds,bool prewarming) {
     engine::render::RenderPhaseScope viewPhase(renderer,"battle-view");
-    framePreparation_={};
+    framePreparation_={};frameCollection_={};
     std::string error;
     const auto rulesDocument = usesRules() ? rulesState() : nlohmann::json();
     const BattleRulesView rulesFrame(rulesDocument);
@@ -730,7 +730,53 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     const auto baseOptions = options;
     const auto sceneRevision=prepareGltfSceneContentRevision(*assets_->field(),assets_->fieldPose(),atmosphereBackdropNodes_);
     ++framePreparation_[0];
-    bool actorsPrepared=false;
+    GltfSceneViewFamily family(&collectionScheduler_);
+    std::size_t collectedField=0;
+    const auto actorCount=assets_->authoredCast()?assets_->actors().size():slots.size();
+    std::vector<std::size_t> collectedActors(actorCount),visibleCast;
+    std::vector<glm::mat4> placements(actorCount);
+    {
+        engine::render::RenderPhaseScope phase(renderer,"scene-collect");
+        require(family.collect(assets_->field(),assets_->fieldPose(),
+            baseOptions.instanceTransform,collectedField,&error),error);
+        if(assets_->authoredCast()) {
+            for(std::size_t index=0;index<assets_->actors().size();++index) {
+                if(!assets_->actors()[index].nativeObject.empty() || arrivalScale(index)<=0)continue;
+                {
+                    engine::render::RenderPhaseScope preparePhase(renderer,"actor-prepare");
+                    BattlePerformance poseTrace(prewarming?"prepare-actor":"pose-actor",hostTick,static_cast<int>(index));
+                    animation_->sampleCastPose(index,castMotions[index],clock,arrival_!=nullptr,
+                        arriving(),sequence_.state());
+                    ++framePreparation_[1];
+                }
+                if(animation_->hidden(index,rulesFrame,castMotions[index],clock))continue;
+                const auto& actor=assets_->actors()[index];
+                const auto& pose=animation_->castPose(index);
+                placements[index]=glm::translate(glm::mat4(1),animation_->actorPosition(index,trail)) *
+                    glm::rotate(glm::mat4(1),actor.yawRadians,glm::vec3(0,1,0)) *
+                    glm::scale(glm::mat4(1),glm::vec3(actor.scale*arrivalScale(index))) *
+                    glm::translate(glm::mat4(1),animation_->modelOffset(index,castMotions[index],pose));
+                std::array<float,16> transform;
+                std::copy_n(glm::value_ptr(placements[index]),16,transform.begin());
+                require(family.collect(assets_->models()[index],pose,transform,collectedActors[index],&error),error);
+                visibleCast.push_back(index);
+            }
+        } else {
+            for(std::size_t index=0;index<slots.size();++index) {
+                {
+                    engine::render::RenderPhaseScope preparePhase(renderer,"actor-prepare");
+                    animation_->sampleStandInPose(index,clock,sequence_.state());++framePreparation_[1];
+                }
+                placements[index]=glm::translate(glm::mat4(1),slots[index].position) *
+                    glm::rotate(glm::mat4(1),index<2?0.f:3.14159265f,glm::vec3(0,1,0));
+                std::array<float,16> transform;
+                std::copy_n(glm::value_ptr(placements[index]),16,transform.begin());
+                require(family.collect(assets_->wes(),animation_->standInPose(index),transform,
+                    collectedActors[index],&error),error);
+                visibleCast.push_back(index);
+            }
+        }
+    }
     auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr,
                             render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool contactDepth = false, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr, render::WorldMotionHistory* motion=nullptr,bool probeCapture=false) {
     auto options = baseOptions;
@@ -748,17 +794,38 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         options.cullingViewProjection.emplace();
         std::copy_n(shadowMatrix,16,options.cullingViewProjection->begin());
     }
-    { BattlePerformance fieldTrace(prewarming ? "prepare-field" : shadowPass ? "shadow-field" : "draw-field", hostTick);
-    engine::render::RenderPhaseScope phase(renderer,"static-geometry");
     if (environment_.enabled) options.excludedNodes = atmosphereBackdropNodes_;
     options.environment=surfaces_->materialEnvironment(environment_);
     options.emissiveFactors=fixtures_.update(environment_,
         cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr),reflection!=nullptr || screenSource || localFace);
         if(probeCapture){options.emissiveFactors=fixtures_.probeEmission();options.probeEmissionChannels=fixtures_.probeChannels();}
-    const bool drewField = casters==render::WorldShadowCasters::Dynamic || drawGltfSceneAsset(renderer, *assets_->field(), assets_->fieldPose(),
-                                               options, stats, &error);
-    require(drewField, error); }
-    if(casters==render::WorldShadowCasters::Static) return;
+    const bool hasStatic=casters!=render::WorldShadowCasters::Dynamic;
+    std::vector<GltfSceneViewRequest> requests;
+    if(hasStatic)requests.push_back({collectedField,options});
+    if(casters!=render::WorldShadowCasters::Static) {
+        auto actorOptions=options;
+        actorOptions.cullingViewProjection.reset();
+        actorOptions.excludedNodes={};actorOptions.emissiveFactors={};
+        actorOptions.environment=environment_;actorOptions.tint={1,1,1,1};
+        for(auto index:visibleCast) {
+            std::copy_n(glm::value_ptr(placements[index]),16,actorOptions.instanceTransform.begin());
+            actorOptions.motionObject=16+index;
+            requests.push_back({collectedActors[index],actorOptions});
+        }
+    }
+    GltfSceneCollectedView collectedView;
+    {
+        engine::render::RenderPhaseScope phase(renderer,"view-collect");
+        require(family.prepareView(requests,collectedView,&error),error);
+        frameCollection_=family.stats();
+    }
+    {
+        BattlePerformance fieldTrace(prewarming?"prepare-field":shadowPass?"shadow-field":"draw-field",hostTick);
+        engine::render::RenderPhaseScope phase(renderer,"static-geometry");
+        if(hasStatic)require(collectedView.draw(renderer,0,stats,&error),error);
+    }
+    if(casters==render::WorldShadowCasters::Static)return;
+    std::size_t actorRequest=hasStatic?1:0;
     options.cullingViewProjection.reset();
     { engine::render::RenderPhaseScope phase(renderer,"foliage");
     if (!localFace && !prewarming) foliage_->draw(renderer,scope_,environment_,glm::make_vec3(options.cameraPosition.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass,motion);
@@ -776,33 +843,14 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         require(depth && depth->clearWorldDepth(), "Battle VFX needs world depth composition support");
     }
     if (assets_->authoredCast()) {
-        if(!actorsPrepared) {
-            engine::render::RenderPhaseScope preparePhase(renderer,"actor-prepare");
-            for (std::size_t index = 0; index < assets_->actors().size(); ++index) {
-                if (!assets_->actors()[index].nativeObject.empty() || arrivalScale(index)<=0) continue;
-                BattlePerformance poseTrace(prewarming ? "prepare-actor" : "pose-actor", hostTick, static_cast<int>(index));
-                animation_->sampleCastPose(index, castMotions[index], clock, arrival_ != nullptr,
-                                           arriving(), sequence_.state());
-                ++framePreparation_[1];
-            }
-            actorsPrepared=true;
-        }
-        for (std::size_t index = 0; index < assets_->actors().size(); ++index) {
-            if (!assets_->actors()[index].nativeObject.empty() || arrivalScale(index)<=0) continue;
-            if (animation_->hidden(index, rulesFrame, castMotions[index], clock)) continue;
+        for (auto index:visibleCast) {
             const auto& actor = assets_->actors()[index];
             BattlePerformance actorTrace(prewarming ? "prepare-actor" : shadowPass ? "shadow-actor" : "draw-actor", hostTick, static_cast<int>(index));
             const auto& pose = animation_->castPose(index);
-            const auto modelOffset = animation_->modelOffset(index, castMotions[index], pose);
-            const glm::mat4 placement = glm::translate(glm::mat4(1.0f), animation_->actorPosition(index, trail)) *
-                glm::rotate(glm::mat4(1.0f), actor.yawRadians,
-                            glm::vec3(0.0f, 1.0f, 0.0f)) *
-                glm::scale(glm::mat4(1.0f), glm::vec3(actor.scale * arrivalScale(index))) *
-                glm::translate(glm::mat4(1.0f), modelOffset);
-            std::copy_n(glm::value_ptr(placement), 16, options.instanceTransform.begin());
+            const auto& placement=placements[index];
+            std::copy_n(glm::value_ptr(placement),16,options.instanceTransform.begin());
             options.motionObject=16+index;
-            require(drawGltfSceneAsset(renderer, *assets_->models()[index], pose,
-                                       options, stats, &error), error);
+            require(collectedView.draw(renderer,actorRequest++,stats,&error),error);
             ++framePreparation_[2];
             if (!prewarming && !shadowPass && !reflection && !localFace && arriving() && index>=4) {
                 // Willie retains his skeletal throw. Bone_20 is the terminal
@@ -885,22 +933,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             }
         }
     } else {
-        if(!actorsPrepared) {
-            engine::render::RenderPhaseScope preparePhase(renderer,"actor-prepare");
-            for (std::size_t index = 0; index < slots.size(); ++index) {
-                animation_->sampleStandInPose(index, clock, sequence_.state());
-                ++framePreparation_[1];
-            }
-            actorsPrepared=true;
-        }
-        for (std::size_t index = 0; index < slots.size(); ++index) {
-            const glm::mat4 placement = glm::translate(glm::mat4(1.0f), slots[index].position) *
-                glm::rotate(glm::mat4(1.0f), index < 2 ? 0.0f : 3.14159265f,
-                            glm::vec3(0.0f, 1.0f, 0.0f));
-            std::copy_n(glm::value_ptr(placement), 16, options.instanceTransform.begin());
-            options.motionObject=16+index;
-            require(drawGltfSceneAsset(renderer, *assets_->wes(), animation_->standInPose(index),
-                                       options, stats, &error), error);
+        for (std::size_t i=0;i<visibleCast.size();++i) {
+            require(collectedView.draw(renderer,actorRequest++,stats,&error),error);
             ++framePreparation_[2];
         }
     }
@@ -1132,6 +1166,9 @@ nlohmann::json BattlePresentation::environmentState() const {
     for(std::size_t i=0;i<filters.size();++i) filters[i]=static_cast<std::uint32_t>(environment_.rectLights[i].shadowFilter);
     return {{"scene_preparation",{{"static_revision_preparations",framePreparation_[0]},
         {"gltf_pose_samples",framePreparation_[1]},{"gltf_pose_draws",framePreparation_[2]}}},
+        {"scene_collection",{{"objects",frameCollection_.objects},{"views",frameCollection_.views},
+            {"requests",frameCollection_.requests},{"selection_builds",frameCollection_.selectionBuilds},
+            {"selection_reuses",frameCollection_.selectionReuses},{"parallel_batches",frameCollection_.parallelBatches}}},
         {"screen_reflection_algorithm",cyberpunk::environment::outskirtScreenReflectionsEnabled()?"temporal-stochastic-v1":"disabled-by-low-quality"},
         {"screen_reflection_base_rays",cyberpunk::environment::outskirtReflectionRays()},
         {"screen_reflection_max_steps",cyberpunk::environment::outskirtReflectionSteps()},
