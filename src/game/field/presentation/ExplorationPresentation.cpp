@@ -468,6 +468,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         std::size_t collectedField=0;
         {
             engine::render::RenderPhaseScope phase(renderer,"scene-collect");
+            collectionScheduler_.collectIndependent([&] {
             std::string error;
             require(family.collect(s.indoors()?interiorAsset_:outskirt_,
                 s.indoors()?interiorPose_:outskirtPose_,options.instanceTransform,collectedField,&error),error);
@@ -476,6 +477,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 std::copy_n(glm::value_ptr(actor.placement),16,placement.begin());
                 require(family.collect(actor.asset,actor.pose,placement,actor.collected,&error),error);
             }
+            }, !s.indoors() && foliage_ ? std::function<void()>([&]{foliage_->collect(lastEnvironment_);}) :
+                std::function<void()>{});
         }
         const auto baseOptions = options;
         auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr,

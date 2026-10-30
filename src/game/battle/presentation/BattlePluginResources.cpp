@@ -67,7 +67,8 @@ void BattlePluginResources::loadModel(const std::string& path) {
     auto& api = candidate.modelApi_;
     if (!create(engine::render::modelRenderPluginAbi, &api) ||
         api.abi != engine::render::modelRenderPluginAbi || api.size != sizeof(api) ||
-        !api.context || !api.render || !api.lastError || !api.destroy || !api.sampleNodePose)
+        !api.context || !api.render || !api.lastError || !api.destroy || !api.sampleNodePose ||
+        !api.beginCollection || !api.collect || !api.renderCollected || !api.endCollection)
         throw std::runtime_error("Battle model provider ABI mismatch: " + path);
     std::swap(modelLibrary_, candidate.modelLibrary_);
     std::swap(modelApi_, candidate.modelApi_);

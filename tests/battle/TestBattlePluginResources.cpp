@@ -64,7 +64,7 @@ int main(int argc, char** argv) try {
         events(log, {"load", "unload"});
         CHECK(!plugins.model().context && !plugins.rules().context);
     }
-    for (const char* behavior : {"reject", "bad-abi", "bad-size", "missing-render", "missing-pose"}) {
+    for (const char* behavior : {"reject", "bad-abi", "bad-size", "missing-render", "missing-pose", "missing-collection"}) {
         clearLog(log);
         CHECK(SDL_setenv("CYBERPUNK_PLUGIN_TEST_MODE", behavior, 1) == 0);
         cyberpunk::battle::presentation::BattlePluginResources plugins;

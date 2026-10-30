@@ -50,12 +50,25 @@ struct Plant {glm::vec3 position;Instance instance;std::uint64_t motionId=0;floa
 struct Species {
     std::string id;std::size_t maps=0;float cutoff=.3f;FoliageWindModel wind;
     std::array<float,64> palette{};std::vector<Mesh> lods;std::vector<Plant> plants;
-    // Each LOD has an outgoing/full group and a complementary incoming group.
-    std::array<std::vector<Instance>,6> groups;
-    std::array<std::vector<std::uint64_t>,6> motionIds;
+    FoliageWindState state{};
 };
 }
 struct DesertVegetation::Data {
+    struct Selection {
+        std::array<std::vector<Instance>,6> groups;
+        std::array<std::vector<std::uint64_t>,6> motionIds;
+    };
+    struct View {
+        glm::vec3 camera;
+        std::array<float,16> matrix;
+        std::vector<Selection> species;
+        std::array<std::size_t,3> lodCounts{};
+    };
+    std::vector<View> views;
+    std::size_t activeViews=0;
+    glm::vec3 direction{};
+    bool collected=false;
+    std::size_t viewBuilds=0,viewReuses=0,windEvaluations=0;
     std::vector<Maps> maps;std::vector<Species> species;
     std::size_t plants=0,textureBytes=0;std::array<float,4> distances{20,26,42,54};
     std::array<std::size_t,3> lodCounts{};std::size_t draws=0,triangles=0;
@@ -150,7 +163,7 @@ DesertVegetation::DesertVegetation(const std::filesystem::path& root):data_(std:
         plant.motionId=(1ull<<32)+(d.plants+1);
         it->plants.push_back(plant);++d.plants;if(d.single)break;
     }
-    for(auto& s:d.species)for(auto& g:s.groups)g.reserve(s.plants.size());
+
 }
 DesertVegetation::~DesertVegetation()=default;
 void DesertVegetation::prewarm(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope) const {
@@ -159,22 +172,48 @@ void DesertVegetation::prewarm(IRenderBackend& renderer,engine::render::WorldRes
     for(const auto& s:d.species){const auto t=d.texture(s);renderer.prewarmWorldTextureData(&t);}
     renderer.prewarmWorldIndexedMeshInstances(d.plants);require(scopes->endWorldResourceScope(),"scope close failed");
 }
-void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
-    const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp,int width,int height,bool shadow,engine::render::WorldMotionHistory* motion) {
-    auto& d=*data_;if(d.disabled||!e.enabled)return;
+void DesertVegetation::collect(const engine::render::WorldEnvironmentLighting& e) {
+    auto& d=*data_;d.activeViews=0;d.viewBuilds=0;d.viewReuses=0;d.windEvaluations=0;
+    d.collected=true;
+    if(d.disabled||!e.enabled)return;
     d.seconds=d.overrideSeconds>=0?d.overrideSeconds:e.animationSeconds;
     glm::vec3 direction(e.precipitationWind[0],-e.precipitationWind[1],0);
     if(d.reference)direction={.35f,.93675f,0};
     if(glm::length(direction)<1e-6f)direction={0,1,0};
-    auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);require(scopes&&scopes->beginWorldResourceScope(scope),"draw scope admission failed");
-    d.lodCounts={};d.draws=0;d.triangles=0;d.checksum=14695981039346656037ull;
-    const FoliageViewBounds bounds(vp);
-    renderer.beginWorldIndexedBatchSubmission();
+    d.direction=direction;d.checksum=14695981039346656037ull;
     for(auto& s:d.species) {
-        const auto state=s.wind.state(d.strength,d.seconds,direction);std::memcpy(s.palette.data(),state.data(),52*sizeof(float));
+        s.state=s.wind.state(d.strength,d.seconds,direction);++d.windEvaluations;
+        std::memcpy(s.palette.data(),s.state.data(),52*sizeof(float));
         for(float f:s.palette){d.checksum^=std::bit_cast<std::uint32_t>(f);d.checksum*=1099511628211ull;}
-        for(auto& g:s.groups)g.clear();
-        for(auto& ids:s.motionIds)ids.clear();
+    }
+}
+void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
+    const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp,int width,int height,bool shadow,engine::render::WorldMotionHistory* motion) {
+    auto& d=*data_;if(d.disabled||!e.enabled)return;
+    const auto seconds=d.overrideSeconds>=0?d.overrideSeconds:e.animationSeconds;
+    glm::vec3 direction(e.precipitationWind[0],-e.precipitationWind[1],0);
+    if(d.reference)direction={.35f,.93675f,0};
+    if(glm::length(direction)<1e-6f)direction={0,1,0};
+    if(!d.collected || d.seconds!=seconds || d.direction!=direction)collect(e);
+    auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);require(scopes&&scopes->beginWorldResourceScope(scope),"draw scope admission failed");
+    const auto activeEnd=d.views.begin()+d.activeViews;
+    auto found=std::find_if(d.views.begin(),activeEnd,[&](const auto& view) {
+        return view.camera==camera && std::equal(view.matrix.begin(),view.matrix.end(),vp);
+    });
+    if(found==activeEnd) {
+        // Reuse bounded storage, but invalidate camera/selection contents each family.
+        if(d.activeViews==16)d.activeViews=0;
+        if(d.activeViews==d.views.size())d.views.emplace_back();
+        found=d.views.begin()+d.activeViews++;
+        auto& view=*found;view.camera=camera;std::copy_n(vp,16,view.matrix.begin());
+        view.species.resize(d.species.size());view.lodCounts={};
+        for(auto& selection:view.species) {
+            for(auto& group:selection.groups)group.clear();
+            for(auto& ids:selection.motionIds)ids.clear();
+        }
+        const FoliageViewBounds bounds(vp);
+        for(std::size_t index=0;index<d.species.size();++index) {
+            const auto& s=d.species[index];auto& selection=view.species[index];
         for(const auto& p:s.plants) {
             // Cull against this pass's matrix: light view for shadows, camera
             // view for color. Off-camera shrubs may still cast visible shadows.
@@ -185,12 +224,19 @@ void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResour
                 if(distance>=d.distances[1])lod=1;else if(distance>d.distances[0])blend=(distance-d.distances[0])/(d.distances[1]-d.distances[0]);
                 if(s.lods.size()>2&&distance>d.distances[2]){lod=1;blend=(distance-d.distances[2])/(d.distances[3]-d.distances[2]);if(distance>=d.distances[3]){lod=2;blend=0;}}
             }
-            auto instance=p.instance;instance.vertexColorMulA=1-blend;s.groups[lod*2].push_back(instance);if(motion)s.motionIds[lod*2].push_back(p.motionId);++d.lodCounts[lod];
-            if(blend>0){instance.vertexColorMulA=blend;s.groups[(lod+1)*2+1].push_back(instance);if(motion)s.motionIds[(lod+1)*2+1].push_back(p.motionId);++d.lodCounts[lod+1];}
+            auto instance=p.instance;instance.vertexColorMulA=1-blend;selection.groups[lod*2].push_back(instance);selection.motionIds[lod*2].push_back(p.motionId);++view.lodCounts[lod];
+            if(blend>0){instance.vertexColorMulA=blend;selection.groups[(lod+1)*2+1].push_back(instance);selection.motionIds[(lod+1)*2+1].push_back(p.motionId);++view.lodCounts[lod+1];}
         }
+        }
+        ++d.viewBuilds;
+    } else ++d.viewReuses;
+    d.lodCounts=found->lodCounts;d.draws=0;d.triangles=0;
+    renderer.beginWorldIndexedBatchSubmission();
+    for(std::size_t index=0;index<d.species.size();++index) {
+        const auto& s=d.species[index];const auto& selection=found->species[index];
         auto t=d.texture(s);t.environment=e;t.cameraPosX=camera.x;t.cameraPosY=camera.y;t.cameraPosZ=camera.z;t.materialRect1V=camera.x;t.materialRect1W=camera.y;t.materialRect1H=camera.z;
         for(std::size_t g=0;g<s.lods.size()*2;++g) {
-            if(s.groups[g].empty())continue;
+            if(selection.groups[g].empty())continue;
             const auto& mesh=s.lods[g/2];t.materialTimeSec=float(g%2);
             const Vertex* vertices=mesh.vertices.data();auto key=mesh.key;
             if(d.cpuReference) {
@@ -199,7 +245,7 @@ void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResour
                 for(auto& v:d.referenceVertices) {
                     FoliageVertex source;source.position={v.x,v.y,v.z};source.normal={v.nx,v.ny,v.nz};source.tangent={v.tx,v.ty,v.tz};
                     source.extra[1]={v.joint0,v.joint1,v.joint2,v.joint3};source.extra[2]={v.weight0,v.weight1,v.weight2,v.weight3};
-                    const auto frame=deformFoliageFrame(source,state,seed,d.noise,512,512);
+                    const auto frame=deformFoliageFrame(source,s.state,seed,d.noise,512,512);
                     v.x=frame.position.x;v.y=frame.position.y;v.z=frame.position.z;
                     v.nx=frame.normal.x;v.ny=frame.normal.y;v.nz=frame.normal.z;
                     v.tx=frame.tangent.x;v.ty=frame.tangent.y;v.tz=frame.tangent.z;
@@ -207,12 +253,12 @@ void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResour
                 vertices=d.referenceVertices.data();
             }
             std::vector<engine::render::WorldMotionSample> motionSamples;
-            if(motion && !d.cpuReference)motionSamples.reserve(s.groups[g].size());
-            if(motion && !d.cpuReference) for(std::size_t i=0;i<s.groups[g].size();++i) {
+            if(motion && !d.cpuReference)motionSamples.reserve(selection.groups[g].size());
+            if(motion && !d.cpuReference) for(std::size_t i=0;i<selection.groups[g].size();++i) {
                 engine::render::WorldMotionObject object;
-                object.identity={s.motionIds[g][i],g/2};
+                object.identity={selection.motionIds[g][i],g/2};
                 object.revision=1;object.materialMode=238;
-                object.model=t.modelMatrix;object.instance=s.groups[g][i].modelMatrix;
+                object.model=t.modelMatrix;object.instance=selection.groups[g][i].modelMatrix;
                 object.matrixCount=4;object.deformation=s.palette;
                 object.materialParameters={t.materialTimeSec,t.materialFlags,0,0,
                     t.materialRect0U,t.materialRect0V,t.materialRect0W,t.materialRect0H,
@@ -220,8 +266,8 @@ void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResour
                 motionSamples.push_back(motion->submit(object));
             }
             engine::render::WorldSurfaceMotionDraw motionDraw(renderer,motion,motionSamples);
-            renderer.drawWorldIndexedMeshTexturedCachedInstanced(key.c_str(),vertices,mesh.vertices.size(),mesh.indices.data(),mesh.indices.size(),&t,s.groups[g].data(),s.groups[g].size(),vp,width,height);
-            ++d.draws;d.triangles+=mesh.indices.size()/3*s.groups[g].size();
+            renderer.drawWorldIndexedMeshTexturedCachedInstanced(key.c_str(),vertices,mesh.vertices.size(),mesh.indices.data(),mesh.indices.size(),&t,selection.groups[g].data(),selection.groups[g].size(),vp,width,height);
+            ++d.draws;d.triangles+=mesh.indices.size()/3*selection.groups[g].size();
         }
     }
     renderer.endWorldIndexedBatchSubmission();
@@ -233,6 +279,7 @@ nlohmann::json DesertVegetation::state() const {
     return {{"enabled",!d.disabled},{"plants",d.plants},{"species",species},{"seconds",d.seconds},{"strength",d.strength},
         {"wind_model",d.cpuReference?"source-derived-cpu-oracle":"source-derived-gpu-instanced"},{"gust_controller","fixed-strength"},{"draws",d.draws},{"triangles",d.triangles},
         {"lod_instances",d.lodCounts},{"texture_payload_bytes",d.textureBytes},{"distance_cull",false},
+        {"collection",{{"wind_evaluations",d.windEvaluations},{"view_builds",d.viewBuilds},{"view_reuses",d.viewReuses}}},
         {"pose_checksum",std::to_string(d.checksum)},{"shadow_pose_checksum",std::to_string(d.shadowChecksum)},{"visible_pose_checksum",std::to_string(d.visibleChecksum)}};
 }
 }

@@ -11,6 +11,26 @@
 
 namespace {
 void check(bool v,const char* message){if(!v)throw std::runtime_error(message);}
+class RecordingFoliage final : public IRenderBackend,public IWorldResourceScope {
+public:
+    std::size_t instances=0;std::vector<float> palette;
+    const char* backendId() const override{return "recording";}
+    void beginFrame(float,float,float,float) override{}
+    void endFrame() override{}void onResize(int,int) override{}
+    bool requiresOpenGLContext() const override{return false;}
+    bool handlesPresentation() const override{return true;}void shutdown() override{}
+    engine::render::WorldResourceScopeId createWorldResourceScope(std::uint64_t) override{return 1;}
+    bool beginWorldResourceScope(engine::render::WorldResourceScopeId) override{return true;}
+    bool endWorldResourceScope() override{return true;}
+    bool requestWorldResourceScopeRelease(engine::render::WorldResourceScopeId) override{return true;}
+    bool getWorldResourceScopeStats(engine::render::WorldResourceScopeId,engine::render::WorldResourceScopeStats&) const override{return true;}
+    engine::render::WorldResourceStats getWorldResourceStats() const override{return {};}
+    void drawWorldIndexedMeshTexturedCachedInstanced(const char*,const WorldMeshVertex*,std::size_t,
+        const std::uint32_t*,std::size_t,const WorldTextureData* texture,
+        const WorldMeshInstance*,std::size_t count,const float*,int,int) override {
+        instances+=count;palette.assign(texture->skinMatrices,texture->skinMatrices+64);
+    }
+};
 template<class F> void rejected(F action){bool failed=false;try{action();}catch(const std::exception&){failed=true;}check(failed,"Invalid foliage input accepted");}
 }
 int main(int argc,char** argv) {
@@ -89,6 +109,35 @@ int main(int argc,char** argv) {
             check(state.at("plants").get<int>()>100&&state.at("plants").get<int>()<=2048,"Mixed vegetation instance budget");
             check(state.at("species").size()==4&&state.at("texture_payload_bytes").get<std::size_t>()<24*1024*1024,"Vegetation texture/species contract");
             check(!state.at("distance_cull").get<bool>(),"Unexpected short foliage cutoff");
+            RecordingFoliage renderer;engine::render::WorldEnvironmentLighting env;
+            env.enabled=true;env.animationSeconds=2;env.precipitationWind={1,0};
+            auto broad=glm::scale(glm::mat4(1),glm::vec3(.001f));
+            vegetation.collect(env);
+            auto draw=[&](glm::vec3 camera,const glm::mat4& vp,bool shadow=false) {
+                renderer.instances=0;vegetation.draw(renderer,1,env,camera,glm::value_ptr(vp),640,360,shadow);
+            };
+            draw({0,0,0},broad,true);const auto first=vegetation.state();const auto palette=renderer.palette;
+            check(renderer.instances>100,"Broad view failed to collect plants");
+            draw({0,0,0},broad);
+            auto repeated=vegetation.state();
+            check(repeated["collection"]["wind_evaluations"]==4 && repeated["collection"]["view_builds"]==1 &&
+                repeated["collection"]["view_reuses"]==1 && repeated["lod_instances"]==first["lod_instances"] &&
+                repeated["shadow_pose_checksum"]==repeated["visible_pose_checksum"],
+                "Repeated view rebuilt selection or wind / changed shadow pose");
+            draw({500,0,0},broad);
+            check(vegetation.state()["collection"]["view_builds"]==2,"Camera distance reused stale LOD selection");
+            const glm::mat4 empty=glm::translate(glm::mat4(1),glm::vec3(10000));
+            draw({500,0,0},empty);
+            check(renderer.instances==0 && vegetation.state()["collection"]["view_builds"]==3,
+                "Light-view matrix reused camera culling");
+            env.animationSeconds=3;vegetation.collect(env);draw({0,0,0},broad);
+            check(vegetation.state()["collection"]["view_builds"]==1 &&
+                vegetation.state()["collection"]["view_reuses"]==0 && renderer.palette!=palette,
+                "New family reused old selection or wind");
+            for(int i=0;i<20;++i)draw({float(i),1,0},broad);
+            draw({0,0,0},broad);
+            check(renderer.instances>0,"Bounded view eviction lost foliage");
+
         }
         if(argc>3) {
             const auto asset=loadFoliageAsset(argv[1]);

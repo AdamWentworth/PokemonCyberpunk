@@ -1,3 +1,4 @@
+#include "engine/render/ModelRenderCollection.h"
 #include "engine/render/WorldSurfaceComposition.h"
 #include "engine/render/IWorldSurfaceBuffer.h"
 #include "engine/render/RenderPhaseProfile.h"
@@ -674,7 +675,7 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
 void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tick,int width,int height,
                               double presentationRemainderSeconds,bool prewarming) {
     engine::render::RenderPhaseScope viewPhase(renderer,"battle-view");
-    framePreparation_={};frameCollection_={};
+    framePreparation_={};frameCollection_={};frameSpecialized_={};
     std::string error;
     const auto rulesDocument = usesRules() ? rulesState() : nlohmann::json();
     const BattleRulesView rulesFrame(rulesDocument);
@@ -777,6 +778,76 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             }
         }
     }
+    struct CollectedGhost { std::size_t object;std::array<float,16> placement;float alpha; };
+    std::vector<std::vector<CollectedGhost>> collectedGhosts(actorCount);
+    struct NativeActor {
+        std::size_t index;
+        render::ModelRenderFrame frame;
+        std::uint64_t object;
+        std::vector<std::uint64_t> ghosts;
+    };
+    std::unique_ptr<render::ModelRenderCollection> nativeFamily;
+    std::vector<NativeActor> nativeActors;
+    {
+        engine::render::RenderPhaseScope phase(renderer,"specialized-collect");
+        collectionScheduler_.collectIndependent([&] {
+        if(assets_->authoredCast()) {
+            for(auto index:visibleCast) {
+                if(static_cast<int>(index)!=trail.actor)continue;
+                const auto& actor=assets_->actors()[index];
+                for(std::size_t i=0;i<trail.ghosts.size();++i) {
+                    if(trail.ghosts[i].alpha<=0)continue;
+                    const auto& pose=animation_->sampleTrailPose(trail,i);
+                    const auto placement=glm::translate(glm::mat4(1),animation_->ghostPosition(index,trail,i)) *
+                        glm::rotate(glm::mat4(1),actor.yawRadians,glm::vec3(0,1,0)) *
+                        glm::scale(glm::mat4(1),glm::vec3(actor.scale)) *
+                        glm::translate(glm::mat4(1),actor.modelOffset);
+                    CollectedGhost ghost{};ghost.alpha=trail.ghosts[i].alpha;
+                    std::copy_n(glm::value_ptr(placement),16,ghost.placement.begin());
+                    require(family.collect(assets_->models()[index],pose,ghost.placement,ghost.object,&error),error);
+                    collectedGhosts[index].push_back(ghost);++frameSpecialized_[2];
+                }
+            }
+            for(std::size_t index=0;index<assets_->actors().size();++index) {
+                const auto& actor=assets_->actors()[index];
+                if(actor.nativeObject.empty() || arrivalScale(index)<=0 ||
+                    animation_->hidden(index,rulesFrame,castMotions[index],clock))continue;
+                if(!nativeFamily)nativeFamily=std::make_unique<render::ModelRenderCollection>(plugins_.model());
+                NativeActor collected{};collected.index=index;
+                auto& frame=collected.frame;
+                frame.prewarmOnly=prewarming;frame.environment=environment_;
+                frame.groundPlaneEnabled=true;frame.groundClearance=0.0025f;frame.lightingPreset=1;
+                frame.renderer=&renderer;frame.assetId=actor.slot.c_str();frame.phloPath=actor.nativeObject.c_str();
+                frame.animation=castMotions[index].animation->c_str();frame.animationTime=castMotions[index].time;
+                frame.looping=castMotions[index].animation==&actor.idleAnimation;
+                const auto position=animation_->actorPosition(index,trail);
+                std::copy_n(glm::value_ptr(position),3,frame.position);
+                frame.yawRadians=actor.yawRadians;frame.scale=actor.scale*arrivalScale(index);
+                std::copy_n(baseOptions.cameraPosition.data(),3,frame.cameraPosition);
+                std::copy_n(baseOptions.cameraTarget.data(),3,frame.cameraTarget);
+                std::copy_n(glm::value_ptr(cameraPose_.up),3,frame.cameraUp);
+                frame.verticalFovDegrees=cameraPose_.verticalFovDegrees;
+                frame.nearPlane=cameraPose_.nearPlane;frame.farPlane=cameraPose_.farPlane;
+                frame.width=baseOptions.surfaceWidth;frame.height=baseOptions.surfaceHeight;
+                collected.object=nativeFamily->collect(frame);++frameSpecialized_[0];
+                if(static_cast<int>(index)==trail.actor) {
+                    auto ghost=frame;ghost.translucent=true;ghost.unlit=true;
+                    ghost.animation=trail.attack.animation->c_str();ghost.looping=false;
+                    for(std::size_t i=0;i<trail.ghosts.size();++i) {
+                        ++ghost.poseSlot;
+                        if(trail.ghosts[i].alpha<=0)continue;
+                        ghost.animationTime=animation_->ghostTime(trail,i);
+                        const auto ghostPosition=animation_->ghostPosition(index,trail,i);
+                        std::copy_n(glm::value_ptr(ghostPosition),3,ghost.position);ghost.tint[3]=trail.ghosts[i].alpha;
+                        collected.ghosts.push_back(nativeFamily->collect(ghost));++frameSpecialized_[2];
+                    }
+                }
+                nativeActors.push_back(std::move(collected));
+            }
+        }
+        }, !prewarming ? std::function<void()>([&]{foliage_->collect(environment_);}) :
+            std::function<void()>{});
+    }
     auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr,
                             render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool contactDepth = false, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr, render::WorldMotionHistory* motion=nullptr,bool probeCapture=false) {
     auto options = baseOptions;
@@ -800,6 +871,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr),reflection!=nullptr || screenSource || localFace);
         if(probeCapture){options.emissiveFactors=fixtures_.probeEmission();options.probeEmissionChannels=fixtures_.probeChannels();}
     const bool hasStatic=casters!=render::WorldShadowCasters::Dynamic;
+    const bool drawGhosts=!shadowPass && !reflection && !localFace;
     std::vector<GltfSceneViewRequest> requests;
     if(hasStatic)requests.push_back({collectedField,options});
     if(casters!=render::WorldShadowCasters::Static) {
@@ -811,6 +883,12 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             std::copy_n(glm::value_ptr(placements[index]),16,actorOptions.instanceTransform.begin());
             actorOptions.motionObject=16+index;
             requests.push_back({collectedActors[index],actorOptions});
+            if(drawGhosts)for(const auto& ghost:collectedGhosts[index]) {
+                auto ghostOptions=actorOptions;ghostOptions.instanceTransform=ghost.placement;
+                ghostOptions.materialMode=255;ghostOptions.translucent=true;
+                ghostOptions.tint={1,1,1,ghost.alpha};
+                requests.push_back({ghost.object,ghostOptions});
+            }
         }
     }
     GltfSceneCollectedView collectedView;
@@ -844,7 +922,6 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     }
     if (assets_->authoredCast()) {
         for (auto index:visibleCast) {
-            const auto& actor = assets_->actors()[index];
             BattlePerformance actorTrace(prewarming ? "prepare-actor" : shadowPass ? "shadow-actor" : "draw-actor", hostTick, static_cast<int>(index));
             const auto& pose = animation_->castPose(index);
             const auto& placement=placements[index];
@@ -859,78 +936,21 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
                 arrival_->renderHeldBall(renderer,index,arrivalTime,hand,cameraPose_,
                     glm::value_ptr(viewProjection),width,height,environment_);
             }
-            if (!shadowPass && !reflection && !localFace && static_cast<int>(index) == trail.actor) {
-                for (std::size_t i = 0; i < trail.ghosts.size(); ++i) {
-                    if (trail.ghosts[i].alpha <= 0) continue;
-                    const auto& ghostPose = animation_->sampleTrailPose(trail, i);
-                    const auto ghostPlacement = glm::translate(glm::mat4(1),
-                        animation_->ghostPosition(index, trail, i)) *
-                        glm::rotate(glm::mat4(1), actor.yawRadians, glm::vec3(0,1,0)) *
-                        glm::scale(glm::mat4(1), glm::vec3(actor.scale)) *
-                        glm::translate(glm::mat4(1), actor.modelOffset);
-                    auto ghostOptions = options;
-                    std::copy_n(glm::value_ptr(ghostPlacement), 16, ghostOptions.instanceTransform.begin());
-                    ghostOptions.materialMode = 255;
-                    ghostOptions.translucent = true;
-                    ghostOptions.tint = {1,1,1,trail.ghosts[i].alpha};
-                    require(drawGltfSceneAsset(renderer, *assets_->models()[index], ghostPose,
-                        ghostOptions, stats, &error), error);
-                }
+            if(drawGhosts)for(std::size_t i=0;i<collectedGhosts[index].size();++i) {
+                require(collectedView.draw(renderer,actorRequest++,stats,&error),error);++frameSpecialized_[3];
             }
         }
-        for (std::size_t index = 0; index < assets_->actors().size(); ++index) {
-            const auto& actor = assets_->actors()[index];
-            if (actor.nativeObject.empty() || arrivalScale(index)<=0) continue;
-            if (animation_->hidden(index, rulesFrame, castMotions[index], clock)) continue;
-            BattlePerformance nativeTrace(prewarming ? "prepare-native" : shadowPass ? "shadow-native" : "draw-native", hostTick, static_cast<int>(index));
-            render::ModelRenderFrame frame;
-            frame.prewarmOnly = prewarming;
-            frame.motionHistory=motion;frame.motionObject=16+index;
-            frame.environment = environment_;
-            frame.groundPlaneEnabled = true;
-            frame.groundClearance = 0.0025f;
-            frame.lightingPreset = 1;
-            frame.renderer = &renderer;
-            frame.assetId = actor.slot.c_str();
-            frame.phloPath = actor.nativeObject.c_str();
-            frame.animation = castMotions[index].animation->c_str();
-            frame.animationTime = castMotions[index].time;
-            frame.looping = castMotions[index].animation == &actor.idleAnimation;
-            const auto placedPosition = animation_->actorPosition(index, trail);
-            std::copy_n(glm::value_ptr(placedPosition), 3, frame.position);
-            frame.yawRadians = actor.yawRadians;
-            frame.scale = actor.scale * arrivalScale(index);
-            std::copy_n(options.cameraPosition.data(), 3, frame.cameraPosition);
-            std::copy_n(options.cameraTarget.data(), 3, frame.cameraTarget);
-            std::copy_n(glm::value_ptr(cameraPose_.up), 3, frame.cameraUp);
-            frame.verticalFovDegrees = cameraPose_.verticalFovDegrees;
-            frame.nearPlane = cameraPose_.nearPlane;
-            frame.farPlane = cameraPose_.farPlane;
-            frame.width = options.surfaceWidth;
-            frame.height = options.surfaceHeight;
+        for(const auto& actor:nativeActors) {
+            BattlePerformance nativeTrace(prewarming?"prepare-native":shadowPass?"shadow-native":"draw-native",
+                hostTick,static_cast<int>(actor.index));
+            auto frame=actor.frame;
+            frame.motionHistory=motion;frame.motionObject=16+actor.index;
+            std::copy_n(options.cameraPosition.data(),3,frame.cameraPosition);
+            std::copy_n(options.cameraTarget.data(),3,frame.cameraTarget);
+            frame.width=options.surfaceWidth;frame.height=options.surfaceHeight;
             if(localFace)cyberpunk::environment::applyOutskirtReflectionView(frame,*localFace);
-            auto drawModel = [&] {
-                if (!plugins_.model().render(plugins_.model().context, &frame))
-                    throw std::runtime_error(std::string("Native battle Pokemon render failed: ") +
-                        plugins_.model().lastError(plugins_.model().context));
-            };
-            drawModel();
-            if (!shadowPass && !reflection && !localFace && static_cast<int>(index) == trail.actor) {
-                frame.translucent = true;
-                frame.unlit = true;
-                frame.animation = trail.attack.animation->c_str();
-                frame.looping = false;
-                for (std::size_t i = 0; i < trail.ghosts.size(); ++i) {
-                    const auto& ghost = trail.ghosts[i];
-                    ++frame.poseSlot;
-                    if (ghost.alpha <= 0) continue;
-                    frame.animationTime = animation_->ghostTime(trail, i);
-                    const auto ghostPosition = animation_->ghostPosition(index, trail, i);
-                    std::copy_n(glm::value_ptr(ghostPosition), 3, frame.position);
-                    frame.tint[3] = ghost.alpha;
-                    drawModel();
-                }
-            }
+            nativeFamily->draw(actor.object,frame);++frameSpecialized_[1];
+            if(drawGhosts)for(auto ghost:actor.ghosts){nativeFamily->draw(ghost,frame);++frameSpecialized_[3];}
         }
     } else {
         for (std::size_t i=0;i<visibleCast.size();++i) {
@@ -1166,6 +1186,8 @@ nlohmann::json BattlePresentation::environmentState() const {
     for(std::size_t i=0;i<filters.size();++i) filters[i]=static_cast<std::uint32_t>(environment_.rectLights[i].shadowFilter);
     return {{"scene_preparation",{{"static_revision_preparations",framePreparation_[0]},
         {"gltf_pose_samples",framePreparation_[1]},{"gltf_pose_draws",framePreparation_[2]}}},
+        {"specialized_collection",{{"native_records",frameSpecialized_[0]},{"native_draws",frameSpecialized_[1]},
+            {"trail_records",frameSpecialized_[2]},{"trail_draws",frameSpecialized_[3]}}},
         {"scene_collection",{{"objects",frameCollection_.objects},{"views",frameCollection_.views},
             {"requests",frameCollection_.requests},{"selection_builds",frameCollection_.selectionBuilds},
             {"selection_reuses",frameCollection_.selectionReuses},{"parallel_batches",frameCollection_.parallelBatches}}},

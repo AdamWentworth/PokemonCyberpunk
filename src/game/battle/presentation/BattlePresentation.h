@@ -176,6 +176,7 @@ private:
     IWorldResourceScope* scopes_ = nullptr;
     render::WorldResourceScopeId scope_ = 0;
     std::array<std::uint32_t,3> framePreparation_{};
+    std::array<std::uint32_t,4> frameSpecialized_{}; // native records/draws, trail records/draws
     render::gltf::scene::GltfSceneCollectionStats frameCollection_{};
     render::gltf::scene::GltfSceneCollectionScheduler collectionScheduler_;
     cyberpunk::environment::OutskirtShadowCache staticShadowKeys_;

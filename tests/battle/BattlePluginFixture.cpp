@@ -60,13 +60,19 @@ EXPORT_PLUGIN bool phlosionModelRenderPluginCreate(std::uint32_t abi,
     *api = {modelRenderPluginAbi, sizeof(*api), context,
         [](void*, const ModelRenderFrame*) noexcept { return true; },
         [](void*) noexcept { return "fixture"; }, destroy,
-        [](void*, const ModelNodePoseRequest*, ModelNodePoseResult*) noexcept { return true; }};
+        [](void*, const ModelNodePoseRequest*, ModelNodePoseResult*) noexcept { return true; },
+        [](void*) noexcept { return true; },
+        [](void*,const ModelRenderFrame*,std::uint64_t* id) noexcept { *id=1;return true; },
+        [](void*,std::uint64_t,const ModelRenderFrame*) noexcept { return true; },
+        [](void*) noexcept {}};
+
     char buffer[4096];
     const auto behavior = environment("CYBERPUNK_PLUGIN_TEST_MODE", buffer);
     if (mode(behavior, "bad-abi")) ++api->abi;
     if (mode(behavior, "bad-size")) --api->size;
     if (mode(behavior, "missing-render")) api->render = nullptr;
     if (mode(behavior, "missing-pose")) api->sampleNodePose = nullptr;
+    if (mode(behavior, "missing-collection")) api->collect = nullptr;
     return !mode(behavior, "reject");
 }
 
