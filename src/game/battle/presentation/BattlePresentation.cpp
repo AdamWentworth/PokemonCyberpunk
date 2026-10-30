@@ -645,7 +645,13 @@ void BattlePresentation::ensureScope(IRenderBackend& renderer) {
     if (!scope_) {
         scopes_ = dynamic_cast<IWorldResourceScope*>(&renderer);
         require(scopes_ != nullptr, "Managed battle resources required");
-        scope_ = scopes_->createWorldResourceScope((rain_->resourceBudget()+(foliage_?foliage_->additionalResourceBudget():0)));
+        // Native cast resources previously escaped scene accounting. Reserve a
+        // bounded allowance alongside the environment; this is a limit, not an allocation.
+        const bool nativeCast=std::any_of(assets_->actors().begin(),assets_->actors().end(),
+            [](const auto& actor){return !actor.nativeObject.empty();});
+        const std::uint64_t actorBudget=nativeCast?256ull*1024ull*1024ull:0;
+        scope_ = scopes_->createWorldResourceScope(rain_->resourceBudget()+
+            (foliage_?foliage_->additionalResourceBudget():0)+actorBudget);
         require(scope_ != 0, "Could not create battle GPU scope");
     }
     require(dynamic_cast<IWorldResourceScope*>(&renderer) == scopes_,
@@ -817,7 +823,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
                 if(!nativeFamily)nativeFamily=std::make_unique<render::ModelRenderCollection>(plugins_.model());
                 NativeActor collected{};collected.index=index;
                 auto& frame=collected.frame;
-                frame.prewarmOnly=prewarming;frame.environment=environment_;
+                frame.prewarmOnly=prewarming;frame.environment=environment_;frame.resourceScope=scope_;
                 frame.groundPlaneEnabled=true;frame.groundClearance=0.0025f;frame.lightingPreset=1;
                 frame.renderer=&renderer;frame.assetId=actor.slot.c_str();frame.phloPath=actor.nativeObject.c_str();
                 frame.animation=castMotions[index].animation->c_str();frame.animationTime=castMotions[index].time;
