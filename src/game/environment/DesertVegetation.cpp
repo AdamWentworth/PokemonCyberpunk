@@ -187,15 +187,14 @@ void DesertVegetation::collect(const engine::render::WorldEnvironmentLighting& e
         for(float f:s.palette){d.checksum^=std::bit_cast<std::uint32_t>(f);d.checksum*=1099511628211ull;}
     }
 }
-void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
-    const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp,int width,int height,bool shadow,engine::render::WorldMotionHistory* motion) {
+void DesertVegetation::prepareView(const engine::render::WorldEnvironmentLighting& e,
+    glm::vec3 camera,const float* vp) {
     auto& d=*data_;if(d.disabled||!e.enabled)return;
     const auto seconds=d.overrideSeconds>=0?d.overrideSeconds:e.animationSeconds;
     glm::vec3 direction(e.precipitationWind[0],-e.precipitationWind[1],0);
     if(d.reference)direction={.35f,.93675f,0};
     if(glm::length(direction)<1e-6f)direction={0,1,0};
     if(!d.collected || d.seconds!=seconds || d.direction!=direction)collect(e);
-    auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);require(scopes&&scopes->beginWorldResourceScope(scope),"draw scope admission failed");
     const auto activeEnd=d.views.begin()+d.activeViews;
     auto found=std::find_if(d.views.begin(),activeEnd,[&](const auto& view) {
         return view.camera==camera && std::equal(view.matrix.begin(),view.matrix.end(),vp);
@@ -230,6 +229,15 @@ void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResour
         }
         ++d.viewBuilds;
     } else ++d.viewReuses;
+}
+void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
+    const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp,int width,int height,bool shadow,engine::render::WorldMotionHistory* motion) {
+    auto& d=*data_;if(d.disabled||!e.enabled)return;
+    prepareView(e,camera,vp);
+    const auto found=std::find_if(d.views.begin(),d.views.begin()+d.activeViews,[&](const auto& view) {
+        return view.camera==camera && std::equal(view.matrix.begin(),view.matrix.end(),vp);
+    });
+    auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);require(scopes&&scopes->beginWorldResourceScope(scope),"draw scope admission failed");
     d.lodCounts=found->lodCounts;d.draws=0;d.triangles=0;
     renderer.beginWorldIndexedBatchSubmission();
     for(std::size_t index=0;index<d.species.size();++index) {

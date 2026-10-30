@@ -15,6 +15,7 @@ public:
     void prewarm(IRenderBackend&,engine::render::WorldResourceScopeId) const;
     // CPU-only family collection; complete before any view submits GPU work.
     void collect(const engine::render::WorldEnvironmentLighting&);
+    void prepareView(const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,const float* viewProjection);
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,
         const engine::render::WorldEnvironmentLighting&,glm::vec3,const float*,int,int,bool,
         engine::render::WorldMotionHistory* motion=nullptr);

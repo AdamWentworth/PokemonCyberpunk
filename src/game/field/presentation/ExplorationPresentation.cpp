@@ -1,3 +1,4 @@
+#include <tuple>
 #include "engine/render/WorldSurfaceComposition.h"
 #include "engine/render/IWorldSurfaceBuffer.h"
 #include "engine/render/RenderPhaseProfile.h"
@@ -481,24 +482,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 std::function<void()>{});
         }
         const auto baseOptions = options;
-        auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr,
-                                render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr, render::WorldMotionHistory* motion=nullptr,bool probeCapture=false) {
-        auto options = baseOptions;
-        options.motionHistory=motion;
-        if(motion)options.motionObject=motionObject(s.indoors()?"interior":"outskirt");
-        if(localFace)cyberpunk::environment::applyOutskirtReflectionView(options,*localFace);
-        if (reflection) {
-            options.viewProjectionMatrix=reflection->viewProjection;
-            options.cullingViewProjection=reflection->viewProjection;
-            options.cameraPosition=reflection->cameraPosition;
-            options.cameraTarget[1]=2*reflection->height-options.cameraTarget[1];
-            options.cameraForward[1]=-options.cameraForward[1];
-            options.surfaceWidth=reflection->width; options.surfaceHeight=reflection->heightPixels;
-        }
-        GltfSceneDrawStats stats;
-        std::string error;
+        { GltfSceneDrawStats stats;std::string error;
         if (interiorAsset_ && !interiorPrepared_) {
-            auto prepare = options;
+            auto prepare = baseOptions;
             prepare.prewarmOnly = true;
             prepare.environment = {};
             prepare.materialMode = 240;
@@ -511,6 +497,35 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             }
             interiorPrepared_ = true;
         }
+        }
+    using GeometryKey=std::tuple<int,render::WorldShadowCasters,bool,bool,std::array<float,16>>;
+    struct PlannedGeometry { GeometryKey key;GltfSceneDrawOptions options;std::size_t view;
+        std::vector<std::array<float,3>> emission; };
+    std::vector<PlannedGeometry> plannedGeometry;
+    const auto geometryKey=[&](bool shadow,const float* matrix,const render::WorldPlanarReflectionView* reflection,
+        render::WorldShadowCasters casters,bool screen,const render::WorldLocalReflectionFace* local,bool probe) {
+        auto projection=baseOptions.viewProjectionMatrix;
+        if(matrix)std::copy_n(matrix,16,projection.begin());
+        else if(reflection)projection=reflection->viewProjection;
+        else if(local)projection=local->viewProjection;
+        return GeometryKey{shadow?1:reflection?2:local?3:0,casters,screen,probe,projection};
+    };
+        auto planGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr,
+                                render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr, render::WorldMotionHistory* motion=nullptr,bool probeCapture=false) {
+        (void)motion;
+    auto options = baseOptions;
+        options.motionHistory=nullptr;
+        options.motionObject=motionObject(s.indoors()?"interior":"outskirt");
+        if(localFace)cyberpunk::environment::applyOutskirtReflectionView(options,*localFace);
+        if (reflection) {
+            options.viewProjectionMatrix=reflection->viewProjection;
+            options.cullingViewProjection=reflection->viewProjection;
+            options.cameraPosition=reflection->cameraPosition;
+            options.cameraTarget[1]=2*reflection->height-options.cameraTarget[1];
+            options.cameraForward[1]=-options.cameraForward[1];
+            options.surfaceWidth=reflection->width; options.surfaceHeight=reflection->heightPixels;
+        }
+        std::string error;
         options.materialMode = s.indoors() ? 240 : 2;
         if (shadowMatrix && !engine::env::flagEnabled("PHLOSION_DISABLE_SHADOW_CULLING")) {
             options.cullingViewProjection.emplace();
@@ -534,19 +549,29 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                    env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTED_NPC"))continue;
                 if(actor.player && reflection && env::flagEnabled("PHLOSION_EXPLORATION_AUTOMATION") &&
                    env::flagEnabled("PHLOSION_DISABLE_REFLECTED_PLAYER"))continue;
-                if(motion)actorOptions.motionObject=motionObject(actor.identity);
+                actorOptions.motionObject=motionObject(actor.identity);
                 std::copy_n(glm::value_ptr(actor.placement),16,actorOptions.instanceTransform.begin());
                 requests.push_back({actor.collected,actorOptions});
             }
         }
-        GltfSceneCollectedView collectedView;
-        {
-            engine::render::RenderPhaseScope phase(renderer,"view-collect");
-            require(family.prepareView(requests,collectedView,&error),error);
-            frameCollection_=family.stats();
-        }
+        std::size_t id;
+    require(family.planView(requests,id,&error),error);
+    PlannedGeometry planned{geometryKey(shadowPass,shadowMatrix,reflection,casters,screenSource,localFace,probeCapture),options,id,{}};
+    planned.emission.assign(options.emissiveFactors.begin(),options.emissiveFactors.end());
+    planned.options.emissiveFactors={};
+    plannedGeometry.push_back(std::move(planned));
+    };
+        auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr,
+                                render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr, render::WorldMotionHistory* motion=nullptr,bool probeCapture=false) {
+        const auto key=geometryKey(shadowPass,shadowMatrix,reflection,casters,screenSource,localFace,probeCapture);
+    const auto found=std::find_if(plannedGeometry.begin(),plannedGeometry.end(),[&](const auto& p){return p.key==key;});
+    require(found!=plannedGeometry.end(),"Unplanned scene geometry view");
+    auto options=found->options;options.emissiveFactors=found->emission;options.motionHistory=motion;
+    const bool hasStatic=casters!=render::WorldShadowCasters::Dynamic;
+    const auto collectedView=family.plannedView(found->view);
+    GltfSceneDrawStats stats;std::string error;
         { engine::render::RenderPhaseScope phase(renderer,"static-geometry");
-            if(hasStatic)require(collectedView.draw(renderer,0,stats,&error),error);
+            if(hasStatic)require(collectedView.drawWithMotion(renderer,0,motion,stats,&error),error);
         }
         if(casters==render::WorldShadowCasters::Static)return;
         options.cullingViewProjection.reset();
@@ -559,11 +584,61 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         }
     engine::render::RenderPhaseScope actorPhase(renderer,"actors");
         for(std::size_t i=hasStatic?1:0;i<collectedView.size();++i) {
-            require(collectedView.draw(renderer,i,stats,&error),error);
+            require(collectedView.drawWithMotion(renderer,i,motion,stats,&error),error);
             ++framePreparation_[2];
         }
         };
-        auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
+        render::WorldRectShadowPlan localShadowPlan;
+    if(!engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_SHADOWS")) {
+        auto* local=dynamic_cast<IWorldLocalShadow*>(&renderer);require(local!=nullptr,"Local-shadow renderer required");
+        const auto contents=s.indoors()?render::WorldShadowCacheKey{}:cyberpunk::environment::outskirtShadowCacheKey(scope_,sceneRevision);
+        localShadowPlan=render::planWorldRectShadowsCachedByLight(*local,lastEnvironment_,[&](auto light,const auto& view) {
+            if(!contents.scene)return render::WorldShadowCacheKey{};
+            return staticShadowKeys_.key(light,contents,*outskirt_,outskirtPose_,atmosphereBackdropNodes_,view);
+        },engine::env::flagEnabled("PHLOSION_REFRESH_STATIC_SHADOW_CACHE"));
+    }
+    {
+        engine::render::RenderPhaseScope phase(renderer,"view-plan");
+        planGeometry(false);
+        const auto direction=cyberpunk::environment::outskirtDirectionalShadow(lastEnvironment_,
+            !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
+        if(dynamic_cast<IWorldDirectionalShadow*>(&renderer) && render::validWorldDirectionalShadowView(direction))
+            planGeometry(true,direction.viewProjection.data());
+        for(const auto& entry:localShadowPlan.entries) {
+            if(entry.admission==render::WorldShadowCacheResult::Draw)
+                planGeometry(true,entry.view.viewProjection.data(),nullptr,render::WorldShadowCasters::Static);
+            planGeometry(true,entry.view.viewProjection.data(),nullptr,
+                entry.admission==render::WorldShadowCacheResult::Unavailable?render::WorldShadowCasters::All:render::WorldShadowCasters::Dynamic);
+        }
+        if(reflectScene) {
+            const auto reflected=render::makeWorldPlanarReflectionView(glm::value_ptr(vp),
+                baseOptions.cameraPosition,surfaces_->reflectionPlaneHeight(),width,height);
+            planGeometry(false,nullptr,&reflected);
+        }
+    if (width>=128 && height>=128 && lastEnvironment_.enabled && !s.indoors() && rain_ && rain_->profile() &&
+            !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTIONS") &&
+            !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
+
+            const auto probes=cyberpunk::environment::outskirtPlacedProbes();
+            constexpr std::array<std::uint64_t,2> ids{1,2};
+            const auto revision=cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision);
+            for(const auto& face:reflectionProbes_.captureViews(renderer,ids,probes,revision))
+            planGeometry(false,nullptr,nullptr,render::WorldShadowCasters::Static,true,&face,nullptr,true);
+    }
+        std::string planError;
+        const auto prepareFoliage=[&] {
+            if(!s.indoors() && foliage_)for(const auto& planned:plannedGeometry) {
+                const auto kind=std::get<0>(planned.key);
+                if(kind==3 || std::get<1>(planned.key)==render::WorldShadowCasters::Static)continue;
+                const auto& options=planned.options;
+                const auto& matrix=kind==1?std::get<4>(planned.key):options.viewProjectionMatrix;
+                foliage_->prepareView(lastEnvironment_,glm::make_vec3(options.cameraPosition.data()),matrix.data());
+            }
+        };
+        require(family.preparePlannedViews(&planError,prepareFoliage),planError);
+        frameCollection_=family.stats();
+    }
+    auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
         const auto shadowView = cyberpunk::environment::outskirtDirectionalShadow(lastEnvironment_,
             !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
         if (shadows && shadows->beginWorldDirectionalShadow(shadowView)) {
@@ -575,15 +650,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
             require(localShadows != nullptr, "Local-shadow renderer required");
             cyberpunk::battle::presentation::BattlePerformance trace("field-local-shadows",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"local-shadows");
-            const auto contents=s.indoors() ? render::WorldShadowCacheKey{} :
-                cyberpunk::environment::outskirtShadowCacheKey(scope_,sceneRevision);
-            const auto keyForLight=[&](auto light,const auto& view) {
-                if(!contents.scene)return render::WorldShadowCacheKey{};
-                return staticShadowKeys_.key(light,contents,*outskirt_,outskirtPose_,atmosphereBackdropNodes_,view);
-            };
-            render::drawWorldRectShadowsCachedByLight(*localShadows,lastEnvironment_,keyForLight,[&](const auto& view,auto casters) {
-                drawGeometry(true,view.viewProjection.data(),nullptr,casters);
-            },env::flagEnabled("PHLOSION_REFRESH_STATIC_SHADOW_CACHE"));
+            localShadowPlan.execute(*localShadows,[&](std::size_t,const auto& view,auto casters) {
+            drawGeometry(true,view.viewProjection.data(),nullptr,casters);
+        });
         }
         if (width>=128 && height>=128 && lastEnvironment_.enabled && !s.indoors() && rain_ && rain_->profile() &&
             !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTIONS") &&

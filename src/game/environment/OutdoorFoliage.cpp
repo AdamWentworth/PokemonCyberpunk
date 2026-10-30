@@ -141,6 +141,9 @@ void OutdoorFoliage::collect(const engine::render::WorldEnvironmentLighting& e) 
     if(vegetation_){vegetation_->collect(e);return;}
     if(!vertices_.empty() && !disabled_ && e.enabled)update(e);
 }
+void OutdoorFoliage::prepareView(const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp) {
+    if(vegetation_)vegetation_->prepareView(e,camera,vp);
+}
 void OutdoorFoliage::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
     const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp,int width,int height,bool shadow,engine::render::WorldMotionHistory* motion) {
     if(vegetation_){vegetation_->draw(renderer,scope,e,camera,vp,width,height,shadow,motion);return;}

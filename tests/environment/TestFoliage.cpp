@@ -116,12 +116,15 @@ int main(int argc,char** argv) {
             auto draw=[&](glm::vec3 camera,const glm::mat4& vp,bool shadow=false) {
                 renderer.instances=0;vegetation.draw(renderer,1,env,camera,glm::value_ptr(vp),640,360,shadow);
             };
+            vegetation.prepareView(env,{0,0,0},glm::value_ptr(broad));
+            check(renderer.instances==0 && vegetation.state()["collection"]["view_builds"]==1,
+                "CPU foliage planning submitted GPU geometry");
             draw({0,0,0},broad,true);const auto first=vegetation.state();const auto palette=renderer.palette;
             check(renderer.instances>100,"Broad view failed to collect plants");
             draw({0,0,0},broad);
             auto repeated=vegetation.state();
             check(repeated["collection"]["wind_evaluations"]==4 && repeated["collection"]["view_builds"]==1 &&
-                repeated["collection"]["view_reuses"]==1 && repeated["lod_instances"]==first["lod_instances"] &&
+                repeated["collection"]["view_reuses"]==2 && repeated["lod_instances"]==first["lod_instances"] &&
                 repeated["shadow_pose_checksum"]==repeated["visible_pose_checksum"],
                 "Repeated view rebuilt selection or wind / changed shadow pose");
             draw({500,0,0},broad);
