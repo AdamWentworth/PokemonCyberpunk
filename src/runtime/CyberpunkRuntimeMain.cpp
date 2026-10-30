@@ -181,6 +181,8 @@ int main(int argc,char** argv) {
                 bool worldChanged = frame == 1;
                 if (worldChanged && !replay && !a.hidden) delta = 0;
                 previous=now;
+                {
+                cyberpunk::battle::presentation::BattlePerformance inputTrace("host-input",frame);
                 context.viewport={0,0,width,height}; if(replay)replay->frame(context);if(session&&!battle)session->begin(context);
                 if(battle)battle->beginMenuInput(context);
                 if(battle)battle->setNavigationEnabled(context.windowFocused&&
@@ -227,6 +229,9 @@ int main(int argc,char** argv) {
                 if(session&&!battle)session->end(context);
                 if(battle)battle->endMenuInput(context);
                 if(battle)battle->navigationFrame(static_cast<float>(std::min(.05, delta)));
+                }
+                {
+                cyberpunk::battle::presentation::BattlePerformance updateTrace("host-update",frame);
                 if(!engine::editor::gameInputEnabled(context))weatherAudio.suspend();
                 if(context.playing&&!context.paused) {
                     accumulator+=delta;int ticks=0;
@@ -249,6 +254,7 @@ int main(int argc,char** argv) {
                         accumulator=std::max(0.0,accumulator-1.0/60.0);++ticks;
                     }
                     if(ticks==4&&!battle)accumulator=0;
+                }
                 }
                 renderer.beginFrame(.035f,.05f,.085f,1);
                 if (replay && !battle && frame < drawFrom) { renderer.endFrame(); continue; }
@@ -276,11 +282,15 @@ int main(int argc,char** argv) {
                 auto* motionSurface=motionReadback?dynamic_cast<engine::render::IWorldSurfaceBuffer*>(&renderer):nullptr;
                 if(motionReadback && (!motionSurface || !motionSurface->captureWorldSurfaceMotion()))
                     throw std::runtime_error("Motion image readback unavailable");
+                {
+                cyberpunk::battle::presentation::BattlePerformance presentTrace("host-compose-present",frame);
                 if(battle)battle->finishScenePass(renderer,encounter->ticks());
                 else renderer.endWorldSceneColorPass();
                 if(battle)battle->drawOverlay(renderer,width,height);
                 else session->drawFieldOverlay(renderer,width,height);
                 renderer.endFrame();
+                }
+                cyberpunk::battle::presentation::BattlePerformance diagnosticsTrace("host-diagnostics",frame);
                 if(temporalReadback) {
                     const auto image=temporalSurface->readWorldTemporalScene();
                     if(image.color.empty()||image.mask.empty()||image.feedback.empty())throw std::runtime_error("Empty temporal diagnostic");

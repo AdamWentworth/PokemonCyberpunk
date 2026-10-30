@@ -1,3 +1,4 @@
+#include "engine/render/WorldViewSubmission.h"
 #include <tuple>
 #include "engine/render/WorldSurfaceComposition.h"
 #include "engine/render/IWorldSurfaceBuffer.h"
@@ -563,26 +564,27 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     };
         auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr,
                                 render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr, render::WorldMotionHistory* motion=nullptr,bool probeCapture=false) {
-        const auto key=geometryKey(shadowPass,shadowMatrix,reflection,casters,screenSource,localFace,probeCapture);
+        engine::render::WorldViewSubmission submission(renderer);
+    const auto key=geometryKey(shadowPass,shadowMatrix,reflection,casters,screenSource,localFace,probeCapture);
     const auto found=std::find_if(plannedGeometry.begin(),plannedGeometry.end(),[&](const auto& p){return p.key==key;});
     require(found!=plannedGeometry.end(),"Unplanned scene geometry view");
     auto options=found->options;options.emissiveFactors=found->emission;options.motionHistory=motion;
     const bool hasStatic=casters!=render::WorldShadowCasters::Dynamic;
     const auto collectedView=family.plannedView(found->view);
     GltfSceneDrawStats stats;std::string error;
-        { engine::render::RenderPhaseScope phase(renderer,"static-geometry");
+        { engine::render::RenderCpuPhaseScope phase(renderer,"static-geometry");
             if(hasStatic)require(collectedView.drawWithMotion(renderer,0,motion,stats,&error),error);
         }
         if(casters==render::WorldShadowCasters::Static)return;
         options.cullingViewProjection.reset();
-    { engine::render::RenderPhaseScope phase(renderer,"foliage");
+    { engine::render::RenderCpuPhaseScope phase(renderer,"foliage");
         if (!localFace && !s.indoors()&&foliage_) foliage_->draw(renderer,scope_,lastEnvironment_,glm::make_vec3(options.cameraPosition.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass,motion);
     }
         if(!s.indoors() && boundary_) {
             if(motion)options.motionObject=motionObject("boundary");
             boundary_->draw(renderer,options);
         }
-    engine::render::RenderPhaseScope actorPhase(renderer,"actors");
+    engine::render::RenderCpuPhaseScope actorPhase(renderer,"actors");
         for(std::size_t i=hasStatic?1:0;i<collectedView.size();++i) {
             require(collectedView.drawWithMotion(renderer,i,motion,stats,&error),error);
             ++framePreparation_[2];

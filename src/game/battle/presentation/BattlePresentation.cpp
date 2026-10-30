@@ -1,3 +1,4 @@
+#include "engine/render/WorldViewSubmission.h"
 #include <tuple>
 #include "engine/render/ModelRenderCollection.h"
 #include "engine/render/WorldSurfaceComposition.h"
@@ -915,6 +916,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     };
     auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr,
                             render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool contactDepth = false, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr, render::WorldMotionHistory* motion=nullptr,bool probeCapture=false) {
+    engine::render::WorldViewSubmission submission(renderer,!prewarming);
     const auto key=geometryKey(shadowPass,shadowMatrix,reflection,casters,screenSource,localFace,probeCapture);
     const auto found=std::find_if(plannedGeometry.begin(),plannedGeometry.end(),[&](const auto& p){return p.key==key;});
     require(found!=plannedGeometry.end(),"Unplanned scene geometry view");
@@ -924,17 +926,17 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     const auto collectedView=family.plannedView(found->view);
     {
         BattlePerformance fieldTrace(prewarming?"prepare-field":shadowPass?"shadow-field":"draw-field",hostTick);
-        engine::render::RenderPhaseScope phase(renderer,"static-geometry");
+        engine::render::RenderCpuPhaseScope phase(renderer,"static-geometry");
         if(hasStatic)require(collectedView.drawWithMotion(renderer,0,motion,stats,&error),error);
     }
     if(casters==render::WorldShadowCasters::Static)return;
     std::size_t actorRequest=hasStatic?1:0;
     options.cullingViewProjection.reset();
-    { engine::render::RenderPhaseScope phase(renderer,"foliage");
+    { engine::render::RenderCpuPhaseScope phase(renderer,"foliage");
     if (!localFace && !prewarming) foliage_->draw(renderer,scope_,environment_,glm::make_vec3(options.cameraPosition.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass,motion);
     }
     if(boundary_) {auto boundaryOptions=options;boundaryOptions.motionObject=2;boundary_->draw(renderer,boundaryOptions);}
-    engine::render::RenderPhaseScope actorPhase(renderer,"actors");
+    engine::render::RenderCpuPhaseScope actorPhase(renderer,"actors");
     options.excludedNodes = {};
     options.emissiveFactors = {};
     options.environment=environment_;
