@@ -6,6 +6,7 @@
 #include "engine/render/WorldTemporalReflection.h"
 #include "engine/render/ModelRenderPlugin.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
+#include "engine/render/gltf/GltfSceneContentRevision.h"
 
 namespace cyberpunk::environment {
 // All quality levels use the same temporal renderer. Low omits SSR; the
@@ -42,18 +43,20 @@ inline std::array<engine::render::WorldLocalReflectionProbe,2> outskirtPlacedPro
     return probes;
 }
 inline std::uint64_t outskirtProbeRevision(std::uint64_t scope,
-        const engine::render::gltf::scene::GltfSceneAsset& asset,
-        const engine::render::gltf::scene::GltfScenePose& pose,std::span<const int> excluded) {
+        const engine::render::gltf::scene::GltfSceneContentRevision& prepared) {
     using namespace engine::render::gltf::scene;
     const auto probes=outskirtPlacedProbes();
     const std::array<engine::render::WorldLocalReflectionUniforms,2> placement{
         engine::render::packWorldLocalReflection(probes[0]),engine::render::packWorldLocalReflection(probes[1])};
-    const std::array<std::uint64_t,5> contents{scope,asset.generation,
-        gltfSceneContentHash(pose.global.data(),pose.global.size()*sizeof(glm::mat4)),
-        gltfSceneContentHash(excluded.data(),excluded.size_bytes()),
+    const std::array<std::uint64_t,5> contents{scope,prepared.generation,prepared.pose,prepared.exclusions,
         gltfSceneContentHash(placement.data(),sizeof(placement))};
     const auto revision=gltfSceneContentHash(contents.data(),sizeof(contents));
     return revision?revision:1;
+}
+inline std::uint64_t outskirtProbeRevision(std::uint64_t scope,
+        const engine::render::gltf::scene::GltfSceneAsset& asset,
+        const engine::render::gltf::scene::GltfScenePose& pose,std::span<const int> excluded) {
+    return outskirtProbeRevision(scope,engine::render::gltf::scene::prepareGltfSceneContentRevision(asset,pose,excluded));
 }
 inline unsigned outskirtProbeFaceBudget() {
     using Q=engine::render::WorldTemporalReflectionQuality;

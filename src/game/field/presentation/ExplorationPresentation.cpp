@@ -229,7 +229,9 @@ nlohmann::json ExplorationPresentation::environmentState() const {
         !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS")));
     std::array<std::uint32_t,16> filters{};
     for(std::size_t i=0;i<filters.size();++i) filters[i]=static_cast<std::uint32_t>(lastEnvironment_.rectLights[i].shadowFilter);
-    return {{"screen_reflection_algorithm",cyberpunk::environment::outskirtScreenReflectionsEnabled()?"temporal-stochastic-v1":"disabled-by-low-quality"},
+    return {{"scene_preparation",{{"static_revision_preparations",framePreparation_[0]},
+        {"gltf_pose_samples",framePreparation_[1]},{"gltf_pose_draws",framePreparation_[2]}}},
+        {"screen_reflection_algorithm",cyberpunk::environment::outskirtScreenReflectionsEnabled()?"temporal-stochastic-v1":"disabled-by-low-quality"},
         {"screen_reflection_base_rays",cyberpunk::environment::outskirtReflectionRays()},
         {"screen_reflection_max_steps",cyberpunk::environment::outskirtReflectionSteps()},
         {"screen_reflection_roughness_cutoff",cyberpunk::environment::outskirtReflectionRoughness()},
@@ -260,6 +262,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     const render::WorldEnvironmentLighting& environment,const cyberpunk::environment::RainPresentation& rain,
     const camera::ExplorationCameraPose* reviewCamera,const float* reviewMatrix,bool captureMotion,unsigned motionView) {
     engine::render::RenderPhaseScope viewPhase(renderer,"field-view");
+    framePreparation_={};
     const auto& activeCamera=reviewCamera?*reviewCamera:s.cameraPose();
     storyFrame_ = nlohmann::json::array();
     residentFrame_ = nlohmann::json::array();
@@ -343,6 +346,120 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             auto [it,inserted]=motionActors_.try_emplace(name,motionActors_.size()+1);
             return it->second;
         };
+        const auto sceneRevision=prepareGltfSceneContentRevision(*outskirt_,outskirtPose_,atmosphereBackdropNodes_);
+        ++framePreparation_[0];
+        struct PreparedActor {
+            const GltfSceneAsset* asset;
+            GltfScenePose pose;
+            glm::mat4 placement;
+            std::string identity;
+            bool player=false,npc=false;
+        };
+        std::vector<PreparedActor> preparedActors;
+        {
+            engine::render::RenderPhaseScope preparePhase(renderer,"actor-prepare");
+            std::string error;
+            const glm::vec3 center = s.player().center;
+            const glm::vec3 velocity = s.player().velocity;
+            const float speed = glm::length(glm::vec2(velocity.x, velocity.z));
+            if (wesLastReset_ < 0) {
+                wesLastReset_ = s.resets();
+            } else if (wesLastReset_ != s.resets() || s.ticks() < wesLastTick_) {
+                wesMachine_.reset();
+                wesFrame_ = {};
+                wesFacingRadians_ = 0.0f;
+                wesCyclePhase_ = 0.0f;
+                wesLastReset_ = s.resets();
+                wesLastTick_ = s.ticks();
+            }
+            if (wesFrame_.state.empty() || s.ticks() != wesLastTick_) {
+                const int elapsedTicks = std::max(0, s.ticks() - wesLastTick_);
+                if (faceMovement_) {
+                    const auto* encounter = s.encounterScene();
+                    const float amount = cyberpunk::field::outskirtAnimationAmount(speed, s.requestedMotionAmount(),
+                        encounter->walkSpeed, encounter->runSpeed);
+                    const float walkDuration = wes_->animations[2].durationSec;
+                    const float runDuration = wes_->animations[3].durationSec;
+                    require(walkDuration > 0.0f && runDuration > 0.0f &&
+                            wes_->animations[1].durationSec > 0.0f, "Invalid Wes locomotion clips");
+                    const float runWeight = std::clamp(amount - 1.0f, 0.0f, 1.0f);
+                    wesCyclePhase_ += elapsedTicks * cyberpunk::field::fixedDelta *
+                        ((1.0f - runWeight) / walkDuration + runWeight / runDuration);
+                    wesFrame_.pose = cyberpunk::field::outskirtLocomotionPose(amount, wesCyclePhase_,
+                        wes_->animations[1].durationSec, walkDuration, runDuration);
+                    wesFrame_.state = amount < .4f ? "idle" : amount <= 1.0f ? "walk" : "run";
+                    wesFrame_.transitioning = wesFrame_.pose.targetClipIndex >= 0 &&
+                        wesFrame_.pose.crossfadeWeight > 0.0f && wesFrame_.pose.crossfadeWeight < 1.0f;
+                } else {
+                    require(wesMachine_.setNumber("speed", speed, &error), error);
+                    require(wesMachine_.advance(elapsedTicks * cyberpunk::field::fixedDelta, wesFrame_, &error), error);
+                }
+                wesLastTick_ = s.ticks();
+            }
+            GltfScenePose pose;
+            require(sampleGltfSceneBlendedPose(wes_, wesFrame_.pose, pose, &error), error);
+            ++framePreparation_[1];
+            if (faceMovement_) wesFacingRadians_ = s.playerFacing();
+            const glm::mat4 placement = glm::translate(glm::mat4(1),
+                glm::vec3(center.x, center.y - .9f, center.z)) *
+                glm::rotate(glm::mat4(1), faceMovement_ ? wesFacingRadians_ : 0.0f,
+                            glm::vec3(0, 1, 0));
+            preparedActors.push_back({wes_.get(),std::move(pose),placement,"wes",true,false});
+            if (s.indoors()) {
+                const auto& residents = s.interior()->definition().residents;
+                for (std::size_t i=0; i<residents.size(); ++i) {
+                    const auto& actor = residents[i];
+                    GltfScenePose actorPose;
+                    const float seconds = s.ticks()*cyberpunk::field::fixedDelta;
+                    require(sampleGltfScenePose(residents_[i],seconds,actor.clip,actorPose,&error),error);
+                    ++framePreparation_[1];
+                    const auto transform = glm::translate(glm::mat4(1),actor.position) *
+                        glm::rotate(glm::mat4(1),actor.yaw,glm::vec3(0,1,0));
+                    preparedActors.push_back({residents_[i].get(),std::move(actorPose),transform,"resident/"+actor.id});
+                    residentFrame_.push_back({{"id",actor.id},{"clip",actor.clip},{"animation",actor.animation},
+                        {"sample_seconds",seconds},{"position",{actor.position.x,actor.position.y,actor.position.z}}});
+                }
+            }
+            if (willie_ && !s.indoors()) {
+                GltfScenePose williePose;
+                require(sampleGltfScenePose(willie_, s.ticks() * cyberpunk::field::fixedDelta,
+                                            willieIdleClip_, williePose, &error), error);
+                ++framePreparation_[1];
+                const glm::vec3 npc = s.npc().center;
+                const glm::mat4 williePlacement = glm::translate(glm::mat4(1),
+                    glm::vec3(npc.x, npc.y - .9f, npc.z)) *
+                    glm::rotate(glm::mat4(1), willieYawRadians_, glm::vec3(0, 1, 0));
+                preparedActors.push_back({willie_.get(),std::move(williePose),williePlacement,"willie",false,true});
+            }
+            if (s.story() && !s.indoors()) {
+                const auto frames = s.story()->actors();
+                glm::mat4 truckMotion(1);
+                // The authored actor order is validated here: attach both seated
+                // characters to the same animated truck root that moves its sack.
+                const auto prepareActor = [&](const cyberpunk::field::StoryActorFrame& actor) {
+                    const auto& asset = storyAssets_.at(actor.actor);
+                    const float duration = asset->animations[actor.clip].durationSec;
+                    const float seconds = actor.loop ? actor.clipSeconds :
+                        std::min(actor.clipSeconds, std::max(0.0f, duration - .00001f));
+                    GltfScenePose actorPose;
+                    require(sampleGltfScenePose(asset, seconds, actor.clip, actorPose, &error), error);
+                    ++framePreparation_[1];
+                    glm::mat4 transform = glm::translate(glm::mat4(1), actor.position) *
+                        glm::rotate(glm::mat4(1), actor.yaw, glm::vec3(0,1,0));
+                    if (actor.attached) transform = truckMotion * transform;
+                    if (actor.actor == "truck")
+                        truckMotion = transform * actorPose.global[truckMotionNode_] * truckBindInverse_;
+                    const glm::vec3 anchor(actor.actor == "truck" ? truckMotion[3] : transform[3]);
+                    storyFrame_.push_back({{"id", actor.actor}, {"clip", actor.clip},
+                        {"sample_seconds", seconds}, {"anchor", {anchor.x, anchor.y, anchor.z}},
+                        {"visible", actor.visible}, {"attached", actor.attached}});
+                    if (!actor.visible) return;
+                    preparedActors.push_back({asset.get(),std::move(actorPose),transform,"story/"+actor.actor});
+                };
+                for (const auto& actor : frames) if (actor.actor == "truck") prepareActor(actor);
+                for (const auto& actor : frames) if (actor.actor != "truck") prepareActor(actor);
+            }
+        }
         const auto baseOptions = options;
         auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr,
                                 render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr, render::WorldMotionHistory* motion=nullptr,bool probeCapture=false) {
@@ -358,8 +475,6 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             options.cameraForward[1]=-options.cameraForward[1];
             options.surfaceWidth=reflection->width; options.surfaceHeight=reflection->heightPixels;
         }
-        storyFrame_ = nlohmann::json::array();
-        residentFrame_ = nlohmann::json::array();
         GltfSceneDrawStats stats;
         std::string error;
         if (interiorAsset_ && !interiorPrepared_) {
@@ -404,115 +519,15 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         options.emissiveFactors = {};
         options.environment=lastEnvironment_;
         options.materialMode = 2;
-        const glm::vec3 center = s.player().center;
-        const glm::vec3 velocity = s.player().velocity;
-        const float speed = glm::length(glm::vec2(velocity.x, velocity.z));
-        if (wesLastReset_ < 0) {
-            wesLastReset_ = s.resets();
-        } else if (wesLastReset_ != s.resets() || s.ticks() < wesLastTick_) {
-            wesMachine_.reset();
-            wesFrame_ = {};
-            wesFacingRadians_ = 0.0f;
-            wesCyclePhase_ = 0.0f;
-            wesLastReset_ = s.resets();
-            wesLastTick_ = s.ticks();
-        }
-        if (wesFrame_.state.empty() || s.ticks() != wesLastTick_) {
-            const int elapsedTicks = std::max(0, s.ticks() - wesLastTick_);
-            if (faceMovement_) {
-                const auto* encounter = s.encounterScene();
-                const float amount = cyberpunk::field::outskirtAnimationAmount(speed, s.requestedMotionAmount(),
-                    encounter->walkSpeed, encounter->runSpeed);
-                const float walkDuration = wes_->animations[2].durationSec;
-                const float runDuration = wes_->animations[3].durationSec;
-                require(walkDuration > 0.0f && runDuration > 0.0f &&
-                        wes_->animations[1].durationSec > 0.0f, "Invalid Wes locomotion clips");
-                const float runWeight = std::clamp(amount - 1.0f, 0.0f, 1.0f);
-                wesCyclePhase_ += elapsedTicks * cyberpunk::field::fixedDelta *
-                    ((1.0f - runWeight) / walkDuration + runWeight / runDuration);
-                wesFrame_.pose = cyberpunk::field::outskirtLocomotionPose(amount, wesCyclePhase_,
-                    wes_->animations[1].durationSec, walkDuration, runDuration);
-                wesFrame_.state = amount < .4f ? "idle" : amount <= 1.0f ? "walk" : "run";
-                wesFrame_.transitioning = wesFrame_.pose.targetClipIndex >= 0 &&
-                    wesFrame_.pose.crossfadeWeight > 0.0f && wesFrame_.pose.crossfadeWeight < 1.0f;
-            } else {
-                require(wesMachine_.setNumber("speed", speed, &error), error);
-                require(wesMachine_.advance(elapsedTicks * cyberpunk::field::fixedDelta, wesFrame_, &error), error);
-            }
-            wesLastTick_ = s.ticks();
-        }
-        GltfScenePose pose;
-        require(sampleGltfSceneBlendedPose(wes_, wesFrame_.pose, pose, &error), error);
-        if (faceMovement_) wesFacingRadians_ = s.playerFacing();
-        const glm::mat4 placement = glm::translate(glm::mat4(1),
-            glm::vec3(center.x, center.y - .9f, center.z)) *
-            glm::rotate(glm::mat4(1), faceMovement_ ? wesFacingRadians_ : 0.0f,
-                        glm::vec3(0, 1, 0));
-        std::copy_n(glm::value_ptr(placement), 16, options.instanceTransform.begin());
-        const bool hideReflectedPlayer = reflection &&
-            env::flagEnabled("PHLOSION_EXPLORATION_AUTOMATION") &&
-            env::flagEnabled("PHLOSION_DISABLE_REFLECTED_PLAYER");
-        if(motion)options.motionObject=motionObject("wes");
-        if (!hideReflectedPlayer)
-            require(drawGltfSceneAsset(renderer, *wes_, pose, options, stats, &error), error);
-        if (s.indoors()) {
-            const auto& residents = s.interior()->definition().residents;
-            for (std::size_t i=0; i<residents.size(); ++i) {
-                const auto& actor = residents[i];
-                GltfScenePose actorPose;
-                const float seconds = s.ticks()*cyberpunk::field::fixedDelta;
-                require(sampleGltfScenePose(residents_[i],seconds,actor.clip,actorPose,&error),error);
-                const auto transform = glm::translate(glm::mat4(1),actor.position) *
-                    glm::rotate(glm::mat4(1),actor.yaw,glm::vec3(0,1,0));
-                std::copy_n(glm::value_ptr(transform),16,options.instanceTransform.begin());
-                if(motion)options.motionObject=motionObject("resident/"+actor.id);
-                require(drawGltfSceneAsset(renderer,*residents_[i],actorPose,options,stats,&error),error);
-                residentFrame_.push_back({{"id",actor.id},{"clip",actor.clip},{"animation",actor.animation},
-                    {"sample_seconds",seconds},{"position",{actor.position.x,actor.position.y,actor.position.z}}});
-            }
-        }
-        const bool hideLocalNpc=localFace && env::flagEnabled("PHLOSION_EXPLORATION_AUTOMATION") &&
-            env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTED_NPC");
-        if (willie_ && !s.indoors() && !hideLocalNpc) {
-            GltfScenePose williePose;
-            require(sampleGltfScenePose(willie_, s.ticks() * cyberpunk::field::fixedDelta,
-                                        willieIdleClip_, williePose, &error), error);
-            const glm::vec3 npc = s.npc().center;
-            const glm::mat4 williePlacement = glm::translate(glm::mat4(1),
-                glm::vec3(npc.x, npc.y - .9f, npc.z)) *
-                glm::rotate(glm::mat4(1), willieYawRadians_, glm::vec3(0, 1, 0));
-            std::copy_n(glm::value_ptr(williePlacement), 16, options.instanceTransform.begin());
-            if(motion)options.motionObject=motionObject("willie");
-            require(drawGltfSceneAsset(renderer, *willie_, williePose, options, stats, &error), error);
-        }
-        if (s.story() && !s.indoors()) {
-            const auto frames = s.story()->actors();
-            glm::mat4 truckMotion(1);
-            // The authored actor order is validated here: attach both seated
-            // characters to the same animated truck root that moves its sack.
-            const auto drawActor = [&](const cyberpunk::field::StoryActorFrame& actor) {
-                const auto& asset = storyAssets_.at(actor.actor);
-                const float duration = asset->animations[actor.clip].durationSec;
-                const float seconds = actor.loop ? actor.clipSeconds :
-                    std::min(actor.clipSeconds, std::max(0.0f, duration - .00001f));
-                GltfScenePose actorPose;
-                require(sampleGltfScenePose(asset, seconds, actor.clip, actorPose, &error), error);
-                glm::mat4 transform = glm::translate(glm::mat4(1), actor.position) *
-                    glm::rotate(glm::mat4(1), actor.yaw, glm::vec3(0,1,0));
-                if (actor.attached) transform = truckMotion * transform;
-                if (actor.actor == "truck")
-                    truckMotion = transform * actorPose.global[truckMotionNode_] * truckBindInverse_;
-                const glm::vec3 anchor(actor.actor == "truck" ? truckMotion[3] : transform[3]);
-                storyFrame_.push_back({{"id", actor.actor}, {"clip", actor.clip},
-                    {"sample_seconds", seconds}, {"anchor", {anchor.x, anchor.y, anchor.z}},
-                    {"visible", actor.visible}, {"attached", actor.attached}});
-                if (!actor.visible) return;
-                std::copy_n(glm::value_ptr(transform), 16, options.instanceTransform.begin());
-                if(motion)options.motionObject=motionObject("story/"+actor.actor);
-                require(drawGltfSceneAsset(renderer, *asset, actorPose, options, stats, &error), error);
-            };
-            for (const auto& actor : frames) if (actor.actor == "truck") drawActor(actor);
-            for (const auto& actor : frames) if (actor.actor != "truck") drawActor(actor);
+        for(const auto& actor:preparedActors) {
+            if(actor.npc && localFace && env::flagEnabled("PHLOSION_EXPLORATION_AUTOMATION") &&
+               env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTED_NPC"))continue;
+            if(motion)options.motionObject=motionObject(actor.identity);
+            if(actor.player && reflection && env::flagEnabled("PHLOSION_EXPLORATION_AUTOMATION") &&
+               env::flagEnabled("PHLOSION_DISABLE_REFLECTED_PLAYER"))continue;
+            std::copy_n(glm::value_ptr(actor.placement),16,options.instanceTransform.begin());
+            require(drawGltfSceneAsset(renderer,*actor.asset,actor.pose,options,stats,&error),error);
+            ++framePreparation_[2];
         }
         };
         auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
@@ -528,7 +543,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             require(localShadows != nullptr, "Local-shadow renderer required");
             cyberpunk::battle::presentation::BattlePerformance trace("field-local-shadows",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"local-shadows");
             const auto contents=s.indoors() ? render::WorldShadowCacheKey{} :
-                cyberpunk::environment::outskirtShadowCacheKey(scope_,*outskirt_,outskirtPose_,atmosphereBackdropNodes_);
+                cyberpunk::environment::outskirtShadowCacheKey(scope_,sceneRevision);
             const auto keyForLight=[&](auto light,const auto& view) {
                 if(!contents.scene)return render::WorldShadowCacheKey{};
                 return staticShadowKeys_.key(light,contents,*outskirt_,outskirtPose_,atmosphereBackdropNodes_,view);
@@ -543,7 +558,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
 
             const auto probes=cyberpunk::environment::outskirtPlacedProbes();
             constexpr std::array<std::uint64_t,2> ids{1,2};
-            const auto revision=cyberpunk::environment::outskirtProbeRevision(scope_,*outskirt_,outskirtPose_,atmosphereBackdropNodes_);
+            const auto revision=cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision);
             reflectionProbes_.update(renderer,ids,probes,revision,surfaces_->materialEnvironment(lastEnvironment_),
                 fixtures_.probeGains(lastEnvironment_,cyberpunk::environment::outskirtFixturePreviewEnabled(rain_->profile())),
                 cyberpunk::environment::outskirtProbeFaceBudget(),
@@ -663,7 +678,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         {
             render::WorldClusteredLightingView lighting;
             lighting.environment=surfaces_?surfaces_->materialEnvironment(lastEnvironment_):lastEnvironment_;lighting.camera=baseOptions.cameraPosition;lighting.forward=baseOptions.cameraForward;
-            render::WorldSurfaceComposition composition(renderer,nativeMotion,
+            render::WorldSurfaceComposition composition(renderer,nativeMotion && lighting.environment.enabled,
                 render::packWorldContactVisibility(glm::value_ptr(vp),width,height,.8f,.015f),lighting);
             { cyberpunk::battle::presentation::BattlePerformance trace("field-geometry",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"geometry");
               drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,nullptr,

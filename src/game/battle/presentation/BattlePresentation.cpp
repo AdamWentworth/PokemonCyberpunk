@@ -674,6 +674,7 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
 void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tick,int width,int height,
                               double presentationRemainderSeconds,bool prewarming) {
     engine::render::RenderPhaseScope viewPhase(renderer,"battle-view");
+    framePreparation_={};
     std::string error;
     const auto rulesDocument = usesRules() ? rulesState() : nlohmann::json();
     const BattleRulesView rulesFrame(rulesDocument);
@@ -727,6 +728,9 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         options.tint={tint.r,tint.g,tint.b,1};
     }
     const auto baseOptions = options;
+    const auto sceneRevision=prepareGltfSceneContentRevision(*assets_->field(),assets_->fieldPose(),atmosphereBackdropNodes_);
+    ++framePreparation_[0];
+    bool actorsPrepared=false;
     auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr,
                             render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool contactDepth = false, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr, render::WorldMotionHistory* motion=nullptr,bool probeCapture=false) {
     auto options = baseOptions;
@@ -772,11 +776,16 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         require(depth && depth->clearWorldDepth(), "Battle VFX needs world depth composition support");
     }
     if (assets_->authoredCast()) {
-        for (std::size_t index = 0; index < assets_->actors().size(); ++index) {
-            if (!assets_->actors()[index].nativeObject.empty() || arrivalScale(index)<=0) continue;
-            BattlePerformance poseTrace(prewarming ? "prepare-actor" : "pose-actor", hostTick, static_cast<int>(index));
-            animation_->sampleCastPose(index, castMotions[index], clock, arrival_ != nullptr,
-                                       arriving(), sequence_.state());
+        if(!actorsPrepared) {
+            engine::render::RenderPhaseScope preparePhase(renderer,"actor-prepare");
+            for (std::size_t index = 0; index < assets_->actors().size(); ++index) {
+                if (!assets_->actors()[index].nativeObject.empty() || arrivalScale(index)<=0) continue;
+                BattlePerformance poseTrace(prewarming ? "prepare-actor" : "pose-actor", hostTick, static_cast<int>(index));
+                animation_->sampleCastPose(index, castMotions[index], clock, arrival_ != nullptr,
+                                           arriving(), sequence_.state());
+                ++framePreparation_[1];
+            }
+            actorsPrepared=true;
         }
         for (std::size_t index = 0; index < assets_->actors().size(); ++index) {
             if (!assets_->actors()[index].nativeObject.empty() || arrivalScale(index)<=0) continue;
@@ -794,6 +803,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             options.motionObject=16+index;
             require(drawGltfSceneAsset(renderer, *assets_->models()[index], pose,
                                        options, stats, &error), error);
+            ++framePreparation_[2];
             if (!prewarming && !shadowPass && !reflection && !localFace && arriving() && index>=4) {
                 // Willie retains his skeletal throw. Bone_20 is the terminal
                 // right-hand attachment; its ball orientation is a host binding.
@@ -875,8 +885,13 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             }
         }
     } else {
-        for (std::size_t index = 0; index < slots.size(); ++index) {
-            animation_->sampleStandInPose(index, clock, sequence_.state());
+        if(!actorsPrepared) {
+            engine::render::RenderPhaseScope preparePhase(renderer,"actor-prepare");
+            for (std::size_t index = 0; index < slots.size(); ++index) {
+                animation_->sampleStandInPose(index, clock, sequence_.state());
+                ++framePreparation_[1];
+            }
+            actorsPrepared=true;
         }
         for (std::size_t index = 0; index < slots.size(); ++index) {
             const glm::mat4 placement = glm::translate(glm::mat4(1.0f), slots[index].position) *
@@ -886,6 +901,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             options.motionObject=16+index;
             require(drawGltfSceneAsset(renderer, *assets_->wes(), animation_->standInPose(index),
                                        options, stats, &error), error);
+            ++framePreparation_[2];
         }
     }
     };
@@ -901,7 +917,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         engine::render::RenderPhaseScope phase(renderer,"local-shadows");
         auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
         require(localShadows != nullptr, "Local-shadow renderer required");
-        const auto contents=cyberpunk::environment::outskirtShadowCacheKey(scope_,*assets_->field(),assets_->fieldPose(),atmosphereBackdropNodes_);
+        const auto contents=cyberpunk::environment::outskirtShadowCacheKey(scope_,sceneRevision);
         const auto keyForLight=[&](auto light,const auto& view) {
             return staticShadowKeys_.key(light,contents,*assets_->field(),assets_->fieldPose(),atmosphereBackdropNodes_,view);
         };
@@ -914,7 +930,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
         const auto probes=cyberpunk::environment::outskirtPlacedProbes();
         constexpr std::array<std::uint64_t,2> ids{3,4};
-        const auto revision=cyberpunk::environment::outskirtProbeRevision(scope_,*assets_->field(),assets_->fieldPose(),atmosphereBackdropNodes_);
+        const auto revision=cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision);
         reflectionProbes_.update(renderer,ids,probes,revision,surfaces_->materialEnvironment(environment_),
             fixtures_.probeGains(environment_,cyberpunk::environment::outskirtFixturePreviewEnabled(rain_->profile())),
             cyberpunk::environment::outskirtProbeFaceBudget(),
@@ -1114,7 +1130,9 @@ nlohmann::json BattlePresentation::environmentState() const {
         !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS")));
     std::array<std::uint32_t,16> filters{};
     for(std::size_t i=0;i<filters.size();++i) filters[i]=static_cast<std::uint32_t>(environment_.rectLights[i].shadowFilter);
-    return {{"screen_reflection_algorithm",cyberpunk::environment::outskirtScreenReflectionsEnabled()?"temporal-stochastic-v1":"disabled-by-low-quality"},
+    return {{"scene_preparation",{{"static_revision_preparations",framePreparation_[0]},
+        {"gltf_pose_samples",framePreparation_[1]},{"gltf_pose_draws",framePreparation_[2]}}},
+        {"screen_reflection_algorithm",cyberpunk::environment::outskirtScreenReflectionsEnabled()?"temporal-stochastic-v1":"disabled-by-low-quality"},
         {"screen_reflection_base_rays",cyberpunk::environment::outskirtReflectionRays()},
         {"screen_reflection_max_steps",cyberpunk::environment::outskirtReflectionSteps()},
         {"screen_reflection_roughness_cutoff",cyberpunk::environment::outskirtReflectionRoughness()},

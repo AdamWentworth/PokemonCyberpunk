@@ -96,6 +96,7 @@ private:
     bool interiorPrepared_ = false;
     IWorldResourceScope* scopes_ = nullptr;
     render::WorldResourceScopeId scope_ = 0;
+    std::array<std::uint32_t,3> framePreparation_{};
     cyberpunk::environment::OutskirtShadowCache staticShadowKeys_;
     engine::render::WorldPlacedProbes reflectionProbes_;
 };

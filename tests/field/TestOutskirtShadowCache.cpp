@@ -25,6 +25,32 @@ int main() try {
     const auto probeRevision=[&](std::uint64_t scope=7,std::span<const int> excluded={}) {
         return cyberpunk::environment::outskirtProbeRevision(scope,asset,pose,excluded);
     };
+    const auto prepared=prepareGltfSceneContentRevision(asset,pose,{});
+    check(cyberpunk::environment::outskirtShadowCacheKey(7,prepared)==
+        cyberpunk::environment::outskirtShadowCacheKey(7,asset,pose,{}),"Prepared static revision changed identity");
+    check(cyberpunk::environment::outskirtProbeRevision(7,prepared)==probeRevision(),
+        "Prepared probe revision changed identity");
+    const auto originalPoseHash=prepared.pose;
+    pose.global[0][3][0]=3;
+    const auto movedPrepared=prepareGltfSceneContentRevision(asset,pose,{});
+    check(prepared.pose==originalPoseHash && movedPrepared.pose!=prepared.pose,
+        "Prepared value mutated or missed same-address pose change");
+    check(cyberpunk::environment::outskirtProbeRevision(7,movedPrepared)==probeRevision(),
+        "New frame reused prior probe content");
+    pose.global[0]=glm::mat4(1);
+    std::array<int,1> exclusions{0};
+    const auto hidden=prepareGltfSceneContentRevision(asset,pose,exclusions);
+    check(hidden.exclusions!=prepared.exclusions &&
+        cyberpunk::environment::outskirtShadowCacheKey(7,hidden)==
+        cyberpunk::environment::outskirtShadowCacheKey(7,asset,pose,exclusions),
+        "Prepared exclusions not shared correctly");
+    exclusions[0]=1;
+    check(prepareGltfSceneContentRevision(asset,pose,exclusions).exclusions!=hidden.exclusions,
+        "In-place exclusion edit was missed");
+    ++pose.assetGeneration;
+    check(!prepareGltfSceneContentRevision(asset,pose,{}).staticCompatible,
+        "Prepared revision accepted mismatched generation");
+    --pose.assetGeneration;
     const auto probeInitial=probeRevision();
     check(probeRevision(8)!=probeInitial,"Probe scene owner not distinguished");
     check(probeRevision(7,std::array<int,1>{1})!=probeInitial,"Probe exclusion not invalidated");
@@ -34,6 +60,10 @@ int main() try {
     setenv("PHLOSION_DISABLE_STATIC_SHADOW_CACHE","1",1);
 #endif
     check(probeRevision()==probeInitial,"Probe revision depends on shadow-cache policy");
+    check(!cyberpunk::environment::outskirtShadowCacheKey(7,prepared).scene,
+        "Prepared shadow ignored current cache-disable policy");
+    check(cyberpunk::environment::outskirtProbeRevision(7,prepared)==probeInitial,
+        "Shared content coupled probes to shadow-cache policy");
 #ifdef _WIN32
     _putenv_s("PHLOSION_DISABLE_STATIC_SHADOW_CACHE","");
 #else
