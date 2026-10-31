@@ -15,6 +15,10 @@ public:
     std::vector<glm::mat4> placements(std::size_t group, std::int64_t ms,
                                     bool centered = false) const;
     void prewarm(IRenderBackend&) const;
+    struct Collected { std::size_t object;std::uint64_t motionObject;std::array<float,16> placement; };
+    void collect(engine::render::gltf::scene::GltfSceneViewFamily&, std::size_t group,
+        std::int64_t ms,const glm::mat4& world,std::uint64_t motionBase,
+        std::vector<Collected>&,bool centered=false) const;
     void render(IRenderBackend&, std::size_t group, std::int64_t ms,
                 const glm::mat4& world, const engine::camera::BattleCameraPose&,
                 const float* viewProjection, int width, int height,

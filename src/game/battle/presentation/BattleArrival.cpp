@@ -120,27 +120,36 @@ void BattleArrival::audioAt(int tick, engine::audio::AudioMixer& mixer) const {
 }
 
 void BattleArrival::render(IRenderBackend& renderer, double tick,
-    const engine::camera::BattleCameraPose& camera, const float* vp, int width, int height,
-    const engine::render::WorldEnvironmentLighting& environment) const {
-    const auto draw = [&](const vfx::portable::PortableEffect& effect,int start,float x,std::size_t group) {
+    const engine::camera::BattleCameraPose& camera, const float* vp, int width, int height) const {
+    const auto draw = [&](const vfx::portable::PortableEffect& effect,int start,float x) {
         const auto ms=static_cast<std::int64_t>(std::llround((tick-start)*1000.0/60.0));
         if (ms < 0 || ms >= effect.effect().durationMs) return;
         const auto world=glm::translate(glm::mat4(1),glm::vec3(x,0,0)+origin_);
-        balls_.render(renderer,group,ms,world,camera,vp,width,height,false,environment);
         effect.render(renderer,ms,world,
             camera.right,camera.up,vp,width,height);
     };
-    draw(enemy_,flight_[2],3.5f,1); draw(player_,flight_[0],-3.5f,0);
+    draw(enemy_,flight_[2],3.5f); draw(player_,flight_[0],-3.5f);
 }
 
-void BattleArrival::renderHeldBall(IRenderBackend& renderer,std::size_t trainer,double tick,
-    const glm::mat4& hand,const engine::camera::BattleCameraPose& camera,const float* vp,int width,int height,
-    const engine::render::WorldEnvironmentLighting& environment) const {
+void BattleArrival::collectBalls(engine::render::gltf::scene::GltfSceneViewFamily& family,
+    double tick,std::vector<BattlePokeBall::Collected>& result) const {
+    const auto collect=[&](const auto& effect,int start,float x,std::size_t group) {
+        const auto ms=static_cast<std::int64_t>(std::llround((tick-start)*1000.0/60.0));
+        if(ms<0 || ms>=effect.effect().durationMs)return;
+        balls_.collect(family,group,ms,glm::translate(glm::mat4(1),glm::vec3(x,0,0)+origin_),
+            64+group*2,result);
+    };
+    collect(enemy_,flight_[2],3.5f,1);collect(player_,flight_[0],-3.5f,0);
+}
+
+void BattleArrival::collectHeldBall(engine::render::gltf::scene::GltfSceneViewFamily& family,
+    std::size_t trainer,double tick,const glm::mat4& hand,
+    std::vector<BattlePokeBall::Collected>& result) const {
     const double age=tick-throwTick(trainer);
     if(age<0 || tick>=flight_[trainer==4?0:2])return;
-    if(trainer==4) balls_.render(renderer,2,static_cast<std::int64_t>(std::llround(age*1000.0/60.0)),
-        glm::translate(glm::mat4(1),glm::vec3(-5.6875f,0,0)+origin_),camera,vp,width,height,false,environment);
-    else balls_.render(renderer,2,0,hand,camera,vp,width,height,true,environment);
+    if(trainer==4)balls_.collect(family,2,static_cast<std::int64_t>(std::llround(age*1000.0/60.0)),
+        glm::translate(glm::mat4(1),glm::vec3(-5.6875f,0,0)+origin_),68,result);
+    else balls_.collect(family,2,0,hand,69,result,true);
 }
 
 glm::vec3 BattleArrival::arenaTint(double tick) const {

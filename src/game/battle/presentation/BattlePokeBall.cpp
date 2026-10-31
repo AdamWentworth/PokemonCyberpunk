@@ -124,6 +124,23 @@ std::vector<glm::mat4> BattlePokeBall::placements(std::size_t group,std::int64_t
     return result;
 }
 
+void BattlePokeBall::collect(GltfSceneViewFamily& family,std::size_t group,std::int64_t ms,
+    const glm::mat4& world,std::uint64_t motionBase,std::vector<Collected>& result,bool centered) const {
+    // Keep authored track identity even when another ball becomes invisible.
+    for(std::size_t trackIndex=0;trackIndex<tracks_.at(group).size();++trackIndex) {
+        const auto& track=tracks_[group][trackIndex];
+        const auto sample=clocks_[group].sampleMesh(track.mesh,ms,false);
+        if(sample.vertices.empty())continue;
+        auto transform=sourceFrame(sample.vertices,sample.uvs)*track.localFromFrame;
+        if(centered)transform[3]=glm::vec4(0,0,0,1);
+        const auto placed=world*transform;
+        std::array<float,16> placement;std::copy_n(glm::value_ptr(placed),16,placement.begin());
+        std::size_t object;std::string error;
+        require(family.collect(model_,pose_,placement,object,&error),error);
+        result.push_back({object,motionBase+trackIndex,placement});
+    }
+}
+
 void BattlePokeBall::prewarm(IRenderBackend& renderer) const {
     GltfSceneDrawOptions options;options.prewarmOnly=true;options.surfaceWidth=1;options.surfaceHeight=1;
     GltfSceneDrawStats stats;std::string error;

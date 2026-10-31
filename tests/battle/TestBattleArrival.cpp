@@ -122,6 +122,36 @@ int main(int argc,char** argv) {
                 }
                 const auto placements=balls.placements(group,ms);
                 check(placements.size()==visible,"SV ball visibility differs from the native timeline");
+                if(ms%170==0) {
+                    engine::render::gltf::scene::GltfSceneViewFamily family;
+                    std::vector<cyberpunk::battle::presentation::BattlePokeBall::Collected> collected;
+                    const auto world=glm::translate(glm::mat4(1),glm::vec3(3,2,-1));
+                    balls.collect(family,group,ms,world,100+group*10,collected);
+                    check(collected.size()==placements.size(),"Collected ball visibility differs from choreography");
+                    std::size_t track=0,selected=0;
+                    std::vector<engine::render::gltf::scene::GltfSceneViewRequest> requests;
+                    for(const auto& mesh:original.meshes) {
+                        if(!(mesh.id.ends_with("/optional-poke-ball") || mesh.id=="trainer/trainer-04/ef44789f/0"))continue;
+                        if(!original.sampleMesh(mesh,ms,false).vertices.empty()) {
+                            const auto& ball=collected.at(selected);
+                            check(ball.motionObject==100+group*10+track,"Ball history follows visibility order instead of authored track");
+                            const auto expected=world*placements[selected++];
+                            for(int col=0;col<4;++col)for(int row=0;row<4;++row)
+                                check(std::abs(ball.placement[col*4+row]-expected[col][row])<1e-6f,"Collected ball placement changed");
+                            engine::render::gltf::scene::GltfSceneDrawOptions options;
+                            options.instanceTransform=ball.placement;options.motionObject=ball.motionObject;
+                            options.surfaceWidth=832;options.surfaceHeight=468;
+                            requests.push_back({ball.object,options});
+                        }
+                        ++track;
+                    }
+                    engine::render::gltf::scene::GltfSceneCollectedView view;std::string error;
+                    check(family.prepareView(requests,view,&error),error.c_str());
+                    Recorder collectedRecorder;engine::render::gltf::scene::GltfSceneDrawStats stats;
+                    for(std::size_t i=0;i<collected.size();++i)
+                        check(view.draw(collectedRecorder,i,stats,&error),error.c_str());
+                    check(collectedRecorder.drawnIndices==3078*collected.size(),"Collected ball omitted surface geometry");
+                }
                 if(group<2)for(std::size_t i=0;i<placements.size();++i)
                     check(glm::length(glm::vec3(placements[i][3])-centers[i])<2e-6f,
                         "Replacement deviated from the captured flight path");

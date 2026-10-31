@@ -10,8 +10,8 @@
 namespace cyberpunk::battle::presentation {
 using namespace engine;
 
-// ABI 19 requires the light participation/channel texture layout.
-inline constexpr std::uint32_t battleVfxPluginAbi = 19;
+// ABI 20 requires the expanded temporal view/material contracts.
+inline constexpr std::uint32_t battleVfxPluginAbi = 20;
 
 struct BattleEnvironmentColor {
     bool active = false;

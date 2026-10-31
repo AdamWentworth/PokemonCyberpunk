@@ -788,6 +788,15 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             }
         }
     }
+    std::vector<BattlePokeBall::Collected> collectedBalls;
+    if(!prewarming && arriving()) {
+        arrival_->collectBalls(family,arrivalTime,collectedBalls);
+        if(assets_->authoredCast())for(auto index:visibleCast)if(index>=4) {
+            const auto& pose=animation_->castPose(index);
+            const auto hand=placements[index]*pose.global[assets_->heldBallNodes()[index-4]];
+            arrival_->collectHeldBall(family,index,arrivalTime,hand,collectedBalls);
+        }
+    }
     struct CollectedGhost { std::size_t object;std::array<float,16> placement;float alpha; };
     std::vector<std::vector<CollectedGhost>> collectedGhosts(actorCount);
     struct NativeActor {
@@ -826,6 +835,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
                 NativeActor collected{};collected.index=index;
                 auto& frame=collected.frame;
                 frame.prewarmOnly=prewarming;frame.environment=environment_;frame.resourceScope=scope_;
+                frame.temporalMaterial=render::WorldTemporalMaterial::Character;
                 frame.groundPlaneEnabled=true;frame.groundClearance=0.0025f;frame.lightingPreset=1;
                 frame.renderer=&renderer;frame.assetId=actor.slot.c_str();frame.phloPath=actor.nativeObject.c_str();
                 frame.animation=castMotions[index].animation->c_str();frame.animationTime=castMotions[index].time;
@@ -839,6 +849,12 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
                 frame.verticalFovDegrees=cameraPose_.verticalFovDegrees;
                 frame.nearPlane=cameraPose_.nearPlane;frame.farPlane=cameraPose_.farPlane;
                 frame.width=baseOptions.surfaceWidth;frame.height=baseOptions.surfaceHeight;
+                if(temporalScene) {
+                    const auto jitter=render::worldTemporalJitter(motionViews_[motionView_].frame+1);
+                    frame.projectionOffset[0]=2*jitter[0]/width;
+                    frame.projectionOffset[1]=-2*jitter[1]/height;
+                }
+
                 collected.object=nativeFamily->collect(frame);
                 collected.resourceRevision=nativeFamily->resourceRevision(collected.object);++frameSpecialized_[0];
                 if(static_cast<int>(index)==trail.actor) {
@@ -901,6 +917,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     if(hasStatic)requests.push_back({collectedField,options});
     if(casters!=render::WorldShadowCasters::Static) {
         auto actorOptions=options;
+        actorOptions.temporalMaterial=render::WorldTemporalMaterial::Character;
         actorOptions.cullingViewProjection.reset();
         actorOptions.excludedNodes={};actorOptions.emissiveFactors={};
         actorOptions.environment=environment_;actorOptions.tint={1,1,1,1};
@@ -916,8 +933,17 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             }
         }
     }
+    if(casters!=render::WorldShadowCasters::Static)for(const auto& ball:collectedBalls) {
+        auto ballOptions=options;
+        ballOptions.excludedNodes={};ballOptions.emissiveFactors={};
+        ballOptions.temporalMaterial=render::WorldTemporalMaterial::Geometry;
+        ballOptions.environment=environment_;ballOptions.tint={1,1,1,1};
+        ballOptions.motionObject=ball.motionObject;ballOptions.instanceTransform=ball.placement;
+        requests.push_back({ball.object,ballOptions});
+    }
     if(casters!=render::WorldShadowCasters::Static && nativeFamily)for(const auto& actor:nativeActors) {
         auto frame=actor.frame;
+        if(shadowPass || reflection || localFace)frame.projectionOffset[0]=frame.projectionOffset[1]=0;
         frame.motionHistory=nullptr;frame.motionObject=16+actor.index;
         std::copy_n(options.cameraPosition.data(),3,frame.cameraPosition);
         std::copy_n(options.cameraTarget.data(),3,frame.cameraTarget);
@@ -969,19 +995,12 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     if (assets_->authoredCast()) {
         for (auto index:visibleCast) {
             BattlePerformance actorTrace(prewarming ? "prepare-actor" : shadowPass ? "shadow-actor" : "draw-actor", hostTick, static_cast<int>(index));
-            const auto& pose = animation_->castPose(index);
             const auto& placement=placements[index];
             std::copy_n(glm::value_ptr(placement),16,options.instanceTransform.begin());
             options.motionObject=16+index;
+            options.temporalMaterial=render::WorldTemporalMaterial::Character;
             require(collectedView.drawWithMotion(renderer,actorRequest++,motion,stats,&error),error);
             ++framePreparation_[2];
-            if (!prewarming && !shadowPass && !reflection && !localFace && arriving() && index>=4) {
-                // Willie retains his skeletal throw. Bone_20 is the terminal
-                // right-hand attachment; its ball orientation is a host binding.
-                const auto hand=placement * pose.global[assets_->heldBallNodes()[index-4]];
-                arrival_->renderHeldBall(renderer,index,arrivalTime,hand,cameraPose_,
-                    glm::value_ptr(viewProjection),width,height,environment_);
-            }
             if(drawGhosts)for(std::size_t i=0;i<collectedGhosts[index].size();++i) {
                 require(collectedView.drawWithMotion(renderer,actorRequest++,motion,stats,&error),error);++frameSpecialized_[3];
             }
@@ -990,6 +1009,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             BattlePerformance nativeTrace(prewarming?"prepare-native":shadowPass?"shadow-native":"draw-native",
                 hostTick,static_cast<int>(actor.index));
             auto frame=actor.frame;
+        if(shadowPass || reflection || localFace)frame.projectionOffset[0]=frame.projectionOffset[1]=0;
             frame.motionHistory=motion;frame.motionObject=16+actor.index;
             std::copy_n(options.cameraPosition.data(),3,frame.cameraPosition);
             std::copy_n(options.cameraTarget.data(),3,frame.cameraTarget);
@@ -1004,6 +1024,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             ++framePreparation_[2];
         }
     }
+    for(std::size_t i=0;i<collectedBalls.size();++i)
+        require(collectedView.drawWithMotion(renderer,actorRequest++,motion,stats,&error),error);
     };
     render::WorldRectShadowPlan localShadowPlan;
     if(!prewarming && !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_SHADOWS")) {
@@ -1019,6 +1041,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         auto* local=dynamic_cast<IWorldLocalShadow*>(&renderer);
         std::vector<std::size_t> dynamicObjects;
         for(auto index:visibleCast)dynamicObjects.push_back(collectedActors[index]);
+        for(const auto& ball:collectedBalls)dynamicObjects.push_back(ball.object);
         scheduledShadows=shadowSchedule_.prepare(*local,std::move(localShadowPlan),scope_,
             cyberpunk::environment::outskirtShadowUpdateBudget(),[&](auto,const auto& view) {
             render::WorldShadowContent hash;
@@ -1180,6 +1203,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             glm::dot(motionState.forward,cameraPose_.forward)<.5f;
         motionCapture=std::make_unique<render::WorldMotionCapture>(motionHistory_,view);
         temporalView={std::uint64_t(scope_)*8+view.identity,view.generation,view.frame,width,height,!motionHistory_.validView()};
+            temporalView.cameraValid=true;temporalView.viewProjection=view.viewProjection;
+            temporalView.cameraPosition=baseOptions.cameraPosition;
     }
     if (nativeMotion || (!prewarming && environment_.enabled &&
         rain_ && rain_->profile() &&
@@ -1289,7 +1314,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     }
     BattlePerformance effectTrace("draw-effects", hostTick);
     vfxPlugin_.render(effectFrame);
-    if (arriving()) arrival_->render(renderer,arrivalTime,cameraPose_,glm::value_ptr(viewProjection),width,height,environment_);
+    if (arriving()) arrival_->render(renderer,arrivalTime,cameraPose_,glm::value_ptr(viewProjection),width,height);
     if(departing()) arrival_->renderRecall(renderer,recallTick_+presentationRemainderSeconds*60.0,
         {assets_->actors()[0].position,assets_->actors()[1].position},
         {rulesFrame.document["party"][0]["hp"].get<int>()>0,rulesFrame.document["party"][1]["hp"].get<int>()>0},

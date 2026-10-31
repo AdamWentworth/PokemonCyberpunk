@@ -549,6 +549,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if(hasStatic)requests.push_back({collectedField,options});
         if(casters!=render::WorldShadowCasters::Static) {
             auto actorOptions=options;
+        actorOptions.temporalMaterial=render::WorldTemporalMaterial::Character;
             actorOptions.cullingViewProjection.reset();
             actorOptions.excludedNodes={};actorOptions.emissiveFactors={};
             actorOptions.environment=lastEnvironment_;actorOptions.materialMode=2;
@@ -762,6 +763,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 glm::dot(motionState.forward,p.forward)<.5f;
             motionCapture=std::make_unique<render::WorldMotionCapture>(motionHistory_,view);
             temporalView={std::uint64_t(scope_)*8+view.identity,view.generation,view.frame,width,height,!motionHistory_.validView()};
+            temporalView.cameraValid=true;temporalView.viewProjection=view.viewProjection;
+            temporalView.cameraPosition=options.cameraPosition;
         }
         if (nativeMotion || (lastEnvironment_.enabled && !s.indoors() &&
             rain_ && rain_->profile() &&

@@ -31,12 +31,11 @@ public:
     std::size_t cameraShot(double tick) const;
     void audioAt(int tick, engine::audio::AudioMixer& mixer) const;
     void render(IRenderBackend&, double tick, const engine::camera::BattleCameraPose&,
-                const float* viewProjection, int width, int height,
-        const engine::render::WorldEnvironmentLighting& environment = {}) const;
-    void renderHeldBall(IRenderBackend&, std::size_t trainer, double tick,
-        const glm::mat4& hand, const engine::camera::BattleCameraPose&,
-        const float* viewProjection, int width, int height,
-        const engine::render::WorldEnvironmentLighting& environment = {}) const;
+                const float* viewProjection, int width, int height) const;
+    void collectBalls(engine::render::gltf::scene::GltfSceneViewFamily&,double tick,
+        std::vector<BattlePokeBall::Collected>&) const;
+    void collectHeldBall(engine::render::gltf::scene::GltfSceneViewFamily&,std::size_t trainer,
+        double tick,const glm::mat4& hand,std::vector<BattlePokeBall::Collected>&) const;
     glm::vec3 arenaTint(double tick) const;
     int recallDuration() const noexcept { return 210; }
     static float recallScale(double tick);
