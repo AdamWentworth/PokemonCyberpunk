@@ -169,3 +169,11 @@ nlohmann::json OutdoorFoliage::state() const {
         {"wind_model","source-derived-cpu"},{"gust_controller","fixed-strength"}};
 }
 }
+
+namespace cyberpunk::environment {
+std::uint64_t OutdoorFoliage::shadowRevision(const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp) {
+    if(vegetation_)return vegetation_->shadowRevision(e,camera,vp);
+    if(vertices_.empty()||disabled_||!e.enabled)return 1;
+    update(e);return checksum_;
+}
+}

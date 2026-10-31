@@ -196,16 +196,19 @@ int main() {
     check(sunset.snapshot().sunDirection[1]>0 && sunset.snapshot().sunDirection[1]<.15f,"Sunset elevation failed");
     check(night.snapshot().sunDirection[1]<0 && night.snapshot().sunRadiance[0]==0,"Night sun remains lit");
     check(noon.snapshot().ambientRadiance[0]>night.snapshot().ambientRadiance[0]*5,"Night is daytime bright");
+    engine::render::WorldPointLightUniforms emptyEnabledPoints{};
+    for(unsigned i=0;i<4;++i)emptyEnabledPoints[2*i+1][3]=
+        engine::render::packWorldLightParticipation(255,engine::render::WorldLightAll,i==0?255:0);
     const auto naturalNight=cyberpunk::environment::outskirtLighting(night.snapshot());
-    check(engine::render::packWorldPointLights(naturalNight)==engine::render::WorldPointLightUniforms{},"Unplaced fixtures enabled by default");
+    check(engine::render::packWorldPointLights(naturalNight)==emptyEnabledPoints,"Unplaced fixtures enabled by default");
     check(naturalNight.moonRadiance==night.snapshot().moonRadiance && naturalNight.ambientRadiance==night.snapshot().ambientRadiance,
         "Shelving local fixtures changed moonlight or sky fill");
     const auto nightFixtures=cyberpunk::environment::outskirtLighting(night.snapshot(),true);
     const auto pointPacket=engine::render::packWorldPointLights(nightFixtures);
-    check(pointPacket[0]==std::array<float,4>{-1,3.8f,-1.8f,11} && pointPacket[1]==std::array<float,4>{22,11,4,0},"Authored fixture packing failed");
-    check(pointPacket[6]==std::array<float,4>{} && pointPacket[7]==std::array<float,4>{},"Unused fixture slot was not reset");
+    check(pointPacket[0]==std::array<float,4>{-1,3.8f,-1.8f,11} && pointPacket[1]==std::array<float,4>{22,11,4,engine::render::packWorldLightParticipation(255,engine::render::WorldLightAll,255)},"Authored fixture packing failed");
+    check(pointPacket[6]==std::array<float,4>{} && pointPacket[7]==emptyEnabledPoints[7],"Unused fixture slot was not reset");
     check(engine::render::packWorldPointLights(cyberpunk::environment::outskirtLighting(legacy.snapshot(),true))==engine::render::WorldPointLightUniforms{},"Legacy received fixtures");
-    check(engine::render::packWorldPointLights(cyberpunk::environment::outskirtLighting(night.snapshot(),false))==engine::render::WorldPointLightUniforms{},"Disabled fixtures remained lit");
+    check(engine::render::packWorldPointLights(cyberpunk::environment::outskirtLighting(night.snapshot(),false))==emptyEnabledPoints,"Disabled fixtures remained lit");
     const auto dayFixtures=cyberpunk::environment::outskirtLighting(noon.snapshot(),true);
     for (const auto& light : dayFixtures.pointLights) check(light.intensity==std::array<float,3>{},"Daytime fixtures remained lit");
     auto invalidFixtures=nightFixtures;
@@ -219,7 +222,7 @@ int main() {
     auto rectEnvironment=night.snapshot();
     rectEnvironment.rectLights[0]={{1,4,2},14,{1,0,0},{0,0,.2f},{18,2,6}};
     const auto rectPacket=engine::render::packWorldRectLights(rectEnvironment);
-    check(rectPacket[0]==std::array<float,4>{1,4,2,14}&&rectPacket[3]==std::array<float,4>{18,2,6,0},"Rectangle packing failed");
+    check(rectPacket[0]==std::array<float,4>{1,4,2,14}&&rectPacket[3]==std::array<float,4>{18,2,6,engine::render::packWorldLightParticipation(255,engine::render::WorldLightAll,0)},"Rectangle packing failed");
     fixtureTexture.environment=rectEnvironment;
     check(engine::render::vulkan_backend::makeWorldViewState(&fixtureTexture).rectLights==rectPacket,"Rectangle GPU layout differs");
     rectEnvironment.rectLights[0].halfV={1,0,0};

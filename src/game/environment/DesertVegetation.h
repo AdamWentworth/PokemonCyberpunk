@@ -20,6 +20,7 @@ public:
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,
         const engine::render::WorldEnvironmentLighting&,glm::vec3,const float*,int,int,bool,
         engine::render::WorldMotionHistory* motion=nullptr);
+    std::uint64_t shadowRevision(const engine::render::WorldEnvironmentLighting&,glm::vec3,const float*);
     nlohmann::json state() const;
 private:
     struct Data;

@@ -793,7 +793,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     struct NativeActor {
         std::size_t index;
         render::ModelRenderFrame frame;
-        std::uint64_t object;
+        std::uint64_t object,resourceRevision;
         std::vector<std::uint64_t> ghosts;
     };
     std::unique_ptr<render::ModelRenderCollection> nativeFamily;
@@ -839,7 +839,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
                 frame.verticalFovDegrees=cameraPose_.verticalFovDegrees;
                 frame.nearPlane=cameraPose_.nearPlane;frame.farPlane=cameraPose_.farPlane;
                 frame.width=baseOptions.surfaceWidth;frame.height=baseOptions.surfaceHeight;
-                collected.object=nativeFamily->collect(frame);++frameSpecialized_[0];
+                collected.object=nativeFamily->collect(frame);
+                collected.resourceRevision=nativeFamily->resourceRevision(collected.object);++frameSpecialized_[0];
                 if(static_cast<int>(index)==trail.actor) {
                     auto ghost=frame;ghost.translucent=true;ghost.unlit=true;
                     ghost.animation=trail.attack.animation->c_str();ghost.looping=false;
@@ -1013,6 +1014,27 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             return staticShadowKeys_.key(light,contents,*assets_->field(),assets_->fieldPose(),atmosphereBackdropNodes_,view);
         },engine::env::flagEnabled("PHLOSION_REFRESH_STATIC_SHADOW_CACHE"));
     }
+    render::WorldShadowSchedule::Plan scheduledShadows;
+    if(!prewarming && !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_SHADOWS")) {
+        auto* local=dynamic_cast<IWorldLocalShadow*>(&renderer);
+        std::vector<std::size_t> dynamicObjects;
+        for(auto index:visibleCast)dynamicObjects.push_back(collectedActors[index]);
+        scheduledShadows=shadowSchedule_.prepare(*local,std::move(localShadowPlan),scope_,
+            cyberpunk::environment::outskirtShadowUpdateBudget(),[&](auto,const auto& view) {
+            render::WorldShadowContent hash;
+            hash.add(family.shadowContentRevision(dynamicObjects,view.viewProjection));
+            if(foliage_)hash.add(foliage_->shadowRevision(environment_,glm::make_vec3(baseOptions.cameraPosition.data()),view.viewProjection.data()));
+            // The boundary belongs to this scene owner and is immutable after construction.
+            hash.add(scope_);
+            for(const auto& actor:nativeActors) {
+                const auto& f=actor.frame;hash.add(actor.resourceRevision);
+                hash.bytes(f.phloPath,std::strlen(f.phloPath));hash.bytes(f.animation,std::strlen(f.animation));
+                hash.add(f.animationTime);hash.add(f.looping);hash.add(f.position);hash.add(f.yawRadians);hash.add(f.scale);
+                hash.add(f.groundPlaneEnabled);hash.add(f.groundPlaneY);hash.add(f.groundClearance);
+            }
+            return hash.value;
+        });
+    }
     {
         engine::render::RenderPhaseScope phase(renderer,"view-plan");
         planGeometry(false);
@@ -1020,7 +1042,9 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
         if(!prewarming && dynamic_cast<IWorldDirectionalShadow*>(&renderer) && render::validWorldDirectionalShadowView(direction))
             planGeometry(true,direction.viewProjection.data());
-        for(const auto& entry:localShadowPlan.entries) {
+        for(unsigned shadowIndex=0;shadowIndex<scheduledShadows.shadows.entries.size();++shadowIndex) {
+            if(!scheduledShadows.refresh[shadowIndex])continue;
+            const auto& entry=scheduledShadows.shadows.entries[shadowIndex];
             if(entry.admission==render::WorldShadowCacheResult::Draw)
                 planGeometry(true,entry.view.viewProjection.data(),nullptr,render::WorldShadowCasters::Static);
             planGeometry(true,entry.view.viewProjection.data(),nullptr,
@@ -1037,7 +1061,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         const auto probes=cyberpunk::environment::outskirtPlacedProbes();
         constexpr std::array<std::uint64_t,2> ids{3,4};
         const auto revision=cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision);
-        for(const auto& face:reflectionProbes_.captureViews(renderer,ids,probes,revision))
+        for(const auto& face:reflectionProbes_.captureViews(renderer,ids,probes,revision,baseOptions.cameraPosition,environment_.animationSeconds))
             planGeometry(false,nullptr,nullptr,render::WorldShadowCasters::Static,false,true,&face,nullptr,true);
     }
         std::string planError;
@@ -1074,7 +1098,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         engine::render::RenderPhaseScope phase(renderer,"local-shadows");
         auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
         require(localShadows != nullptr, "Local-shadow renderer required");
-        localShadowPlan.execute(*localShadows,[&](std::size_t,const auto& view,auto casters) {
+        scheduledShadows.execute(*localShadows,[&](std::size_t,const auto& view,auto casters) {
             drawGeometry(true,view.viewProjection.data(),nullptr,casters);
         });
     }
@@ -1283,7 +1307,13 @@ nlohmann::json BattlePresentation::environmentState() const {
         !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS")));
     std::array<std::uint32_t,16> filters{};
     for(std::size_t i=0;i<filters.size();++i) filters[i]=static_cast<std::uint32_t>(environment_.rectLights[i].shadowFilter);
-    return {{"scene_preparation",{{"static_revision_preparations",framePreparation_[0]},
+    const auto shadowWork=shadowSchedule_.stats();
+    const auto probeWork=reflectionProbes_.stats();
+    return {{"shadow_schedule",{{"admitted",shadowWork.admitted},{"refreshed",shadowWork.refreshed},
+        {"reused",shadowWork.reused},{"deferred",shadowWork.deferred},{"unready",shadowWork.unready}}},
+        {"probe_schedule",{{"captures",probeWork.captures},{"faces",probeWork.faces},
+        {"filter_frames",probeWork.filterFrames},{"published",probeWork.published},{"waiting_for_blend",probeWork.waitingForBlend}}},
+        {"scene_preparation",{{"static_revision_preparations",framePreparation_[0]},
         {"gltf_pose_samples",framePreparation_[1]},{"gltf_pose_draws",framePreparation_[2]}}},
         {"specialized_collection",{{"native_records",frameSpecialized_[0]},{"native_draws",frameSpecialized_[1]},
             {"trail_records",frameSpecialized_[2]},{"trail_draws",frameSpecialized_[3]}}},

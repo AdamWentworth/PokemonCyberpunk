@@ -237,6 +237,7 @@ void Cp2077RainV2::build(const engine::render::WorldEnvironmentLighting& environ
     glm::vec3 light{};
     for(int i=0;i<3;++i) light[i]=std::max(.0001f,environment.ambientRadiance[i]+.12f*(environment.sunRadiance[i]+environment.moonRadiance[i]));
     for(const auto& point:environment.pointLights) {
+        if(!(point.participation&engine::render::WorldLightParticles)||!(point.channels&environment.lightChannels))continue;
         const float distance=glm::length(camera-glm::vec3(point.position[0],point.position[1],point.position[2]));
         if(point.radius<=distance) continue;
         const float attenuation=std::pow(1-distance/point.radius,2.f)/(1+distance*distance);

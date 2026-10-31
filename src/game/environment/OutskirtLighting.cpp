@@ -157,6 +157,9 @@ engine::render::WorldEnvironmentLighting outskirtLighting(
         for (const auto& fixture:profile->fixtures) {
             if (fixture.rectangle) {
                 auto light=*fixture.rectangle;
+                std::uint64_t owner=14695981039346656037ull;
+                for(unsigned char c:fixture.id){owner^=c;owner*=1099511628211ull;}
+                light.identity=(owner&0x7fffffffffffffffull)|1ull;
                 light.response=engine::env::flagEnabled("PHLOSION_USE_LTC_RECT_LIGHTS")
                     ? engine::render::WorldRectLightResponse::Ltc : engine::render::WorldRectLightResponse::FiniteLine;
                 light.shadowFilter=engine::env::flagEnabled("PHLOSION_USE_PCF_LOCAL_SHADOWS")

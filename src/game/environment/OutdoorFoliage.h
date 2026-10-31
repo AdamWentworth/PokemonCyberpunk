@@ -33,6 +33,7 @@ public:
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,
         const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,const float* vp,int width,int height,bool shadow,
         engine::render::WorldMotionHistory* motion=nullptr);
+    std::uint64_t shadowRevision(const engine::render::WorldEnvironmentLighting&,glm::vec3,const float*);
     nlohmann::json state() const;
     std::uint64_t additionalResourceBudget() const { return vegetation_?32ull*1024*1024:0; }
 private:

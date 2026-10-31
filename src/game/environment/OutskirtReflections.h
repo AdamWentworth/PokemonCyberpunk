@@ -58,6 +58,11 @@ inline std::uint64_t outskirtProbeRevision(std::uint64_t scope,
         const engine::render::gltf::scene::GltfScenePose& pose,std::span<const int> excluded) {
     return outskirtProbeRevision(scope,engine::render::gltf::scene::prepareGltfSceneContentRevision(asset,pose,excluded));
 }
+inline unsigned outskirtShadowUpdateBudget() {
+    using Q=engine::render::WorldTemporalReflectionQuality;
+    switch(outskirtTemporalReflectionQuality()){case Q::Low:return 2;case Q::Medium:return 4;case Q::High:return 6;case Q::Ultra:return 8;}
+    return 4;
+}
 inline unsigned outskirtProbeFaceBudget() {
     using Q=engine::render::WorldTemporalReflectionQuality;
     switch(outskirtTemporalReflectionQuality()){case Q::Low:return 1;case Q::Ultra:return 6;default:return 3;}

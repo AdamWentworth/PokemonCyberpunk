@@ -38,6 +38,7 @@ glm::vec3 illumination(const engine::render::WorldEnvironmentLighting& e,glm::ve
     glm::vec3 c;
     for(int i=0;i<3;++i) c[i]=e.ambientRadiance[i]*1.4f+(e.sunRadiance[i]+e.moonRadiance[i])*.12f+.06f;
     for(const auto& light:e.pointLights) {
+        if(!(light.participation&engine::render::WorldLightParticles)||!(light.channels&e.lightChannels))continue;
         if(light.radius<=0) continue;
         const float d=glm::length(p-glm::vec3(light.position[0],light.position[1],light.position[2]));
         if(d>=light.radius) continue;

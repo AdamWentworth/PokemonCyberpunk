@@ -39,7 +39,7 @@ void OutskirtDiffuseBinding::apply(IRenderBackend& renderer,const WorldEnvironme
     bool changed=lastSources_.size()!=sources.size();
     for(std::size_t i=0;!changed&&i<sources.size();++i) {
         const auto& a=sources[i];const auto& b=lastSources_[i];
-        changed=a.position!=b.position||a.range!=b.range||a.halfU!=b.halfU||a.halfV!=b.halfV||a.radiance!=b.radiance;
+        changed=a.position!=b.position||a.range!=b.range||a.halfU!=b.halfU||a.halfV!=b.halfV||a.radiance!=b.radiance||a.affectsDiffuseProbes!=b.affectsDiffuseProbes||a.channels!=b.channels;
     }
     if(changed) {packet_=relightDiffuseProbes(*transport_,sources);lastSources_.assign(sources.begin(),sources.end());}
     probes->setWorldDiffuseProbes(packet_);

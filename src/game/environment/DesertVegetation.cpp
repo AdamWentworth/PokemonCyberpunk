@@ -1,3 +1,4 @@
+#include "engine/render/WorldShadowSchedule.h"
 #include "engine/render/IWorldDeformationPreparation.h"
 #include "engine/render/IWorldSurfaceBuffer.h"
 #include "game/environment/DesertVegetation.h"
@@ -304,5 +305,22 @@ nlohmann::json DesertVegetation::state() const {
         {"lod_instances",d.lodCounts},{"texture_payload_bytes",d.textureBytes},{"distance_cull",false},
         {"collection",{{"wind_evaluations",d.windEvaluations},{"view_builds",d.viewBuilds},{"view_reuses",d.viewReuses}}},
         {"pose_checksum",std::to_string(d.checksum)},{"shadow_pose_checksum",std::to_string(d.shadowChecksum)},{"visible_pose_checksum",std::to_string(d.visibleChecksum)}};
+}
+}
+
+namespace cyberpunk::environment {
+std::uint64_t DesertVegetation::shadowRevision(const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp) {
+    auto& d=*data_;engine::render::WorldShadowContent hash;
+    if(d.disabled || !e.enabled)return hash.value;
+    prepareView(e,camera,vp);
+    const auto found=std::find_if(d.views.begin(),d.views.begin()+d.activeViews,[&](const auto& v){
+        return v.camera==camera && std::equal(v.matrix.begin(),v.matrix.end(),vp);});
+    if(found==d.views.begin()+d.activeViews)throw std::logic_error("Missing foliage shadow selection");
+    for(unsigned i=0;i<d.species.size();++i)for(unsigned lod=0;lod<found->species[i].groups.size();++lod) {
+        const auto& group=found->species[i].groups[lod];if(group.empty())continue;
+        hash.add(i);hash.add(lod);hash.add(d.species[i].palette);
+        hash.bytes(group.data(),group.size()*sizeof(Instance));
+    }
+    return hash.value;
 }
 }
