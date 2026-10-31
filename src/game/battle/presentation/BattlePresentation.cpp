@@ -1,3 +1,4 @@
+#include <optional>
 #include "engine/render/IWorldDeformationPreparation.h"
 #include "engine/render/WorldViewSubmission.h"
 #include <tuple>
@@ -1050,12 +1051,15 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             }
         };
         require(family.preparePlannedViews(&planError,prepareFoliage),planError);
+        std::optional<render::WorldDeformationBatch> deformations;
+        if(!prewarming)deformations.emplace(renderer);
         if(!prewarming) {
             family.prepareDeformations(renderer);
             if(foliage_)foliage_->prepareDeformations(renderer);
             render::prepareWorldDeformations(renderer,motionHistory_.deformationPalettes());
         }
         if(nativeFamily)nativeFamily->prepare();
+        if(deformations)deformations->commit();
         frameCollection_=family.stats();
     }
     auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);

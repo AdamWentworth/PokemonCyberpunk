@@ -639,9 +639,11 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             }
         };
         require(family.preparePlannedViews(&planError,prepareFoliage),planError);
+        render::WorldDeformationBatch deformations(renderer);
         family.prepareDeformations(renderer);
         if(foliage_)foliage_->prepareDeformations(renderer);
         render::prepareWorldDeformations(renderer,motionHistory_.deformationPalettes());
+        deformations.commit();
         frameCollection_=family.stats();
     }
     auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
