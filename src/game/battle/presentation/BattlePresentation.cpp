@@ -913,6 +913,16 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             }
         }
     }
+    if(casters!=render::WorldShadowCasters::Static && nativeFamily)for(const auto& actor:nativeActors) {
+        auto frame=actor.frame;
+        frame.motionHistory=nullptr;frame.motionObject=16+actor.index;
+        std::copy_n(options.cameraPosition.data(),3,frame.cameraPosition);
+        std::copy_n(options.cameraTarget.data(),3,frame.cameraTarget);
+        frame.width=options.surfaceWidth;frame.height=options.surfaceHeight;
+        if(localFace)cyberpunk::environment::applyOutskirtReflectionView(frame,*localFace);
+        nativeFamily->plan(actor.object,frame);
+        if(drawGhosts)for(auto ghost:actor.ghosts)nativeFamily->plan(ghost,frame);
+    }
     std::size_t id;
     require(family.planView(requests,id,&error),error);
     PlannedGeometry planned{geometryKey(shadowPass,shadowMatrix,reflection,casters,screenSource,localFace,probeCapture),options,id,{}};
@@ -1039,6 +1049,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             }
         };
         require(family.preparePlannedViews(&planError,prepareFoliage),planError);
+        if(nativeFamily)nativeFamily->prepare();
         frameCollection_=family.stats();
     }
     auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
