@@ -29,5 +29,21 @@ vec3 foliageLight(vec3 albedo,vec3 normal,vec4 tangent,vec3 normalTexel,
     vec3 color=albedo*ENV_AMBIENT.rgb*(0.65+0.35*max(n.y,0.0));
     color+=(albedo*(diffuse+transmission)+vec3(specular,specular,specular))*environmentLightRadiance();
     color+=environmentLocalPbr(position,n,view,albedo,vec3(0.035,0.035,0.035),roughness,0.0);
+    if(ENV_SUN.w>0.5) {
+        // Reflect the prepared screen/probe radiance with the evaluated leaf
+        // normal and roughness. Keep leaf transmission out of the grazing lobe.
+        vec4 contact=worldContactVisibility(position,n,camera);
+        float visibility=worldContactDiffuseVisibility(contact,n,view);
+        vec4 coefficients=mix(vec4(1.0,1.0,0.0,0.0),ENV_REFLECTION_RESPONSE,
+            clamp(ENV_REFLECTION_RESPONSE_PARAMS.x*visibility,0.0,1.0));
+        vec2 dfg=environmentReflectionDfg(abs(dot(n,view)),roughness);
+        float grazing=clamp(50.0*(albedo.r+albedo.g+albedo.b),0.0,1.0);
+        grazing*=clamp(1.0-clamp(surface.x,0.0,1.0)*(10.0-coefficients.y),0.0,1.0);
+        float responseScale=clamp(0.035*dfg.x*coefficients.x+
+            grazing*dfg.y*(coefficients.y+coefficients.w)+coefficients.z,0.0,1.0);
+        vec3 response=vec3(responseScale,responseScale,responseScale);
+        vec3 reflected=worldPreparedReflectionRadiance(ENV_AMBIENT.rgb*0.5,position,n,view,roughness);
+        color+=reflected*response*worldContactSpecularVisibility(contact,n,view,roughness);
+    }
     return environmentHaze(color,position,camera);
 }
