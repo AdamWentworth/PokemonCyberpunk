@@ -29,6 +29,7 @@ public:
     // CPU-only family collection; complete before any view submits GPU work.
     void collect(const engine::render::WorldEnvironmentLighting&);
     void prepareView(const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,const float* viewProjection);
+    void prepareDeformations(IRenderBackend&);
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,
         const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,const float* vp,int width,int height,bool shadow,
         engine::render::WorldMotionHistory* motion=nullptr);

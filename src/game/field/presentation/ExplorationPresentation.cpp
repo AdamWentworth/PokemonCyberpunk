@@ -1,3 +1,4 @@
+#include "engine/render/IWorldDeformationPreparation.h"
 #include "engine/render/WorldViewSubmission.h"
 #include <tuple>
 #include "engine/render/WorldSurfaceComposition.h"
@@ -638,6 +639,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             }
         };
         require(family.preparePlannedViews(&planError,prepareFoliage),planError);
+        family.prepareDeformations(renderer);
+        if(foliage_)foliage_->prepareDeformations(renderer);
+        render::prepareWorldDeformations(renderer,motionHistory_.deformationPalettes());
         frameCollection_=family.stats();
     }
     auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);

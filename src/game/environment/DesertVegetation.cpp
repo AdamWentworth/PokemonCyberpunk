@@ -1,3 +1,4 @@
+#include "engine/render/IWorldDeformationPreparation.h"
 #include "engine/render/IWorldSurfaceBuffer.h"
 #include "game/environment/DesertVegetation.h"
 #include "game/environment/FoliageWind.h"
@@ -229,6 +230,17 @@ void DesertVegetation::prepareView(const engine::render::WorldEnvironmentLightin
         }
         ++d.viewBuilds;
     } else ++d.viewReuses;
+}
+void DesertVegetation::prepareDeformations(IRenderBackend& renderer) {
+    const auto& d=*data_;if(d.disabled || !d.collected)return;
+    std::vector<engine::render::WorldSkinPalette> palettes;
+    for(std::size_t i=0;i<d.species.size();++i) {
+        bool admitted=false;
+        for(std::size_t v=0;v<d.activeViews && !admitted;++v)
+            for(const auto& group:d.views[v].species[i].groups)admitted|=!group.empty();
+        if(admitted)palettes.emplace_back(d.species[i].palette);
+    }
+    engine::render::prepareWorldDeformations(renderer,palettes);
 }
 void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
     const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp,int width,int height,bool shadow,engine::render::WorldMotionHistory* motion) {

@@ -1,3 +1,4 @@
+#include "engine/render/IWorldDeformationPreparation.h"
 #include "engine/render/WorldViewSubmission.h"
 #include <tuple>
 #include "engine/render/ModelRenderCollection.h"
@@ -1049,6 +1050,11 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             }
         };
         require(family.preparePlannedViews(&planError,prepareFoliage),planError);
+        if(!prewarming) {
+            family.prepareDeformations(renderer);
+            if(foliage_)foliage_->prepareDeformations(renderer);
+            render::prepareWorldDeformations(renderer,motionHistory_.deformationPalettes());
+        }
         if(nativeFamily)nativeFamily->prepare();
         frameCollection_=family.stats();
     }
