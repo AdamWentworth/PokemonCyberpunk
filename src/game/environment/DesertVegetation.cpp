@@ -50,6 +50,8 @@ struct Mesh {std::string key;std::vector<Vertex> vertices;std::vector<std::uint3
 struct Plant {glm::vec3 position;Instance instance;std::uint64_t motionId=0;float radius=4;};
 struct Species {
     std::string id;std::size_t maps=0;float cutoff=.3f;FoliageWindModel wind;
+    std::shared_ptr<engine::render::WorldDeformationSet> deformations=std::make_shared<engine::render::WorldDeformationSet>();
+    engine::render::WorldDeformation deformation;
     std::array<float,64> palette{};std::vector<Mesh> lods;std::vector<Plant> plants;
     FoliageWindState state{};
 };
@@ -86,7 +88,7 @@ struct DesertVegetation::Data {
         t.normalMipLevels=m.normal.mips.data();t.normalMipLevelCount=static_cast<std::uint32_t>(m.normal.mips.size());t.normalTextureSrgb=1;
         t.metallicRoughnessKey=t.metallicRoughnessCacheKey=m.surface.key.c_str();t.metallicRoughnessRgba=m.surface.base.data();t.metallicRoughnessWidth=m.surface.width;t.metallicRoughnessHeight=m.surface.height;
         t.alphaMode=1;t.alphaCutoff=s.cutoff;t.materialMode=238;t.metallicFactor=0;t.roughnessFactor=1;
-        t.gpuSkinning=1;t.skinMatrixCount=4;t.skinMatrices=s.palette.data();t.materialFlags=(reference?1.f:0.f)+(cpuReference?2.f:0.f);
+        t.gpuSkinning=1;t.skinMatrixCount=4;t.skinMatrices=s.palette.data();t.deformation=s.deformation;t.materialFlags=(reference?1.f:0.f)+(cpuReference?2.f:0.f);
         return t;
     }
 };
@@ -185,6 +187,7 @@ void DesertVegetation::collect(const engine::render::WorldEnvironmentLighting& e
     for(auto& s:d.species) {
         s.state=s.wind.state(d.strength,d.seconds,direction);++d.windEvaluations;
         std::memcpy(s.palette.data(),s.state.data(),52*sizeof(float));
+        s.deformation=s.deformations->publish(0,s.palette);
         for(float f:s.palette){d.checksum^=std::bit_cast<std::uint32_t>(f);d.checksum*=1099511628211ull;}
     }
 }
@@ -238,7 +241,7 @@ void DesertVegetation::prepareDeformations(IRenderBackend& renderer) {
         bool admitted=false;
         for(std::size_t v=0;v<d.activeViews && !admitted;++v)
             for(const auto& group:d.views[v].species[i].groups)admitted|=!group.empty();
-        if(admitted)palettes.emplace_back(d.species[i].palette);
+        if(admitted)palettes.emplace_back(d.species[i].deformation);
     }
     engine::render::prepareWorldDeformations(renderer,palettes);
 }
@@ -279,7 +282,7 @@ void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResour
                 object.identity={selection.motionIds[g][i],g/2};
                 object.revision=1;object.materialMode=238;
                 object.model=t.modelMatrix;object.instance=selection.groups[g][i].modelMatrix;
-                object.matrixCount=4;object.deformation=s.palette;
+                object.matrixCount=4;object.deformation=s.palette;object.deformationVersion=s.deformation;
                 object.materialParameters={t.materialTimeSec,t.materialFlags,0,0,
                     t.materialRect0U,t.materialRect0V,t.materialRect0W,t.materialRect0H,
                     t.materialRect1U,t.materialRect1V,t.materialRect1W,t.materialRect1H};
