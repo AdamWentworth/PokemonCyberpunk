@@ -54,7 +54,10 @@ def build(frame, solid, fixture, records, bounds, xyz):
         fixture(obj,placeholder,identity,color,5,0 if pink else 1)
         records[-1]['rectangle'] = dict(position=xyz(center+normal*.001),
             half_u=xyz(u*(length*.5)),half_v=xyz(v*(width*.5)),range=22,
-            radiance=[c*(72 if pink else 48) for c in color])
+            radiance=[c*(72 if pink else 48) for c in color],
+            source=dict(axis=xyz(u),radius=width*.5,length=length-width,
+                intensity_scale=length*width,cone=True,inner_angle=0,outer_angle=180,
+                softness=1,inverse_square=True,roughness_bias=1))
         objects.append(obj)
         lenses.append(obj)
 

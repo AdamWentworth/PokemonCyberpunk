@@ -70,6 +70,19 @@ int main(int argc,char** argv) try {
     CHECK(engine::render::packWorldRectLights(rects)[1][3]==1);
     CHECK(engine::render::packWorldRectLights(outskirtLighting(clock.snapshot(),false,&rectProfile))==
           engine::render::WorldRectLightUniforms{});
+    auto nativeData=rectData;
+    nativeData["fixtures"][0]["rectangle"]["source"]={{"axis",{1,0,0}},{"radius",.2},{"length",1.6},
+        {"intensity_scale",.8},{"cone",true},{"inner_angle",0},{"outer_angle",180}};
+    const auto nativeProfile=parseOutdoorProfile(nativeData);
+    const auto nativeLights=outskirtLighting(clock.snapshot(),true,&nativeProfile);
+    CHECK(nativeLights.rectLights[0].response==engine::render::WorldRectLightResponse::FiniteSource);
+    CHECK(nativeLights.rectLights[0].source.length==1.6f && nativeLights.rectLights[0].radiance[0]==18);
+    CHECK(engine::render::packWorldRectLights(nativeLights)[66][3]==.8f);
+    invalid=nativeData;invalid["fixtures"][0]["rectangle"]["source"]["axis"]={0,1,0};reject(invalid);
+    invalid=nativeData;invalid["fixtures"][0]["rectangle"]["source"]["radius"]=.3;reject(invalid);
+    invalid=nativeData;invalid["fixtures"][0]["rectangle"]["source"]["axis"]={.70710678,0,.70710678};reject(invalid);
+    invalid=nativeData;invalid["fixtures"][0]["rectangle"]["source"]["length"]=2;reject(invalid);
+    invalid=nativeData;invalid["fixtures"][0]["rectangle"]["source"]["softness"]=0;reject(invalid);
     invalid=rectData;invalid["fixtures"][0]["rectangle"]["half_v"]={1,0,0};reject(invalid);
     invalid=rectData;invalid["fixtures"][0]["rectangle"]["half_u"]={0,0,0};reject(invalid);
     invalid=rectData;invalid["fixtures"][0]["rectangle"]["radiance"][0]=-1;reject(invalid);

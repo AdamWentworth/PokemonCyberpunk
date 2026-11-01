@@ -39,8 +39,8 @@
     {
       "id": "outskirt-station-v1",
       "owner": "game",
-      "release": "outskirt-station-v1/2026-10-18",
-      "manifest_sha256": "633d978bc63c896f632d73a2cc12b5c15cb43e12499c769d49539138dd05765f",
+      "release": "outskirt-station-v1/2026-11-01-direct",
+      "manifest_sha256": "39f707cf5fba7b62392bbdcf8ca65d1aa2556c324efb7368782ebdfc8ee71ec3",
       "target": ".phlosion/outskirt-station/v1"
     },
     {
@@ -81,8 +81,8 @@
     {
       "id": "scene-shaders-v1",
       "owner": "game",
-      "release": "scene-shaders-v1/2026-11-01-r2",
-      "manifest_sha256": "17a5572ee41e67d1a3e6ed414d16e87308d58d5675347876dcd564758b1be194",
+      "release": "scene-shaders-v1/2026-11-01-direct",
+      "manifest_sha256": "a34aa05f6d039eae4455b55f7116937c8872ab96c81173663680fa9fb1b1c01f",
       "target": ".phlosion/shaders"
     }
   ]

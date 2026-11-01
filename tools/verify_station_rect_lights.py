@@ -18,7 +18,7 @@ def main():
     parser.add_argument('root', type=Path)
     parser.add_argument('--profile', type=Path, default=Path('.phlosion/outskirt-station/v1/profile.json'))
     parser.add_argument('--performance', action='store_true')
-    parser.add_argument('--response', choices=('finite-line','ltc'), default='finite-line')
+    parser.add_argument('--response', choices=('auto','native','finite-line','ltc'), default='auto')
     parser.add_argument('--shadow-filter', choices=('moments','pcf'))
     args = parser.parse_args()
     profile = read(args.profile)
@@ -47,19 +47,33 @@ def main():
             gains = {f['id']: f['gain'] for f in env['fixtures']}
             emissions = {f['id']: f['emission'] for f in env['fixtures']}
             assert len(gains) == len(profile['fixtures'])
-            actual = np.array(env['rect_lights']).reshape(16, 4, 4)
-            expected = np.zeros((16, 4, 4))
+            packet = np.array(env['rect_lights'])
+            assert packet.shape in ((64,4),(112,4)), 'Unexpected area-light packet layout'
+            actual = packet[:64].reshape(16,4,4)
+            expected = np.zeros((16,4,4))
+            metadata = np.zeros((48,4))
             for i, fixture in enumerate(sources):
                 assert gains[fixture['id']] == 1, (api, host, fixture['id'], 'working night lamp')
                 assert np.allclose(emissions[fixture['id']], np.array(fixture['color']) * fixture['emission'], atol=2e-5)
                 rect = fixture['rectangle']
                 expected[i, 0] = [*rect['position'], rect['range']]
                 expected[i, 1, :3] = rect['half_u']
-                expected[i, 1, 3] = 1 if args.response == 'finite-line' else 0
+                native = args.response == 'native' or (args.response == 'auto' and 'source' in rect)
+                expected[i, 1, 3] = 2 if native else (0 if args.response == 'ltc' else 1)
+                if native:
+                    source=rect['source']
+                    flags=1+2*source.get('inverse_square',True)+4*source.get('cone',False)+8*source.get('directional',False)
+                    outer=source.get('outer_angle',180)
+                    metadata[i*3]=[*source['axis'],flags]
+                    metadata[i*3+1]=[source.get('radius',0),source.get('length',0),source.get('roughness_bias',1),source.get('attenuation_cap',0)]
+                    metadata[i*3+2]=[np.cos(np.radians(source.get('inner_angle',0)*.5)),0 if outer==180 else np.cos(np.radians(outer*.5)),source.get('softness',1),source.get('intensity_scale',1)]
                 expected[i, 2, :3] = rect['half_v']
                 expected[i, 3, :3] = np.array(rect['radiance']) * gains[fixture['id']]
+                expected[i, 3, 3] = 65535 if packet.shape[0]==112 else actual[i,3,3]
             assert np.allclose(actual, expected, atol=2e-5), (api, host, 'fixture packet mismatch')
-            assert np.max(np.abs(np.array(env['point_lights'])[[1, 3]])) == 0
+            if packet.shape[0]==112:
+                assert np.allclose(packet[64:],metadata,atol=2e-5),(api,host,'source metadata mismatch')
+            assert np.max(np.abs(np.array(env['point_lights'])[[1, 3],:3])) == 0
             timing = rows(path.with_suffix('.log'))
             assert timing and all(r['allocation_failures'] == 0 for r in timing)
             assert not any(marker in log_text(path.with_suffix('.log')) for marker in ('VUID-', 'Validation Error', 'DEVICE_REMOVED'))

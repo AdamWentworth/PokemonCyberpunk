@@ -34,6 +34,12 @@ for fixture in profile['fixtures']:
  prims=[p for p in gltf['meshes'][n['mesh']]['primitives'] if gltf['materials'][p['material']].get('name')==fixture['material']]
  points=np.concatenate([positions(p['attributes']['POSITION']) for p in prims]);points=points@m[:3,:3].T+m[:3,3]
  rect=fixture['rectangle'];center=np.array(rect['position']);u=np.array(rect['half_u']);v=np.array(rect['half_v']);normal=np.cross(u,v);normal/=np.linalg.norm(normal)
+ if 'source' in rect:
+  source=rect['source'];axis=np.array(source['axis']);radius=source['radius'];length=source['length']
+  hu,hv=np.linalg.norm(u),np.linalg.norm(v)
+  assert abs(np.linalg.norm(axis)-1)<.001 and abs(axis@normal)<.001,(fixture['id'],'invalid capsule axis')
+  assert abs(axis@u/hu)*length*.5+radius<=hu*1.01 and abs(axis@v/hv)*length*.5+radius<=hv*1.01,(fixture['id'],'capsule exceeds luminous face')
+  assert abs(source['intensity_scale']-4*hu*hv)<1e-5,(fixture['id'],'radiance conversion mismatch')
  expected_normal = {'south':(0,0,1),'north':(0,0,-1),'west':(-1,0,0),'east':(1,0,0)}
  expected = np.array((0,-1,0)) if fixture['group']==1 else np.array(expected_normal[fixture['id'].split('-')[-1]])*.5 + np.array((0,-math.sqrt(3)/2,0))
  assert np.allclose(normal,expected,atol=.001),fixture['id']

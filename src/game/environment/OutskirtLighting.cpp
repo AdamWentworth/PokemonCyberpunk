@@ -161,7 +161,8 @@ engine::render::WorldEnvironmentLighting outskirtLighting(
                 for(unsigned char c:fixture.id){owner^=c;owner*=1099511628211ull;}
                 light.identity=(owner&0x7fffffffffffffffull)|1ull;
                 light.response=engine::env::flagEnabled("PHLOSION_USE_LTC_RECT_LIGHTS")
-                    ? engine::render::WorldRectLightResponse::Ltc : engine::render::WorldRectLightResponse::FiniteLine;
+                    ? engine::render::WorldRectLightResponse::Ltc : (light.response==engine::render::WorldRectLightResponse::FiniteSource
+                        ?light.response:engine::render::WorldRectLightResponse::FiniteLine);
                 light.shadowFilter=engine::env::flagEnabled("PHLOSION_USE_PCF_LOCAL_SHADOWS")
                     ? engine::render::WorldLocalShadowFilter::Pcf : engine::render::WorldLocalShadowFilter::DistanceMoments;
                 const float fixtureGain=outskirtFixtureGain(*profile,fixture,atmosphere,true);
