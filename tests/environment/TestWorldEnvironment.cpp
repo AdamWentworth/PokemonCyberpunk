@@ -48,6 +48,12 @@ int main() {
           cyberpunk::environment::outskirtReflectionRays()==0,"Low must omit SSR without replacing the renderer");
     setQuality("CYBERPUNK_GRAPHICS_QUALITY","medium");
     check(cyberpunk::environment::outskirtReflectionRays()==2,"Graphics quality must take precedence");
+    check(cyberpunk::environment::outskirtContactVisibilityEnabled()&&cyberpunk::environment::outskirtContactVisibilityQuality()==0,"Medium contact budget");
+    for(const auto& [name,quality]:std::array<std::pair<const char*,unsigned>,3>{{{"low",0},{"high",1},{"ultra",2}}}){
+        setQuality("CYBERPUNK_GRAPHICS_QUALITY",name);
+        check(cyberpunk::environment::outskirtContactVisibilityEnabled()!=(std::string_view(name)=="low"),"AO preset enable");
+        check(cyberpunk::environment::outskirtContactVisibilityQuality()==quality,"AO preset quality");
+    }
     setQuality("CYBERPUNK_GRAPHICS_QUALITY","");
     setQuality("CYBERPUNK_REFLECTION_QUALITY","");
     const auto probes=cyberpunk::environment::outskirtPlacedProbes();

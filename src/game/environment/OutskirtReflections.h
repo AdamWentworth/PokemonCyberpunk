@@ -23,6 +23,13 @@ inline engine::render::WorldTemporalReflectionQuality outskirtTemporalReflection
     return outskirtGraphicsQuality(engine::env::get("CYBERPUNK_GRAPHICS_QUALITY").value_or(
         engine::env::get("CYBERPUNK_REFLECTION_QUALITY").value_or("medium")));
 }
+inline bool outskirtContactVisibilityEnabled() {
+    return outskirtTemporalReflectionQuality()!=engine::render::WorldTemporalReflectionQuality::Low;
+}
+inline unsigned outskirtContactVisibilityQuality() {
+    const auto preset=unsigned(outskirtTemporalReflectionQuality());
+    return preset?std::min(preset-1,2u):0u;
+}
 inline bool outskirtScreenReflectionsEnabled() {
     return outskirtTemporalReflectionQuality()!=engine::render::WorldTemporalReflectionQuality::Low;
 }

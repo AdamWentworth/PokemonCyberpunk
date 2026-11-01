@@ -1228,8 +1228,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
                     require(surface->resolveWorldClusteredLighting(lights),"Clustered lighting failed");
                 }
                 if(temporalScene)require(surface->beginWorldTemporalScene(temporalView),"Temporal battle begin failed");
-                if(!env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY"))
-                    require(surface->resolveWorldSurfaceContact(render::packWorldContactVisibility(glm::value_ptr(viewProjection),width,height,.8f,.015f)),
+                if(cyberpunk::environment::outskirtContactVisibilityEnabled() && !env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY"))
+                    require(surface->resolveWorldSurfaceContact(render::packWorldContactVisibility(glm::value_ptr(viewProjection),width,height,.8f,.015f,cyberpunk::environment::outskirtContactVisibilityQuality())),
                         "Native battle motion contact resolve failed");
             } catch(...) {surface->clearWorldSurfaceBuffer();throw;}
         } else if(engine::env::flagEnabled("PHLOSION_SHARED_SURFACE_CONTACT") || engine::env::flagEnabled("PHLOSION_SHARED_SURFACE_REFLECTIONS"))

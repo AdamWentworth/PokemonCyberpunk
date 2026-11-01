@@ -784,8 +784,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                         require(surface->resolveWorldClusteredLighting(lights),"Clustered lighting failed");
                     }
                     if(temporalScene)require(surface->beginWorldTemporalScene(temporalView),"Temporal field begin failed");
-                    if(!env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY"))
-                        require(surface->resolveWorldSurfaceContact(render::packWorldContactVisibility(glm::value_ptr(vp),width,height,.8f,.015f)),
+                    if(cyberpunk::environment::outskirtContactVisibilityEnabled() && !env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY"))
+                        require(surface->resolveWorldSurfaceContact(render::packWorldContactVisibility(glm::value_ptr(vp),width,height,.8f,.015f,cyberpunk::environment::outskirtContactVisibilityQuality())),
                             "Native motion contact resolve failed");
                 } catch(...) {surface->clearWorldSurfaceBuffer();throw;}
             } else if(env::flagEnabled("PHLOSION_SHARED_SURFACE_CONTACT") || env::flagEnabled("PHLOSION_SHARED_SURFACE_REFLECTIONS"))
