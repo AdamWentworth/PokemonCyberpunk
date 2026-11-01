@@ -1,0 +1,30 @@
+{
+  "schema": "phlosion-indirect-bake-v1",
+  "origin": [
+    -36,
+    -1,
+    -44
+  ],
+  "spacing": [
+    4,
+    3,
+    4
+  ],
+  "counts": [
+    19,
+    5,
+    21
+  ],
+  "face_resolution": 64,
+  "max_distance": 24,
+  "fade_distance": 4,
+  "surfel_spacing": 0.25,
+  "terrain": {
+    "origin": [
+      -512,
+      -512
+    ],
+    "resolution": 64,
+    "spacing": 16
+  }
+}

@@ -624,7 +624,7 @@ void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int
         cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr), rain_ ? rain_->profile() : nullptr);
     if(rain_) environment_=rain_->presentationEnvironment(environment_);
     cyberpunk::environment::configureOutskirtPost(renderer,rain_?rain_->profile():nullptr,environment_);
-    diffuse_.apply(renderer,environment_);
+    diffuse_.clear(renderer);
     BattlePerformance drawTrace("draw-battle", tick);
     const int hostTick = tick;
     tick = advanceArrival(hostTick);
@@ -1125,6 +1125,9 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             drawGeometry(true,view.viewProjection.data(),nullptr,casters);
         });
     }
+    if(!prewarming)diffuse_.apply(renderer,environment_,baseOptions.cameraPosition,baseOptions.viewProjectionMatrix,
+        fixtures_.probeGains(environment_,cyberpunk::environment::outskirtFixturePreviewEnabled(rain_?rain_->profile():nullptr)),
+        scope_,cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision));
     if (width>=128 && height>=128 && !prewarming && environment_.enabled && rain_ && rain_->profile() &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTIONS") &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {

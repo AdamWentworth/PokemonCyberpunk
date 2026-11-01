@@ -32,7 +32,8 @@ vec3 foliageLight(vec3 albedo,vec3 normal,vec4 tangent,vec3 normalTexel,
     // Legacy diagnostic views retain their old ambient treatment.
     float diffuseVisibility=worldContactPrepared()?contactResponse.x:1.0;
     vec3 directContact=environmentDiffuseOcclusion(contactResponse.z,albedo);
-    vec3 color=albedo*ENV_AMBIENT.rgb*(0.65+0.35*max(n.y,0.0))*environmentDiffuseOcclusion(diffuseVisibility,albedo);
+    vec3 ambient=worldIndirectEnabled()?worldIndirectAmbient(position,n):ENV_AMBIENT.rgb*(0.65+0.35*max(n.y,0.0));
+    vec3 color=albedo*ambient*environmentDiffuseOcclusion(diffuseVisibility,albedo);
     color+=(albedo*(diffuse+transmission)*directContact+vec3(specular,specular,specular)*contactResponse.w)*environmentLightRadiance();
     color+=environmentLocalPbr(position,n,view,albedo,vec3(0.035,0.035,0.035),roughness,0.0,diffuseVisibility,directContact,contactResponse.w);
     if(ENV_SUN.w>0.5) {

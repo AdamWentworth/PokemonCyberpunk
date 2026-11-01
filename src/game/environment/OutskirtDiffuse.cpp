@@ -1,52 +1,63 @@
 #include "game/environment/OutskirtDiffuse.h"
 #include "game/environment/OutdoorProfile.h"
+#include "game/environment/OutskirtReflections.h"
 #include "engine/core/Environment.h"
 #include "engine/render/IRenderBackend.h"
+#include "engine/render/WorldDiffuseProbes.h"
 #include "engine/render/gltf/GltfSceneAsset.h"
 #include <nlohmann/json.hpp>
 #include <filesystem>
-#include <fstream>
+#include <algorithm>
 #include <stdexcept>
-
 namespace cyberpunk::environment {
 using namespace engine::render;
 void OutskirtDiffuseBinding::bind(const gltf::scene::GltfSceneAsset& asset,const OutdoorProfile* profile) {
-    transport_.reset();lastSources_.clear();packet_={};
-    if(!profile) return;
-    std::vector<WorldRectLight> sources;
-    for(const auto& fixture:profile->fixtures) if(fixture.rectangle) sources.push_back(*fixture.rectangle);
-    if(sources.empty()) return;
-    const auto path=std::filesystem::path(asset.sourcePath).parent_path()/"diffuse-probes.json";
-    if(!std::filesystem::exists(path)) throw std::runtime_error("Missing station diffuse transport; run Prepare-Outskirt-Bounce.ps1");
-    if(std::filesystem::file_size(path)>2u*1024u*1024u) throw std::runtime_error("Diffuse transport exceeds cache size limit");
-    std::ifstream input(path);nlohmann::json json;input>>json;
-    auto transport=diffuseProbeTransportFromJson(json);
-    if(transport.sceneIdentity!=diffuseSceneIdentity(asset))
-        throw std::runtime_error("Station diffuse transport is stale; run Prepare-Outskirt-Bounce.ps1");
-    // Validates source geometry while allowing fixture color, intensity and condition edits.
-    relightDiffuseProbes(transport,sources);
+    transport_.reset();enabled_=false;immutableBytes_=workingBytes_=0;emissionScale_={};
+    if(!profile||profile->fixtures.empty())return;
+    const auto path=std::filesystem::path(asset.sourcePath).parent_path()/"indirect-transport.gi";
+    if(!std::filesystem::exists(path))throw std::runtime_error("Missing station indirect transport; run Prepare-Outskirt-Bounce.ps1");
+    auto transport=std::make_shared<IndirectTransport>(readIndirectTransport(path));
+    if(transport->sceneIdentity!=indirectSceneIdentity(asset))
+        throw std::runtime_error("Station indirect transport is stale; run Prepare-Outskirt-Bounce.ps1");
+    if(profile->fixtures.size()>emissionScale_.size())throw std::runtime_error("Indirect fixture capacity");
+    std::vector<int> channels(asset.materials.size(),-1);
+    std::vector<glm::vec3> factors;for(const auto& m:asset.materials)factors.emplace_back(m.emissiveFactor[0],m.emissiveFactor[1],m.emissiveFactor[2]);
+    for(std::size_t i=0;i<profile->fixtures.size();++i) {
+        const auto& f=profile->fixtures[i];
+        auto m=std::find_if(asset.materials.begin(),asset.materials.end(),[&](const auto& v){return v.name==f.material;});
+        if(m==asset.materials.end())throw std::runtime_error("Indirect fixture material missing");
+        channels[std::size_t(m-asset.materials.begin())]=int(i);
+        factors[std::size_t(m-asset.materials.begin())]=glm::vec3(f.rectangle?0.f:1.f);
+        for(unsigned c=0;c<3;++c)emissionScale_[i][c]=f.rectangle?0.f:f.color[c]*f.emission;
+    }
+    if(transport->settings.materialEmissionChannels!=channels||transport->settings.materialEmissionFactors!=factors)throw std::runtime_error("Indirect fixture bindings changed; rebake required");
+    const auto packed=packIndirectTransport(*transport);
+    immutableBytes_=packed.rows.size()*16;workingBytes_=packed.outputRows*32;
     transport_=std::move(transport);
 }
-void OutskirtDiffuseBinding::apply(IRenderBackend& renderer,const WorldEnvironmentLighting& environment) {
-    auto* probes=dynamic_cast<IWorldDiffuseProbes*>(&renderer);
-    if(!probes) throw std::runtime_error("Diffuse probe renderer required");
-    bool active=false;
-    if(transport_&&environment.enabled&&!engine::env::flagEnabled("PHLOSION_DISABLE_DIFFUSE_BOUNCE"))
-        for(std::size_t i=0;i<transport_->sources.size();++i)
-            for(float c:environment.rectLights[i].radiance) active|=c>0;
-    if(!active) {packet_={};lastSources_.clear();probes->setWorldDiffuseProbes(packet_);return;}
-    const auto sources=std::span(environment.rectLights).first(transport_->sources.size());
-    bool changed=lastSources_.size()!=sources.size();
-    for(std::size_t i=0;!changed&&i<sources.size();++i) {
-        const auto& a=sources[i];const auto& b=lastSources_[i];
-        changed=a.position!=b.position||a.range!=b.range||a.halfU!=b.halfU||a.halfV!=b.halfV||a.radiance!=b.radiance||a.affectsDiffuseProbes!=b.affectsDiffuseProbes||a.channels!=b.channels;
-    }
-    if(changed) {packet_=relightDiffuseProbes(*transport_,sources);lastSources_.assign(sources.begin(),sources.end());}
-    probes->setWorldDiffuseProbes(packet_);
+void OutskirtDiffuseBinding::clear(IRenderBackend& renderer) {
+    if(auto* p=dynamic_cast<IWorldDiffuseProbes*>(&renderer))p->setWorldDiffuseProbes({});
+    if(auto* p=dynamic_cast<IWorldIndirectLighting*>(&renderer))p->clearWorldIndirectLighting();
+    enabled_=false;
+}
+void OutskirtDiffuseBinding::apply(IRenderBackend& renderer,const WorldEnvironmentLighting& environment,
+    const std::array<float,3>& camera,const std::array<float,16>& viewProjection,const std::array<std::array<float,4>,32>& emission,
+    std::uint64_t identity,std::uint64_t revision) {
+    auto* gi=dynamic_cast<IWorldIndirectLighting*>(&renderer);
+    if(!gi)throw std::runtime_error("Indirect transport renderer required");
+    if(!transport_||!environment.enabled||engine::env::flagEnabled("PHLOSION_DISABLE_DIFFUSE_BOUNCE")){clear(renderer);return;}
+    WorldIndirectLightingUpdate update;update.identity=identity;update.revision=revision;update.resourceScope=identity;
+    update.transport=transport_;update.environment=environment;update.camera=camera;update.viewProjection=viewProjection;
+    update.quality=unsigned(outskirtTemporalReflectionQuality());update.environmentProbes={1,2,0,0};
+    for(unsigned i=0;i<32;++i)for(unsigned c=0;c<3;++c)update.emission[i][c]=emission[i][c]*emissionScale_[i][c];
+    if(!gi->prepareWorldIndirectLighting(std::span(&update,1),identity))throw std::runtime_error("Station indirect update rejected");
+    enabled_=true;
 }
 nlohmann::json OutskirtDiffuseBinding::state() const {
-    return {{"enabled",packet_[0][3]>0},{"probes",transport_?transport_->validity.size():0},
-        {"sources",transport_?transport_->sources.size():0},{"scene_identity",transport_?transport_->sceneIdentity:""},
-        {"method","static-single-bounce-sh9"}};
+    return {{"enabled",enabled_},{"method","prepared-surface-six-axis-tetra"},
+        {"probes",transport_?transport_->probes.size():0},{"bricks",transport_?transport_->bricks.size():0},
+        {"surfels",transport_?transport_->surfels.size():0},{"terrain_cells",transport_?transport_->terrain.size():0},
+        {"immutable_bytes",immutableBytes_},{"working_bytes",workingBytes_},
+        {"scene_identity",transport_?transport_->sceneIdentity:""}};
 }
 }

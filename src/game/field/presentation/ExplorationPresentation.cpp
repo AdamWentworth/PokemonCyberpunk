@@ -1,3 +1,4 @@
+#include "engine/render/WorldDiffuseProbes.h"
 #include "engine/render/IWorldDeformationPreparation.h"
 #include "engine/render/WorldViewSubmission.h"
 #include <tuple>
@@ -301,7 +302,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     const auto diffuseControl=calibration_?env::get("PHLOSION_DIFFUSE_PROBE_CALIBRATION").value_or(""):std::string();
     if(!diffuseControl.empty()) {lastEnvironment_={};lastEnvironment_.enabled=true;}
     cyberpunk::environment::configureOutskirtPost(renderer,rain_?rain_->profile():nullptr,lastEnvironment_);
-    diffuse_.apply(renderer,lastEnvironment_);
+    diffuse_.clear(renderer);
     if(!diffuseControl.empty()) {
         require(diffuseControl=="pink"||diffuseControl=="blue"||diffuseControl=="both"||diffuseControl=="off"||
             diffuseControl=="metal"||diffuseControl=="metal-off"||diffuseControl=="blocked"||diffuseControl=="outside","Unknown diffuse calibration");
@@ -687,6 +688,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             drawGeometry(true,view.viewProjection.data(),nullptr,casters);
         });
         }
+        if(!s.indoors())diffuse_.apply(renderer,lastEnvironment_,baseOptions.cameraPosition,baseOptions.viewProjectionMatrix,
+            fixtures_.probeGains(lastEnvironment_,cyberpunk::environment::outskirtFixturePreviewEnabled(rain_?rain_->profile():nullptr)),
+            scope_,cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision));
         if (width>=128 && height>=128 && lastEnvironment_.enabled && !s.indoors() && rain_ && rain_->profile() &&
             !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTIONS") &&
             !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
