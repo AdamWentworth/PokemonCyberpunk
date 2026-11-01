@@ -83,7 +83,7 @@ public:
                                                          : !sequence_.state().active; }
     nlohmann::json environmentState() const;
     nlohmann::json rainState() const { return rain_->state(); }
-    nlohmann::json surfaceState() const { return surfaces_->state(); }
+    nlohmann::json surfaceState() const { return surfaces_->state(environment_); }
     float weatherShelter() const { return rain_->query(cameraPose_.position+glm::vec3(0,.05f,0),{0,96,0})?1.f:0.f; }
     cyberpunk::environment::WeatherAudioFrame weatherAudioFrame() const {
         return {cameraPose_.position,cameraPose_.right,acoustics_->sources(),false};

@@ -91,6 +91,17 @@ int main(int argc,char** argv) try {
     CHECK(puddlesOnGround.state()["puddles"]==8 && puddlesOnGround.state()["shelters"]==0);
     auto waterEnvironment=before;waterEnvironment.puddleAmount=.8f;
     CHECK(puddlesOnGround.impactWater({-6,0,5},{0,1,0},waterEnvironment)>.99f);
+    auto dryWater=waterEnvironment;dryWater.surfaceWetness=0;
+    CHECK(puddlesOnGround.impactWater({-6,0,5},{0,1,0},dryWater)==0);
+    auto material=puddlesOnGround.materialEnvironment(waterEnvironment);
+    CHECK((material.puddles[0].center==std::array<float,3>{-6,0,5}));
+    for(int z=-12;z<=12;++z)for(int x=-12;x<=12;++x) {
+        const glm::vec3 point(-6+x*.1f,0,5+z*.1f);
+        float coverage=0;
+        for(const auto& p:material.puddles)
+            coverage=std::max(coverage,engine::render::worldPuddleCoverage(p,{point.x,point.y,point.z},1));
+        CHECK(std::abs(coverage-puddlesOnGround.impactWater(point,{0,1,0},waterEnvironment))<1e-6);
+    }
     for (const auto* flag : {"PHLOSION_DISABLE_SURFACE_WEATHER","PHLOSION_DISABLE_PUDDLES"}) {
         setEnvironment(flag,"1");
         CHECK(puddlesOnGround.impactWater({-6,0,5},{0,1,0},waterEnvironment)==0);

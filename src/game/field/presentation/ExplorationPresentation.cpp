@@ -225,7 +225,6 @@ void ExplorationPresentation::prewarmAtmosphere(IRenderBackend& renderer) {
     }
     atmosphere_->prewarm(renderer,scope_);
     if (rain_) rain_->prewarm(renderer,scope_);
-    if (surfaces_) surfaces_->prewarm(renderer,scope_);
     if (foliage_) foliage_->prewarm(renderer,scope_);
 }
 nlohmann::json ExplorationPresentation::environmentState() const {
@@ -332,11 +331,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     IRenderBackend::WorldTextureData texture;texture.key="exploration-sky";texture.cacheKey=texture.key;
     texture.rgba=white.data();texture.width=1;texture.height=1;texture.materialMode=0;texture.depthTestEnabled=0;
     const glm::mat4 identity(1);
-    const bool reflectScene = outskirtMode_ && lastEnvironment_.enabled && !calibrationSkyOnly_ && !s.indoors() &&
-        atmosphere_ && surfaces_ && rain_ && rain_->profile() && lastEnvironment_.puddleAmount>.02f &&
-        !env::flagEnabled("PHLOSION_DISABLE_PLANAR_REFLECTIONS") &&
-        !env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE") &&
-        !env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER");
+
     if (lastEnvironment_.enabled && atmosphere_) {
         const auto& pose=activeCamera;
         const auto skyVp=reviewMatrix?glm::make_mat4(reviewMatrix):viewProjection(pose,width,height);
@@ -643,11 +638,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             planGeometry(true,entry.view.viewProjection.data(),nullptr,
                 entry.admission==render::WorldShadowCacheResult::Unavailable?render::WorldShadowCasters::All:render::WorldShadowCasters::Dynamic);
         }
-        if(reflectScene) {
-            const auto reflected=render::makeWorldPlanarReflectionView(glm::value_ptr(vp),
-                baseOptions.cameraPosition,surfaces_->reflectionPlaneHeight(),width,height);
-            planGeometry(false,nullptr,&reflected);
-        }
+
     if (width>=128 && height>=128 && lastEnvironment_.enabled && !s.indoors() && rain_ && rain_->profile() &&
             !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTIONS") &&
             !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
@@ -711,52 +702,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 });
         }
 
-        if (reflectScene) {
-            cyberpunk::battle::presentation::BattlePerformance trace("field-reflections",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"reflections");
-            auto* planar=dynamic_cast<render::IWorldPlanarReflection*>(&renderer);
-            const auto reflected=render::makeWorldPlanarReflectionView(glm::value_ptr(vp),baseOptions.cameraPosition,surfaces_->reflectionPlaneHeight(),width,height);
-            { engine::render::RenderPhaseScope phase(renderer,"capture-begin");
-            require(planar && planar->beginWorldPlanarReflection(reflected),"Field reflection pass unavailable");
-            }
-            { engine::render::RenderPhaseScope phase(renderer,"capture-sky");
-            atmosphere_->draw(renderer,scope_,lastEnvironment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
-            }
-            auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
-            render::WorldClusteredLightingView reflectedLights;
-            reflectedLights.environment=surfaces_->materialEnvironment(lastEnvironment_);
-            reflectedLights.camera=reflected.cameraPosition;reflectedLights.forward=baseOptions.cameraForward;
-            reflectedLights.forward[1]=-reflectedLights.forward[1];
-            {
-                engine::render::RenderPhaseScope phase(renderer,"capture-surfaces");
-                require(surface && surface->beginWorldSurfaceCompositionCapture(reflected.viewProjection.data(),
-                    reflected.width,reflected.heightPixels,reflectedLights),"Reflected surface capture unavailable");
-                try {
-                    // Local shadow derivatives need distinct receiver identities in this view.
-                    // This capture has no temporal consumer and must not advance primary history.
-                    render::WorldMotionHistory identities;
-                    render::WorldMotionView identityView{1,1,1,reflected.width,reflected.heightPixels,reflected.viewProjection,true};
-                    render::WorldMotionCapture identityCapture(identities,identityView);
-                    drawGeometry(false,nullptr,&reflected,render::WorldShadowCasters::All,false,nullptr,&identities);
-                    require(surface->endWorldSurfaceBuffer(),"Reflected surface capture failed");
-                } catch(...) {surface->clearWorldSurfaceBuffer();throw;}
-            }
-            {
-                engine::render::RenderPhaseScope phase(renderer,"capture-lighting");
-                require(surface->resolveWorldClusteredLighting(reflectedLights),"Reflected clustered lighting failed");
-            }
-            {
-                render::WorldSurfaceComposition composed(renderer,true,
-                    render::packWorldContactVisibility(reflected.viewProjection.data(),reflected.width,reflected.heightPixels,.8f,.015f),
-                    reflectedLights);
-                drawGeometry(false,nullptr,&reflected);
-            }
-            { engine::render::RenderPhaseScope phase(renderer,"capture-haze");
-            render::drawWorldLocalHaze(renderer,lastEnvironment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
-            }
-            { engine::render::RenderPhaseScope phase(renderer,"capture-copy");
-            require(planar->endWorldPlanarReflection(),"Field reflection pass close failed");
-            }
-        }
+
         const bool nativeMotion=captureMotion && (temporalScene || env::flagEnabled("PHLOSION_NATIVE_MOTION"));
         std::unique_ptr<render::WorldMotionCapture> motionCapture;
         render::WorldTemporalView temporalView;
@@ -828,10 +774,6 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             { cyberpunk::battle::presentation::BattlePerformance trace("field-geometry",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"geometry");
               drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,nullptr,
                   motionCapture && !nativeMotion?&motionHistory_:nullptr); }
-        }
-        if (surfaces_) {
-            cyberpunk::battle::presentation::BattlePerformance trace("field-surfaces",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"surfaces");
-            surfaces_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height);
         }
         { engine::render::RenderPhaseScope phase(renderer,"haze");
         render::drawWorldLocalHaze(renderer,lastEnvironment_,baseOptions.cameraPosition,glm::value_ptr(vp),width,height);

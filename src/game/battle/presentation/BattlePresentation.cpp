@@ -667,7 +667,6 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
     if (!atmosphere_) atmosphere_ = std::make_unique<render::AtmosphereSky>();
     atmosphere_->prewarm(renderer,scope_);
     rain_->prewarm(renderer,scope_);
-    surfaces_->prewarm(renderer,scope_);
     foliage_->prewarm(renderer,scope_);
     auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
     require(shadows != nullptr, "Directional-shadow renderer required");
@@ -723,11 +722,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     options.prewarmOnly = prewarming;
     options.materialMode = 2;
     options.environment = environment_;
-    const bool reflectScene = !prewarming && environment_.enabled && atmosphere_ && surfaces_ && rain_ && rain_->profile() &&
-        environment_.puddleAmount>.02f && !engine::env::flagEnabled("PHLOSION_DISABLE_PLANAR_REFLECTIONS") &&
-        !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE") &&
-        !engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER");
-    if (!prewarming && environment_.enabled && !reflectScene) {
+
+    if (!prewarming && environment_.enabled) {
         require(atmosphere_ != nullptr,"Battle atmosphere must be prewarmed");
     }
     const auto trail = animation_->trail(rulesFrame, clock);
@@ -1073,11 +1069,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             planGeometry(true,entry.view.viewProjection.data(),nullptr,
                 entry.admission==render::WorldShadowCacheResult::Unavailable?render::WorldShadowCasters::All:render::WorldShadowCasters::Dynamic);
         }
-        if(reflectScene) {
-            const auto reflected=render::makeWorldPlanarReflectionView(glm::value_ptr(viewProjection),
-                baseOptions.cameraPosition,surfaces_->reflectionPlaneHeight(),width,height);
-            planGeometry(false,nullptr,&reflected);
-        }
+
     if (width>=128 && height>=128 && !prewarming && environment_.enabled && rain_ && rain_->profile() &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTIONS") &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
@@ -1143,52 +1135,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             });
     }
 
-    if (reflectScene) {
-        BattlePerformance trace("battle-reflections",tick); engine::render::RenderPhaseScope gpuPhase(renderer,"reflections");
-        auto* planar=dynamic_cast<render::IWorldPlanarReflection*>(&renderer);
-        const auto reflected=render::makeWorldPlanarReflectionView(glm::value_ptr(viewProjection),baseOptions.cameraPosition,surfaces_->reflectionPlaneHeight(),width,height);
-        { engine::render::RenderPhaseScope phase(renderer,"capture-begin");
-        require(planar && planar->beginWorldPlanarReflection(reflected),"Battle reflection pass unavailable");
-        }
-        { engine::render::RenderPhaseScope phase(renderer,"capture-sky");
-        atmosphere_->draw(renderer,scope_,environment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
-        }
-        auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
-        render::WorldClusteredLightingView reflectedLights;
-        reflectedLights.environment=surfaces_->materialEnvironment(environment_);
-        reflectedLights.camera=reflected.cameraPosition;reflectedLights.forward=baseOptions.cameraForward;
-        reflectedLights.forward[1]=-reflectedLights.forward[1];
-        {
-            engine::render::RenderPhaseScope phase(renderer,"capture-surfaces");
-            require(surface && surface->beginWorldSurfaceCompositionCapture(reflected.viewProjection.data(),
-                reflected.width,reflected.heightPixels,reflectedLights),"Reflected surface capture unavailable");
-            try {
-                // Local shadow derivatives need distinct receiver identities in this view.
-                // This capture has no temporal consumer and must not advance primary history.
-                render::WorldMotionHistory identities;
-                render::WorldMotionView identityView{1,1,1,reflected.width,reflected.heightPixels,reflected.viewProjection,true};
-                render::WorldMotionCapture identityCapture(identities,identityView);
-                drawGeometry(false,nullptr,&reflected,render::WorldShadowCasters::All,true,false,nullptr,&identities);
-                require(surface->endWorldSurfaceBuffer(),"Reflected surface capture failed");
-            } catch(...) {surface->clearWorldSurfaceBuffer();throw;}
-        }
-        {
-            engine::render::RenderPhaseScope phase(renderer,"capture-lighting");
-            require(surface->resolveWorldClusteredLighting(reflectedLights),"Reflected clustered lighting failed");
-        }
-        {
-            render::WorldSurfaceComposition composed(renderer,true,
-                render::packWorldContactVisibility(reflected.viewProjection.data(),reflected.width,reflected.heightPixels,.8f,.015f),
-                reflectedLights);
-            drawGeometry(false,nullptr,&reflected);
-        }
-        { engine::render::RenderPhaseScope phase(renderer,"capture-haze");
-        render::drawWorldLocalHaze(renderer,environment_,reflected.cameraPosition,reflected.viewProjection.data(),reflected.width,reflected.heightPixels);
-        }
-        { engine::render::RenderPhaseScope phase(renderer,"capture-copy");
-        require(planar->endWorldPlanarReflection(),"Battle reflection pass close failed");
-        }
-    }
+
     const bool nativeMotion=!prewarming && (temporalScene || env::flagEnabled("PHLOSION_NATIVE_MOTION"));
     std::unique_ptr<render::WorldMotionCapture> motionCapture;
     render::WorldTemporalView temporalView;
@@ -1272,9 +1219,6 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         return;
     }
     BattleVfxFrame effectFrame;
-    { engine::render::RenderPhaseScope phase(renderer,"surfaces");
-    surfaces_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height);
-    }
     { engine::render::RenderPhaseScope phase(renderer,"haze");
     render::drawWorldLocalHaze(renderer,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
     }

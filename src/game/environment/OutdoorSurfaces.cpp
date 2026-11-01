@@ -6,17 +6,7 @@
 #include <stdexcept>
 
 namespace cyberpunk::environment {
-namespace {
-void check(bool ok) { if (!ok) throw std::runtime_error("Surface weather resource scope failed"); }
-float waterMask(float u,float v) {
-    const float radius=std::hypot(u,v),angle=std::atan2(v,u);
-    const float shore=.78f+.11f*std::sin(angle*3+.8f)+.07f*std::cos(angle*5-.4f)+.035f*std::sin(angle*7+1.2f);
-    const float edge=std::clamp((shore-radius)/.12f,0.f,1.f);
-    return edge*edge*(3-2*edge);
-}
-}
-OutdoorSurfaces::OutdoorSurfaces(const OutdoorRain& cover,const std::string& identity)
-    : key_("outskirt-weather-water-v2-"+identity) {
+OutdoorSurfaces::OutdoorSurfaces(const OutdoorRain& cover,const std::string&) {
     // The retained field and battle have different stand/train placements.
     // Accept only candidates whose probes meet solid overhead geometry.
     constexpr std::array<std::array<float,4>,4> footprints{{
@@ -47,32 +37,12 @@ OutdoorSurfaces::OutdoorSurfaces(const OutdoorRain& cover,const std::string& ide
             if (!hit || std::abs(hit->normal.y)<.985f || std::abs(hit->point.y-center->point.y)>.035f) valid=false;
         }
         if (!valid) { ++rejected_;continue; }
-        const auto first=static_cast<std::uint32_t>(vertices_.size());
-        const float angle=static_cast<float>(first/4)*2.39996323f;
-        const float cosine=std::cos(angle),sine=std::sin(angle);
-        pockets_.push_back({center->point,{p[2],p[3]},cosine,sine});
+        if(pockets_.size()==engine::render::worldPuddleCapacity)
+            throw std::runtime_error("Surface puddle capacity exceeded");
+        const float angle=static_cast<float>(pockets_.size())*2.39996323f;
+        pockets_.push_back({{center->point.x,center->point.y,center->point.z},
+            {p[2],p[3]},{std::cos(angle),std::sin(angle)}});
         rainTargets_.push_back({{p[0],p[1]},{p[2],p[3]}});
-        for (auto corner : {glm::vec2(-1,-1),glm::vec2(-1,1),glm::vec2(1,1),glm::vec2(1,-1)}) {
-            IRenderBackend::WorldMeshVertex v;
-            v.x=p[0]+corner.x*p[2];v.y=center->point.y+.018f;v.z=p[1]+corner.y*p[3];
-            v.u=(corner.x*cosine-corner.y*sine+1)*.5f;
-            v.v=(corner.x*sine+corner.y*cosine+1)*.5f;
-            v.r=.18f;v.g=.22f;v.b=.24f;v.ny=1;v.tx=1;
-            vertices_.push_back(v);
-        }
-        for (auto i : {0u,1u,2u,0u,2u,3u}) indices_.push_back(first+i);
-    }
-    if (!pockets_.empty()) {
-        std::vector<float> heights;
-        for (const auto& pocket : pockets_) heights.push_back(pocket.center.y+.018f);
-        std::sort(heights.begin(),heights.end());
-        reflectionPlaneHeight_=heights[heights.size()/2];
-    }
-    for (int y=0;y<64;++y) for (int x=0;x<64;++x) {
-        const float u=(x+.5f)/32-1,v=(y+.5f)/32-1;
-        const auto i=static_cast<std::size_t>(y*64+x)*4;
-        pixels_[i]=pixels_[i+1]=pixels_[i+2]=255;
-        pixels_[i+3]=static_cast<unsigned char>(std::lround(waterMask(u,v)*255));
     }
 }
 float OutdoorSurfaces::impactWater(glm::vec3 point,glm::vec3 normal,const engine::render::WorldEnvironmentLighting& e) const {
@@ -80,25 +50,25 @@ float OutdoorSurfaces::impactWater(glm::vec3 point,glm::vec3 normal,const engine
 }
 RainSurfaceImpacts::WaterQuery OutdoorSurfaces::impactWaterQuery(
     const engine::render::WorldEnvironmentLighting& e) const {
-    const bool enabled=e.enabled && !engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER") &&
+    const bool enabled=e.enabled && std::isfinite(e.surfaceWetness) && e.surfaceWetness>0 && !engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER") &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_PUDDLES");
     return [this,enabled,puddleAmount=e.puddleAmount](glm::vec3 point,glm::vec3 normal) {
         if (!enabled || !std::isfinite(puddleAmount) || puddleAmount<=.02f ||
             !std::isfinite(point.x)||!std::isfinite(point.y)||!std::isfinite(point.z)||
             !std::isfinite(normal.y)||std::abs(normal.y)<.985f) return 0.f;
-        for (const auto& pocket : pockets_) {
-            const float x=(point.x-pocket.center.x)/pocket.extent.x,z=(point.z-pocket.center.z)/pocket.extent.y;
-            if (std::abs(x)>1||std::abs(z)>1||std::abs(point.y-pocket.center.y)>.035f) continue;
-            return waterMask(x*pocket.cosine-z*pocket.sine,x*pocket.sine+z*pocket.cosine)*
-                std::clamp((puddleAmount-.02f)/.45f,0.f,1.f);
-        }
-        return 0.f;
+        float coverage=0;
+        for(const auto& pocket:pockets_)
+            coverage=std::max(coverage,engine::render::worldPuddleCoverage(pocket,{point.x,point.y,point.z},normal.y));
+        return coverage*engine::render::worldPuddleFill(puddleAmount);
     };
 }
 engine::render::WorldEnvironmentLighting OutdoorSurfaces::materialEnvironment(
     const engine::render::WorldEnvironmentLighting& e) const {
     auto out=e;out.surfaceWeatherEnabled=e.enabled && !engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER");
     out.weatherShelters=shelters_;
+    out.puddles={};
+    if(!engine::env::flagEnabled("PHLOSION_DISABLE_PUDDLES"))
+        std::copy(pockets_.begin(),pockets_.end(),out.puddles.begin());
     if (e.enabled && !engine::env::flagEnabled("CYBERPUNK_DISABLE_REFLECTION_RESPONSE")) {
         out.reflectionResponse={1.2f,1.3f,0,1};
         out.reflectionResponseWeight=1;
@@ -106,38 +76,13 @@ engine::render::WorldEnvironmentLighting OutdoorSurfaces::materialEnvironment(
     }
     return out;
 }
-IRenderBackend::WorldTextureData OutdoorSurfaces::texture(const engine::render::WorldEnvironmentLighting& e) const {
-    IRenderBackend::WorldTextureData t;
-    t.key=t.cacheKey="outskirt-weather-water-mask-v2";t.width=t.height=64;t.rgba=pixels_.data();
-    t.wrapS=t.wrapT=33071;t.alphaMode=2;t.materialMode=2;t.textureSrgb=0;
-    t.metallicFactor=0;t.roughnessFactor=.16f;
-    t.environment=materialEnvironment(e);t.environment.waterSurface=true;
-    t.environment.reflectionResponseWeight=0;
-    t.environment.surfaceWetness=1;t.environment.surfaceAbsorption=0;
-    t.vertexColorMulA=std::clamp((e.puddleAmount-.02f)/.45f,0.f,1.f)*.60f;
-    return t;
-}
-void OutdoorSurfaces::prewarm(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope) const {
-    if (vertices_.empty()) return;
-    auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);check(scopes && scopes->beginWorldResourceScope(scope));
-    const auto t=texture();renderer.prewarmWorldTextureData(&t);
-    renderer.prewarmWorldIndexedMeshCached(key_.c_str(),vertices_.data(),vertices_.size(),indices_.data(),indices_.size());
-    check(scopes->endWorldResourceScope());
-}
-void OutdoorSurfaces::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
-    const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp,int width,int height) {
-    amount_=e.enabled && !engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER") &&
-        !engine::env::flagEnabled("PHLOSION_DISABLE_PUDDLES") ? e.puddleAmount : 0;
-    if (amount_<=.02f || vertices_.empty()) return;
-    auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);check(scopes && scopes->beginWorldResourceScope(scope));
-    auto t=texture(e);t.cameraPosX=camera.x;t.cameraPosY=camera.y;t.cameraPosZ=camera.z;
-    renderer.drawWorldIndexedMeshTexturedCached(key_.c_str(),vertices_.data(),vertices_.size(),indices_.data(),indices_.size(),&t,vp,width,height);
-    check(scopes->endWorldResourceScope());
-}
-nlohmann::json OutdoorSurfaces::state() const {
+nlohmann::json OutdoorSurfaces::state(const engine::render::WorldEnvironmentLighting& e) const {
+    const bool enabled=e.enabled && std::isfinite(e.surfaceWetness) && e.surfaceWetness>0 && !engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER") &&
+        !engine::env::flagEnabled("PHLOSION_DISABLE_PUDDLES");
     return {{"enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER")},
         {"puddles_enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_PUDDLES")},
-        {"puddles",vertices_.size()/4},{"rejected_puddles",rejected_},{"shelters",shelterCount_},
-        {"visible_amount",amount_},{"reflection_plane_y",reflectionPlaneHeight_}};
+        {"puddles",pockets_.size()},{"rejected_puddles",rejected_},{"shelters",shelterCount_},
+        {"visible_amount",enabled?e.puddleAmount:0},
+        {"reflection_mode","shared-surface-ssr-probes"}};
 }
 } // namespace cyberpunk::environment

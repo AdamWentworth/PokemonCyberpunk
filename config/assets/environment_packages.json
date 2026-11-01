@@ -81,8 +81,8 @@
     {
       "id": "scene-shaders-v1",
       "owner": "game",
-      "release": "scene-shaders-v1/2026-11-01-direct",
-      "manifest_sha256": "a34aa05f6d039eae4455b55f7116937c8872ab96c81173663680fa9fb1b1c01f",
+      "release": "scene-shaders-v1/2026-11-01-wet-reflections",
+      "manifest_sha256": "570d5f21605575ce2d457c0e78643b151b1e03fde72e96a65b2e0fa73b625eb8",
       "target": ".phlosion/shaders"
     }
   ]
