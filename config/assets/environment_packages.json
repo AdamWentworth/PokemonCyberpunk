@@ -77,6 +77,13 @@
       "release": "colosseum-runtime-v1/2026-10-18",
       "manifest_sha256": "299399cfb1c778eb272fff7693a782d78b66886e40321ab1fd6854caa8a4d98b",
       "target": ".phlosion/colosseum-runtime/v1"
+    },
+    {
+      "id": "scene-shaders-v1",
+      "owner": "game",
+      "release": "scene-shaders-v1/2026-11-01-r2",
+      "manifest_sha256": "17a5572ee41e67d1a3e6ed414d16e87308d58d5675347876dcd564758b1be194",
+      "target": ".phlosion/shaders"
     }
   ]
 }

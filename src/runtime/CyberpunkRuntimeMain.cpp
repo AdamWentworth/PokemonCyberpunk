@@ -1,8 +1,10 @@
+#include "engine/render/ShaderPreparation.h"
 #include "engine/render/IWorldSurfaceBuffer.h"
 #include <fstream>
 #include "ProjectRendererPolicy.h"
 #include "engine/render/LegacyOpenGL.h"
 #define SDL_MAIN_HANDLED
+#include "engine/platform/SdlPreparationProgress.h"
 #include "game/battle/BattleEncounter.h"
 #include "game/battle/presentation/BattlePerformance.h"
 #include "game/field/presentation/ExplorationPresentation.h"
@@ -27,7 +29,7 @@ struct Graphics {
     std::unique_ptr<IRenderBackend> renderer;
 };
 
-Graphics createGraphics(const Arguments& arguments) {
+Graphics createGraphics(const Arguments& arguments, const engine::render::WorldMaterialProfile& profile) {
     Graphics graphics;
     if (arguments.api == "d3d12") {
 #if defined(_WIN32)
@@ -40,9 +42,10 @@ Graphics createGraphics(const Arguments& arguments) {
         int width = 0;
         int height = 0;
         graphics.window->getDrawableSize(width, height);
+        engine::render::PreparationProgressScope progress(engine::platform::preparationWindowProgress(graphics.window->getSDLWindow()));
         graphics.renderer = std::make_unique<D3D12RenderBackend>(
             graphics.window->getSDLWindow(), std::max(1, width),
-            std::max(1, height), false);
+            std::max(1, height), false, std::string{}, profile);
         return graphics;
 #else
         throw std::runtime_error("D3D12 is only available on Windows.");
@@ -58,9 +61,10 @@ Graphics createGraphics(const Arguments& arguments) {
         int width = 0;
         int height = 0;
         graphics.window->getDrawableSize(width, height);
+        engine::render::PreparationProgressScope progress(engine::platform::preparationWindowProgress(graphics.window->getSDLWindow()));
         graphics.renderer = std::make_unique<VulkanRenderBackend>(
             graphics.window->getSDLWindow(), std::max(1, width),
-            std::max(1, height), false);
+            std::max(1, height), false, std::string{}, profile);
         return graphics;
     }
     if (arguments.api != "opengl") {
@@ -85,6 +89,7 @@ Graphics createGraphics(const Arguments& arguments) {
 
 }
 int main(int argc,char** argv) {
+    const auto startupBegin=std::chrono::steady_clock::now();
     try {
         Arguments a;
         for(int i=1;i<argc;++i) {
@@ -113,29 +118,33 @@ int main(int argc,char** argv) {
         }
         (void)cyberpunk::environment::outskirtTemporalReflectionQuality();
         const auto candidates = engine::render::rendererCandidates(projectRendererPolicy(), a.api);
-        Graphics graphics;
-        std::string errors;
-        for (const auto& candidate : candidates) {
-            a.api = candidate;
-            try { graphics = createGraphics(a); break; }
-            catch (const std::exception& error) { errors += candidate + ": " + error.what() + "; "; }
-        }
-        if (!graphics.renderer) throw std::runtime_error("No requested/enrolled renderer could start: " + errors);
-        if (!errors.empty()) std::cerr << "[Renderer] " << errors << "using enrolled renderer " << a.api << '\n';
-        auto& renderer=*graphics.renderer;
-        renderer.setVSyncEnabled(!a.hidden);
-        if(a.api!=renderer.backendId())throw std::runtime_error("Unexpected renderer fallback");
+        engine::render::WorldMaterialProfile initialProfile;
         if (a.caseName == "outskirt-battle" || a.caseName == "outskirt-encounter") {
+            engine::render::ShaderPreparationScope trace("startup", "material-profile");
             const auto projectRoot = engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT");
             const auto materialPath = engine::env::get("PHLOSION_BATTLE_WORLD_MATERIAL_PROFILE");
             if (projectRoot && !materialPath)
                 throw std::runtime_error("Native battle Pokemon need the project material profile");
             if (materialPath) {
                 if (!projectRoot) throw std::runtime_error("Battle material profile needs the project root");
-                renderer.setWorldMaterialProfile(engine::render::loadWorldMaterialProfile(
-                    *projectRoot, *materialPath));
+                initialProfile = engine::render::loadWorldMaterialProfile(
+                    *projectRoot, *materialPath);
             }
         }
+        Graphics graphics;
+        std::string errors;
+        for (const auto& candidate : candidates) {
+            a.api = candidate;
+            try { engine::render::ShaderPreparationScope trace("startup", "renderer"); graphics = createGraphics(a, initialProfile); break; }
+            catch (const engine::render::PreparationCancelled&) { throw; }
+            catch (const std::exception& error) { errors += candidate + ": " + error.what() + "; "; }
+        }
+        if (!graphics.renderer) throw std::runtime_error("No requested/enrolled renderer could start: " + errors);
+        if (!errors.empty()) std::cerr << "[Renderer] " << errors << "using enrolled renderer " << a.api << '\n';
+        auto& renderer=*graphics.renderer;
+        engine::render::PreparationProgressScope progress(engine::platform::preparationWindowProgress(graphics.window->getSDLWindow()));
+        renderer.setVSyncEnabled(!a.hidden);
+        if(a.api!=renderer.backendId())throw std::runtime_error("Unexpected renderer fallback");
         int width=a.width,height=a.height;renderer.onResize(width,height);renderer.prewarmWorldRenderAssets();
         {
             std::unique_ptr<engine::input::SdlInputReplay> replay;
@@ -146,6 +155,7 @@ int main(int argc,char** argv) {
             std::unique_ptr<cyberpunk::field::ExplorationSession> session;
             std::unique_ptr<cyberpunk::field::presentation::ExplorationPresentation> presentation;
             if (!battleMode) {
+                engine::render::ShaderPreparationScope trace("startup", "field-assets");
                 const auto settings = cyberpunk::field::configuredCameraSettings();
                 session = encounterMode ?
                     std::make_unique<cyberpunk::field::ExplorationSession>(cyberpunk::field::loadOutskirtEncounterScene(), replay != nullptr) :
@@ -156,13 +166,14 @@ int main(int argc,char** argv) {
             }
             std::unique_ptr<cyberpunk::battle::BattleEncounter> encounter;
             if (battleMode || encounterMode) {
+                engine::render::ShaderPreparationScope trace("startup", "battle-assets-prewarm");
                 encounter = std::make_unique<cyberpunk::battle::BattleEncounter>(session.get(),
                     !a.hidden || engine::env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("0") == "1");
                 encounter->prewarm(renderer);
             }
             auto worldEnvironment=cyberpunk::environment::configuredWorldEnvironment();
             cyberpunk::environment::WeatherAudio weatherAudio(engine::env::get("PHLOSION_WEATHER_AUDIO_OUTPUT").value_or(a.hidden?"0":"1")!="0");
-            if (presentation) presentation->prewarmAtmosphere(renderer);
+            if (presentation) { engine::render::ShaderPreparationScope trace("startup", "atmosphere-prewarm"); presentation->prewarmAtmosphere(renderer); }
             auto* battle = encounter ? encounter->activeBattle() : nullptr;
             engine::editor::EditorSdlGameInputContext context;context.windowId=SDL_GetWindowID(graphics.window->getSDLWindow());
             context.windowFocused=(SDL_GetWindowFlags(graphics.window->getSDLWindow())&SDL_WINDOW_INPUT_FOCUS)!=0;
@@ -289,6 +300,8 @@ int main(int argc,char** argv) {
                 if(battle)battle->drawOverlay(renderer,width,height);
                 else session->drawFieldOverlay(renderer,width,height);
                 renderer.endFrame();
+                if(frame == 1) std::clog << "[Startup] first_frame_ms="
+                    << std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-startupBegin).count() << '\n';
                 }
                 cyberpunk::battle::presentation::BattlePerformance diagnosticsTrace("host-diagnostics",frame);
                 if(temporalReadback) {

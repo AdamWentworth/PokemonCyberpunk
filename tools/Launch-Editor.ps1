@@ -59,6 +59,8 @@ $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 & (Join-Path $PSScriptRoot 'Get-ProjectRenderers.ps1') -Requested @($Renderer)
 if ($Renderer -eq 'auto' -and $Probe) { $Renderer = @(& (Join-Path $PSScriptRoot 'Get-ProjectRenderers.ps1'))[0] }
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
+& py -3.13 (Join-Path $PSScriptRoot 'asset_packages.py') ensure --id scene-shaders-v1
+if ($LASTEXITCODE -ne 0) { throw 'Prepared scene shaders are missing or changed.' }
 if ($DepotRoot -and -not (Test-Path -LiteralPath (Join-Path $DepotRoot 'publication-colosseum-runtime-v1.json') -PathType Leaf)) {
     & (Join-Path $PSScriptRoot 'Verify-Colosseum-Sources.ps1') -DepotRoot $DepotRoot
 } else {
