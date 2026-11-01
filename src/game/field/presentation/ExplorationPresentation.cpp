@@ -348,6 +348,10 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     }
     if (calibrationSkyOnly_) return;
     GltfSceneDrawOptions options; auto vp=reviewMatrix?glm::make_mat4(reviewMatrix):viewProjection(activeCamera,width,height);
+    // The editor's overhead layout camera has no perspective depth. Its authoring
+    // view must not enter perspective-only temporal/contact/reflection reconstruction.
+    const bool perspectiveView=glm::length(glm::vec3(vp[0][3],vp[1][3],vp[2][3]))>1e-6f;
+    if(!perspectiveView) { captureMotion=false;invalidateMotionHistory(); }
     const bool temporalScene=outskirtMode_ && captureMotion;
     if(temporalScene)render::jitterWorldTemporalProjection(glm::value_ptr(vp),width,height,motionViews_.at(motionView).frame+1);
     std::copy_n(glm::value_ptr(vp),16,options.viewProjectionMatrix.begin()); options.surfaceWidth=width;options.surfaceHeight=height;
@@ -771,7 +775,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             temporalView.cameraValid=true;temporalView.viewProjection=view.viewProjection;
             temporalView.cameraPosition=options.cameraPosition;
         }
-        if (nativeMotion || (lastEnvironment_.enabled && !s.indoors() &&
+        if (nativeMotion || (perspectiveView && lastEnvironment_.enabled && !s.indoors() &&
             rain_ && rain_->profile() &&
             !env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY"))) {
             cyberpunk::battle::presentation::BattlePerformance trace("field-contact-depth",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"contact-depth");
@@ -798,7 +802,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             else
                 render::drawWorldContactVisibility(renderer,glm::value_ptr(vp),width,height,[&]{drawGeometry(false);});
         }
-        if (lastEnvironment_.enabled && !s.indoors() && rain_ && rain_->profile() &&
+        if (perspectiveView && lastEnvironment_.enabled && !s.indoors() && rain_ && rain_->profile() &&
             !env::flagEnabled("PHLOSION_DISABLE_SCREEN_REFLECTIONS") &&
             !env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
             if(temporalScene && cyberpunk::environment::outskirtScreenReflectionsEnabled()) {
