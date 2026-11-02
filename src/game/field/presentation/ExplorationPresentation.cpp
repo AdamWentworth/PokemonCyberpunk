@@ -347,6 +347,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     // view must not enter perspective-only temporal/contact/reflection reconstruction.
     const bool perspectiveView=glm::length(glm::vec3(vp[0][3],vp[1][3],vp[2][3]))>1e-6f;
     if(!perspectiveView) { captureMotion=false;invalidateMotionHistory(); }
+    if(!captureMotion)lastEnvironment_.volumetricFogDeferred=false;
     const bool temporalScene=outskirtMode_ && captureMotion;
     if(temporalScene)render::jitterWorldTemporalProjection(glm::value_ptr(vp),width,height,motionViews_.at(motionView).frame+1);
     std::copy_n(glm::value_ptr(vp),16,options.viewProjectionMatrix.begin()); options.surfaceWidth=width;options.surfaceHeight=height;
@@ -779,6 +780,12 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 require(surface && surface->resolveWorldTemporalReflection(reflection),"Temporal reflection trace failed");
             }
         }
+        if(rain_ && !s.indoors() && lastEnvironment_.volumetricFogDeferred) {
+            auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
+            require(surface && nativeMotion,"Fog requires the prepared primary opaque depth");
+            engine::render::RenderPhaseScope phase(renderer,"fog");
+            rain_->prepareSceneFog(renderer,scope_,lastEnvironment_,temporalView);
+        }
         { engine::render::RenderPhaseScope phase(renderer,"sky");
         if (lastEnvironment_.enabled)
             atmosphere_->draw(renderer,scope_,lastEnvironment_,baseOptions.cameraPosition,glm::value_ptr(vp),width,height);
@@ -791,9 +798,6 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             { cyberpunk::battle::presentation::BattlePerformance trace("field-geometry",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"geometry");
               drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,nullptr,
                   motionCapture && !nativeMotion?&motionHistory_:nullptr); }
-        }
-        { engine::render::RenderPhaseScope phase(renderer,"haze");
-        render::drawWorldLocalHaze(renderer,lastEnvironment_,baseOptions.cameraPosition,glm::value_ptr(vp),width,height);
         }
         if (rain_) {
             cyberpunk::battle::presentation::BattlePerformance trace("field-rain",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"rain");

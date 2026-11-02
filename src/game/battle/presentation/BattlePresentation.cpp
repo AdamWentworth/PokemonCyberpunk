@@ -1218,6 +1218,12 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             require(surface && surface->resolveWorldTemporalReflection(reflection),"Temporal reflection trace failed");
         }
     }
+    if(!prewarming && environment_.volumetricFogDeferred) {
+        auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
+        require(surface && nativeMotion,"Fog requires the prepared battle opaque depth");
+        engine::render::RenderPhaseScope phase(renderer,"fog");
+        rain_->prepareSceneFog(renderer,scope_,environment_,temporalView);
+    }
     { engine::render::RenderPhaseScope phase(renderer,"sky");
     if (!prewarming && environment_.enabled)
         atmosphere_->draw(renderer,scope_,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
@@ -1236,9 +1242,6 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         return;
     }
     BattleVfxFrame effectFrame;
-    { engine::render::RenderPhaseScope phase(renderer,"haze");
-    render::drawWorldLocalHaze(renderer,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
-    }
     { engine::render::RenderPhaseScope phase(renderer,"rain");
     rain_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height,rainPresentation_,surfaces_.get(),&temporalView);
     }

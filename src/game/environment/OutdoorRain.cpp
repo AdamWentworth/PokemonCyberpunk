@@ -1,3 +1,4 @@
+#include "engine/render/WorldFog.h"
 #include "game/environment/OutskirtReflections.h"
 #include "engine/render/RenderPhaseProfile.h"
 #include "game/environment/OutdoorRain.h"
@@ -93,6 +94,45 @@ std::optional<engine::render::RainHit> OutdoorRain::query(glm::vec3 origin,glm::
     if (!hit) return {};
     return engine::render::RainHit{hit->point,hit->normal,hit->fraction,0,!hybrid_||hit->collider.userData==1};
 }
+void OutdoorRain::prepareSceneFog(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
+    const engine::render::WorldEnvironmentLighting& environment,const engine::render::WorldTemporalView& view) {
+    sceneFogLighting_={};sceneFogFrame_=~std::uint64_t{0};sceneFogView_=0;
+    if(!environment.enabled||!environment.volumetricFogDeferred)return;
+    engine::render::WorldPrecipitationLightingView update;
+    update.owner=scope;update.view=view;update.environment=environment;update.usePreparedSurfaceDepth=true;
+    update.quality=unsigned(outskirtTemporalReflectionQuality());
+    // Outskirt authoring: a shallow moisture layer around each sheltered apron,
+    // plus sparse drifting spray. The engine consumes these as density in 3D.
+    const float wet=engine::env::flagEnabled("PHLOSION_DISABLE_RAIN")?0.f:std::clamp(environment.rainIntensity,0.f,1.f);
+    if(profile_&&wet>.001f) {
+        for(const auto& bounds:profile_->shelters) {
+            engine::render::WorldFogBox box;
+            box.position={(bounds[0]+bounds[2])*.5f,.3f,(bounds[1]+bounds[3])*.5f};
+            box.halfRight={(bounds[2]-bounds[0])*.5f+2,0,0};
+            box.halfUp={0,.6f,0};box.halfForward={0,0,(bounds[3]-bounds[1])*.5f+2};
+            box.density=environment.hazeDensity+.002f*wet*wet;box.albedo={.55f,.55f,.55f};
+            box.blendRange=.5f;box.densityFalloff=.5f;box.priority=1;update.medium.boxes.push_back(box);
+            for(unsigned i=0;i<4;++i) {
+                const float angle=float(i)*1.57079632679f;
+                const double phase=environment.animationSeconds*.045+double(i);
+                engine::render::WorldFogParticle particle;
+                particle.position={box.position[0]+std::cos(angle)*box.halfRight[0]+float(std::sin(phase))*.5f,
+                    .35f,box.position[2]+std::sin(angle)*box.halfForward[2]+float(std::cos(phase))*.5f};
+                particle.radius=1.8f;particle.density=.002f*wet*wet;particle.falloff=2;particle.albedo={.55f,.55f,.55f};
+                update.medium.particles.push_back(particle);
+            }
+        }
+    }
+    // Fixture intensity is authored for surface lighting; fog has its own
+    // source-supported light gain, shared by scene scattering and falling rain.
+    update.medium.localLightScale=.08f;
+    update.medium.distantGroundIrradiance=environment.ambientRadiance;
+    update.medium.distantGroundScale=.25f;
+    sceneFogParticles_=update.medium.particles.size();sceneFogBoxes_=update.medium.boxes.size();
+    const auto fog=engine::render::prepareWorldFog(renderer,update);
+    sceneFogLighting_=fog.nearVolume;sceneFogFrame_=view.frame;sceneFogView_=view.identity;
+
+}
 void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
     const engine::render::WorldEnvironmentLighting& environment,glm::vec3 camera,
     const float* vp,int width,int height,const RainPresentation& settings,const OutdoorSurfaces* surfaces,const engine::render::WorldTemporalView* view) {
@@ -117,10 +157,14 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
         if(rasterRainMaps()&&visible.rainIntensity>.001f){
             auto* lighting=dynamic_cast<engine::render::IWorldPrecipitationLighting*>(&renderer);
             if(!lighting||!view||!view->cameraValid)throw std::runtime_error("Falling rain requires an owned lighting view");
-            engine::render::WorldPrecipitationLightingView update;
-            update.owner=scope;update.view=*view;update.environment=visible;
-            update.quality=unsigned(outskirtTemporalReflectionQuality());
-            cp2077v2_->useLighting(lighting->updateWorldPrecipitationLighting(update));
+            if(sceneFogFrame_==view->frame&&sceneFogView_==view->identity&&!sceneFogLighting_.texture.empty())
+                cp2077v2_->useLighting(sceneFogLighting_);
+            else {
+                engine::render::WorldPrecipitationLightingView update;
+                update.owner=scope;update.view=*view;update.environment=visible;
+                update.quality=unsigned(outskirtTemporalReflectionQuality());
+                cp2077v2_->useLighting(lighting->updateWorldPrecipitationLighting(update));
+            }
         }
         auto source=visible;
         // At t=1/(1.4*speed), the recovered phase loses its per-card hash term.
@@ -166,6 +210,8 @@ engine::render::WorldEnvironmentLighting OutdoorRain::presentationEnvironment(en
 nlohmann::json OutdoorRain::state() const {
     if(cp2077_||cp2077v2_) {
         auto result=cp2077v2_?cp2077v2_->state():cp2077_->state();const auto* profile=this->profile();
+        result["scene_fog"]={{"prepared",!sceneFogLighting_.texture.empty()},{"frame",sceneFogFrame_},{"view",sceneFogView_},
+            {"boxes",sceneFogBoxes_},{"particles",sceneFogParticles_},{"near_and_distant",true},{"legacy_local_haze",false}};
         result["environment_profile"]=profile?profile->id:"legacy";
         result["enabled"]=!engine::env::flagEnabled("PHLOSION_DISABLE_RAIN");
         result["cover_triangles"]=triangles_;result["review_layer_mask"]=reviewMask_;
@@ -203,6 +249,7 @@ nlohmann::json OutdoorRain::state() const {
     for (const auto& hit : rain_.visibleImpacts()) contacts.push_back({{"id",hit.id},{"age",hit.age},{"water",hit.water},
         {"point",{hit.point.x,hit.point.y,hit.point.z}},{"normal",{hit.normal.x,hit.normal.y,hit.normal.z}}});
     const auto* profile=this->profile();
+
     return {{"environment_profile",profile?profile->id:"legacy"},
         {"enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_RAIN")},
         {"preset",lastRain_.selected},{"resolved",rainProfileState(lastRain_.profile)},

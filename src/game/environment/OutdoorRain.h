@@ -42,6 +42,8 @@ public:
             if(!scopes->endWorldResourceScope())throw std::runtime_error("Rain map preparation failed");
         }
     }
+    void prepareSceneFog(IRenderBackend&,engine::render::WorldResourceScopeId,
+        const engine::render::WorldEnvironmentLighting&,const engine::render::WorldTemporalView&);
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,
         const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,
         const float* viewProjection,int width,int height,const RainPresentation& = {},const OutdoorSurfaces* = nullptr,const engine::render::WorldTemporalView* = nullptr);
@@ -78,6 +80,9 @@ private:
     engine::render::RainVolumeStats stats_;
     std::size_t triangles_ = 0;
     std::size_t degenerateTriangles_ = 0;
+    engine::render::WorldPrecipitationLightingResult sceneFogLighting_;
+    std::uint64_t sceneFogFrame_=~std::uint64_t{0},sceneFogView_=0;
+    std::size_t sceneFogParticles_=0,sceneFogBoxes_=0;
     unsigned reviewMask_=7;
 };
 } // namespace cyberpunk::environment

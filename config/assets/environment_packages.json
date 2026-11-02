@@ -81,8 +81,8 @@
     {
       "id": "scene-shaders-v1",
       "owner": "game",
-      "release": "scene-shaders-v1/2026-11-01-falling-rain",
-      "manifest_sha256": "c4a0c3b89f11d6ca7ff567f0205417288a9d1be4aeb54c55602063f9a6d9ee14",
+      "release": "scene-shaders-v1/2026-11-01-fog-v2",
+      "manifest_sha256": "d3e8ef57b9b4011e7aec66802226fe3c4f955e4cd143fade9c77a006d6ffbe22",
       "target": ".phlosion/shaders"
     }
   ]

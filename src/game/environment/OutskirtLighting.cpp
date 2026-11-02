@@ -141,6 +141,7 @@ engine::render::WorldEnvironmentLighting outskirtLighting(
         !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE") ? .55f : 0.f;
     result.localHazeAnisotropy = .25f;
     result.localHazeDeferred = true;
+    result.volumetricFogDeferred = result.localHazeAlbedo>0;
     const auto packet = engine::render::packWorldEnvironment(atmosphere);
     if (!fixturesEnabled || packet[0][3] == 0) return result;
     const float gain = daylightGain(atmosphere,profile?profile->daylightLightGain:0.f);
