@@ -84,6 +84,10 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/config/render/pipeline_warmup.json" _pipe
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/config/render/pipeline_warmup.json")
 string(JSON _fol_profile SET "${_fol_profile}" d3d12_pipeline_warmup "${_pipeline_warmup}")
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/config/render/vulkan_pipeline_warmup.json" _vulkan_pipeline_warmup)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/config/render/vulkan_pipeline_warmup.json")
+string(JSON _fol_profile SET "${_fol_profile}" vulkan_pipeline_warmup "${_vulkan_pipeline_warmup}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/config/render/world_materials.json" CONTENT "${_fol_profile}\n" @ONLY)
 
 set(CYBERPUNK_GAME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src")
