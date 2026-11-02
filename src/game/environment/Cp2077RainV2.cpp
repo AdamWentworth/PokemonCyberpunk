@@ -216,12 +216,20 @@ float Cp2077RainV2::shelter(glm::vec3 world) const {
     return cp2077::shelter(world.y,1-(1.f+8000)/16000);
 }
 void Cp2077RainV2::build(const engine::render::WorldEnvironmentLighting& environment,glm::vec3 camera,const float* vp,const engine::render::RainCoverQuery& query,
-    const engine::render::RainCoverQuery& splashQuery) {
-    near_.indices.clear();far_.indices.clear();splash_.indices.clear();splash_.vertices.clear();queries_=covered_=0;
+    const engine::render::RainCoverQuery& splashQuery,std::uint64_t generation) {
+    near_.indices.clear();far_.indices.clear();splash_.indices.clear();splash_.vertices.clear();particleLighting_.clear();queries_=covered_=0;
     if(!vp||!query||!finite(camera)||!std::isfinite(environment.precipitationSeconds)||environment.precipitationSeconds<0||
         environment.precipitationSeconds>1000000000||!std::isfinite(environment.rainIntensity)) throw std::runtime_error("Invalid v2 rain inputs");
     for(int i=0;i<16;++i) if(!std::isfinite(vp[i])) throw std::runtime_error("Invalid v2 camera");
     seconds_=environment.precipitationSeconds;intensity_=environment.enabled?cp2077::saturate(environment.rainIntensity):0;
+    const bool older=generation&&splashGeneration_&&generation<splashGeneration_;
+    if(!older&&((!generation&&seconds_<splashEmission_.seconds())||generation!=splashGeneration_||
+        splashSeed_!=environment.precipitationSeed)) {
+        splashEmission_={};splashEvents_={};splashSeed_=environment.precipitationSeed;splashGeneration_=generation;
+    }
+    if(older)seconds_=splashEmission_.seconds();
+    if(gpuMotion_&&splashesEnabled_)buildSplashes(camera,vp,splashQuery?splashQuery:query);
+    if(!environment.enabled){splash_.indices.clear();splash_.vertices.clear();return;}
     if(intensity_<=.001f) return; // Selected VS moves geometry out of view below this global input threshold.
     if(rainMapKey_.empty())for(auto& map:maps_) updateMap(map,camera,query);
     const glm::mat4 matrix=glm::make_mat4(vp);
@@ -264,7 +272,7 @@ void Cp2077RainV2::build(const engine::render::WorldEnvironmentLighting& environ
         gpuData_[2071]=rainMapKey_.empty()?0.f:1.f;gpuData_[2072]=engine::render::WorldRainMap::resolution;
         gpuData_[2064]=color.r;gpuData_[2065]=color.g;gpuData_[2066]=color.b;
         near_.indices=source_.nearSource_.indices;far_.indices=source_.farSource_.indices;
-        if(splashesEnabled_) buildSplashes(camera,vp,light,splashQuery?splashQuery:query);
+
         return;
     }
     const auto build=[&](const Cp2077Rain::SourceMesh& source,Cards& cards,Batch& batch,const cp2077::Parameters& p) {
@@ -294,31 +302,29 @@ void Cp2077RainV2::build(const engine::render::WorldEnvironmentLighting& environ
     build(source_.nearSource_,nearCards_,near_,cp2077::near);
     build(source_.farSource_,farCards_,far_,cp2077::far);
 }
-void Cp2077RainV2::buildSplashes(glm::vec3 camera,const float* vp,glm::vec3 light,const engine::render::RainCoverQuery& query) {
-    const auto newest=static_cast<std::uint64_t>(seconds_*600);
+void Cp2077RainV2::buildSplashes(glm::vec3 camera,const float* vp,const engine::render::RainCoverQuery& query) {
+    for(auto birth:splashEmission_.advance(seconds_,600.0*intensity_,splashGeneration_,120)) {
+        auto& cached=splashEvents_[birth.id%splashEvents_.size()];
+        cached={};cached.event=birth.id;cached.born=birth.seconds;
+        cached.lifetime=.100000001f+cp2077::splashRandom(birth.id,1)*(.150000006f-.100000001f);
+        const auto origin=camera+glm::vec3((cp2077::splashRandom(birth.id,3)*2-1)*6,256,(cp2077::splashRandom(birth.id,4)*2-1)*8);
+        const auto hit=query(origin,{0,-1024,0});++queries_;
+        if(hit) {
+            if(!finite(hit->point)||!finite(hit->normal)||!std::isfinite(hit->fraction)||hit->fraction<0||hit->fraction>1||glm::dot(hit->normal,hit->normal)<1e-6f)
+                throw std::runtime_error("Invalid splash surface query");
+            auto normal=glm::normalize(hit->normal);if(normal.y<0)normal=-normal;
+            cached.position=hit->point+normal*.002f;cached.valid=normal.y>.5f;
+        }
+    }
     const glm::vec3 right=glm::normalize(glm::vec3(vp[0],vp[4],vp[8]));
     const glm::vec3 up=glm::normalize(glm::vec3(vp[1],vp[5],vp[9]));
-    const glm::vec3 color=(light*.75f+glm::vec3(.25f))*(233.f/255);
-    for(std::uint64_t i=0;i<120&&i<=newest;++i) {
-        const auto event=newest-i;
-        const float age=static_cast<float>(seconds_-static_cast<double>(event)/600);
-        const float lifetime=.100000001f+cp2077::splashRandom(event,1)*(.150000006f-.100000001f);
-        if(age<0||age>=lifetime||cp2077::splashRandom(event,2)>=intensity_) continue;
-        auto& cached=splashEvents_[event%splashEvents_.size()];
-        if(cached.event!=event) {
-            cached.event=event;cached.valid=false;
-            const auto origin=camera+glm::vec3((cp2077::splashRandom(event,3)*2-1)*6,256,(cp2077::splashRandom(event,4)*2-1)*8);
-            const auto hit=query(origin,{0,-1024,0});++queries_;
-            if(hit) {
-                if(!finite(hit->point)||!finite(hit->normal)||!std::isfinite(hit->fraction)||hit->fraction<0||hit->fraction>1)
-                    throw std::runtime_error("Invalid v3 splash query");
-                cached.position=hit->point+glm::vec3(0,.002f,0);cached.valid=std::abs(hit->normal.y)>.5f;
-            }
-        }
-        if(!cached.valid) continue;
+    const glm::vec3 color(233.f/255);
+    for(const auto& cached:splashEvents_) {
+        const auto event=cached.event;const float age=float(splashEmission_.seconds()-cached.born),lifetime=cached.lifetime;
+        if(!cached.valid||age<0||age>=lifetime)continue;
         const float life=age/lifetime;
         const float randomSize=cp2077::splashRandom(event,5);
-        const glm::vec2 size=glm::vec2(.5f+.5f*randomSize,.200000003f+.200000003f*randomSize)*.119999997f*cp2077::splashSize(life);
+        const glm::vec2 size=glm::vec2(.06f+.06f*randomSize)*cp2077::splashSize(life);
         const float alpha=cp2077::splashAlpha(life),frame=cp2077::splashRandom(event,6)*4;
         const auto first=static_cast<std::uint32_t>(splash_.vertices.size());
         for(const auto uv:{glm::vec2(0,0),glm::vec2(1,0),glm::vec2(1,1),glm::vec2(0,1)}) {
@@ -348,8 +354,9 @@ IRenderBackend::WorldTextureData Cp2077RainV2::texture(const Batch& batch,bool d
         t.lightProjectionUvRowU={maskLodBias_,depthCoefficients_.x,depthCoefficients_.y,0};
     }
     if(&batch==&splash_) {
-        t.linearMipSampling=0;
-        t.materialMode=245;t.blendMode=0;t.wrapS=t.wrapT=10497;
+        t.linearMipSampling=2;
+        t.materialMode=245;t.blendMode=3;t.wrapS=t.wrapT=10497;
+        if(!particleLighting_.empty()){t.emissiveKey=particleLighting_.c_str();t.emissiveTextureSrgb=0;t.materialRect1V=1;}
         t.rgba=splashBytes_.data();t.mipLevels=splashMips_.data();t.mipLevelCount=9;
     } else if(gpuMotion_) {
         t.materialMode=&batch==&near_?243:244;
@@ -372,7 +379,7 @@ void Cp2077RainV2::prewarm(IRenderBackend& renderer,engine::render::WorldResourc
     if(!scopes->endWorldResourceScope()) throw std::runtime_error("V2 rain prewarm failed");
 }
 void Cp2077RainV2::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,const float* vp,int width,int height,unsigned mask) const {
-    if(!(mask&3)||near_.indices.empty()) return;
+    if(!(mask&3)||(near_.indices.empty()&&splash_.indices.empty())) return;
     auto* depth=dynamic_cast<IWorldDepthControl*>(&renderer);
     { engine::render::RenderPhaseScope phase(renderer,"rain-depth");
       if(!depth||!depth->captureWorldDepthSnapshot()) throw std::runtime_error("V2 rain requires a scene-depth snapshot"); }
@@ -410,11 +417,11 @@ nlohmann::json Cp2077RainV2::state() const {
         {"source_near_triangles",21845},{"source_far_triangles",15000},{"drops",near_.indices.size()/3},
         {"far_triangles",far_.indices.size()/3},{"clock",seconds_},{"intensity",intensity_},{"queries",queries_},{"covered_vertices",gpuMotion_?nlohmann::json(nullptr):nlohmann::json(covered_)},
         {"impacts",splash_.indices.size()/6},{"impact_quads",splash_.indices.size()/6},{"mist_quads",0},{"spray_quads",0},{"glow_quads",0},{"total_contact_quads",splash_.indices.size()/6},
-        {"splashes",gpuMotion_?"source blackbody material subset; placement/RNG/lighting adapters":"excluded pending source-material port"},{"surfaces","shared-phlosion-wetness"}};
+        {"splashes",gpuMotion_?"compiled splash material and particle lighting; explicit placement/RNG adapters":"excluded pending source-material port"},{"surfaces","shared-phlosion-wetness"}};
     if(gpuMotion_) {
         result["splash_pixel_candidate"]="076d412e7f77cf9b";result["splash_lifetime_seconds"]={.100000001,.150000006};
         result["splash_birth_rate"]=600;result["splash_cap"]=120;result["splash_animation_speed"]=0;
-        result["splash_adapter"]="deterministic RNG; camera box -> collision surface; authored curves evaluated linearly; local irradiance; unit exposure; no volumetric fog";
+        result["splash_adapter"]="deterministic RNG; camera box -> collision surface; compiled 16-sample curves; joined particle lighting; scene-linear exposure; particle-depth volumetric fog";
         result["splash_disabled"]=!splashesEnabled_;
     }
     if(retailBindings_) {

@@ -122,8 +122,11 @@ RainSurfaceImpacts::WaterQuery OutdoorSurfaces::impactWaterQuery(
         const auto sample=[&](double scale) {
             return engine::render::worldWetMaskChannel(bytes,mask.size,mask.size,point.x/scale,-point.z/scale,3);
         };
+        const float fine=sample(5),coarse=sample(25);
+        // Exposure can only reduce water. Texture-dry points need no shelter rays.
+        if(engine::render::worldWetPuddle(fine,coarse,normal.y,puddleAmount)[1]<=0)return 0.f;
         const float exposure=wetExposure(point,normal);
-        return engine::render::worldWetPuddle(sample(5),sample(25),normal.y,puddleAmount*exposure)[1];
+        return engine::render::worldWetPuddle(fine,coarse,normal.y,puddleAmount*exposure)[1];
     };
 }
 engine::render::WorldEnvironmentLighting OutdoorSurfaces::materialEnvironment(
@@ -214,12 +217,21 @@ float OutdoorSurfaces::wetExposure(glm::vec3 point,glm::vec3 normal) const {
                 const auto key=std::uint64_t(std::bit_cast<std::uint32_t>(wx))<<32|std::bit_cast<std::uint32_t>(wz);
                 auto found=rainDepthCache_.find(key);
                 float depth;
-                if(found!=rainDepthCache_.end())depth=found->second;
+                if(found!=rainDepthCache_.end()) {
+                    depth=found->second.depth;
+                    rainDepthRecency_.splice(rainDepthRecency_.end(),rainDepthRecency_,found->second.recent);
+                }
                 else {
                     const auto hit=cover_->query({wx,8000,wz},{0,-16000,0});
                     depth=hit?(8000.f-hit->point.y)/16000.f:1.f;
-                    if(rainDepthCache_.size()>=65536)rainDepthCache_.clear();
-                    rainDepthCache_.emplace(key,depth);
+                    if(rainDepthCache_.size()>=65536) {
+                        auto oldest=rainDepthRecency_.begin();rainDepthCache_.erase(*oldest);*oldest=key;
+                        rainDepthRecency_.splice(rainDepthRecency_.end(),rainDepthRecency_,oldest);
+                        rainDepthCache_.emplace(key,RainDepthSample{depth,oldest});
+                    } else {
+                        rainDepthRecency_.push_back(key);
+                        rainDepthCache_.emplace(key,RainDepthSample{depth,std::prev(rainDepthRecency_.end())});
+                    }
                 }
                 return compare?((8000.f-p.y)/16000.f<=depth?1.f:0.f):depth;
             };

@@ -67,6 +67,7 @@ public:
     std::optional<engine::render::RainHit> query(glm::vec3 origin,glm::vec3 displacement) const;
     engine::render::WorldEnvironmentLighting presentationEnvironment(engine::render::WorldEnvironmentLighting) const;
 private:
+    engine::render::WorldParticleLightingResult impactLighting_;
     bool rasterRainMaps()const{return style_==RainStyle::Cp2077V4||style_==RainStyle::HybridExperiment;}
     engine::render::WorldRainMap rainMap_;
     RainStyle style_;

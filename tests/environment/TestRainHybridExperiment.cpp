@@ -103,32 +103,41 @@ int main(int argc,char** argv) try {
         std::cout<<"1m2 rock events in 10s at 20/50/100%: "<<totals[0]<<'/'<<totals[1]<<'/'<<totals[2]<<'\n';
         e.rainIntensity=1;e.precipitationSeconds=1;
         RainSurfaceImpacts emitter;
-        const std::array puddles{RainImpactRegion{{0,0},{.6f,.6f}}};
-        const auto puddle=[](glm::vec3 p,glm::vec3){return std::abs(p.y)<.01f&&glm::length(glm::vec2(p.x,p.z))<.5f?1.f:0.f;};
-        const auto first=emitter.build(e,{0,2,0},1,smallRock,puddles,puddle,config);
-        CHECK(first.water.size()>=3);
-        for(const auto& hit:first.water) CHECK(glm::length(glm::vec2(hit.point.x,hit.point.z))+
-            config.waterRadius*1.2f+config.waterLifetime*config.waterGrowth+.009f<.5f);
-        const auto frozen=emitter.build(e,{.02f,2,0},1,smallRock,puddles,puddle,config);
+        // Actual water well outside all legacy authored rectangles.
+        const std::array puddles{RainImpactRegion{{-100,-100},{.6f,.6f}}};
+        const auto puddle=[](glm::vec3 p,glm::vec3){return std::abs(p.y)<.01f&&glm::length(glm::vec2(p.x-8,p.z))<.8f?1.f:0.f;};
+        const auto ground=plane(0);
+        auto first=emitter.build(e,{8,2,0},1,ground,puddles,puddle,config);
+        for(unsigned frame=0;first.water.empty()&&frame<60;++frame) {
+            e.precipitationSeconds+=1./60;first=emitter.build(e,{8,2,0},1,ground,puddles,puddle,config);
+        }
+        CHECK(!first.water.empty());const auto accepted=e.precipitationSeconds;
+        for(const auto& hit:first.water) CHECK(glm::length(glm::vec2(hit.point.x-8,hit.point.z))+
+            config.waterRadius*1.2f+config.waterLifetime*config.waterGrowth+.009f<.8f);
+        const auto frozen=emitter.build(e,{8.02f,2,0},1,ground,puddles,puddle,config);
         CHECK(frozen.queries==0 && frozen.water.size()==first.water.size());
         for(const auto& a:first.water) {
             const auto b=std::find_if(frozen.water.begin(),frozen.water.end(),[&](const auto& h){return h.id==a.id;});
             CHECK(b!=frozen.water.end() && b->age==a.age && b->point==a.point);
         }
         e.precipitationSeconds=.5;
-        const auto older=emitter.build(e,{0,2,0},1,smallRock,puddles,puddle,config);
+        const auto older=emitter.build(e,{8,2,0},1,ground,puddles,puddle,config);
         CHECK(older.water.size()==first.water.size() && older.water.front().age==first.water.front().age);
-        CHECK(emitter.build(e,{0,2,0},1,smallRock,puddles,noWater,config).water.empty());
-        e.rainIntensity=0;CHECK(emitter.build(e,{0,2,0},1,smallRock,puddles,puddle,config).water.empty());
-        e.rainIntensity=1;e.precipitationSeconds=1;
-        const auto reset=emitter.build(e,{0,2,0},2,smallRock,puddles,puddle,config);
+        CHECK(emitter.build(e,{8,2,0},1,ground,puddles,noWater,config).water.empty());
+        e.rainIntensity=0;
+        CHECK(emitter.build(e,{8,2,0},1,ground,puddles,puddle,config).water.size()==first.water.size());
+        e.precipitationSeconds=accepted+2;
+        CHECK(emitter.build(e,{8,2,0},1,ground,puddles,puddle,config).water.empty());
+        e.rainIntensity=1;e.precipitationSeconds=accepted;
+        const auto reset=emitter.build(e,{8,2,0},2,ground,puddles,puddle,config);
         CHECK(reset.water.size()==first.water.size());
         e.precipitationSeconds=8191;
-        CHECK(emitter.build(e,{0,2,0},1,smallRock,puddles,puddle,config).water.front().age==first.water.front().age);
+        CHECK(emitter.build(e,{8,2,0},1,ground,puddles,puddle,config).water.front().age==first.water.front().age);
         RainSurfaceImpacts roof;
         const auto roofQuery=[&](auto p,auto d){return outdoor.query(p,d);};
         e.precipitationSeconds=1;
-        CHECK(roof.build(e,{0,2,0},1,roofQuery,puddles,puddle,config).water.empty());
+        const auto underRoof=[](glm::vec3 p,glm::vec3){return std::abs(p.y)<.01f&&glm::length(glm::vec2(p.x,p.z))<.8f?1.f:0.f;};
+        CHECK(roof.build(e,{0,2,0},1,roofQuery,puddles,underRoof,config).water.empty());
     }
     e.rainIntensity=1;e.precipitationSeconds=0;
     RainLayerSettings bands{{RainBandSettings{1,.45f,.65f,.9f,.75f,0,1,8,2,2},
@@ -159,9 +168,27 @@ int main(int argc,char** argv) try {
     e.precipitationSeconds=1;
     cp.build(e,camera,glm::value_ptr(vp),plane(0));
     filtered.build(e,camera,glm::value_ptr(vp),plane(0),[](auto,auto)->std::optional<RainHit>{return {};});
+    CHECK(cp.state()["impacts"]==0);
+    CHECK(filtered.state()["queries"].get<int>()>=2048);
+    e.precipitationSeconds+=.1;
+    cp.build(e,camera,glm::value_ptr(vp),plane(0));
+    filtered.build(e,camera,glm::value_ptr(vp),plane(0),[](auto,auto)->std::optional<RainHit>{return {};});
     CHECK(cp.state()["impacts"]>0 && filtered.state()["impacts"]==0);
     CHECK(cp.state()["drops"]==filtered.state()["drops"] && cp.state()["far_triangles"]==filtered.state()["far_triangles"]);
-    CHECK(filtered.state()["queries"].get<int>()>=2048);
+    const auto living=cp.state()["impacts"];
+    e.rainIntensity=0;cp.build(e,camera,glm::value_ptr(vp),plane(0));
+    CHECK(cp.state()["impacts"]==living);
+    e.enabled=false;cp.build(e,camera,glm::value_ptr(vp),plane(0));
+    CHECK(cp.state()["impacts"]==0 && cp.state()["drops"]==0);
+    e.enabled=true;cp.build(e,camera,glm::value_ptr(vp),plane(0));
+    CHECK(cp.state()["impacts"]==living);
+    e.precipitationSeconds+=.2;cp.build(e,camera,glm::value_ptr(vp),plane(0));CHECK(cp.state()["impacts"]==0);
+    e.rainIntensity=1;cp.build(e,camera,glm::value_ptr(vp),plane(0),{},4);
+    e.precipitationSeconds+=.1;cp.build(e,camera,glm::value_ptr(vp),plane(0),{},4);
+    const auto current=std::vector(cp.splashVertices().begin(),cp.splashVertices().end());CHECK(!current.empty());
+    e.precipitationSeconds-=.05;cp.build(e,camera,glm::value_ptr(vp),plane(0),{},4);
+    CHECK(cp.splashVertices().size()==current.size());
+    for(unsigned i=0;i<current.size();++i)CHECK(current[i].x==cp.splashVertices()[i].x&&current[i].a==cp.splashVertices()[i].a);
     std::cout<<"Hybrid: material/roof routing, water precedence, continuous settings, dry/reset, slope/orbit geometry and independent CP splash filter passed\n";
     return 0;
 } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

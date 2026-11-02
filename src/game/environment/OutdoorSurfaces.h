@@ -1,4 +1,5 @@
 #pragma once
+#include <list>
 #include "game/environment/OutdoorRain.h"
 #include <array>
 #include <unordered_map>
@@ -6,6 +7,8 @@
 namespace cyberpunk::environment {
 class OutdoorSurfaces {
 public:
+    OutdoorSurfaces(const OutdoorSurfaces&)=delete;
+    OutdoorSurfaces& operator=(const OutdoorSurfaces&)=delete;
     OutdoorSurfaces(const OutdoorRain&,const std::string& assetIdentity);
     void prewarm(IRenderBackend&,engine::render::WorldResourceScopeId) const;
     void bind(IRenderBackend&,engine::render::WorldResourceScopeId,const engine::render::WorldEnvironmentLighting&,
@@ -27,7 +30,9 @@ private:
     const OutdoorRain* cover_=nullptr;
     mutable std::uint64_t wetFrame_=0;
     float wetExposure(glm::vec3,glm::vec3) const;
-    mutable std::unordered_map<std::uint64_t,float> rainDepthCache_;
+    struct RainDepthSample {float depth;std::list<std::uint64_t>::iterator recent;};
+    mutable std::unordered_map<std::uint64_t,RainDepthSample> rainDepthCache_;
+    mutable std::list<std::uint64_t> rainDepthRecency_;
     static constexpr unsigned fieldSize=128;
 
     std::array<engine::render::WorldWeatherShelter,4> shelters_{};

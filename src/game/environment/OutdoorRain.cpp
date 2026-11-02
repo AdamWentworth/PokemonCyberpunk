@@ -9,6 +9,8 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "game/battle/presentation/BattlePerformance.h"
+
 namespace cyberpunk::environment {
 OutdoorRain::OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset& asset,
     std::span<const int> excludedNodes, const OutdoorProfile* inputProfile, RainStyle style)
@@ -170,22 +172,50 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
         // At t=1/(1.4*speed), the recovered phase loses its per-card hash term.
         // Offset presentation only, leaving gameplay/wetness/audio clocks intact.
         if(hybrid_) source.precipitationSeconds+=hybrid_->phaseSeconds;
-        cp2077v2_->build(source,camera,vp,[this](glm::vec3 p,glm::vec3 d){return query(p,d);},smallSplashes);
-        cp2077v2_->draw(renderer,scope,vp,width,height,reviewMask_);
-        if(!hybrid_) return;
+        cp2077v2_->build(source,camera,vp,[this](glm::vec3 p,glm::vec3 d){return query(p,d);},smallSplashes,
+            settings.motion?settings.motion->generation:0);
+        if(!hybrid_) {
+            if(!cp2077v2_->splashVertices().empty()) {
+                if(!view)throw std::runtime_error("Splash lighting needs its owned view");
+                auto* lighting=dynamic_cast<engine::render::IWorldParticleLighting*>(&renderer);
+                if(!lighting)throw std::runtime_error("Splash lighting backend unavailable");
+                std::vector<engine::render::WorldParticleQuad> quads;
+                engine::render::appendParticleLightingQuads(quads,cp2077v2_->splashVertices(),true);
+                const auto result=lighting->updateWorldParticleLighting({scope,*view,visible,unsigned(outskirtTemporalReflectionQuality()),quads});
+                cp2077v2_->useSplashLighting(result.texture,result.coordinates);
+            }
+            cp2077v2_->draw(renderer,scope,vp,width,height,reviewMask_);return;
+        }
     }
     if(cp2077_) {
         cp2077_->build(visible,camera,vp,[this](glm::vec3 p,glm::vec3 d){return query(p,d);});
         cp2077_->draw(renderer,scope,vp,width,height,reviewMask_);return;
     }
     if(hybrid_) {
+        { battle::presentation::BattlePerformance trace("rain-surface-placement",view?int(view->frame):-1);
         surfaceFrame_=surfaceImpacts_.build(visible,camera,settings.motion?settings.motion->generation:0,
             [this](glm::vec3 p,glm::vec3 d){return query(p,d);},
             surfaces?surfaces->rainTargets():std::span<const RainImpactRegion>{},
-            waterQuery,*hybrid_);
+            waterQuery,*hybrid_); }
         stats_=rain_.buildImpacts(visible,camera,surfaceFrame_.solid,hybrid_->visual(settings.profile.visual,visible.rainIntensity));
         waterStats_=waterRain_->buildImpacts(visible,camera,surfaceFrame_.water,
             hybrid_->waterVisual(settings.profile.visual,visible.rainIntensity),hybrid_->lifetime);
+        std::vector<engine::render::WorldParticleQuad> quads;
+        engine::render::appendParticleLightingQuads(quads,cp2077v2_->splashVertices(),true);
+        const auto sourceCount=quads.size();
+        engine::render::appendParticleLightingQuads(quads,rain_.impactVertices(),false);
+        const auto solidEnd=quads.size();
+        engine::render::appendParticleLightingQuads(quads,waterRain_->impactVertices(),false);
+        if(!quads.empty()) {
+            auto* lighting=dynamic_cast<engine::render::IWorldParticleLighting*>(&renderer);
+            if(!lighting||!view)throw std::runtime_error("Hybrid impact lighting requires the owned particle-light view");
+            impactLighting_=lighting->updateWorldParticleLighting({scope,*view,visible,unsigned(outskirtTemporalReflectionQuality()),quads});
+            const std::span coordinates(impactLighting_.coordinates);
+            cp2077v2_->useSplashLighting(impactLighting_.texture,coordinates.first(sourceCount));
+            rain_.useImpactLighting(impactLighting_.texture,coordinates.subspan(sourceCount,solidEnd-sourceCount));
+            waterRain_->useImpactLighting(impactLighting_.texture,coordinates.subspan(solidEnd));
+        } else impactLighting_={};
+        cp2077v2_->draw(renderer,scope,vp,width,height,reviewMask_);
         { engine::render::RenderPhaseScope phase(renderer,"rain-solid-impacts");
           rain_.draw(renderer,scope,vp,width,height,reviewMask_&2); }
         { engine::render::RenderPhaseScope phase(renderer,"rain-water-impacts");
@@ -228,8 +258,10 @@ nlohmann::json OutdoorRain::state() const {
             result["r7_streaks_drawn"]=false;
             result["surface_rules"]=surfaceRules_;
             result["impact_atlas"]="cyberpunk-hybrid-contact-v1";
-            result["impact_model"]="sampled-surface-contacts/v2";
-            result["secondary_queries"]=surfaceFrame_.queries;
+            result["impact_model"]="sampled-surface-contacts/v3";
+            result["impact_lighting"]={{"prepared",!impactLighting_.texture.empty()},{"tiles",impactLighting_.tiles},{"texels",impactLighting_.texels},{"joined_batches",3},{"shared_opaque_depth",impactLighting_.sharedDepth},{"particle_light_filter",true}};
+            result["water_placement"]="actual wet mask across world cells";
+            result["secondary_queries"]=surfaceFrame_.queries;result["secondary_water_queries"]=surfaceFrame_.waterQueries;
             result["contact_cache_entries"]=surfaceFrame_.cached;
             result["secondary_drops_simulated"]=stats_.drops+waterStats_.drops;
             result["solid_rate_per_m2_second"]=hybrid_->solidRate;

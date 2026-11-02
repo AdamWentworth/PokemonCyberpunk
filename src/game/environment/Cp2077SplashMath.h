@@ -4,19 +4,15 @@
 #include <cstdint>
 
 namespace cyberpunk::environment::cp2077 {
-// Authored rain_ground_splash curves. The runtime evaluator is an adapter;
-// REDengine's exact 16-sample curve baking convention remains unresolved.
-inline float splashAlpha(float life) {
-    if(life<=.33f) return .991670012f+(1-.991670012f)*saturate(life/.33f);
-    return life<=.66f?1.f:saturate((1-life)/.34f);
+// Compiled sixteen-sample emitter curves; size includes the authored 0.5 scale.
+inline constexpr std::array<float,16> splashAlphaSamples{0.991670012f,0.99335289f,0.995035648f,0.996718526f,0.998401284f,1.f,1.f,1.f,1.f,1.f,0.980392158f,0.784313738f,0.588235319f,0.392156899f,0.19607842f,0.f};
+inline constexpr std::array<glm::vec2,16> splashSizeSamples{{{0.203664497f,0.213921502f},{0.345186055f,0.440081447f},{0.486707598f,0.666241407f},{0.48776567f,0.673350453f},{0.474263072f,0.657752395f},{0.460760534f,0.642154396f},{0.447257966f,0.626556337f},{0.426173627f,0.568503678f},{0.403808385f,0.503278732f},{0.381443143f,0.438053727f},{0.35907793f,0.372828752f},{0.336712718f,0.307603776f},{0.283549607f,0.256048501f},{0.22243543f,0.208022296f},{0.161321297f,0.159996092f},{0.102486998f,0.1137615f}}};
+template<class T> inline T splashCurve(const std::array<T,16>& values,float life) {
+    const float t=saturate(life)*15.f;const auto index=std::min(14u,unsigned(t));
+    return glm::mix(values[index],values[index+1],t-float(index));
 }
-inline glm::vec2 splashSize(float life) {
-    constexpr std::array<float,5> t{0,.139595f,.409635f,.747013f,.997513f};
-    const std::array<glm::vec2,5> v{{{.407328993f,.427843004f},{1,1.37496698f},
-        {.890613019f,1.24860406f},{.664246976f,.588440001f},{.204973996f,.227522999f}}};
-    for(std::size_t i=1;i<t.size();++i) if(life<t[i]) return glm::mix(v[i-1],v[i],saturate((life-t[i-1])/(t[i]-t[i-1])))*.5f;
-    return v.back()*.5f;
-}
+inline float splashAlpha(float life){return splashCurve(splashAlphaSamples,life);}
+inline glm::vec2 splashSize(float life){return splashCurve(splashSizeSamples,life);}
 // Deterministic Phlosion RNG adapter, not REDengine's unrecovered RNG.
 inline float splashRandom(std::uint64_t event,std::uint32_t lane) {
     std::uint32_t x=static_cast<std::uint32_t>(event)^static_cast<std::uint32_t>(event>>32)^(lane*0x9e3779b9u);

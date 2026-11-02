@@ -142,6 +142,7 @@ void main() {
             const float y=scenario==2?20.f:0.f;const float t=(y-p.y)/d.y;
             return RainHit{p+t*d,{0,1,0},t};
         };
+        auto warm=e;warm.precipitationSeconds-=.1;gpu.build(warm,camera,glm::value_ptr(vp),plane);
         cpu.build(e,camera,glm::value_ptr(vp),plane);gpu.build(e,camera,glm::value_ptr(vp),plane);
         Recorder c,g;cpu.draw(c,1,glm::value_ptr(vp),64,64,1);gpu.draw(g,1,glm::value_ptr(vp),64,64,3);
         CHECK(g.draws.contains(245));CHECK(gpu.state()["impacts"]>0&&gpu.state()["impacts"]<=120);
@@ -174,7 +175,8 @@ void main() {
                 maxScalar=std::max(maxScalar,std::abs(a[3]-b.sourceUv1U));maxCover=std::max(maxCover,std::abs(a[4]-b.sourceUv1V));maxDepth=std::max(maxDepth,std::abs(a[5]-b.sourceUv2U));
             }
         }
-        e.rainIntensity=0;gpu.build(e,camera,glm::value_ptr(vp),plane);CHECK(gpu.state()["drops"]==0&&gpu.state()["impacts"]==0);
+        e.rainIntensity=0;gpu.build(e,camera,glm::value_ptr(vp),plane);CHECK(gpu.state()["drops"]==0&&gpu.state()["impacts"]>0);
+        e.precipitationSeconds+=.2;gpu.build(e,camera,glm::value_ptr(vp),plane);CHECK(gpu.state()["impacts"]==0);
     }
     std::cout<<"GPU reference max errors: position="<<maxPosition<<" scalar="<<maxScalar<<" shelter="<<maxCover<<" depth="<<maxDepth<<'\n';
     CHECK(maxPosition<.001f&&maxScalar<.0001f&&maxCover<.001f&&maxDepth<.001f);

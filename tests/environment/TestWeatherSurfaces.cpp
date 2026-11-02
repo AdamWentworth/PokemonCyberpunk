@@ -103,6 +103,17 @@ int main(int argc,char** argv) try {
         wetCells+=coverage>.1f;dryCells+=coverage==0;
     }
     CHECK(maximum>.99f && wetCells>100 && dryCells>100);
+    // A working set larger than the shelter cache must not change water coverage
+    // when revisited in the opposite order.
+    const auto stableWater=puddlesOnGround.impactWaterQuery(waterEnvironment);
+    std::vector<std::pair<glm::vec3,float>> coverage;
+    coverage.reserve(19881);
+    for(int z=-70;z<=70;++z)for(int x=-70;x<=70;++x) {
+        const glm::vec3 point(x*.25f+.013f,0,z*.25f+.017f);
+        coverage.emplace_back(point,stableWater(point,{0,1,0}));
+    }
+    for(auto it=coverage.rbegin();it!=coverage.rend();++it)
+        CHECK(stableWater(it->first,{0,1,0})==it->second);
     auto dryWater=waterEnvironment;dryWater.puddleAmount=0;
     CHECK(puddlesOnGround.impactWater(waterPoint,{0,1,0},dryWater)==0);
     CHECK(puddlesOnGround.impactWater(waterPoint,{.5f,.8f,0},waterEnvironment)==0);
