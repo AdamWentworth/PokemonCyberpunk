@@ -406,6 +406,7 @@ $previewRuntimeLibraries = if ($Configuration -eq 'Debug') { @(
     'brotlicommon.dll', 'brotlidec.dll', 'bz2.dll',
     'simdjson.dll', 'zstd.dll'
 ) }
+$previewRuntimeLibraries += @('dxcompiler.dll', 'dxil.dll')
 foreach ($name in $previewRuntimeLibraries) {
     $source = Join-Path $gameBuild "$Configuration/$name"
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
