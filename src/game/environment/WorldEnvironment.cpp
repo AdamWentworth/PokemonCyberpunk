@@ -129,6 +129,7 @@ void WorldEnvironment::resetWeather() {
     configureRain(initialRainSelected_);
     precipitationSeconds_ = 0;
     animationSeconds_ = 0;
+    wind_={};
     surfaceWetness_ = puddleAmount_ = 0;
     weatherPreset_ = initialWeatherPreset_;
     weatherCycling_ = weatherPreset_ == WeatherPreset::Cycle;
@@ -200,6 +201,7 @@ void WorldEnvironment::advance(double seconds, bool activePlay) {
     if (!enabled_ || !activePlay) return;
     if (seconds>std::numeric_limits<double>::max()-animationSeconds_)
         throw std::runtime_error("Environment animation clock overflow");
+    wind_.advance(seconds);
     animationSeconds_+=seconds;
     // Integrate changing rain with short midpoint steps. The exponential update
     // also bounds long/offline updates without an unbounded catch-up loop.
@@ -311,6 +313,9 @@ engine::render::WorldEnvironmentLighting WorldEnvironment::snapshot(double remai
     out.precipitationSeconds = precipitationSeconds_;
     out.animationSeconds = animationSeconds_;
     out.precipitationWind = windMetresPerSecond();
+    out.precipitationWindOffset=wind_.offset;
+    out.precipitationWindIntegrated=true;
+    out.timeOfDayHours=static_cast<float>(hour_);
     out.precipitationSeed = weatherSeed_;
     if (cloud > 0) {
         out.cloudDensity = 1.15f+cloud*.7f;

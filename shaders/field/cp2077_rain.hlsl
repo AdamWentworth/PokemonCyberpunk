@@ -32,8 +32,25 @@ float4 cp2077Rain(PSIn i) {
     float2 reconstruction=retail?uLightProjectionUvRowU.yz:float2(uMaterialRect0U,uMaterialRect0V);
     float sceneDepth=1.0f/max((raw-reconstruction.x)/reconstruction.y,1.e-7f);
     float fade=saturate((max(0.0f,sceneDepth-i.sourceUv2.x)-0.001f)*0.8333333134651184f);
-    float lightingScalar=max(0.005f,saturate(i.sourceUv1.x*0.1f));
+
+    float3 light=i.col.rgb;float lightGain=.1f;
+#ifdef PHLOSION_RAIN_LIGHTING_VOLUME
+    if(uLightProjectionUvRowV.w>.5f){
+        float4 dims=uProjectedShadowRowX,controls=uLightProjectionUvRowV;
+        float2 screen=saturate(i.pos.xy/uProjectedShadowRowY.xy);
+        float z=clamp(pow(abs(i.sourceUv2.x/controls.x),controls.y)*dims.z-.5f,0.0f,dims.z-1.0f);
+        float lo=floor(z),hi=min(lo+1.0f,dims.z-1.0f);
+        float2 xy=clamp(screen*dims.xy,.5f,dims.xy-.5f),extent=dims.xy*float2(8,ceil(dims.z/8.0f));
+        float2 a=(xy+float2(fmod(lo,8.0f)*dims.x,floor(lo/8.0f)*dims.y))/extent;
+        float2 b=(xy+float2(fmod(hi,8.0f)*dims.x,floor(hi/8.0f)*dims.y))/extent;
+        float4 sampleValue=lerp(gEmissiveTex.SampleLevel(gLinearCC,a,0),gEmissiveTex.SampleLevel(gLinearCC,b,0),frac(z));
+        float3 energy=sampleValue.rgb*sampleValue.a;light=energy/max(length(energy),1e-20f);
+        float night=pow(abs(2.0f*(controls.z-.5f)),5.0f);
+        lightGain=min(dot(energy,float3(1,1,1))*(3.0f+147.0f*night),.1f);
+    }
+#endif
+    float lightingScalar=max(0.005f,saturate(i.sourceUv1.x*lightGain));
     float alpha=coverage*lightingScalar*i.sourceUv1.y*fade;
-    return float4(max(i.col.rgb*(nearRain?9.5f:1.64383602f),0.01f)*alpha,saturate(alpha));
+    return float4(max(light*(nearRain?9.5f:1.64383602f),0.01f)*alpha,saturate(alpha));
 }
 #endif

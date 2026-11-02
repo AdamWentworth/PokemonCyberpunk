@@ -119,6 +119,29 @@ int main() {
     const auto clearPacket = engine::render::packWorldEnvironment(noon.snapshot());
     for (int i = 9; i < 12; ++i) check(clearPacket[i]==std::array<float,4>{},"Clear sky retained cloud uniforms");
     const auto seededInitial = cloudy.snapshot();
+    {
+        WorldEnvironment wind;wind.configure("noon");wind.configureWeather("clear");
+        wind.advance(10,true);wind.setWind({-8,12});wind.advance(5,true);
+        const auto live=wind.snapshot();
+        check(live.precipitationWindIntegrated &&
+              live.precipitationWindOffset==std::array<double,2>{140,110},
+              "Wind must integrate previous velocities, including dry weather");
+        wind.advance(50,false);
+        check(wind.snapshot().precipitationWindOffset==live.precipitationWindOffset,"Paused wind moved");
+        check(wind.snapshot(.5,true).precipitationWindOffset==std::array<double,2>{136,116} &&
+              wind.snapshot().precipitationWindOffset==live.precipitationWindOffset,"Wind interpolation mutated simulation");
+        wind.scrub(3);
+        check(wind.snapshot().precipitationWindOffset==live.precipitationWindOffset,"Day scrub changed wind history");
+        wind.advance(8192,true);
+        check(wind.snapshot().precipitationWindOffset==std::array<double,2>{140-8.*8192,110+12.*8192},
+              "Rain texture clock wrap reset wind integration");
+        wind.reset();
+        check(wind.snapshot().precipitationWindOffset==std::array<double,2>{} &&
+              wind.windMetresPerSecond()==std::array<float,2>{18,5},"Reset did not reset wind state");
+        bool invalid=false;try {wind.setWind({0,std::numeric_limits<float>::infinity()});}
+        catch(const std::invalid_argument&){invalid=true;}check(invalid,"Invalid wind accepted");
+        check(wind.windMetresPerSecond()==std::array<float,2>{18,5},"Invalid wind mutated state");
+    }
     cloudy.advance(10,false);
     check(cloudy.snapshot().cloudOffsets==seededInitial.cloudOffsets,"Inactive wind advanced");
     cloudy.advance(10,true);

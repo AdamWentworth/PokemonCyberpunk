@@ -117,6 +117,8 @@ out vec3 tfPosition;out vec3 tfFactors;out float tfQ;
 #define CP_GROUP opacity.y
 #define CP_DATA(i) palette[(i)/16][((i)%16)/4][(i)%4]
 #define CP_TEXEL(p) texelFetch(wind,p,0)
+// These fixtures exercise the CPU-packed legacy map, not the native raster producer.
+#define CP_RAINMAP(p) 1.0
 #define CP_PROJECT(p) (vp*vec4(p,1))
 void main() {
 )GLSL"+body+"\n}";

@@ -1023,6 +1023,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     for(std::size_t i=0;i<collectedBalls.size();++i)
         require(collectedView.drawWithMotion(renderer,actorRequest++,motion,stats,&error),error);
     };
+    const auto rainMapJobs=!prewarming && rain_
+        ?rain_->planRainMaps(environment_,baseOptions.cameraPosition,cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision)):std::vector<render::WorldRainMap::Job>{};
     render::WorldRectShadowPlan localShadowPlan;
     if(!prewarming && !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_SHADOWS")) {
         auto* local=dynamic_cast<IWorldLocalShadow*>(&renderer);require(local!=nullptr,"Local-shadow renderer required");
@@ -1057,6 +1059,10 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     {
         engine::render::RenderPhaseScope phase(renderer,"view-plan");
         planGeometry(false);
+        for(const auto& job:rainMapJobs) {
+            planGeometry(true,job.view.viewProjection.data(),nullptr,render::WorldShadowCasters::Static);
+            planGeometry(true,job.view.viewProjection.data(),nullptr,render::WorldShadowCasters::Dynamic);
+        }
         const auto direction=cyberpunk::environment::outskirtDirectionalShadow(environment_,
             !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
         if(!prewarming && dynamic_cast<IWorldDirectionalShadow*>(&renderer) && render::validWorldDirectionalShadowView(direction))
@@ -1100,6 +1106,17 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         if(nativeFamily)nativeFamily->prepare();
         if(deformations)deformations->commit();
         frameCollection_=family.stats();
+    }
+    for(const auto& job:rainMapJobs) {
+        render::RenderPhaseScope phase(renderer,"rain-map");
+        const auto key=geometryKey(true,job.view.viewProjection.data(),nullptr,render::WorldShadowCasters::Static,false,nullptr,false);
+        const auto found=std::find_if(plannedGeometry.begin(),plannedGeometry.end(),[&](const auto& p){return p.key==key;});
+        require(found!=plannedGeometry.end(),"Unplanned rain-map geometry");
+        const auto view=family.plannedView(found->view);
+        rain_->renderRainMap(renderer,scope_,job,[&](std::size_t& cursor,std::size_t proxies,std::uint64_t triangles,bool& complete) {
+            GltfSceneDrawStats stats;std::string error;
+            require(view.drawBudgeted(renderer,0,cursor,proxies,triangles,complete,stats,&error),error);
+        },[&] {drawGeometry(true,job.view.viewProjection.data(),nullptr,render::WorldShadowCasters::Dynamic);});
     }
     auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
     const auto shadowView = cyberpunk::environment::outskirtDirectionalShadow(environment_,
@@ -1223,7 +1240,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     render::drawWorldLocalHaze(renderer,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
     }
     { engine::render::RenderPhaseScope phase(renderer,"rain");
-    rain_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height,rainPresentation_,surfaces_.get());
+    rain_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height,rainPresentation_,surfaces_.get(),&temporalView);
     }
     effectFrame.renderer = &renderer;
     effectFrame.viewProjection = glm::value_ptr(viewProjection);

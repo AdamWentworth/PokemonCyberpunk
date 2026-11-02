@@ -223,7 +223,7 @@ void Cp2077RainV2::build(const engine::render::WorldEnvironmentLighting& environ
     for(int i=0;i<16;++i) if(!std::isfinite(vp[i])) throw std::runtime_error("Invalid v2 camera");
     seconds_=environment.precipitationSeconds;intensity_=environment.enabled?cp2077::saturate(environment.rainIntensity):0;
     if(intensity_<=.001f) return; // Selected VS moves geometry out of view below this global input threshold.
-    for(auto& map:maps_) updateMap(map,camera,query);
+    if(rainMapKey_.empty())for(auto& map:maps_) updateMap(map,camera,query);
     const glm::mat4 matrix=glm::make_mat4(vp);
     const glm::vec3 w(vp[3],vp[7],vp[11]),z(vp[2],vp[6],vp[10]);
     if(glm::dot(w,w)<.0001f) throw std::runtime_error("V2 rain requires a perspective camera");
@@ -232,8 +232,13 @@ void Cp2077RainV2::build(const engine::render::WorldEnvironmentLighting& environ
     const glm::vec2 globalWind(environment.precipitationWind[0]*.01f,-environment.precipitationWind[1]*.01f);
     if(!std::isfinite(globalWind.x)||!std::isfinite(globalWind.y)||glm::length(globalWind)>1.5f) throw std::runtime_error("Invalid v2 wind");
     const float time=static_cast<float>(seconds_);
-    // Phlosion replaces the unknown 3D lighting volume with local ambient/direct
-    // irradiance. Normalize then apply the source brightness, without a tint guess.
+    const glm::vec2 integratedWind=environment.precipitationWindIntegrated
+        ? glm::vec2(environment.precipitationWindOffset[0]*.01,-environment.precipitationWindOffset[1]*.01)
+        : globalWind*time;
+    if(!std::isfinite(integratedWind.x)||!std::isfinite(integratedWind.y))
+        throw std::runtime_error("Invalid accumulated rain wind");
+    // Legacy comparison draws and source splashes retain this irradiance input.
+    // Ordinary v4/Hybrid falling rain samples the spatial volume in its pixel shader.
     glm::vec3 light{};
     for(int i=0;i<3;++i) light[i]=std::max(.0001f,environment.ambientRadiance[i]+.12f*(environment.sunRadiance[i]+environment.moonRadiance[i]));
     for(const auto& point:environment.pointLights) {
@@ -254,6 +259,9 @@ void Cp2077RainV2::build(const engine::render::WorldEnvironmentLighting& environ
         gpuData_[2056]=c.x;gpuData_[2057]=c.y;gpuData_[2058]=c.z;gpuData_[2059]=intensity_;
         gpuData_[2060]=globalWind.x;gpuData_[2061]=globalWind.y;gpuData_[2062]=time;
         gpuData_[2063]=retailBindings_?1.f:0.f;
+        gpuData_[2068]=integratedWind.x;gpuData_[2069]=integratedWind.y;
+        gpuData_[2070]=environment.precipitationWindIntegrated?1.f:0.f;
+        gpuData_[2071]=rainMapKey_.empty()?0.f:1.f;gpuData_[2072]=engine::render::WorldRainMap::resolution;
         gpuData_[2064]=color.r;gpuData_[2065]=color.g;gpuData_[2066]=color.b;
         near_.indices=source_.nearSource_.indices;far_.indices=source_.farSource_.indices;
         if(splashesEnabled_) buildSplashes(camera,vp,light,splashQuery?splashQuery:query);
@@ -263,7 +271,7 @@ void Cp2077RainV2::build(const engine::render::WorldEnvironmentLighting& environ
         for(std::size_t i=0;i<cards.anchors.size();++i) {
             const auto anchor=cards.anchors[i];
             const float noiseBlue=wind(glm::vec2(anchor)+time*.1f*globalWind).b;
-            cards.frames[i]=cp2077::cardFrame(anchor,sourceAxes(camera),globalWind,globalWind*time,noiseBlue,time,p);
+            cards.frames[i]=cp2077::cardFrame(anchor,sourceAxes(camera),globalWind,integratedWind,noiseBlue,time,p);
         }
         for(std::size_t i=0;i<source.vertices.size();++i) {
             const auto& v=source.vertices[i];const auto& prepared=cards.vertices[i];
@@ -351,6 +359,11 @@ IRenderBackend::WorldTextureData Cp2077RainV2::texture(const Batch& batch,bool d
     }
     return t;
 }
+void Cp2077RainV2::useRainMap(std::string key,const std::array<engine::render::WorldRainMap::Published,2>& maps) {
+    if(!gpuMotion_||key.empty()||!maps[0].valid||!maps[1].valid)throw std::invalid_argument("Incomplete raster rain maps");
+    rainMapKey_=std::move(key);
+    for(unsigned i=0;i<2;++i) {maps_[i].origin={maps[i].origin[0],maps[i].origin[1]};maps_[i].step=maps[i].step;maps_[i].valid=true;}
+}
 void Cp2077RainV2::prewarm(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope) const {
     auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);
     if(!scopes||!scopes->beginWorldResourceScope(scope)) throw std::runtime_error("V2 rain resource scope unavailable");
@@ -368,19 +381,31 @@ void Cp2077RainV2::draw(IRenderBackend& renderer,engine::render::WorldResourceSc
     try { for(const auto* batch:{&far_,&near_,&splash_}) {
         if(batch->indices.empty()||!(mask&(batch==&splash_?2:1))) continue;
         engine::render::RenderPhaseScope phase(renderer,batch==&near_?"rain-near":batch==&far_?"rain-far":"rain-source-splash");
-        const auto t=texture(*batch,true);
+        auto t=texture(*batch,true);
+        if(batch!=&splash_&&!rainMapKey_.empty())t.environmentKey=rainMapKey_.c_str();
+        if(batch!=&splash_&&!lighting_.texture.empty()){
+            t.emissiveKey=lighting_.texture.c_str();t.emissiveTextureSrgb=0;
+            t.lightProjectionUvRowV=lighting_.depth;
+            for(unsigned i=0;i<4;++i)t.projectedShadowMatrix[i*4]=lighting_.dimensions[i];
+            t.projectedShadowMatrix[1]=float(width);t.projectedShadowMatrix[5]=float(height);
+        }
         if(gpuMotion_&&batch!=&splash_) renderer.drawWorldIndexedMeshTexturedCached(retailBindings_?(batch==&near_?"cp2077-v4-near":"cp2077-v4-far"):(batch==&near_?"cp2077-v3-near":"cp2077-v3-far"),
             batch->vertices.data(),batch->vertices.size(),batch->indices.data(),batch->indices.size(),&t,vp,width,height);
         else renderer.drawWorldIndexedMeshTextured(batch->vertices.data(),batch->vertices.size(),batch->indices.data(),batch->indices.size(),&t,vp,width,height);
     } } catch(...) { scopes->endWorldResourceScope();throw; }
     if(!scopes->endWorldResourceScope()) throw std::runtime_error("V2 rain draw failed");
+    engine::render::WorldResourceScopeStats resources;
+    if(scopes->getWorldResourceScopeStats(scope,resources)&&resources.status!=engine::render::WorldResourceScopeStatus::Ready)
+        throw std::runtime_error("Rain resources: "+resources.error+" ("+std::to_string(resources.retained.payloadBytes)+
+            "/"+std::to_string(resources.payloadByteLimit)+" bytes)");
+
 }
 nlohmann::json Cp2077RainV2::state() const {
     auto result=nlohmann::json{{"style",gpuMotion_?"cp2077-v3":"cp2077-v2"},{"fidelity","recovered arithmetic with explicit input adapters; visual parity unmeasured"},
         {"vertex_shader","8167ca6015874cb3"},{"pixel_shader","eb6058c3833bee1f"},{"motion",gpuMotion_?"recovered-gpu-port":"recovered-cpu-port"},
-        {"anchor_adapter","connected-source-card-centroids"},{"wind_adapter","Phlosion velocity/100; integrated velocity*time/100"},
-        {"lighting_adapter","Phlosion irradiance at camera; normalized source brightness"},
-        {"shelter_adapter","two cached 32x32 collision height maps; 0.5m/4m texels"},
+        {"anchor_adapter","connected-source-card-centroids"},{"wind_adapter","Phlosion velocity/100; simulation-owned accumulated wind/100"},
+        {"lighting_adapter",lighting_.texture.empty()?"diagnostic camera irradiance":"spatial scene-lit volume, depth clamp, per-view temporal history and integrated scattering"},
+        {"shelter_adapter",rainMapKey_.empty()?"diagnostic collision height maps":"persistent raster depth, two 2048 cascades, 20m/200m, staged publication"},
         {"scene_depth","opaque-scene-gpu-snapshot"},{"wind_lod",3},{"near_channel","red"},{"far_scroll_rates",{1.5,2.1,2.7}},
         {"source_near_triangles",21845},{"source_far_triangles",15000},{"drops",near_.indices.size()/3},
         {"far_triangles",far_.indices.size()/3},{"clock",seconds_},{"intensity",intensity_},{"queries",queries_},{"covered_vertices",gpuMotion_?nlohmann::json(nullptr):nlohmann::json(covered_)},
@@ -397,7 +422,9 @@ nlohmann::json Cp2077RainV2::state() const {
         result["anchor_adapter"]="authored t77 float3 indexed by captured DESTRGROUPS.y";
         result["near_channel"]="group-hash RGB";
         result["group_variation"]="binary32 live MeshDestructible q; near opacity 0.6+0.4*q; far UV variation";
-        result["pixel_shader_scope"]="shared rain arithmetic; captured inactive material dither omitted; lighting/fog remain adapters";
+        result["pixel_shader_scope"]=lighting_.texture.empty()
+            ?"diagnostic rain arithmetic; no connected spatial lighting volume"
+            :"recovered rain arithmetic with spatial integrated scattering; captured inactive material dither omitted";
         result["q_interpolation_adapter"]="rounded integer halves of vertex q; per-primitive binary32 value in pixel shader";
         result["mask_sampler"]={{"filter","MIN_MAG_MIP_LINEAR"},{"anisotropy",1},{"lod_bias",maskLodBias_},
             {"adapter","explicit trilinear footprint; sequence bias snapshot, dynamic bias producer unknown"}};

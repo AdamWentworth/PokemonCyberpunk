@@ -1,0 +1,25 @@
+#define PHLOSION_RAIN_LIGHTING_VOLUME
+#define ddx(x) float2(0,0)
+#define ddy(x) float2(0,0)
+struct PSIn {float4 pos;float2 uv;float4 col;float3 generated;float2 sourceUv1;float2 sourceUv2;};
+static float4 uProjectedShadowRowX,uProjectedShadowRowY,uLightProjectionUvRowV;
+static float4 uLightProjectionUvRowU;
+static float uMaterialMode,uMaterialTimeSec,uMaterialRect0U,uMaterialRect0V;
+float4 fixtureMask(float2 uv){return float4(.2,.4,.8,1);}
+float4 fixtureMask(float2 uv,float lod){return fixtureMask(uv);}
+float4 fixtureDepth(int3 pixel){return float4(1,1,1,1);}
+float4 fixtureVolume(float2 uv,float lod){return float4(uv.x*.001,uv.y*.002,.003,.8);}
+// PRODUCTION_RAIN
+void computeFixture(uint id,out float4 a,out float4 b){
+    float q=float(id%3u)*.34;uint bits=asuint(q);
+    float depth=float(id%8u)*4.0+.1,day=float(id/8u)/3.0;
+    uProjectedShadowRowX=float4(4,4,8,8);uProjectedShadowRowY=float4(256,256,0,0);
+    uLightProjectionUvRowV=float4(32,.5,day,id<24u?1:0);
+    uLightProjectionUvRowU=float4(-2.0625,1,-.1,0);
+    uMaterialMode=(id&1u)==0u?243:244;uMaterialTimeSec=7.125;
+    uMaterialRect0U=1;uMaterialRect0V=-.1;
+    PSIn i;i.pos=float4(64,192,0,1);i.uv=float2(.3,.7);i.col=1;
+    i.generated=float3(float(bits&65535u),float(bits>>16u),0);
+    i.sourceUv1=float2(.6,.9);i.sourceUv2=float2(depth,1);
+    a=cp2077Rain(i);b=float4(depth,day,q,1);
+}

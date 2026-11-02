@@ -1,3 +1,4 @@
+#include "game/environment/OutskirtReflections.h"
 #include "engine/render/RenderPhaseProfile.h"
 #include "game/environment/OutdoorRain.h"
 #include "game/environment/RainArt.h"
@@ -94,7 +95,7 @@ std::optional<engine::render::RainHit> OutdoorRain::query(glm::vec3 origin,glm::
 }
 void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
     const engine::render::WorldEnvironmentLighting& environment,glm::vec3 camera,
-    const float* vp,int width,int height,const RainPresentation& settings,const OutdoorSurfaces* surfaces) {
+    const float* vp,int width,int height,const RainPresentation& settings,const OutdoorSurfaces* surfaces,const engine::render::WorldTemporalView* view) {
     lastRain_=settings;
     auto visible=environment;
     if (engine::env::flagEnabled("PHLOSION_DISABLE_RAIN")) visible.rainIntensity=0;
@@ -113,6 +114,14 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
             if(hit&&hit->spawnImpact) hit.reset();
             return hit;
         };
+        if(rasterRainMaps()&&visible.rainIntensity>.001f){
+            auto* lighting=dynamic_cast<engine::render::IWorldPrecipitationLighting*>(&renderer);
+            if(!lighting||!view||!view->cameraValid)throw std::runtime_error("Falling rain requires an owned lighting view");
+            engine::render::WorldPrecipitationLightingView update;
+            update.owner=scope;update.view=*view;update.environment=visible;
+            update.quality=unsigned(outskirtTemporalReflectionQuality());
+            cp2077v2_->useLighting(lighting->updateWorldPrecipitationLighting(update));
+        }
         auto source=visible;
         // At t=1/(1.4*speed), the recovered phase loses its per-card hash term.
         // Offset presentation only, leaving gameplay/wetness/audio clocks intact.

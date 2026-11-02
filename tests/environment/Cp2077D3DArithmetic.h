@@ -45,6 +45,8 @@ cbuffer Constants:register(b0) {float4x4 vp;float mode;uint count;float2 unused;
 #define CP_GROUP vertices[id].group
 #define CP_DATA(i) palette[i]
 #define CP_TEXEL(p) wind.Load(int3(p,0))
+// These fixtures exercise the CPU-packed legacy map, not the native raster producer.
+#define CP_RAINMAP(p) 1.0
 #define CP_PROJECT(p) mul(vp,float4(p,1))
 [numthreads(64,1,1)] void main(uint3 dispatch:SV_DispatchThreadID) {
 uint id=dispatch.x;if(id>=count) return;

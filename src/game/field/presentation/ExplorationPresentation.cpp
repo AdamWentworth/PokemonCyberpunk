@@ -599,7 +599,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             ++framePreparation_[2];
         }
         };
-        render::WorldRectShadowPlan localShadowPlan;
+    const auto rainMapJobs=!s.indoors() && rain_
+        ?rain_->planRainMaps(lastEnvironment_,baseOptions.cameraPosition,cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision)):std::vector<render::WorldRainMap::Job>{};
+    render::WorldRectShadowPlan localShadowPlan;
     if(!engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_SHADOWS")) {
         auto* local=dynamic_cast<IWorldLocalShadow*>(&renderer);require(local!=nullptr,"Local-shadow renderer required");
         const auto contents=s.indoors()?render::WorldShadowCacheKey{}:cyberpunk::environment::outskirtShadowCacheKey(scope_,sceneRevision);
@@ -626,6 +628,10 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     {
         engine::render::RenderPhaseScope phase(renderer,"view-plan");
         planGeometry(false);
+        for(const auto& job:rainMapJobs) {
+            planGeometry(true,job.view.viewProjection.data(),nullptr,render::WorldShadowCasters::Static);
+            planGeometry(true,job.view.viewProjection.data(),nullptr,render::WorldShadowCasters::Dynamic);
+        }
         const auto direction=cyberpunk::environment::outskirtDirectionalShadow(lastEnvironment_,
             !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
         if(dynamic_cast<IWorldDirectionalShadow*>(&renderer) && render::validWorldDirectionalShadowView(direction))
@@ -666,6 +672,17 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         render::prepareWorldDeformations(renderer,motionHistory_.deformationPalettes());
         deformations.commit();
         frameCollection_=family.stats();
+    }
+    for(const auto& job:rainMapJobs) {
+        render::RenderPhaseScope phase(renderer,"rain-map");
+        const auto key=geometryKey(true,job.view.viewProjection.data(),nullptr,render::WorldShadowCasters::Static,false,nullptr,false);
+        const auto found=std::find_if(plannedGeometry.begin(),plannedGeometry.end(),[&](const auto& p){return p.key==key;});
+        require(found!=plannedGeometry.end(),"Unplanned rain-map geometry");
+        const auto view=family.plannedView(found->view);
+        rain_->renderRainMap(renderer,scope_,job,[&](std::size_t& cursor,std::size_t proxies,std::uint64_t triangles,bool& complete) {
+            GltfSceneDrawStats stats;std::string error;
+            require(view.drawBudgeted(renderer,0,cursor,proxies,triangles,complete,stats,&error),error);
+        },[&] {drawGeometry(true,job.view.viewProjection.data(),nullptr,render::WorldShadowCasters::Dynamic);});
     }
     auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
         const auto shadowView = cyberpunk::environment::outskirtDirectionalShadow(lastEnvironment_,
@@ -780,7 +797,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         }
         if (rain_) {
             cyberpunk::battle::presentation::BattlePerformance trace("field-rain",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"rain");
-            rain_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height,rain,surfaces_.get());
+            rain_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height,rain,surfaces_.get(),&temporalView);
         }
         if(motionCapture) {
             motionCapture->commit();nativeMotion_=nativeMotion;

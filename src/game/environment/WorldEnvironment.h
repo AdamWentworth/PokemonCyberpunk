@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/render/WorldEnvironmentLighting.h"
+#include "engine/render/WorldWind.h"
 #include "game/environment/RainPresets.h"
 #include <cstdint>
 #include <string_view>
@@ -39,7 +40,8 @@ public:
     double weatherCycleSeconds() const { return weatherCycleSeconds_; }
     double weatherCyclePosition() const { return weatherCyclePosition_; }
     std::uint32_t weatherSeed() const { return weatherSeed_; }
-    std::array<float, 2> windMetresPerSecond() const { return {18, 5}; }
+    std::array<float, 2> windMetresPerSecond() const { return wind_.velocity; }
+    void setWind(std::array<float,2> velocity) { wind_.setVelocity(velocity); }
     engine::render::WorldEnvironmentLighting snapshot(double remainderSeconds = 0, bool activePlay = false) const;
     double hour() const { return hour_; }
     bool enabled() const { return enabled_; }
@@ -74,6 +76,7 @@ private:
     std::array<double, 4> cloudOffsets_{};
     double precipitationSeconds_ = 0;
     double animationSeconds_ = 0;
+    engine::render::WorldWindState wind_;
     double surfaceWetness_ = 0, puddleAmount_ = 0;
 };
 WorldEnvironment configuredWorldEnvironment();

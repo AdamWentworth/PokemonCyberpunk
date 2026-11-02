@@ -1,6 +1,8 @@
 #pragma once
 #include "game/environment/Cp2077Rain.h"
 #include "game/environment/Cp2077RainMath.h"
+#include "engine/render/WorldRainMap.h"
+#include "engine/render/IWorldPrecipitationLighting.h"
 
 namespace cyberpunk::environment {
 class Cp2077RainV2 {
@@ -10,7 +12,9 @@ public:
         const engine::render::RainCoverQuery& splashQuery={});
     void prewarm(IRenderBackend&,engine::render::WorldResourceScopeId) const;
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,const float*,int,int,unsigned) const;
+    void useLighting(engine::render::WorldPrecipitationLightingResult value){lighting_=std::move(value);}
     nlohmann::json state() const;
+    void useRainMap(std::string key,const std::array<engine::render::WorldRainMap::Published,2>& maps);
     std::span<const IRenderBackend::WorldMeshVertex> nearVertices() const { return near_.vertices; }
 private:
     using Vertex=IRenderBackend::WorldMeshVertex;
@@ -46,6 +50,8 @@ private:
     bool retailBindings_=false;
     float maskLodBias_=-2.0625f;
     std::array<float,2080> gpuData_{};
+    std::string rainMapKey_;
+    engine::render::WorldPrecipitationLightingResult lighting_;
     std::array<unsigned char,64*64*4> gpuWind_{};
     IRenderBackend::WorldTextureMipLevel gpuWindMip_{};
     std::string gpuWindKey_;

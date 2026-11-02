@@ -39,6 +39,7 @@ phlosion_compose_material_profile(TARGET CyberpunkModelMaterialShaders
 include(cmake/ComposeCp2077Rain.cmake)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_rain.glsl" _rain_glsl)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_rain.hlsl" _rain_hlsl)
+string(PREPEND _rain_hlsl "#define PHLOSION_RAIN_LIGHTING_VOLUME\n")
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_splash.glsl" _splash_glsl)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_splash.hlsl" _splash_hlsl)
 string(APPEND _rain_glsl "\n${_splash_glsl}")
@@ -241,6 +242,53 @@ if(BUILD_TESTING)
     add_executable(CyberpunkCp2077RainTests tests/environment/TestCp2077Rain.cpp)
     add_executable(CyberpunkCp2077RainV2Tests tests/environment/TestCp2077RainV2.cpp)
     target_link_libraries(CyberpunkCp2077RainV2Tests PRIVATE cyberpunk_game)
+
+    find_package(SDL2 CONFIG REQUIRED)
+    find_package(glad CONFIG REQUIRED)
+    find_package(Vulkan REQUIRED)
+    add_executable(CyberpunkRainLightingNativeTests tests/environment/TestRainLightingNative.cpp)
+    target_include_directories(CyberpunkRainLightingNativeTests PRIVATE "${PHLOSION_ENGINE_ROOT}/tests")
+    target_link_libraries(CyberpunkRainLightingNativeTests PRIVATE Phlosion::Render SDL2::SDL2 glad::glad Vulkan::Vulkan)
+    if(WIN32)
+        target_link_libraries(CyberpunkRainLightingNativeTests PRIVATE d3d12 d3dcompiler dxgi)
+    endif()
+    set(_rain_native_spv "${CMAKE_CURRENT_BINARY_DIR}/generated/rain_lighting_fixture.comp.spv")
+    target_compile_definitions(CyberpunkRainLightingNativeTests PRIVATE
+        CYBERPUNK_RAIN_HLSL="${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_rain.hlsl"
+        CYBERPUNK_RAIN_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/environment/rain_native/lighting_hlsl.txt"
+        CYBERPUNK_RAIN_SPV="${_rain_native_spv}")
+    add_custom_command(OUTPUT "${_rain_native_spv}"
+        COMMAND "${PHLOSION_GLSLANG_VALIDATOR}" -V --target-env vulkan1.1
+            "-I${CMAKE_CURRENT_SOURCE_DIR}/shaders/field"
+            -o "${_rain_native_spv}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/environment/rain_native/lighting.comp"
+        DEPENDS tests/environment/rain_native/lighting.comp shaders/field/cp2077_rain.glsl)
+    target_sources(CyberpunkRainLightingNativeTests PRIVATE "${_rain_native_spv}")
+
+
+    add_executable(CyberpunkRainMotionNativeTests tests/environment/TestRainMotionNative.cpp)
+    target_include_directories(CyberpunkRainMotionNativeTests PRIVATE "${PHLOSION_ENGINE_ROOT}/tests" "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_link_libraries(CyberpunkRainMotionNativeTests PRIVATE Phlosion::Render SDL2::SDL2 glad::glad Vulkan::Vulkan)
+    if(WIN32)
+        target_link_libraries(CyberpunkRainMotionNativeTests PRIVATE d3d12 d3dcompiler dxgi)
+    endif()
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_motion.glsl" _rain_motion_body)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/environment/rain_native/motion.glsl")
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/tests/environment/rain_native/motion.glsl" _rain_motion_fixture)
+    string(REPLACE "// PRODUCTION_MOTION" "${_rain_motion_body}" _rain_motion_fixture "${_rain_motion_fixture}")
+    file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/motion_expanded.glsl" CONTENT "${_rain_motion_fixture}" @ONLY)
+    set(_rain_motion_spv "${CMAKE_CURRENT_BINARY_DIR}/generated/rain_motion_fixture.comp.spv")
+    target_compile_definitions(CyberpunkRainMotionNativeTests PRIVATE
+        CYBERPUNK_RAIN_MOTION="${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_motion.glsl"
+        CYBERPUNK_RAIN_MOTION_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/tests/environment/rain_native/motion.glsl"
+        CYBERPUNK_RAIN_MOTION_SPV="${_rain_motion_spv}")
+    add_custom_command(OUTPUT "${_rain_motion_spv}"
+        COMMAND "${PHLOSION_GLSLANG_VALIDATOR}" -V --target-env vulkan1.1
+            "-I${CMAKE_CURRENT_BINARY_DIR}/generated"
+            -o "${_rain_motion_spv}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/environment/rain_native/motion.comp"
+        DEPENDS tests/environment/rain_native/motion.comp "${CMAKE_CURRENT_BINARY_DIR}/generated/motion_expanded.glsl")
+    target_sources(CyberpunkRainMotionNativeTests PRIVATE "${_rain_motion_spv}")
+
     add_executable(CyberpunkCp2077RainGpuTests tests/environment/TestCp2077RainGpu.cpp)
     target_link_libraries(CyberpunkCp2077RainGpuTests PRIVATE cyberpunk_game engine_platform engine_render)
     if(WIN32)

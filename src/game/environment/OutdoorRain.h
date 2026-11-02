@@ -14,7 +14,13 @@
 namespace cyberpunk::environment {
 inline std::uint64_t outdoorResourceBudget(RainStyle style=configuredRainStyle()) {
     // Source rain masks/meshes need headroom alongside the detailed station.
-    return (style!=RainStyle::Current?320ull:256ull)*1024ull*1024ull;
+    const auto base=(style!=RainStyle::Current?320ull:256ull)*1024ull*1024ull;
+    // Reserve the bounded per-view volume and three depth planes so changing
+    // presets can retain this scene owner. This admits memory; it does not allocate it.
+    const bool raster=style==RainStyle::Cp2077V4||style==RainStyle::HybridExperiment;
+    const auto maps=std::uint64_t(engine::render::WorldRainMap::resolution)*
+        engine::render::WorldRainMap::resolution*12;
+    return base+(raster?maps+engine::render::worldPrecipitationLightingByteLimit:0);
 }
 class OutdoorSurfaces;
 class OutdoorRain {
@@ -27,14 +33,35 @@ public:
         if(cp2077v2_) cp2077v2_->prewarm(renderer,scope);
         else if(cp2077_) cp2077_->prewarm(renderer,scope);else rain_.prewarm(renderer,scope);
         if(hybrid_) {rain_.prewarm(renderer,scope);waterRain_->prewarm(renderer,scope);}
+        if(rasterRainMaps()) {
+            auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);
+            auto* maps=dynamic_cast<engine::render::IWorldRainMap*>(&renderer);
+            if(!scopes||!maps||!scopes->beginWorldResourceScope(scope))throw std::runtime_error("Rain map preparation unavailable");
+            try {maps->prewarmWorldRainMap(scope,engine::render::WorldRainMap::resolution);}
+            catch(...) {scopes->endWorldResourceScope();throw;}
+            if(!scopes->endWorldResourceScope())throw std::runtime_error("Rain map preparation failed");
+        }
     }
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,
         const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,
-        const float* viewProjection,int width,int height,const RainPresentation& = {},const OutdoorSurfaces* = nullptr);
+        const float* viewProjection,int width,int height,const RainPresentation& = {},const OutdoorSurfaces* = nullptr,const engine::render::WorldTemporalView* = nullptr);
+    std::vector<engine::render::WorldRainMap::Job> planRainMaps(const engine::render::WorldEnvironmentLighting& e,
+        std::array<float,3> camera,std::uint64_t revision) {
+        if(!rasterRainMaps()||!e.enabled||e.rainIntensity<=.001f||engine::env::flagEnabled("PHLOSION_DISABLE_RAIN"))return {};
+        return rainMap_.plan(camera,revision);
+    }
+    template<class StaticDraw,class DynamicDraw>
+    void renderRainMap(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
+        const engine::render::WorldRainMap::Job& job,StaticDraw&& draw,DynamicDraw&& dynamic) {
+        rainMap_.execute(dynamic_cast<engine::render::IWorldRainMap&>(renderer),scope,job,std::forward<StaticDraw>(draw),std::forward<DynamicDraw>(dynamic));
+        if(rainMap_.ready())cp2077v2_->useRainMap(dynamic_cast<engine::render::IWorldRainMap&>(renderer).worldRainMapTexture(scope),rainMap_.published());
+    }
     nlohmann::json state() const;
     std::optional<engine::render::RainHit> query(glm::vec3 origin,glm::vec3 displacement) const;
     engine::render::WorldEnvironmentLighting presentationEnvironment(engine::render::WorldEnvironmentLighting) const;
 private:
+    bool rasterRainMaps()const{return style_==RainStyle::Cp2077V4||style_==RainStyle::HybridExperiment;}
+    engine::render::WorldRainMap rainMap_;
     RainStyle style_;
     std::optional<RainHybridExperiment> hybrid_;
     nlohmann::json surfaceRules_=nlohmann::json::object();

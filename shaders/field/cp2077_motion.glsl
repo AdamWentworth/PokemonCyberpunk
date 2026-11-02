@@ -17,8 +17,8 @@ if (CP_MODE == 243.0 || CP_MODE == 244.0) {
     precise vec3 rainCamera = vec3(CP_DATA(2056),CP_DATA(2057),CP_DATA(2058));
     precise vec2 rainWind = vec2(CP_DATA(2060),CP_DATA(2061));
     precise float rainTime = CP_DATA(2062);
-    // Separate b0[9].zw binding for captured arithmetic fixtures. Runtime still
-    // supplies velocity*time until the integrated-wind producer is recovered.
+    // Current velocity and simulation-owned integrated wind are independent.
+    // Standalone historical fixtures may omit the integrated producer.
     precise vec2 rainIntegratedWind = rainWind*rainTime;
     if(rainRetail && CP_DATA(2070)>0.5) rainIntegratedWind=vec2(CP_DATA(2068),CP_DATA(2069));
     float rainIntensity = CP_DATA(2059);
@@ -81,18 +81,23 @@ if (CP_MODE == 243.0 || CP_MODE == 244.0) {
     precise vec3 rainWorld = vec3(rainSourcePosition.x,rainSourcePosition.z,-rainSourcePosition.y);
     vec4 rainClip = CP_PROJECT(rainWorld);
     float rainCover = clamp((max(0.0,rainWorld.y-1.0)-0.5)*0.5,0.0,1.0);
+    bool rainGpuMap=CP_DATA(2071)>0.5;
+    float rainMapSize=rainGpuMap?CP_DATA(2072):32.0;
     for(int layer=0;layer<2;++layer) {
         vec2 origin=vec2(CP_DATA(2048+layer*4),CP_DATA(2049+layer*4));
         float stepSize=CP_DATA(2050+layer*4);
-        precise vec2 uv=(rainWorld.xz-origin)/(32.0*stepSize);
+        precise vec2 uv=(rainWorld.xz-origin)/(rainMapSize*stepSize);
         if(uv.x<=0.0 || uv.y<=0.0 || uv.x>=1.0 || uv.y>=1.0) continue;
-        precise vec2 pixel=uv*32.0-0.5;
+        precise vec2 pixel=uv*rainMapSize-0.5;
         ivec2 base=ivec2(floor(pixel));
         precise vec2 f=pixel-vec2(base);
         float h[4];
         for(int k=0;k<4;++k) {
-            ivec2 at=clamp(base+ivec2(k&1,k>>1),ivec2(0),ivec2(31));
-            h[k]=CP_DATA(layer*1024+at.y*32+at.x);
+            ivec2 at=clamp(base+ivec2(k&1,k>>1),ivec2(0),ivec2(int(rainMapSize)-1,int(rainMapSize)-1));
+            if(rainGpuMap) {
+                float depth=CP_RAINMAP(ivec2(at.x,at.y+layer*int(rainMapSize)));
+                h[k]=floor(depth*65535.0+0.5)/65535.0;
+            } else h[k]=CP_DATA(layer*1024+at.y*32+at.x);
         }
         precise float h0=h[0]*(1.0-f.x)+h[1]*f.x;
         precise float h1=h[2]*(1.0-f.x)+h[3]*f.x;
