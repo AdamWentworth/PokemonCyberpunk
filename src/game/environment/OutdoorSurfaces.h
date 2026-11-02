@@ -1,11 +1,15 @@
 #pragma once
 #include "game/environment/OutdoorRain.h"
 #include <array>
+#include <unordered_map>
 
 namespace cyberpunk::environment {
 class OutdoorSurfaces {
 public:
     OutdoorSurfaces(const OutdoorRain&,const std::string& assetIdentity);
+    void prewarm(IRenderBackend&,engine::render::WorldResourceScopeId) const;
+    void bind(IRenderBackend&,engine::render::WorldResourceScopeId,const engine::render::WorldEnvironmentLighting&,
+              const engine::render::WorldTemporalView&) const;
     engine::render::WorldEnvironmentLighting materialEnvironment(
         const engine::render::WorldEnvironmentLighting&) const;
     nlohmann::json state(const engine::render::WorldEnvironmentLighting& = {}) const;
@@ -14,6 +18,18 @@ public:
     RainSurfaceImpacts::WaterQuery impactWaterQuery(const engine::render::WorldEnvironmentLighting&) const;
     std::span<const RainImpactRegion> rainTargets() const {return rainTargets_;}
 private:
+    IRenderBackend::WorldTextureData wetTexture(unsigned) const;
+    struct Mask {int size=0;std::string key;std::vector<unsigned char> bytes;
+        std::vector<IRenderBackend::WorldTextureMipLevel> mips;};
+    std::array<Mask,3> masks_;
+    std::vector<unsigned char> fields_;
+    std::string fieldKey_;
+    const OutdoorRain* cover_=nullptr;
+    mutable std::uint64_t wetFrame_=0;
+    float wetExposure(glm::vec3,glm::vec3) const;
+    mutable std::unordered_map<std::uint64_t,float> rainDepthCache_;
+    static constexpr unsigned fieldSize=128;
+
     std::array<engine::render::WorldWeatherShelter,4> shelters_{};
     std::vector<engine::render::WorldPuddleRegion> pockets_;
     std::vector<RainImpactRegion> rainTargets_;

@@ -1,5 +1,6 @@
 #include "game/environment/WorldEnvironment.h"
 #include "engine/core/Environment.h"
+#include "engine/render/WorldWetSurface.h"
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -203,23 +204,20 @@ void WorldEnvironment::advance(double seconds, bool activePlay) {
         throw std::runtime_error("Environment animation clock overflow");
     wind_.advance(seconds);
     animationSeconds_+=seconds;
-    // Integrate changing rain with short midpoint steps. The exponential update
-    // also bounds long/offline updates without an unbounded catch-up loop.
+    // Integrate changing rain with short midpoint steps. Rates use a 60:1
+    // weather-clock adapter; evaporation starts only once precipitation stops.
     const int steps = seconds>60 ? 1 : std::max(1,static_cast<int>(std::ceil(seconds*120)));
     const double step=seconds/steps;
     double cycleFallSpeed=0,cycleWindResponse=0,cycleImpactRate=0;
     for (int i=0;i<steps;++i) {
         const double offset=(i+.5)*step;
         const double rain=rainIntensityAt(offset);
-        const auto integrate=[step](double value,double fill,double drain) {
-            const double rate=fill+drain;
-            if (rate==0) return value;
-            const double target=fill/rate;
-            return std::clamp(target+(value-target)*std::exp(-rate*step),0.,1.);
-        };
         const auto profile=resolvedRain(offset);
-        surfaceWetness_=integrate(surfaceWetness_,rain*profile.wettingScale/8.,(1-rain)/45.);
-        puddleAmount_=integrate(puddleAmount_,rain*profile.puddleScale*std::max(0.,surfaceWetness_-.55)/18.,(1-rain)/75.);
+        engine::render::WorldWetRates rates;
+        rates.moistureAccumulation*=profile.wettingScale;
+        rates.puddleAccumulation*=profile.puddleScale;
+        const auto wet=engine::render::advanceWorldWetSurface({surfaceWetness_,puddleAmount_},rain,step,rates);
+        surfaceWetness_=wet.moisture;puddleAmount_=wet.puddles;
         if (rainSelected_=="cycle") {
             cycleFallSpeed+=static_cast<double>(profile.visual.fallSpeed)/steps;
             cycleWindResponse+=static_cast<double>(profile.visual.windResponse)/steps;

@@ -667,6 +667,7 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
     if (!atmosphere_) atmosphere_ = std::make_unique<render::AtmosphereSky>();
     atmosphere_->prewarm(renderer,scope_);
     rain_->prewarm(renderer,scope_);
+    surfaces_->prewarm(renderer,scope_);
     foliage_->prewarm(renderer,scope_);
     auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
     require(shadows != nullptr, "Directional-shadow renderer required");
@@ -1117,6 +1118,11 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             GltfSceneDrawStats stats;std::string error;
             require(view.drawBudgeted(renderer,0,cursor,proxies,triangles,complete,stats,&error),error);
         },[&] {drawGeometry(true,job.view.viewProjection.data(),nullptr,render::WorldShadowCasters::Dynamic);});
+    }
+    if(!prewarming && surfaces_) {
+        render::WorldTemporalView wetView{std::uint64_t(scope_)*8+motionView_+1,1,motionViews_[motionView_].frame+1,width,height,false};
+        wetView.cameraValid=true;wetView.viewProjection=baseOptions.viewProjectionMatrix;wetView.cameraPosition=baseOptions.cameraPosition;
+        surfaces_->bind(renderer,scope_,environment_,wetView);
     }
     auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
     const auto shadowView = cyberpunk::environment::outskirtDirectionalShadow(environment_,

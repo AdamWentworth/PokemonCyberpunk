@@ -225,6 +225,7 @@ void ExplorationPresentation::prewarmAtmosphere(IRenderBackend& renderer) {
     }
     atmosphere_->prewarm(renderer,scope_);
     if (rain_) rain_->prewarm(renderer,scope_);
+    if (surfaces_) surfaces_->prewarm(renderer,scope_);
     if (foliage_) foliage_->prewarm(renderer,scope_);
 }
 nlohmann::json ExplorationPresentation::environmentState() const {
@@ -684,6 +685,11 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             GltfSceneDrawStats stats;std::string error;
             require(view.drawBudgeted(renderer,0,cursor,proxies,triangles,complete,stats,&error),error);
         },[&] {drawGeometry(true,job.view.viewProjection.data(),nullptr,render::WorldShadowCasters::Dynamic);});
+    }
+    if(!s.indoors() && surfaces_) {
+        render::WorldTemporalView wetView{std::uint64_t(scope_)*8+motionView+1,1,motionViews_[motionView].frame+1,width,height,false};
+        wetView.cameraValid=true;wetView.viewProjection=baseOptions.viewProjectionMatrix;wetView.cameraPosition=baseOptions.cameraPosition;
+        surfaces_->bind(renderer,scope_,lastEnvironment_,wetView);
     }
     auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
         const auto shadowView = cyberpunk::environment::outskirtDirectionalShadow(lastEnvironment_,

@@ -1,5 +1,6 @@
 #pragma once
 #include "game/environment/RainPresets.h"
+#include "engine/render/IWorldWetSurfaces.h"
 #include "game/environment/RainSelection.h"
 #include "game/environment/RainHybridExperiment.h"
 #include "game/environment/RainSurfaceImpacts.h"
@@ -20,7 +21,7 @@ inline std::uint64_t outdoorResourceBudget(RainStyle style=configuredRainStyle()
     const bool raster=style==RainStyle::Cp2077V4||style==RainStyle::HybridExperiment;
     const auto maps=std::uint64_t(engine::render::WorldRainMap::resolution)*
         engine::render::WorldRainMap::resolution*12;
-    return base+(raster?maps+engine::render::worldPrecipitationLightingByteLimit:0);
+    return base+16ull*1024ull*1024ull+(raster?maps+engine::render::worldPrecipitationLightingByteLimit:0);
 }
 class OutdoorSurfaces;
 class OutdoorRain {
@@ -49,7 +50,10 @@ public:
         const float* viewProjection,int width,int height,const RainPresentation& = {},const OutdoorSurfaces* = nullptr,const engine::render::WorldTemporalView* = nullptr);
     std::vector<engine::render::WorldRainMap::Job> planRainMaps(const engine::render::WorldEnvironmentLighting& e,
         std::array<float,3> camera,std::uint64_t revision) {
-        if(!rasterRainMaps()||!e.enabled||e.rainIntensity<=.001f||engine::env::flagEnabled("PHLOSION_DISABLE_RAIN"))return {};
+        if(!rasterRainMaps()||!e.enabled)return {};
+        const bool wet=e.surfaceWetness+e.puddleAmount>0 && !engine::env::flagEnabled("PHLOSION_DISABLE_SURFACE_WEATHER");
+        const bool rain=e.rainIntensity>.001f && !engine::env::flagEnabled("PHLOSION_DISABLE_RAIN");
+        if(!wet&&!rain)return {};
         return rainMap_.plan(camera,revision);
     }
     template<class StaticDraw,class DynamicDraw>
@@ -58,6 +62,7 @@ public:
         rainMap_.execute(dynamic_cast<engine::render::IWorldRainMap&>(renderer),scope,job,std::forward<StaticDraw>(draw),std::forward<DynamicDraw>(dynamic));
         if(rainMap_.ready())cp2077v2_->useRainMap(dynamic_cast<engine::render::IWorldRainMap&>(renderer).worldRainMapTexture(scope),rainMap_.published());
     }
+    const engine::render::WorldRainMap& surfaceRainMap() const {return rainMap_;}
     nlohmann::json state() const;
     std::optional<engine::render::RainHit> query(glm::vec3 origin,glm::vec3 displacement) const;
     engine::render::WorldEnvironmentLighting presentationEnvironment(engine::render::WorldEnvironmentLighting) const;

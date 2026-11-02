@@ -81,9 +81,16 @@
     {
       "id": "scene-shaders-v1",
       "owner": "game",
-      "release": "scene-shaders-v1/2026-11-01-fog-v2",
-      "manifest_sha256": "d3e8ef57b9b4011e7aec66802226fe3c4f955e4cd143fade9c77a006d6ffbe22",
+      "release": "scene-shaders-v1/2026-11-01-wet-v1",
+      "manifest_sha256": "2b25804c68b3240139c1883c0676575a7a0aa16d113595b22c152a43cbcea270",
       "target": ".phlosion/shaders"
+    },
+    {
+      "id": "wet-surfaces-v1",
+      "owner": "game",
+      "release": "wet-surfaces-v1/2026-11-01",
+      "manifest_sha256": "1c0147fe1bc3d486b73a5c70ac369494702fbbbc227f7b1c12a21c31101a1a5a",
+      "target": ".phlosion/wet-surfaces/v1"
     }
   ]
 }

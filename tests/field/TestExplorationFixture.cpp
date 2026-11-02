@@ -24,7 +24,7 @@ void extension() {
     e.structureSize=8;CHECK(!engine::editor::validateEditorSdlGameInput(&e,error));e.structureSize=sizeof(e);
     e.layoutFingerprint^=1;CHECK(!engine::editor::validateEditorSdlGameInput(&e,error));e.layoutFingerprint^=1;
     e.event=nullptr;CHECK(!engine::editor::validateEditorSdlGameInput(&e,error));
-    CHECK(engine::editor::kEditorProjectPluginAbiVersion==54);
+    CHECK(engine::editor::kEditorProjectPluginAbiVersion==55);
 }
 engine::editor::EditorSdlGameInputContext context() {return {42,true,true,true,false,true,true,false,true,{20,30,640,360}};}
 void restoredMenuInput() {

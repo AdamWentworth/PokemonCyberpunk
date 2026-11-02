@@ -54,14 +54,14 @@ int main(int argc,char** argv) try {
     WorldEnvironment wet;wet.configure("noon");wet.configureWeather("overcast");
     CHECK(wet.surfaceWetness()==0 && wet.puddleAmount()==0);
     wet.advance(12,true);
-    CHECK(std::abs(wet.surfaceWetness()-(1-std::exp(-1.5)))<1e-10 && wet.puddleAmount()>0);
+    CHECK(std::abs(wet.surfaceWetness()-1)<1e-10 && std::abs(wet.puddleAmount()-.3)<1e-10);
     const auto before=wet.snapshot();wet.advance(10,false);
     CHECK(wet.snapshot().surfaceWetness==before.surfaceWetness && wet.snapshot().puddleAmount==before.puddleAmount);
-    CHECK(wet.snapshot(.25,true).surfaceWetness>before.surfaceWetness && wet.snapshot().surfaceWetness==before.surfaceWetness);
+    CHECK(wet.snapshot(.25,true).puddleAmount>before.puddleAmount && wet.snapshot().surfaceWetness==before.surfaceWetness);
     wet.transitionWeather("clear",0);wet.advance(1,true);
     CHECK(wet.rainIntensity()==0 && wet.surfaceWetness()>0 && wet.surfaceWetness()<before.surfaceWetness);
     const auto puddles=wet.puddleAmount();wet.advance(120,true);
-    CHECK(wet.surfaceWetness()<.06 && wet.puddleAmount()<puddles && wet.puddleAmount()>0);
+    CHECK(wet.surfaceWetness()==0 && wet.puddleAmount()==0 && puddles>0);
     wet.reset();CHECK(wet.surfaceWetness()==0 && wet.puddleAmount()==0);
     double referenceWet=0,referencePuddle=0;
     for (int rate : {15,30,60,144}) {
@@ -90,56 +90,44 @@ int main(int argc,char** argv) try {
     const std::array excluded{1};OutdoorRain exposed(scene,excluded);OutdoorSurfaces puddlesOnGround(exposed,"ground");
     CHECK(puddlesOnGround.state()["puddles"]==8 && puddlesOnGround.state()["shelters"]==0);
     auto waterEnvironment=before;waterEnvironment.puddleAmount=.8f;
-    CHECK(puddlesOnGround.impactWater({-6,0,5},{0,1,0},waterEnvironment)>.99f);
-    auto dryWater=waterEnvironment;dryWater.surfaceWetness=0;
-    CHECK(puddlesOnGround.impactWater({-6,0,5},{0,1,0},dryWater)==0);
     auto material=puddlesOnGround.materialEnvironment(waterEnvironment);
-    CHECK((material.puddles[0].center==std::array<float,3>{-6,0,5}));
-    for(int z=-12;z<=12;++z)for(int x=-12;x<=12;++x) {
-        const glm::vec3 point(-6+x*.1f,0,5+z*.1f);
-        float coverage=0;
-        for(const auto& p:material.puddles)
-            coverage=std::max(coverage,engine::render::worldPuddleCoverage(p,{point.x,point.y,point.z},1));
-        CHECK(std::abs(coverage-puddlesOnGround.impactWater(point,{0,1,0},waterEnvironment))<1e-6);
+    for(const auto& pocket:material.puddles)CHECK(pocket.extent[0]==0 && pocket.extent[1]==0);
+    glm::vec3 waterPoint{};float maximum=0;unsigned wetCells=0,dryCells=0;
+    // Texture-defined water exists across the exposed ground, including outside
+    // the retired authored islands, and retains dry gaps within the same surface.
+    for(int z=-45;z<=45;++z)for(int x=-45;x<=45;++x) {
+        const glm::vec3 point(x*.4f,0,z*.4f);
+        const auto coverage=puddlesOnGround.impactWater(point,{0,1,0},waterEnvironment);
+        CHECK(coverage>=0&&coverage<=1);
+        if(coverage>maximum){maximum=coverage;waterPoint=point;}
+        wetCells+=coverage>.1f;dryCells+=coverage==0;
     }
-    for (const auto* flag : {"PHLOSION_DISABLE_SURFACE_WEATHER","PHLOSION_DISABLE_PUDDLES"}) {
-        setEnvironment(flag,"1");
-        CHECK(puddlesOnGround.impactWater({-6,0,5},{0,1,0},waterEnvironment)==0);
-        CHECK(puddlesOnGround.impactWater({12,0,5},{0,1,0},waterEnvironment)==0);
-        setEnvironment(flag,"");
-        CHECK(puddlesOnGround.impactWater({-6,0,5},{0,1,0},waterEnvironment)>.99f);
-    }
-    CHECK(puddlesOnGround.impactWater({-6.9f,0,4.4f},{0,1,0},waterEnvironment)==0);
-    CHECK(puddlesOnGround.impactWater({12,0,5},{0,1,0},waterEnvironment)==0);
-    CHECK(puddlesOnGround.impactWater({-6,3,5},{0,1,0},waterEnvironment)==0);
-    CHECK(puddlesOnGround.impactWater({-6,0,5},{.5f,.8f,0},waterEnvironment)==0);
-    waterEnvironment.puddleAmount=0;
-    CHECK(puddlesOnGround.impactWater({-6,0,5},{0,1,0},waterEnvironment)==0);
+    CHECK(maximum>.99f && wetCells>100 && dryCells>100);
+    auto dryWater=waterEnvironment;dryWater.puddleAmount=0;
+    CHECK(puddlesOnGround.impactWater(waterPoint,{0,1,0},dryWater)==0);
+    CHECK(puddlesOnGround.impactWater(waterPoint,{.5f,.8f,0},waterEnvironment)==0);
+    CHECK(puddlesOnGround.impactWater({std::numeric_limits<float>::quiet_NaN(),0,0},{0,1,0},waterEnvironment)==0);
     waterEnvironment.puddleAmount=.1f;
-    const float filling=puddlesOnGround.impactWater({-6,0,5},{0,1,0},waterEnvironment);
-    CHECK(filling>0 && filling<.2f);
-    // A presentation uses one coherent water response; the next observes changes.
+    CHECK(puddlesOnGround.impactWater(waterPoint,{0,1,0},waterEnvironment)==0);
     const auto fillingQuery=puddlesOnGround.impactWaterQuery(waterEnvironment);
     waterEnvironment.puddleAmount=.8f;
-    CHECK(fillingQuery({-6,0,5},{0,1,0})==filling);
-    CHECK(puddlesOnGround.impactWaterQuery(waterEnvironment)({-6,0,5},{0,1,0})>.99f);
-    for (const auto* flag : {"PHLOSION_DISABLE_SURFACE_WEATHER","PHLOSION_DISABLE_PUDDLES"}) {
-        setEnvironment(flag,"1");
-        const auto disabledQuery=puddlesOnGround.impactWaterQuery(waterEnvironment);
-        CHECK(disabledQuery({-6,0,5},{0,1,0})==0);
-        CHECK(fillingQuery({-6,0,5},{0,1,0})==filling);
+    CHECK(fillingQuery(waterPoint,{0,1,0})==0);
+    CHECK(puddlesOnGround.impactWater(waterPoint,{0,1,0},waterEnvironment)>.99f);
+    const auto wetQuery=puddlesOnGround.impactWaterQuery(waterEnvironment);
+    for(const auto* flag:{"PHLOSION_DISABLE_SURFACE_WEATHER","PHLOSION_DISABLE_PUDDLES"}) {
+        setEnvironment(flag,"1");const auto disabled=puddlesOnGround.impactWaterQuery(waterEnvironment);
+        CHECK(disabled(waterPoint,{0,1,0})==0);
+        CHECK(wetQuery(waterPoint,{0,1,0})>.99f);
         setEnvironment(flag,"");
-        CHECK(disabledQuery({-6,0,5},{0,1,0})==0);
-        CHECK(puddlesOnGround.impactWaterQuery(waterEnvironment)({-6,0,5},{0,1,0})>.99f);
+        CHECK(disabled(waterPoint,{0,1,0})==0);
     }
-    CHECK(fillingQuery({-6.9f,0,4.4f},{0,1,0})==0);
-    CHECK(fillingQuery({-6,3,5},{0,1,0})==0);
-    CHECK(fillingQuery({-6,0,5},{.5f,.8f,0})==0);
-    CHECK(fillingQuery({std::numeric_limits<float>::quiet_NaN(),0,5},{0,1,0})==0);
-    waterEnvironment.enabled=false;
-    CHECK(puddlesOnGround.impactWater({-6,0,5},{0,1,0},waterEnvironment)==0);
+    auto disabledWeather=waterEnvironment;disabledWeather.enabled=false;
+    CHECK(puddlesOnGround.impactWater(waterPoint,{0,1,0},disabledWeather)==0);
     OutdoorRain roof(scene,{});OutdoorSurfaces covered(roof,"roof");
     CHECK(covered.state()["puddles"]==0 && covered.state()["rejected_puddles"]==8 && covered.state()["shelters"]==2);
+    CHECK(covered.impactWater(waterPoint,{0,1,0},waterEnvironment)==0);
+    auto roofPoint=waterPoint;roofPoint.y=3;
+    CHECK(covered.impactWater(roofPoint,{0,1,0},waterEnvironment)>.99f);
     for (auto& primitive : scene.primitives) for (auto& vertex : primitive.vertices) vertex.z*=2;
     OutdoorRain wideRoof(scene,{});OutdoorSurfaces allShelters(wideRoof,"wide-roof");
     CHECK(allShelters.state()["shelters"]==4 && allShelters.state()["puddles"]==0);
@@ -193,5 +181,5 @@ int main(int argc,char** argv) try {
     { WeatherAudio audio(true);audio.advance(1./60,before,0,true);
       CHECK(!audio.state()["device_ready"] && audio.state()["peak"]>0 && audio.state()["queued_frames"]==0); }
     SDL_Quit();
-    std::cout<<"PASS accumulation/drying/rates, opt-in layout, puddle cover and weather audio lifecycle\n";return 0;
+    std::cout<<"PASS source accumulation/drying, physical puddle coverage, shelter and weather audio lifecycle\n";return 0;
 } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
