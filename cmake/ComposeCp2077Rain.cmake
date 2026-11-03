@@ -1,6 +1,6 @@
 # The same arithmetic body is compiled by all three project vertex profiles.
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_motion.glsl" _rain_motion)
-foreach(_rain_api IN ITEMS opengl d3d12 world world_indirect)
+foreach(_rain_api IN LISTS _rain_apis)
     set(_rain_body "${_rain_motion}")
     if(_rain_api STREQUAL "opengl")
         set(_rain_vertex "opengl_vertex_evaluation.glsl")

@@ -1,0 +1,11 @@
+function(cyberpunk_compose_rain_family _material_output)
+    set(_rain_apis d3d12 world)
+    include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/ComposeCp2077Rain.cmake")
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_rain.glsl" _glsl)
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_rain.hlsl" _hlsl)
+    file(READ "${_material_output}/project_world_declarations.glsl" _glsl_helpers)
+    file(READ "${_material_output}/d3d12_declarations.hlsl" _hlsl_helpers)
+    file(CONFIGURE OUTPUT "${_material_output}/project_world_declarations.glsl" CONTENT "${_glsl_helpers}\n${_glsl}" @ONLY)
+    file(CONFIGURE OUTPUT "${_material_output}/d3d12_declarations.hlsl"
+        CONTENT "${_hlsl_helpers}\n#define PHLOSION_RAIN_LIGHTING_VOLUME\n${_hlsl}" @ONLY)
+endfunction()

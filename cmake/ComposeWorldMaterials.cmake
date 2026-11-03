@@ -1,26 +1,25 @@
 function(cyberpunk_compose_world_materials _material_output)
-    # Game-owned recovered rain helpers compose into the shared material profiles.
+    # The shelved OpenGL profile retains rain; enrolled APIs own a separate family.
+    set(_rain_apis opengl)
     include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/ComposeCp2077Rain.cmake")
     file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_rain.glsl" _rain_glsl)
-    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_rain.hlsl" _rain_hlsl)
-    string(PREPEND _rain_hlsl "#define PHLOSION_RAIN_LIGHTING_VOLUME\n")
     file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_splash.glsl" _splash_glsl)
     file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_splash.hlsl" _splash_hlsl)
     string(APPEND _rain_glsl "\n${_splash_glsl}")
-    string(APPEND _rain_hlsl "\n${_splash_hlsl}")
     foreach(_declarations IN ITEMS opengl_declarations.glsl project_world_declarations.glsl project_world_indirect_declarations.glsl d3d12_declarations.hlsl)
         set(_declarations_path "${_material_output}/${_declarations}")
         file(READ "${_declarations_path}" _declarations_text)
         if(_declarations STREQUAL "d3d12_declarations.hlsl")
-            set(_rain_math "${_rain_hlsl}")
-        else()
+            set(_rain_math "${_splash_hlsl}")
+        elseif(_declarations STREQUAL "opengl_declarations.glsl")
             set(_rain_math "${_rain_glsl}")
+        else()
+            set(_rain_math "${_splash_glsl}")
         endif()
         file(CONFIGURE OUTPUT "${_declarations_path}" CONTENT "${_rain_math}\n${_declarations_text}" @ONLY)
     endforeach()
     # FXC needs the room color override at the composed shader's final output.
-    # Rain shares that output hook only in the constant-material depth-reader path;
-    # including its texture samples in the general dispatcher corrupts room pixels.
+    # Surface-specific splash output remains here; falling rain owns its program.
     # Fail on a changed upstream output contract instead of silently losing it.
     set(_field_d3d12_path "${_material_output}/d3d12_evaluation.hlsl")
     file(READ "${_field_d3d12_path}" _field_d3d12)

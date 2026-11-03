@@ -1,0 +1,24 @@
+[
+  {
+    "id": "falling-rain",
+    "modes": [
+      241,
+      242,
+      243,
+      244
+    ],
+    "d3d12": {
+      "declarations": ".phlosion/materials/rain/d3d12_declarations.hlsl",
+      "evaluation": ".phlosion/materials/rain/d3d12_evaluation.hlsl"
+    },
+    "d3d12_vertex": {
+      "declarations": ".phlosion/materials/rain/d3d12_vertex_declarations.hlsl",
+      "evaluation": ".phlosion/materials/rain/d3d12_vertex_evaluation.hlsl"
+    },
+    "vulkan": {
+      "direct": ".phlosion/materials/rain/world.frag.spv",
+      "direct_dual_source": ".phlosion/materials/rain/world_dual_source.frag.spv",
+      "direct_vertex": ".phlosion/materials/rain/world.vert.spv"
+    }
+  }
+]

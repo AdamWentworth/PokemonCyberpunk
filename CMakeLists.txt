@@ -37,6 +37,12 @@ phlosion_compose_material_profile(TARGET CyberpunkModelMaterialShaders
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/materials/world"
     FIELD_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field"
     SOURCE_DIRECTORY "${POKEMON_MODEL_SUPPORT_SOURCE_DIR}/shaders/character")
+include(cmake/ComposeRainFamily.cmake)
+phlosion_compose_material_profile(TARGET CyberpunkRainMaterialShaders DIRECT_TRANSPARENT
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/materials/rain"
+    SOURCE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/shaders/rain"
+    POST_COMPOSE cyberpunk_compose_rain_family)
+add_dependencies(CyberpunkModelMaterialShaders CyberpunkRainMaterialShaders)
 add_dependencies(PokemonModelPreviewPlugin CyberpunkModelMaterialShaders)
 add_dependencies(PokemonModelRuntime CyberpunkModelMaterialShaders)
 set_target_properties(PokemonModelRuntime PokemonModelPreviewPlugin PokemonModelCook PROPERTIES
@@ -55,6 +61,11 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/config/render/vulkan_pipeline_warmup.json
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/config/render/vulkan_pipeline_warmup.json")
 string(JSON _fol_profile SET "${_fol_profile}" vulkan_pipeline_warmup "${_vulkan_pipeline_warmup}")
+string(JSON _fol_profile SET "${_fol_profile}" version 3)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/config/render/transparent_families.json" _transparent_families)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/config/render/transparent_families.json")
+string(JSON _fol_profile SET "${_fol_profile}" transparent_families "${_transparent_families}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/config/render/world_materials.json" CONTENT "${_fol_profile}\n" @ONLY)
 
 set(CYBERPUNK_GAME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src")
