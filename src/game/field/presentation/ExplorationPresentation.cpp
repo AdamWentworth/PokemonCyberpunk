@@ -745,6 +745,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             temporalView={std::uint64_t(scope_)*8+view.identity,view.generation,view.frame,width,height,!motionHistory_.validView()};
             temporalView.cameraValid=true;temporalView.viewProjection=view.viewProjection;
             temporalView.cameraPosition=options.cameraPosition;
+            temporalView.deltaSeconds=motionState.valid?float(std::max(0,s.ticks()-motionState.tick))/60.f:0.f;
+            motionState.tick=s.ticks();
         }
         if (nativeMotion || (perspectiveView && lastEnvironment_.enabled && !s.indoors() &&
             rain_ && rain_->profile() &&

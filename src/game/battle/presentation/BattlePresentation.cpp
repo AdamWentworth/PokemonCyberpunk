@@ -1178,6 +1178,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         temporalView={std::uint64_t(scope_)*8+view.identity,view.generation,view.frame,width,height,!motionHistory_.validView()};
             temporalView.cameraValid=true;temporalView.viewProjection=view.viewProjection;
             temporalView.cameraPosition=baseOptions.cameraPosition;
+            temporalView.deltaSeconds=motionState.valid?float(std::max(0,hostTick-motionState.tick))/60.f:0.f;
+            motionState.tick=hostTick;
     }
     if (nativeMotion || (!prewarming && environment_.enabled &&
         rain_ && rain_->profile() &&

@@ -55,6 +55,7 @@ private:
     std::unordered_map<std::string,std::uint64_t> motionActors_;
     std::uint64_t motionFrame_=0;
     struct MotionViewState {
+        int tick=0;
         glm::vec3 camera{},forward{};
         std::uint64_t frame=0;
         bool valid=false;

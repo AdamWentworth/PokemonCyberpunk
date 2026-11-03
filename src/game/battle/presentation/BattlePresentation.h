@@ -97,6 +97,7 @@ public:
 private:
     render::WorldMotionHistory motionHistory_;
     struct MotionView {
+        int tick=0;
         std::uint64_t frame=0;
         glm::vec3 camera{},forward{};
         std::string shot;

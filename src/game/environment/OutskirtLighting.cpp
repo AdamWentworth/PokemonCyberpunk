@@ -17,10 +17,15 @@ void configureOutskirtPost(IRenderBackend& renderer,const OutdoorProfile* profil
     const bool enabled=engine::render::packWorldEnvironment(environment)[0][3]>0;
     auto* radiance=dynamic_cast<engine::render::IWorldSceneRadiance*>(&renderer);
     if (!radiance) throw std::runtime_error("Scene radiance renderer required");
+    engine::render::WorldDisplaySettings display;
+    // This scene uses normalized radiance. Keep its authored night exposure as
+    // the upper adaptation limit; looking into bright sources can still stop down.
+    display.minEV=.75f;display.maxEV=8.f;
+    radiance->setWorldDisplaySettings(display);
     radiance->setWorldSceneRadianceExposure(enabled&&!engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")
         ? environment.exposure : 0.f);
     if(auto* bloom=dynamic_cast<engine::render::IWorldBloom*>(&renderer))
-        bloom->setWorldBloomStrength(profile&&enabled&&!engine::env::flagEnabled("PHLOSION_DISABLE_BLOOM")?.65f:0.f);
+        bloom->setWorldBloomStrength(profile&&enabled&&!engine::env::flagEnabled("PHLOSION_DISABLE_BLOOM")?1.f:0.f);
 }
 namespace {
 float daylightGain(const engine::render::WorldEnvironmentLighting& atmosphere,float dayGain) {
