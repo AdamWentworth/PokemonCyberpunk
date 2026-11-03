@@ -367,7 +367,7 @@ if (-not $SkipBuild) {
     if (-not (Test-Path -LiteralPath (Join-Path $engineBuild 'CMakeCache.txt') -PathType Leaf)) {
         throw "Configure the engine's build-presentation directory first: $engineBuild"
     }
-    & cmake --build $engineBuild --config $Configuration --target PhlosionEditor PhlosionIndirectBake
+    & cmake --build $engineBuild --config $Configuration --target PhlosionEditor
     if ($LASTEXITCODE -ne 0) { throw 'Engine editor build failed' }
     if (-not (Test-Path -LiteralPath (Join-Path $gameBuild 'CMakeCache.txt') -PathType Leaf)) {
         if (-not $env:VCPKG_ROOT) { throw 'Set VCPKG_ROOT to configure the game adapter' }
@@ -380,7 +380,7 @@ if (-not $SkipBuild) {
     & cmake --build $gameBuild --config $Configuration --target CyberpunkRuntime CyberpunkEditorPlugin CyberpunkBattleVfx CyberpunkBattleRules PokemonModelRuntime PokemonModelPreviewPlugin
     if ($LASTEXITCODE -ne 0) { throw 'Game adapter build failed' }
 }
-if ($OutskirtStation) {
+if ($OutskirtStation -and $StationSource) {
     & (Join-Path $PSScriptRoot 'Prepare-Outskirt-Bounce.ps1') -Configuration $Configuration
 }
 foreach ($path in @($editor, $editorPlugin, $gamePlugin, $rulesPlugin, $modelPreviewPlugin, $modelRuntimePlugin)) {

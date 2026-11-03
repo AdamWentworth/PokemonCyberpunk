@@ -85,14 +85,14 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
     }
     assets_ = std::make_unique<BattleAssets>(inputs, plugins_, cameraDirector_);
     atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*assets_->field());
-    rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*assets_->field(),atmosphereBackdropNodes_,
-        inputs.outdoorProfile ? &*inputs.outdoorProfile : nullptr,inputs.rainStyle);
+    { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-battle-rain"); rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*assets_->field(),atmosphereBackdropNodes_,
+        inputs.outdoorProfile ? &*inputs.outdoorProfile : nullptr,inputs.rainStyle); }
     fixtures_.bind(*assets_->field(),rain_->profile());
-    diffuse_.bind(*assets_->field(),rain_->profile());
-    foliage_=std::make_unique<cyberpunk::environment::OutdoorFoliage>(assets_->field()->sourcePath,
-        inputs.outdoorProfile?inputs.outdoorProfile->id:"");
-    surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,assets_->field()->sourceIdentity);
-    acoustics_=std::make_unique<cyberpunk::environment::WeatherAcoustics>(*rain_,true);
+    { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-battle-diffuse"); diffuse_.bind(*assets_->field(),rain_->profile()); }
+    { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-battle-foliage"); foliage_=std::make_unique<cyberpunk::environment::OutdoorFoliage>(assets_->field()->sourcePath,
+        inputs.outdoorProfile?inputs.outdoorProfile->id:""); }
+    { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-battle-wet-surfaces"); surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,assets_->field()->sourceIdentity); }
+    { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-battle-weather-audio"); acoustics_=std::make_unique<cyberpunk::environment::WeatherAcoustics>(*rain_,true); }
     animation_ = std::make_unique<BattleAnimation>(*assets_);
     audio_.prepare();
     const auto rulesPath = inputs.rulesPlugin;
@@ -665,10 +665,10 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
     BattlePerformance trace("prewarm-battle");
     ensureScope(renderer);
     if (!atmosphere_) atmosphere_ = std::make_unique<render::AtmosphereSky>();
-    atmosphere_->prewarm(renderer,scope_);
-    rain_->prewarm(renderer,scope_);
-    surfaces_->prewarm(renderer,scope_);
-    foliage_->prewarm(renderer,scope_);
+    { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("prepare-battle-atmosphere"); atmosphere_->prewarm(renderer,scope_); }
+    { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("prepare-battle-rain"); rain_->prewarm(renderer,scope_); }
+    { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("prepare-battle-surfaces"); surfaces_->prewarm(renderer,scope_); }
+    { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("prepare-battle-foliage"); foliage_->prewarm(renderer,scope_); }
     auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
     require(shadows != nullptr, "Directional-shadow renderer required");
     shadows->prewarmWorldDirectionalShadow(2048);

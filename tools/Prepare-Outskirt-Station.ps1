@@ -16,6 +16,7 @@ $OutputRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromP
 $authoring = $Force -or @('SourceBlend','GroundSource','RockSource','RoadSource' | Where-Object { $PSBoundParameters.ContainsKey($_) }).Count -gt 0
 if (!$authoring) {
     & (Join-Path $PSScriptRoot 'Prepare-EnvironmentPackage.ps1') -Id 'outskirt-station-v1' -OutputRoot $OutputRoot
+    & (Join-Path $PSScriptRoot 'Prepare-EnvironmentPackage.ps1') -Id 'outskirt-indirect-v1' -OutputRoot $OutputRoot
     & (Join-Path $PSScriptRoot 'Prepare-Outskirt-Foliage.ps1') -OutputRoot (Join-Path $OutputRoot 'foliage')
     return
 }

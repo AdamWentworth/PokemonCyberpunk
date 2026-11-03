@@ -44,6 +44,13 @@
       "target": ".phlosion/outskirt-station/v1"
     },
     {
+      "id": "outskirt-indirect-v1",
+      "owner": "game",
+      "release": "outskirt-indirect-v1/2026-11-03-packed",
+      "manifest_sha256": "c0e8a25d3476b7d65da1f99ff8328ca05ca8d2fdd12fd3a008f343a9f0dd643e",
+      "target": ".phlosion/outskirt-station/v1"
+    },
+    {
       "id": "outskirt-foliage-v1",
       "owner": "game",
       "release": "outskirt-foliage-v1/2026-10-18",

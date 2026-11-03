@@ -54,6 +54,7 @@ glm::mat4 viewProjection(const camera::ExplorationCameraPose& p,int width,int he
 ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk::field::OutskirtEncounterScene* encounter,
     cyberpunk::environment::RainStyle rainStyle)
     : faceMovement_(encounter != nullptr), outskirtMode_(outskirt) {
+    cyberpunk::battle::presentation::BattlePerformance loadTrace("load-exploration");
     const auto calibration=env::get("PHLOSION_ENVIRONMENT_CALIBRATION").value_or("0");
     calibration_=calibration=="1" || calibration=="sky";
     calibrationSkyOnly_=calibration=="sky";
@@ -68,12 +69,12 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
         require(loadGltfSceneAsset(*environment, outskirt_, &error), error);
         atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*outskirt_);
         const auto* profile = encounter ? (encounter->outdoorProfile ? &*encounter->outdoorProfile : nullptr) : cyberpunk::environment::configuredOutdoorProfile();
-        rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*outskirt_,atmosphereBackdropNodes_,profile,rainStyle);
+        { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-rain"); rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*outskirt_,atmosphereBackdropNodes_,profile,rainStyle); }
         fixtures_.bind(*outskirt_,rain_->profile());
-        diffuse_.bind(*outskirt_,rain_->profile());
-        foliage_=std::make_unique<cyberpunk::environment::OutdoorFoliage>(outskirt_->sourcePath,profile?profile->id:"");
-        surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,outskirt_->sourceIdentity);
-        acoustics_=std::make_unique<cyberpunk::environment::WeatherAcoustics>(*rain_,false);
+        { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-diffuse"); diffuse_.bind(*outskirt_,rain_->profile()); }
+        { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-foliage"); foliage_=std::make_unique<cyberpunk::environment::OutdoorFoliage>(outskirt_->sourcePath,profile?profile->id:""); }
+        { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-wet-surfaces"); surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,outskirt_->sourceIdentity); }
+        { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-weather-audio"); acoustics_=std::make_unique<cyberpunk::environment::WeatherAcoustics>(*rain_,false); }
         require(sampleGltfScenePose(outskirt_, 0, kBindPoseClip, outskirtPose_, &error), error);
         require(loadGltfSceneAsset(*character, wes_, &error), error);
         if (encounter) {
@@ -223,10 +224,10 @@ void ExplorationPresentation::prewarmAtmosphere(IRenderBackend& renderer) {
         require(localShadows != nullptr, "Local-shadow renderer required");
         localShadows->prewarmWorldLocalShadows();
     }
-    atmosphere_->prewarm(renderer,scope_);
-    if (rain_) rain_->prewarm(renderer,scope_);
-    if (surfaces_) surfaces_->prewarm(renderer,scope_);
-    if (foliage_) foliage_->prewarm(renderer,scope_);
+    { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("prepare-field-atmosphere"); atmosphere_->prewarm(renderer,scope_); }
+    if (rain_) { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("prepare-field-rain"); rain_->prewarm(renderer,scope_); }
+    if (surfaces_) { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("prepare-field-surfaces"); surfaces_->prewarm(renderer,scope_); }
+    if (foliage_) { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("prepare-field-foliage"); foliage_->prewarm(renderer,scope_); }
 }
 nlohmann::json ExplorationPresentation::environmentState() const {
     const auto shadow=render::packWorldDirectionalShadow(cyberpunk::environment::outskirtDirectionalShadow(lastEnvironment_,
