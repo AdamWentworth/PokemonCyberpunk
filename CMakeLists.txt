@@ -31,45 +31,12 @@ set(POKEMON_MODELS_BUILD_TOOLS ON CACHE BOOL "Offline model cooker" FORCE)
 set(POKEMON_MODELS_BUILD_PLUGINS ON CACHE BOOL "Model providers" FORCE)
 add_subdirectory("${POKEMON_MODEL_SUPPORT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/pokemon-model-support")
 include("${PHLOSION_ENGINE_ROOT}/cmake/ComposeMaterialProfile.cmake")
+include(cmake/ComposeWorldMaterials.cmake)
 phlosion_compose_material_profile(TARGET CyberpunkModelMaterialShaders
+    POST_COMPOSE cyberpunk_compose_world_materials
     OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/materials/world"
     FIELD_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field"
     SOURCE_DIRECTORY "${POKEMON_MODEL_SUPPORT_SOURCE_DIR}/shaders/character")
-# Game-owned recovered rain helpers compose into the shared material profiles.
-include(cmake/ComposeCp2077Rain.cmake)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_rain.glsl" _rain_glsl)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_rain.hlsl" _rain_hlsl)
-string(PREPEND _rain_hlsl "#define PHLOSION_RAIN_LIGHTING_VOLUME\n")
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_splash.glsl" _splash_glsl)
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_splash.hlsl" _splash_hlsl)
-string(APPEND _rain_glsl "\n${_splash_glsl}")
-string(APPEND _rain_hlsl "\n${_splash_hlsl}")
-foreach(_declarations IN ITEMS opengl_declarations.glsl project_world_declarations.glsl project_world_indirect_declarations.glsl d3d12_declarations.hlsl)
-    set(_declarations_path "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/materials/world/${_declarations}")
-    file(READ "${_declarations_path}" _declarations_text)
-    if(_declarations STREQUAL "d3d12_declarations.hlsl")
-        set(_rain_math "${_rain_hlsl}")
-    else()
-        set(_rain_math "${_rain_glsl}")
-    endif()
-    file(CONFIGURE OUTPUT "${_declarations_path}" CONTENT "${_rain_math}\n${_declarations_text}" @ONLY)
-endforeach()
-# FXC needs the room color override at the composed shader's final output.
-# Rain shares that output hook only in the constant-material depth-reader path;
-# including its texture samples in the general dispatcher corrupts room pixels.
-# Fail on a changed upstream output contract instead of silently losing it.
-set(_field_d3d12_path "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/materials/world/d3d12_evaluation.hlsl")
-file(READ "${_field_d3d12_path}" _field_d3d12)
-set(_field_d3d12_return "  return float4(outSrgb, outA);")
-string(FIND "${_field_d3d12}" "${_field_d3d12_return}" _field_d3d12_first)
-string(FIND "${_field_d3d12}" "${_field_d3d12_return}" _field_d3d12_last REVERSE)
-if(_field_d3d12_first LESS 0 OR NOT _field_d3d12_first EQUAL _field_d3d12_last)
-    message(FATAL_ERROR "Game field material requires the qualified D3D12 final-output contract")
-endif()
-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/field_d3d12_output.hlsl" _field_d3d12_output)
-string(REPLACE "${_field_d3d12_return}" "${_field_d3d12_output}\n${_field_d3d12_return}" _field_d3d12 "${_field_d3d12}")
-file(CONFIGURE OUTPUT "${_field_d3d12_path}" CONTENT "${_field_d3d12}" @ONLY)
-include(cmake/ComposeFoliage.cmake)
 add_dependencies(PokemonModelPreviewPlugin CyberpunkModelMaterialShaders)
 add_dependencies(PokemonModelRuntime CyberpunkModelMaterialShaders)
 set_target_properties(PokemonModelRuntime PokemonModelPreviewPlugin PokemonModelCook PROPERTIES
