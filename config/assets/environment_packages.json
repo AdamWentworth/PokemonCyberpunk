@@ -88,8 +88,8 @@
     {
       "id": "scene-shaders-v1",
       "owner": "game",
-      "release": "scene-shaders-v1/2026-11-04-wind",
-      "manifest_sha256": "1cd93c5e5f691e4124a144f38972557c3ae42b6aee2dd69d4cf7ba8c3579f5cd",
+      "release": "scene-shaders-v1/2026-11-04-foliage",
+      "manifest_sha256": "712332d86e5cb6e6c7dbae25a367e9308ff49ac10a47814ec3ff6b67e9767795",
       "target": ".phlosion/shaders"
     },
     {
