@@ -554,7 +554,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if(casters!=render::WorldShadowCasters::Static) {
             auto actorOptions=options;
         actorOptions.temporalMaterial=render::WorldTemporalMaterial::Character;
-            actorOptions.cullingViewProjection.reset();
+            actorOptions.cullSkinnedShadow=shadowPass && shadowMatrix;
+            if(!actorOptions.cullSkinnedShadow)actorOptions.cullingViewProjection.reset();
             actorOptions.excludedNodes={};actorOptions.emissiveFactors={};
             actorOptions.environment=lastEnvironment_;actorOptions.materialMode=2;
             for(const auto& actor:preparedActors) {
@@ -611,7 +612,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         localShadowPlan=render::planWorldRectShadowsCachedByLight(*local,lastEnvironment_,[&](auto light,const auto& view) {
             if(!contents.scene)return render::WorldShadowCacheKey{};
             return staticShadowKeys_.key(light,contents,*outskirt_,outskirtPose_,atmosphereBackdropNodes_,view);
-        },engine::env::flagEnabled("PHLOSION_REFRESH_STATIC_SHADOW_CACHE"));
+        },engine::env::flagEnabled("PHLOSION_REFRESH_STATIC_SHADOW_CACHE"),baseOptions.cameraPosition);
     }
     render::WorldShadowSchedule::Plan scheduledShadows;
     if(!engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_SHADOWS")) {
@@ -621,8 +622,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         scheduledShadows=shadowSchedule_.prepare(*local,std::move(localShadowPlan),scope_,
             cyberpunk::environment::outskirtShadowUpdateBudget(),[&](auto,const auto& view) {
             render::WorldShadowContent hash;
-            hash.add(family.shadowContentRevision(dynamicObjects,view.viewProjection));
-            if(foliage_)hash.add(foliage_->shadowRevision(lastEnvironment_,glm::make_vec3(baseOptions.cameraPosition.data()),view.viewProjection.data()));
+            hash.add(family.shadowContentRevision(dynamicObjects,render::worldShadowCasterProjection(view)));
+            if(foliage_)hash.add(foliage_->shadowRevision(lastEnvironment_,glm::make_vec3(baseOptions.cameraPosition.data()),render::worldShadowCasterProjection(view).data()));
             // The boundary belongs to this scene owner and is immutable after construction.
             hash.add(scope_);
             return hash.value;
@@ -643,9 +644,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             if(!scheduledShadows.refresh[shadowIndex])continue;
             const auto& entry=scheduledShadows.shadows.entries[shadowIndex];
             if(entry.admission==render::WorldShadowCacheResult::Draw)
-                planGeometry(true,entry.view.viewProjection.data(),nullptr,render::WorldShadowCasters::Static);
-            planGeometry(true,entry.view.viewProjection.data(),nullptr,
-                entry.admission==render::WorldShadowCacheResult::Unavailable?render::WorldShadowCasters::All:render::WorldShadowCasters::Dynamic);
+                planGeometry(true,render::worldShadowCasterProjection(entry.view).data(),nullptr,render::WorldShadowCasters::Static);
+            planGeometry(true,render::worldShadowCasterProjection(entry.view).data(),nullptr,
+                entry.view.staticOnly?render::WorldShadowCasters::Static:entry.admission==render::WorldShadowCacheResult::Unavailable?render::WorldShadowCasters::All:render::WorldShadowCasters::Dynamic);
         }
 
     if (width>=128 && height>=128 && lastEnvironment_.enabled && !s.indoors() && rain_ && rain_->profile() &&
@@ -705,7 +706,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             require(localShadows != nullptr, "Local-shadow renderer required");
             cyberpunk::battle::presentation::BattlePerformance trace("field-local-shadows",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"local-shadows");
             scheduledShadows.execute(*localShadows,[&](std::size_t,const auto& view,auto casters) {
-            drawGeometry(true,view.viewProjection.data(),nullptr,casters);
+            drawGeometry(true,render::worldShadowCasterProjection(view).data(),nullptr,casters);
         });
         }
         if(!s.indoors())diffuse_.apply(renderer,lastEnvironment_,baseOptions.cameraPosition,baseOptions.viewProjectionMatrix,

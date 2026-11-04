@@ -915,7 +915,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     if(casters!=render::WorldShadowCasters::Static) {
         auto actorOptions=options;
         actorOptions.temporalMaterial=render::WorldTemporalMaterial::Character;
-        actorOptions.cullingViewProjection.reset();
+        actorOptions.cullSkinnedShadow=shadowPass && shadowMatrix;
+            if(!actorOptions.cullSkinnedShadow)actorOptions.cullingViewProjection.reset();
         actorOptions.excludedNodes={};actorOptions.emissiveFactors={};
         actorOptions.environment=environment_;actorOptions.tint={1,1,1,1};
         for(auto index:visibleCast) {
@@ -1033,7 +1034,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         localShadowPlan=render::planWorldRectShadowsCachedByLight(*local,environment_,[&](auto light,const auto& view) {
             if(!contents.scene)return render::WorldShadowCacheKey{};
             return staticShadowKeys_.key(light,contents,*assets_->field(),assets_->fieldPose(),atmosphereBackdropNodes_,view);
-        },engine::env::flagEnabled("PHLOSION_REFRESH_STATIC_SHADOW_CACHE"));
+        },engine::env::flagEnabled("PHLOSION_REFRESH_STATIC_SHADOW_CACHE"),baseOptions.cameraPosition);
     }
     render::WorldShadowSchedule::Plan scheduledShadows;
     if(!prewarming && !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_SHADOWS")) {
@@ -1044,8 +1045,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         scheduledShadows=shadowSchedule_.prepare(*local,std::move(localShadowPlan),scope_,
             cyberpunk::environment::outskirtShadowUpdateBudget(),[&](auto,const auto& view) {
             render::WorldShadowContent hash;
-            hash.add(family.shadowContentRevision(dynamicObjects,view.viewProjection));
-            if(foliage_)hash.add(foliage_->shadowRevision(environment_,glm::make_vec3(baseOptions.cameraPosition.data()),view.viewProjection.data()));
+            hash.add(family.shadowContentRevision(dynamicObjects,render::worldShadowCasterProjection(view)));
+            if(foliage_)hash.add(foliage_->shadowRevision(environment_,glm::make_vec3(baseOptions.cameraPosition.data()),render::worldShadowCasterProjection(view).data()));
             // The boundary belongs to this scene owner and is immutable after construction.
             hash.add(scope_);
             for(const auto& actor:nativeActors) {
@@ -1072,9 +1073,9 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             if(!scheduledShadows.refresh[shadowIndex])continue;
             const auto& entry=scheduledShadows.shadows.entries[shadowIndex];
             if(entry.admission==render::WorldShadowCacheResult::Draw)
-                planGeometry(true,entry.view.viewProjection.data(),nullptr,render::WorldShadowCasters::Static);
-            planGeometry(true,entry.view.viewProjection.data(),nullptr,
-                entry.admission==render::WorldShadowCacheResult::Unavailable?render::WorldShadowCasters::All:render::WorldShadowCasters::Dynamic);
+                planGeometry(true,render::worldShadowCasterProjection(entry.view).data(),nullptr,render::WorldShadowCasters::Static);
+            planGeometry(true,render::worldShadowCasterProjection(entry.view).data(),nullptr,
+                entry.view.staticOnly?render::WorldShadowCasters::Static:entry.admission==render::WorldShadowCacheResult::Unavailable?render::WorldShadowCasters::All:render::WorldShadowCasters::Dynamic);
         }
 
     if (width>=128 && height>=128 && !prewarming && environment_.enabled && rain_ && rain_->profile() &&
@@ -1137,7 +1138,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
         require(localShadows != nullptr, "Local-shadow renderer required");
         scheduledShadows.execute(*localShadows,[&](std::size_t,const auto& view,auto casters) {
-            drawGeometry(true,view.viewProjection.data(),nullptr,casters);
+            drawGeometry(true,render::worldShadowCasterProjection(view).data(),nullptr,casters);
         });
     }
     if(!prewarming)diffuse_.apply(renderer,environment_,baseOptions.cameraPosition,baseOptions.viewProjectionMatrix,

@@ -24,6 +24,21 @@ template<std::size_t N> std::array<float,N> vector(const nlohmann::json& value,f
     for (std::size_t i=0;i<N;++i) result[i]=number(value[i],low,high);
     return result;
 }
+engine::render::WorldLocalShadowSettings parseShadow(const nlohmann::json& data) {
+    engine::render::WorldLocalShadowSettings out;
+    out.angle=number(data.value("angle",out.angle),.01f,172.8f);
+    out.fadeDistance=number(data.value("fade_distance",out.fadeDistance),0,100000);
+    out.radius=number(data.value("radius",out.radius),0,1000);
+    out.fadeRange=number(data.value("fade_range",out.fadeRange),.00001f,100000);
+    out.staticOnly=data.value("static_only",false);
+    const auto softness=data.value("softness",std::string("default"));
+    const std::array names{"extra_sharp","sharp","default","soft","extra_soft"};
+    auto it=std::find(names.begin(),names.end(),softness);
+    require(it!=names.end(),"unknown shadow softness");
+    out.softness=engine::render::WorldShadowSoftness(it-names.begin());
+    require(engine::render::validWorldLocalShadowSettings(out),"invalid local shadow");
+    return out;
+}
 engine::render::WorldLocalLightSource parseLightSource(const nlohmann::json& data) {
     engine::render::WorldLocalLightSource source;
     source.axis=vector<3>(data.at("axis"),-1,1);
@@ -60,6 +75,7 @@ OutdoorProfile parseOutdoorProfile(const nlohmann::json& data) {
         result.lights[i]={vector<3>(lights[i].at("position")),number(lights[i].at("radius"),.01f,100),
                           vector<3>(lights[i].at("intensity"),0,1000)};
         if(lights[i].contains("source"))result.lights[i].source=parseLightSource(lights[i].at("source"));
+        if(lights[i].contains("shadow"))result.lights[i].shadow=parseShadow(lights[i].at("shadow"));
     }
     const auto& shelters=data.at("shelter_bounds");
     require(shelters.is_array()&&shelters.size()<=4,"too many shelters");
@@ -113,6 +129,7 @@ OutdoorProfile parseOutdoorProfile(const nlohmann::json& data) {
                 light.halfU=vector<3>(r.at("half_u"));
                 light.halfV=vector<3>(r.at("half_v"));
                 light.radiance=vector<3>(r.at("radiance"),0,1000);
+                if(r.contains("shadow"))light.shadow=parseShadow(r.at("shadow"));
                 if(r.contains("source")) {
                     light.source=parseLightSource(r.at("source"));
                     light.response=engine::render::WorldRectLightResponse::FiniteSource;

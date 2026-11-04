@@ -39,7 +39,7 @@ inline engine::render::WorldShadowCacheKey outskirtShadowCacheKey(std::uint64_t 
                primitive.skinIndex>=0)return {};
             std::array<float,16> matrix{};
             std::copy_n(glm::value_ptr(pose.global[primitive.nodeIndex]),16,matrix.begin());
-            if(gltfScenePrimitiveOutsideView(primitive,gltfSceneMultiplyMatrices(lightView->viewProjection,matrix)))continue;
+            if(gltfScenePrimitiveOutsideView(primitive,gltfSceneMultiplyMatrices(engine::render::worldShadowCasterProjection(*lightView),matrix)))continue;
             append(i+1);
             append(gltfSceneContentHash(matrix.data(),sizeof(matrix)));
         }
@@ -56,7 +56,7 @@ class OutskirtShadowCache {
         engine::render::WorldDirectionalShadowView view{};
         bool valid=false;
     };
-    std::array<Entry,engine::render::worldRectLightCapacity> entries_{};
+    std::array<Entry,engine::render::worldLocalShadowSourceCapacity> entries_{};
 public:
     engine::render::WorldShadowCacheKey key(std::uint32_t light,
             engine::render::WorldShadowCacheKey contents,

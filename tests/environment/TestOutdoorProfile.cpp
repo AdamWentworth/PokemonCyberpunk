@@ -29,6 +29,17 @@ int main(int argc,char** argv) try {
         try { (void)parseOutdoorProfile(invalid); } catch (const std::exception&) { failed=true; }
         CHECK(failed);
     };
+    auto shadowData=data;
+    shadowData["lights"][0]["shadow"]={{"angle",120},{"radius",3},{"fade_distance",12},{"fade_range",4},{"softness","extra_soft"},{"static_only",true}};
+    const auto shadowProfile=parseOutdoorProfile(shadowData);
+    const auto& shadow=shadowProfile.lights[0].shadow;
+    CHECK(shadow.angle==120&&shadow.radius==3&&shadow.fadeDistance==12&&shadow.fadeRange==4&&shadow.staticOnly);
+    CHECK(shadow.softness==engine::render::WorldShadowSoftness::ExtraSoft);
+    for(const auto& bad:{nlohmann::json("unknown"),nlohmann::json(99)}) {
+        auto invalidShadow=shadowData;invalidShadow["lights"][0]["shadow"]["softness"]=bad;reject(invalidShadow);
+    }
+    auto invalidShadow=shadowData;invalidShadow["lights"][0]["shadow"]["radius"]=-1;reject(invalidShadow);
+    invalidShadow=shadowData;invalidShadow["lights"][0]["shadow"]["fade_range"]=0;reject(invalidShadow);
     auto invalid=data;invalid["schema"]="unknown";reject(invalid);
     invalid=data;invalid["lights"][0]["radius"]=-1;reject(invalid);
     invalid=data;invalid["lights"][0]["position"][0]=std::numeric_limits<double>::infinity();reject(invalid);
