@@ -38,7 +38,7 @@ void putTile(std::vector<unsigned char>& atlas,int columns,int column,
 }
 void prepareRainArt(engine::render::RainVolume& rain,const std::filesystem::path& library,bool singleImpactMasks) {
     const auto root=library.empty()?std::filesystem::path(engine::env::get("PHLOSION_VFX_LIBRARY_ROOT").value_or(
-        (std::filesystem::path(CYBERPUNK_PROJECT_ROOT)/"../../VFX/VFXLibrary").lexically_normal().string())):library;
+        (std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT))/"../../VFX/VFXLibrary").lexically_normal().string())):library;
     const auto textures=root/"effects/colosseum/rain-dance/textures";
     const auto load=[&](int index,int extent=64) {return intensityImage(textures/("attack-"+std::to_string(index)+".png"),extent);};
     std::vector<unsigned char> streak(64*3*64*4);

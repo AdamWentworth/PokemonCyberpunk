@@ -16,7 +16,7 @@ OutdoorRain::OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset& asse
     std::span<const int> excludedNodes, const OutdoorProfile* inputProfile, RainStyle style)
     : style_(style), profile_(inputProfile ? std::optional<OutdoorProfile>(*inputProfile) : std::nullopt) {
     if(style==RainStyle::HybridExperiment) hybrid_=RainHybridExperiment::load(
-        std::filesystem::path(CYBERPUNK_PROJECT_ROOT)/"config/environment/rain_hybrid_experiment.json");
+        std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT))/"config/environment/rain_hybrid_experiment.json");
     if (const auto* profile=this->profile()) validateOutdoorProfileGeometry(*profile,asset.sourceIdentity);
     std::vector<int> coverExclusions(excludedNodes.begin(),excludedNodes.end());
     const auto* coverProfile=profile();
@@ -70,7 +70,7 @@ OutdoorRain::OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset& asse
     }
     if(style==RainStyle::Cp2077V2 || style==RainStyle::Cp2077V3 || style==RainStyle::Cp2077V4 || hybrid_) {
         const auto package=style==configuredRainStyle()&&!hybrid_ ? configuredCp2077RainV2Package() :
-            std::filesystem::path(CYBERPUNK_PROJECT_ROOT)/".phlosion/cp2077-rain"/
+            std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT))/".phlosion/cp2077-rain"/
                 (style==RainStyle::Cp2077V4||hybrid_?"v4":style==RainStyle::Cp2077V3?"v3":"v2");
         if ((style==RainStyle::Cp2077V4||hybrid_) && !std::filesystem::is_regular_file(package/"v2.json"))
             throw std::runtime_error("CP2077-v4 rain package is missing. Run tools/Prepare-Cp2077-RainV4.ps1 before selecting this scene.");

@@ -34,7 +34,7 @@ bool configuredCp2077RainV2() { const auto style=engine::env::get("PHLOSION_RAIN
 std::filesystem::path configuredCp2077RainV2Package() {
     const auto style=engine::env::get("PHLOSION_RAIN_STYLE").value_or("");
     return engine::env::get("PHLOSION_CP2077_RAIN_ROOT").value_or(
-        (std::filesystem::path(CYBERPUNK_PROJECT_ROOT)/".phlosion/cp2077-rain"/
+        (std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT))/".phlosion/cp2077-rain"/
          (style=="cp2077-v4"?"v4":style=="cp2077-v3"?"v3":"v2")).string());
 }
 Cp2077RainV2::Cp2077RainV2(const std::filesystem::path& package,bool gpuMotion,bool retailBindings):source_(package),gpuMotion_(gpuMotion),retailBindings_(retailBindings) {

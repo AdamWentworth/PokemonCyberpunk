@@ -55,7 +55,7 @@ bool configuredCp2077Rain() {
 }
 std::filesystem::path configuredCp2077RainPackage() {
     return engine::env::get("PHLOSION_CP2077_RAIN_ROOT").value_or(
-        (std::filesystem::path(CYBERPUNK_PROJECT_ROOT)/".phlosion/cp2077-rain/v1").string());
+        (std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT))/".phlosion/cp2077-rain/v1").string());
 }
 Cp2077Rain::Cp2077Rain(const std::filesystem::path& package) {
     const auto manifest=Json::parse(bytes(package/"manifest.json"));

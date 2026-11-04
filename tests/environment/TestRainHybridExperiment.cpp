@@ -3,6 +3,8 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 #include <iostream>
+#include <chrono>
+#include "engine/core/Environment.h"
 
 using namespace cyberpunk::environment;
 using namespace engine::render;
@@ -61,6 +63,44 @@ int main(int argc,char** argv) try {
         p.indices={0,1,2,0,2,3};asset.primitives.push_back(p);
     };
     add(20,0,0);add(2,3,1);
+    // A relocated project must not silently read the build machine's rain inputs.
+    const auto input=[](const char* name,const std::string& value) {
+#ifdef _WIN32
+        CHECK(_putenv_s(name,value.c_str())==0);
+#else
+        CHECK((value.empty()?unsetenv(name):setenv(name,value.c_str(),1))==0);
+#endif
+    };
+    const auto oldRainRoot=engine::env::get("PHLOSION_CP2077_RAIN_ROOT").value_or("");
+    const auto oldStyle=engine::env::get("PHLOSION_RAIN_STYLE").value_or("");
+    const auto relocated=std::filesystem::temp_directory_path()/
+        ("cyberpunk-rain-root-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    CHECK(!std::filesystem::exists(relocated));
+    input("PHLOSION_BATTLE_POKEMON_ROOT",relocated.string());
+    input("PHLOSION_CP2077_RAIN_ROOT","");
+    CHECK(configuredCp2077RainPackage()==relocated/".phlosion/cp2077-rain/v1");
+    for(const auto* version:{"v2","v3","v4"}) {
+        input("PHLOSION_RAIN_STYLE",std::string("cp2077-")+version);
+        CHECK(configuredCp2077RainV2Package()==relocated/".phlosion/cp2077-rain"/version);
+    }
+    const auto relocatedConfig=relocated/"config/environment/rain_hybrid_experiment.json";
+    const auto missingInput=[&](const std::string& expected) {
+        bool matched=false;
+        try { OutdoorRain wrongRoot(asset,{},nullptr,RainStyle::HybridExperiment); }
+        catch(const std::exception& error) { matched=std::string(error.what()).find(expected)!=std::string::npos; }
+        CHECK(matched);
+    };
+    missingInput(relocatedConfig.string());
+    std::filesystem::create_directories(relocatedConfig.parent_path());
+    std::filesystem::copy_file(root/"config/environment/rain_hybrid_experiment.json",relocatedConfig);
+    missingInput("CP2077-v4 rain package is missing");
+    std::filesystem::remove(relocatedConfig);
+    std::filesystem::remove(relocated/"config/environment");
+    std::filesystem::remove(relocated/"config");
+    std::filesystem::remove(relocated);
+    input("PHLOSION_BATTLE_POKEMON_ROOT",root.string());
+    input("PHLOSION_CP2077_RAIN_ROOT",oldRainRoot);
+    input("PHLOSION_RAIN_STYLE",oldStyle);
     OutdoorRain outdoor(asset,{},nullptr,RainStyle::HybridExperiment);
     auto hit=outdoor.query({0,10,0},{0,-20,0});CHECK(hit && hit->spawnImpact && std::abs(hit->point.y-3)<.001f);
     hit=outdoor.query({5,10,0},{0,-20,0});CHECK(hit && !hit->spawnImpact && std::abs(hit->point.y)<.001f);
