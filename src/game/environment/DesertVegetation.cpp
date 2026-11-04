@@ -186,8 +186,10 @@ void DesertVegetation::collect(const engine::render::WorldEnvironmentLighting& e
     if(glm::length(direction)<1e-6f)direction={0,1,0};
     d.direction=direction;d.checksum=14695981039346656037ull;
     for(auto& s:d.species) {
-        s.state=s.wind.state(d.strength,d.seconds,direction);++d.windEvaluations;
+        s.state=e.sharedWind&&!d.reference&&d.overrideSeconds<0?s.wind.state(e.wind):
+            s.wind.state(d.strength,d.seconds,direction);++d.windEvaluations;
         std::memcpy(s.palette.data(),s.state.data(),52*sizeof(float));
+        s.palette[55]=e.sharedWind&&!d.reference&&d.overrideSeconds<0?float(e.wind.seconds):-1.f;
         s.deformation=s.deformations->publish(0,s.palette);
         for(float f:s.palette){d.checksum^=std::bit_cast<std::uint32_t>(f);d.checksum*=1099511628211ull;}
     }
@@ -301,7 +303,7 @@ void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResour
 nlohmann::json DesertVegetation::state() const {
     const auto& d=*data_;nlohmann::json species=nlohmann::json::object();for(const auto& s:d.species)species[s.id]=s.plants.size();
     return {{"enabled",!d.disabled},{"plants",d.plants},{"species",species},{"seconds",d.seconds},{"strength",d.strength},
-        {"wind_model",d.cpuReference?"source-derived-cpu-oracle":"source-derived-gpu-instanced"},{"gust_controller","fixed-strength"},{"draws",d.draws},{"triangles",d.triangles},
+        {"wind_model",d.cpuReference?"source-derived-cpu-oracle":"source-derived-gpu-instanced"},{"gust_controller","shared-integrated-weather"},{"draws",d.draws},{"triangles",d.triangles},
         {"lod_instances",d.lodCounts},{"texture_payload_bytes",d.textureBytes},{"distance_cull",false},
         {"collection",{{"wind_evaluations",d.windEvaluations},{"view_builds",d.viewBuilds},{"view_reuses",d.viewReuses}}},
         {"pose_checksum",std::to_string(d.checksum)},{"shadow_pose_checksum",std::to_string(d.shadowChecksum)},{"visible_pose_checksum",std::to_string(d.visibleChecksum)}};

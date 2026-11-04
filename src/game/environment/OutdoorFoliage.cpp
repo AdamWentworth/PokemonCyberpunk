@@ -110,7 +110,7 @@ void OutdoorFoliage::update(const engine::render::WorldEnvironmentLighting& e) {
     if (reference_) direction={.35f,.93675f,0};
     if (glm::length(direction)<1e-6f) direction={0,1,0};
     if (seconds==lastSeconds_&&direction==lastDirection_) return;
-    const auto wind=asset_.wind.state(strength_,seconds,direction);
+    const auto wind=e.sharedWind&&!reference_&&overrideSeconds_<0?asset_.wind.state(e.wind):asset_.wind.state(strength_,seconds,direction);
     const glm::vec2 world=reference_?glm::vec2(213.217f,-176.321f):glm::vec2(asset_.placement.x,-asset_.placement.z);
     maxTravel_=0;std::fill(normals_.begin(),normals_.end(),glm::vec3(0));
     for (std::size_t i=0;i<vertices_.size();++i) {
@@ -166,7 +166,7 @@ nlohmann::json OutdoorFoliage::state() const {
         {"max_displacement",maxTravel_},{"placement",{asset_.placement.x,asset_.placement.y,asset_.placement.z}},
         {"texture_bytes",asset_.color.size()},{"texture_mip_bytes",asset_.color.size()+asset_.colorMipData.size()},
         {"texture_mip_levels",colorMips_.size()},{"alpha_cutoff",asset_.alphaCutoff},
-        {"wind_model","source-derived-cpu"},{"gust_controller","fixed-strength"}};
+        {"wind_model","source-derived-cpu"},{"gust_controller","shared-integrated-weather"}};
 }
 }
 

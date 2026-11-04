@@ -44,6 +44,13 @@ int main(int argc,char** argv) {
         check(perspective.intersects({0,0,-10},2)&&!perspective.intersects({0,0,10},2)&&!perspective.intersects({0,0,-170},2),"Perspective foliage bounds");
         std::array<float,20> c{};for(int i=0;i<20;++i)c[i]=i;
         check(foliageCurve(c,0)==0&&foliageCurve(c,1)==19&&foliageCurve(c,.5f)==9.5f,"Curve endpoints/interpolation");
+        FoliageWindModel model;
+        for(auto& curve:model.curves)for(unsigned i=0;i<20;++i)curve.speed[i]=float(i);
+        engine::render::WorldWindController flow;flow.setVelocity({6,8});flow.advance(2);
+        flow.setVelocity({-6,8});flow.advance(2);
+        const auto integrated=model.state(flow.snapshot());
+        check(std::abs(integrated[5].w+38)<1e-5f&&std::abs(integrated[4].x)<1e-5f&&
+            std::abs(integrated[4].y-30.4f)<1e-5f,"Foliage phase did not integrate changing direction");
         const std::array<glm::vec4,4> noise{glm::vec4(0),glm::vec4(1),glm::vec4(2),glm::vec4(3)};
         check(foliageNoise(noise,2,2,{.25f,.25f}).x==0&&foliageNoise(noise,2,2,{.5f,.5f}).x==1.5f,"Noise texel centers/interpolation");
         check(foliageNoise(noise,2,2,{-.25f,1.75f})==foliageNoise(noise,2,2,{.75f,.75f}),"Wrapped negative noise coordinates");

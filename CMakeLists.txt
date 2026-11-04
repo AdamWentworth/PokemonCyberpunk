@@ -75,6 +75,7 @@ add_library(cyberpunk_game STATIC
     src/game/environment/Cp2077Rain.cpp
     src/game/environment/Cp2077RainV2.cpp
     src/game/environment/WorldEnvironment.cpp
+    src/game/environment/OutdoorWind.cpp
     src/game/environment/OutdoorRain.cpp
     src/game/environment/OutdoorProfile.cpp
     src/game/environment/OutdoorSurfaces.cpp

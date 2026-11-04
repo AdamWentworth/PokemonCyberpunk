@@ -1,6 +1,7 @@
 #include "engine/render/WorldShadowSchedule.h"
 #include "engine/render/WorldPlacedProbes.h"
 #pragma once
+#include "game/environment/OutdoorWind.h"
 #include "engine/render/WorldSunShadows.h"
 #include "game/field/presentation/StationBoundary.h"
 #include "game/environment/OutskirtLighting.h"
@@ -118,6 +119,7 @@ private:
     std::unique_ptr<cyberpunk::environment::OutdoorRain> rain_;
     std::unique_ptr<cyberpunk::environment::OutdoorSurfaces> surfaces_;
     std::unique_ptr<cyberpunk::environment::OutdoorFoliage> foliage_;
+    cyberpunk::environment::OutdoorWind wind_;
     render::WorldEnvironmentLighting environment_;
     cyberpunk::environment::OutskirtFixtureBinding fixtures_;
     cyberpunk::environment::OutskirtDiffuseBinding diffuse_;

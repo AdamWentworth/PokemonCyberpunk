@@ -3,12 +3,12 @@ $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $runId = 'harness-' + [Guid]::NewGuid().ToString('N')
 function Check($Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
 foreach ($case in @('first-turn','second-turn','opponent','reset','subframe','starter','umbreon-damage')) {
-    $options = @{Case=$case;PlanOnly=$true;OutputSubdir="$runId-$case"}
+    $options = @{Case=$case;Renderer='d3d12';PlanOnly=$true;OutputSubdir="$runId-$case"}
     if ($case -eq 'umbreon-damage') { $options.Moves=@('bite') }
     elseif ($case -eq 'starter') { $options.Moves=@('quick-attack','swift') }
     elseif ($case -eq 'subframe') { $options.Moves=@('confusion') }
     & (Join-Path $projectRoot 'tools/Verify-Battle-Camera-Time.ps1') @options
-    $plan = Get-Content -Raw -LiteralPath (Join-Path $projectRoot "artifacts/battle-camera-time/opengl/$runId-$case/plan.json") | ConvertFrom-Json
+    $plan = Get-Content -Raw -LiteralPath (Join-Path $projectRoot "artifacts/battle-camera-time/d3d12/$runId-$case/plan.json") | ConvertFrom-Json
     foreach ($replayPath in @($plan.records.replay | Sort-Object -Unique)) {
         $events = (Get-Content -Raw -LiteralPath $replayPath | ConvertFrom-Json).events
         $pressed = @($events | Where-Object down)

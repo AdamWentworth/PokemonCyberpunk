@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/render/WorldWindController.h"
 #include <array>
 #include <span>
 #include <glm/glm.hpp>
@@ -18,6 +19,7 @@ struct FoliageWindModel {
     FoliageWindState initial{};
     std::array<FoliageWindCurve,3> curves;
     FoliageWindState state(float strength,double seconds,glm::vec3 direction) const;
+    FoliageWindState state(const engine::render::WorldWindSnapshot&) const;
 };
 float foliageCurve(const std::array<float,20>& curve,float strength);
 glm::vec4 foliageNoise(std::span<const glm::vec4> pixels,int width,int height,glm::vec2 uv);

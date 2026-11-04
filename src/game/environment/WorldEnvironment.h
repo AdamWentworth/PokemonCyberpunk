@@ -42,6 +42,8 @@ public:
     std::uint32_t weatherSeed() const { return weatherSeed_; }
     std::array<float, 2> windMetresPerSecond() const { return wind_.velocity; }
     void setWind(std::array<float,2> velocity) { wind_.setVelocity(velocity); }
+    void configureWind(engine::render::WorldWindSettings settings) { wind_.reset(settings); initialWind_=settings; }
+    void transitionWind(engine::render::WorldWindSettings settings,double seconds=12) { wind_.transition(settings,seconds); }
     engine::render::WorldEnvironmentLighting snapshot(double remainderSeconds = 0, bool activePlay = false) const;
     double hour() const { return hour_; }
     bool enabled() const { return enabled_; }
@@ -76,7 +78,8 @@ private:
     std::array<double, 4> cloudOffsets_{};
     double precipitationSeconds_ = 0;
     double animationSeconds_ = 0;
-    engine::render::WorldWindState wind_;
+    engine::render::WorldWindSettings initialWind_;
+    engine::render::WorldWindController wind_;
     double surfaceWetness_ = 0, puddleAmount_ = 0;
 };
 WorldEnvironment configuredWorldEnvironment();

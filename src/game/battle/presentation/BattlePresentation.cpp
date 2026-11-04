@@ -88,6 +88,7 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
     { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-battle-rain"); rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*assets_->field(),atmosphereBackdropNodes_,
         inputs.outdoorProfile ? &*inputs.outdoorProfile : nullptr,inputs.rainStyle); }
     fixtures_.bind(*assets_->field(),rain_->profile());
+    wind_.bind(*assets_->field());
     { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-battle-diffuse"); diffuse_.bind(*assets_->field(),rain_->profile()); }
     { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-battle-foliage"); foliage_=std::make_unique<cyberpunk::environment::OutdoorFoliage>(assets_->field()->sourcePath,
         inputs.outdoorProfile?inputs.outdoorProfile->id:""); }
@@ -652,7 +653,7 @@ void BattlePresentation::ensureScope(IRenderBackend& renderer) {
         const bool nativeCast=std::any_of(assets_->actors().begin(),assets_->actors().end(),
             [](const auto& actor){return !actor.nativeObject.empty();});
         const std::uint64_t actorBudget=nativeCast?256ull*1024ull*1024ull:0;
-        scope_ = scopes_->createWorldResourceScope(rain_->resourceBudget()+
+        scope_ = scopes_->createWorldResourceScope(rain_->resourceBudget()+cyberpunk::environment::OutdoorWind::resourceBudget+
             (foliage_?foliage_->additionalResourceBudget():0)+actorBudget);
         require(scope_ != 0, "Could not create battle GPU scope");
     }
@@ -1158,6 +1159,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             temporalView.deltaSeconds=motionState.valid?float(std::max(0,hostTick-motionState.tick))/60.f:0.f;
             motionState.tick=hostTick;
     }
+    if(!prewarming)wind_.prepare(renderer,scope_,environment_,baseOptions.cameraPosition,baseOptions.cameraForward);
     render::WorldCloudView cloudView;
     const bool renderClouds=nativeMotion && environment_.enabled;
     if(renderClouds) {

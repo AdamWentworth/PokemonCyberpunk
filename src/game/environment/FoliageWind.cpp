@@ -27,6 +27,27 @@ FoliageWindState FoliageWindModel::state(float strength,double seconds,glm::vec3
     }
     return s;
 }
+FoliageWindState FoliageWindModel::state(const engine::render::WorldWindSnapshot& wind) const {
+    glm::vec3 direction(wind.velocity[0],-wind.velocity[1],0);
+    if(glm::length(direction)<1e-6f)direction={1,0,0};
+    auto result=state(wind.strength,0,direction);
+    for(unsigned i=0;i<3;++i) {
+        const unsigned row=4+i*2,phaseComponent=i==2?2:3;
+        double phase=0,x=0,y=0;
+        for(unsigned point=0;point<20;++point) {
+            const double speed=curves[i].speed[point];
+            phase+=speed*wind.phaseTime[point];
+            x+=speed*wind.phaseDirection[point][0];
+            y-=speed*wind.phaseDirection[point][1];
+        }
+        result[row].x=initial[row].x-float(x);
+        result[row].y=initial[row].y-float(y);
+        result[row].z=initial[row].z;
+        result[row+1][phaseComponent]=initial[row+1][phaseComponent]-float(phase);
+    }
+    return result;
+}
+
 glm::vec4 foliageNoise(std::span<const glm::vec4> pixels,int width,int height,glm::vec2 uv) {
     const glm::vec2 point=glm::fract(uv)*glm::vec2(width,height)-.5f;
     const glm::ivec2 cell(glm::floor(point));const glm::vec2 f=point-glm::vec2(cell);

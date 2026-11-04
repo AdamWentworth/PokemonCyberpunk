@@ -130,7 +130,8 @@ void WorldEnvironment::resetWeather() {
     configureRain(initialRainSelected_);
     precipitationSeconds_ = 0;
     animationSeconds_ = 0;
-    wind_={};
+    initialWind_.seed=weatherSeed_;
+    wind_.reset(initialWind_);
     surfaceWetness_ = puddleAmount_ = 0;
     weatherPreset_ = initialWeatherPreset_;
     weatherCycling_ = weatherPreset_ == WeatherPreset::Cycle;
@@ -202,6 +203,7 @@ void WorldEnvironment::advance(double seconds, bool activePlay) {
     if (!enabled_ || !activePlay) return;
     if (seconds>std::numeric_limits<double>::max()-animationSeconds_)
         throw std::runtime_error("Environment animation clock overflow");
+    const auto windBefore=wind_.offset;
     wind_.advance(seconds);
     animationSeconds_+=seconds;
     // Integrate changing rain with short midpoint steps. Rates use a 60:1
@@ -237,7 +239,10 @@ void WorldEnvironment::advance(double seconds, bool activePlay) {
             v.impactRateScale=static_cast<float>(cycleImpactRate);
         }
         const auto wind=windMetresPerSecond();
-        const glm::dvec3 velocity(wind[0]*v.windResponse,-v.fallSpeed,wind[1]*v.windResponse);
+        const auto meanWind=seconds>0&&seconds<=3600?
+            std::array<double,2>{(wind_.offset[0]-windBefore[0])/seconds,(wind_.offset[1]-windBefore[1])/seconds}:
+            std::array<double,2>{wind[0],wind[1]};
+        const glm::dvec3 velocity(meanWind[0]*v.windResponse,-v.fallSpeed,meanWind[1]*v.windResponse);
         for (int axis=0;axis<3;++axis) {
             const double period=rainTo_.layers?8192.:2048.;
             const double delta=velocity[axis]==0?0:std::fmod(seconds,period/std::abs(velocity[axis]))*velocity[axis];
@@ -253,11 +258,11 @@ void WorldEnvironment::advance(double seconds, bool activePlay) {
     if (weatherCycling_)
         weatherCyclePosition_ = std::fmod(weatherCyclePosition_+std::fmod(seconds,weatherCycleSeconds_),weatherCycleSeconds_);
     transitionElapsed_ = std::min(transitionSeconds_,transitionElapsed_+std::min(seconds,transitionSeconds_));
-    const auto wind = windMetresPerSecond();
-    const std::array<double,4> speeds{wind[0]*.11/600.,wind[1]*.11/600.,wind[0]*.065/1400.,wind[1]*.065/1400.};
-    for (std::size_t i = 0; i < cloudOffsets_.size(); ++i) {
-        const double period = 1/std::abs(speeds[i]);
-        cloudOffsets_[i] = std::fmod(cloudOffsets_[i]+std::fmod(seconds,period)*speeds[i],1.);
+    const std::array<double,4> scales{.11/600.,.11/600.,.065/1400.,.065/1400.};
+    for (std::size_t i=0;i<cloudOffsets_.size();++i) {
+        const double initial=static_cast<double>(seedHash(weatherSeed_+static_cast<std::uint32_t>(i)*17161u)&65535u)/65536;
+        cloudOffsets_[i]=std::fmod(initial+wind_.offset[i%2]*scales[i],1.);
+        if(cloudOffsets_[i]<0)cloudOffsets_[i]+=1;
     }
 }
 void WorldEnvironment::scrub(double hours) {
@@ -310,6 +315,7 @@ engine::render::WorldEnvironmentLighting WorldEnvironment::snapshot(double remai
     out.puddleAmount = static_cast<float>(puddleAmount_);
     out.precipitationSeconds = precipitationSeconds_;
     out.animationSeconds = animationSeconds_;
+    out.wind=wind_.snapshot();out.sharedWind=true;
     out.precipitationWind = windMetresPerSecond();
     out.precipitationWindOffset=wind_.offset;
     out.precipitationWindIntegrated=true;

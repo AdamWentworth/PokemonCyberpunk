@@ -1,6 +1,12 @@
 #define SDL_MAIN_HANDLED
 #include "game/battle/presentation/BattlePresentation.h"
 #include "engine/render/IWorldDepthControl.h"
+#include "engine/render/IWorldSceneRadiance.h"
+#include "engine/render/IWorldLocalShadow.h"
+#include "engine/render/WorldShadowSchedule.h"
+#include "engine/render/IWorldWetSurfaces.h"
+#include "engine/render/WorldIndirectLighting.h"
+#include "engine/render/IWorldSurfaceBuffer.h"
 #include "engine/render/IWorldResourceScope.h"
 #include "BattleAssetFixture.h"
 #include <SDL.h>
@@ -21,8 +27,45 @@ void record(const Json& event){
     if(current!=path){file.close();file.clear();current=path;file.open(path,std::ios::app);}
     file<<event.dump()<<'\n';file.flush();CHECK(file.good());
 }
-struct Backend final : IRenderBackend,IWorldDepthControl,IWorldResourceScope {
+struct Backend final : IRenderBackend,IWorldDepthControl,IWorldResourceScope,IWorldSceneRadiance,IWorldLocalShadow,IWorldDirectionalShadow,IWorldShadowScheduling,IWorldLocalShadowCache,IWorldWetSurfaces,IWorldIndirectLighting,IWorldSurfaceBuffer {
     bool scopeActive=false;
+    bool beginWorldSurfaceBuffer(const float*,int,int)override{return true;}
+    bool endWorldSurfaceBuffer()override{return true;}
+    void clearWorldSurfaceBuffer()override{}
+    bool resolveWorldSurfaceContact(const WorldContactUniforms&)override{return true;}
+    bool resolveWorldSurfaceScreenReflection()override{return true;}
+    bool showWorldSurfaceBuffer(unsigned)override{return false;}
+    bool beginWorldSurfaceCompositionCapture(const float*,int,int,const WorldClusteredLightingView&)override{return true;}
+    bool setWorldSurfaceMotion(const WorldMotionMatrix&,std::span<const WorldMotionSample>)override{return true;}
+    bool resolveWorldClusteredLighting(const WorldClusteredLightingView&)override{return true;}
+    bool beginWorldTemporalScene(const WorldTemporalView&)override{return true;}
+    bool resolveWorldTemporalScene()override{return true;}
+    bool resolveWorldTemporalReflection(const WorldTemporalReflectionView&)override{return true;}
+    bool restoreWorldSurfaceDepth(const WorldContactUniforms&)override{return true;}
+    bool beginWorldSurfaceComposition(const WorldContactUniforms&,const WorldClusteredLightingView&)override{return true;}
+
+    bool updateWorldIndirectLighting(const WorldIndirectLightingUpdate&)override{return false;}
+    bool prepareWorldIndirectLighting(std::span<const WorldIndirectLightingUpdate>,std::uint64_t)override{return false;}
+    bool bindWorldIndirectLighting(const WorldIndirectLightingUpdate&)override{return false;}
+    void clearWorldIndirectLighting()override{}
+    bool captureWorldIndirectLighting()override{return false;}
+    WorldIndirectLightingDiagnostic readWorldIndirectLighting()override{return {};}
+    void bindWorldWetSurfaces(const WorldWetSurfaceView* view)override{CHECK(view==nullptr);}
+    WorldShadowCacheResult beginWorldStaticShadow(std::uint32_t,const WorldDirectionalShadowView&,WorldShadowCacheKey)override{return WorldShadowCacheResult::Unavailable;}
+    bool endWorldStaticShadow()override{return true;}
+    void invalidateWorldStaticShadows()override{}
+    WorldShadowUpdateQuery queryWorldShadowUpdate(std::span<const std::uint32_t>,std::uint32_t,const WorldDirectionalShadowView&,WorldShadowUpdateKey)const override{return {};}
+    bool reuseWorldShadowUpdate(std::uint32_t,const WorldDirectionalShadowView&,WorldShadowUpdateKey)override{return false;}
+    void commitWorldShadowUpdate(std::uint32_t,const WorldDirectionalShadowView&,WorldShadowUpdateKey)override{}
+    void prewarmWorldLocalShadows() override{}
+    void clearWorldLocalShadows() override{}
+    bool beginWorldLocalShadow(std::uint32_t,const WorldDirectionalShadowView&) override{return true;}
+    bool endWorldLocalShadow() override{return true;}
+    bool setWorldSunShadowPlan(const WorldSunShadowPlan&)override{return true;}
+    void prewarmWorldDirectionalShadow(std::uint32_t) override{}
+    void clearWorldDirectionalShadow() override{}
+    bool beginWorldDirectionalShadow(const WorldDirectionalShadowView&) override{return true;}
+    bool endWorldDirectionalShadow() override{return true;}
     WorldResourceScopeId createWorldResourceScope(std::uint64_t limit) override{record({"scope-create",limit});return 1;}
     bool beginWorldResourceScope(WorldResourceScopeId id) override{CHECK(id==1 && !scopeActive);scopeActive=true;record({"scope-begin"});return true;}
     bool endWorldResourceScope() override{CHECK(scopeActive);scopeActive=false;record({"scope-end"});return true;}

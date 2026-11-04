@@ -122,7 +122,7 @@ int main() {
     for (int i = 9; i < 12; ++i) check(clearPacket[i]==std::array<float,4>{},"Clear sky retained cloud uniforms");
     const auto seededInitial = cloudy.snapshot();
     {
-        WorldEnvironment wind;wind.configure("noon");wind.configureWeather("clear");
+        WorldEnvironment wind;wind.configure("noon");wind.configureWeather("clear");wind.setWind({18,5});
         wind.advance(10,true);wind.setWind({-8,12});wind.advance(5,true);
         const auto live=wind.snapshot();
         check(live.precipitationWindIntegrated &&
@@ -137,7 +137,7 @@ int main() {
         wind.advance(8192,true);
         check(wind.snapshot().precipitationWindOffset==std::array<double,2>{140-8.*8192,110+12.*8192},
               "Rain texture clock wrap reset wind integration");
-        wind.reset();
+        wind.reset();wind.setWind({18,5});
         check(wind.snapshot().precipitationWindOffset==std::array<double,2>{} &&
               wind.windMetresPerSecond()==std::array<float,2>{18,5},"Reset did not reset wind state");
         bool invalid=false;try {wind.setWind({0,std::numeric_limits<float>::infinity()});}
@@ -157,7 +157,7 @@ int main() {
         "Stop did not restore weather and wind seed");
     WorldEnvironment differentlySeeded;differentlySeeded.configure("noon");differentlySeeded.configureWeather("cloudy",418);
     check(differentlySeeded.snapshot().cloudOffsets!=seededInitial.cloudOffsets,"Weather seed did not change cloud placement");
-    WorldEnvironment nearWindWrap;nearWindWrap.configure("noon");nearWindWrap.configureWeather("cloudy");
+    WorldEnvironment nearWindWrap;nearWindWrap.configure("noon");nearWindWrap.configureWeather("cloudy");nearWindWrap.setWind({18,5});
     const double untilWindWrap=(1-nearWindWrap.snapshot().cloudOffsets[0])/(18*.11/600);
     nearWindWrap.advance(untilWindWrap-1e-6,true);
     const auto nearWrap=nearWindWrap.snapshot();

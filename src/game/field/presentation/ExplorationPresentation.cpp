@@ -71,6 +71,7 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
         const auto* profile = encounter ? (encounter->outdoorProfile ? &*encounter->outdoorProfile : nullptr) : cyberpunk::environment::configuredOutdoorProfile();
         { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-rain"); rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*outskirt_,atmosphereBackdropNodes_,profile,rainStyle); }
         fixtures_.bind(*outskirt_,rain_->profile());
+        wind_.bind(*outskirt_);
         { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-diffuse"); diffuse_.bind(*outskirt_,rain_->profile()); }
         { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-foliage"); foliage_=std::make_unique<cyberpunk::environment::OutdoorFoliage>(outskirt_->sourcePath,profile?profile->id:""); }
         { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-wet-surfaces"); surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,outskirt_->sourceIdentity); }
@@ -212,7 +213,7 @@ void ExplorationPresentation::prewarmAtmosphere(IRenderBackend& renderer) {
         scopes_=dynamic_cast<IWorldResourceScope*>(&renderer);
         require(scopes_!=nullptr,"Managed world resources required");
         scope_=scopes_->createWorldResourceScope(rain_ ?
-            rain_->resourceBudget()+(foliage_?foliage_->additionalResourceBudget():0) : 16u*1024u*1024u);
+            rain_->resourceBudget()+cyberpunk::environment::OutdoorWind::resourceBudget+(foliage_?foliage_->additionalResourceBudget():0) : 16u*1024u*1024u);
         require(scope_!=0,"Could not create exploration GPU scope");
     }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
@@ -271,6 +272,7 @@ nlohmann::json ExplorationPresentation::environmentState() const {
         {"fixtures",fixtures_.state()},
         {"diffuse_bounce",diffuse_.state()},
         {"foliage",foliage_?foliage_->state():nlohmann::json()},
+        {"wind",wind_.state()},
         {"animation_seconds",lastEnvironment_.animationSeconds},
         {"directional_shadow",{{"matrix",shadow.viewProjection},{"parameters",shadow.parameters}}}};
 }
@@ -282,7 +284,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     const auto& activeCamera=reviewCamera?*reviewCamera:s.cameraPose();
     storyFrame_ = nlohmann::json::array();
     residentFrame_ = nlohmann::json::array();
-    if(!scope_) { scopes_=dynamic_cast<IWorldResourceScope*>(&renderer); require(scopes_!=nullptr,"Managed world resources required"); scope_=scopes_->createWorldResourceScope(outskirtMode_ ? (rain_->resourceBudget()+(foliage_?foliage_->additionalResourceBudget():0)) : 16u*1024u*1024u); require(scope_!=0,"Could not create exploration GPU scope"); }
+    if(!scope_) { scopes_=dynamic_cast<IWorldResourceScope*>(&renderer); require(scopes_!=nullptr,"Managed world resources required"); scope_=scopes_->createWorldResourceScope(outskirtMode_ ? (rain_->resourceBudget()+cyberpunk::environment::OutdoorWind::resourceBudget+(foliage_?foliage_->additionalResourceBudget():0)) : 16u*1024u*1024u); require(scope_!=0,"Could not create exploration GPU scope"); }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
     lastEnvironment_ = (outskirtMode_ || calibration_) && !s.indoors() ? environment : render::WorldEnvironmentLighting{};
     if (outskirtMode_ || (calibration_ && engine::env::flagEnabled("PHLOSION_NIGHT_LIGHT_CALIBRATION")))
@@ -724,6 +726,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             temporalView.deltaSeconds=motionState.valid?float(std::max(0,s.ticks()-motionState.tick))/60.f:0.f;
             motionState.tick=s.ticks();
         }
+    if(!s.indoors())wind_.prepare(renderer,scope_,lastEnvironment_,baseOptions.cameraPosition,baseOptions.cameraForward,&s.player().center,&s.player().velocity);
+    else if(auto* wind=dynamic_cast<render::IWorldWindField*>(&renderer))wind->clearWorldWindField();
     render::WorldCloudView cloudView;
     const bool renderClouds=nativeMotion && lastEnvironment_.enabled && !s.indoors();
     if(renderClouds) {
