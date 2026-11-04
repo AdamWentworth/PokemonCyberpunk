@@ -516,6 +516,11 @@ if (BUILD_TESTING)
     endforeach()
     find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
     if (Python3_Interpreter_FOUND)
+        if (WIN32)
+            add_test(NAME CyberpunkPublishedEditorBuild
+                COMMAND "${Python3_EXECUTABLE}" -m unittest discover
+                    -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools" -p test_published_editor_build.py -v)
+        endif()
         add_test(NAME CyberpunkEnvironmentPackages
             COMMAND "${Python3_EXECUTABLE}" -m unittest discover
                 -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools" -p test_asset_packages.py -v)

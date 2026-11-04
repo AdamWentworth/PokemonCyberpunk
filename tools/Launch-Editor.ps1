@@ -363,7 +363,8 @@ foreach ($actor in $cast.actors) {
         }
     }
 }
-if (-not $SkipBuild) {
+$usingPublishedBuild = & (Join-Path $PSScriptRoot 'Test-PublishedEditorBuild.ps1') -ProjectRoot $projectRoot -EngineRoot $engineRoot -Configuration $Configuration
+if (-not $SkipBuild -and -not $usingPublishedBuild) {
     if (-not (Test-Path -LiteralPath (Join-Path $engineBuild 'CMakeCache.txt') -PathType Leaf)) {
         throw "Configure the engine's build-presentation directory first: $engineBuild"
     }
@@ -426,6 +427,9 @@ foreach ($name in $previewRuntimeLibraries) {
 }
 
 $inputs = Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules
+if ($usingPublishedBuild) {
+    $inputs.PHLOSION_VULKAN_SHADER_DIR = Join-Path $engineBuild 'generated/vulkan'
+}
 $inputs.PHLOSION_EDITOR_LOCATIONS_JSON = $null
 $inputs.PHLOSION_EDITOR_LOCATION_TRACE = $null
 if (!$OutskirtBlockout) {
