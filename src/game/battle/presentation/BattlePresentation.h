@@ -1,6 +1,7 @@
 #include "engine/render/WorldShadowSchedule.h"
 #include "engine/render/WorldPlacedProbes.h"
 #pragma once
+#include "engine/render/WorldSunShadows.h"
 #include "game/field/presentation/StationBoundary.h"
 #include "game/environment/OutskirtLighting.h"
 #include "game/environment/OutskirtDiffuse.h"
@@ -183,6 +184,7 @@ private:
     render::gltf::scene::GltfSceneCollectionScheduler collectionScheduler_;
     cyberpunk::environment::OutskirtShadowCache staticShadowKeys_;
     engine::render::WorldShadowSchedule shadowSchedule_;
+    engine::render::WorldSunShadowPlanner sunShadows_;
     engine::render::WorldPlacedProbes reflectionProbes_;
 };
 

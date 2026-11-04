@@ -675,6 +675,7 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
     auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
     require(localShadows != nullptr, "Local-shadow renderer required");
     localShadows->prewarmWorldLocalShadows();
+    shadows->prewarmWorldSunShadows(unsigned(cyberpunk::environment::outskirtTemporalReflectionQuality()));
     const auto previousCamera=cameraPose_;
     cameraPose_=arrival_ ? arrival_->camera(0,16.0f/9.0f) : battleFloorCameraPose(0,16.0f/9.0f,arenaOffset_);
     drawScene(renderer,0,0,640,360,0,true);
@@ -707,6 +708,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     camera.setPosition(cameraPose_.position);
     camera.lookAt(cameraPose_.lookTarget, cameraPose_.up);
     glm::mat4 viewProjection = camera.getProjectionMatrix() * camera.getViewMatrix();
+    const auto sunProjection=viewProjection;
     const bool temporalScene=!prewarming;
     if(temporalScene)render::jitterWorldTemporalProjection(glm::value_ptr(viewProjection),width,height,motionViews_[motionView_].frame+1);
     GltfSceneDrawOptions options;
@@ -1058,6 +1060,15 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             return hash.value;
         });
     }
+    auto sunInput=cyberpunk::environment::outskirtSunShadowInput(environment_,baseOptions.cameraPosition,
+        baseOptions.cameraForward,sunProjection,unsigned(cyberpunk::environment::outskirtTemporalReflectionQuality()),
+        !prewarming && !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
+    sunInput.view=std::uint64_t(scope_)*8+motionView_+1;sunInput.sceneRevision=cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision);
+    sunInput.deltaSeconds=std::min(1.f,float(std::max(0,hostTick-motionViews_[motionView_].tick))/60.f);
+    const auto* sunRenderer=dynamic_cast<IWorldDirectionalShadow*>(&renderer);
+    sunInput.cut=!motionViews_[motionView_].valid || !sunRenderer || sunRenderer->worldSunShadowIdentity()!=sunInput.view;
+    sunInput.frame=motionViews_[motionView_].frame+1;sunInput.width=unsigned(width);sunInput.height=unsigned(height);
+    const auto sunPlan=sunShadows_.prepare(sunInput);
     {
         engine::render::RenderPhaseScope phase(renderer,"view-plan");
         planGeometry(false);
@@ -1065,10 +1076,10 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             planGeometry(true,job.view.viewProjection.data(),nullptr,render::WorldShadowCasters::Static);
             planGeometry(true,job.view.viewProjection.data(),nullptr,render::WorldShadowCasters::Dynamic);
         }
-        const auto direction=cyberpunk::environment::outskirtDirectionalShadow(environment_,
-            !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
-        if(!prewarming && dynamic_cast<IWorldDirectionalShadow*>(&renderer) && render::validWorldDirectionalShadowView(direction))
-            planGeometry(true,direction.viewProjection.data());
+        for(unsigned tile=0;tile<9;++tile)if(sunPlan.drawMask&(1u<<tile)) {
+            const auto& direction=sunPlan.draws[tile];
+            planGeometry(true,direction.viewProjection.data(),nullptr,direction.staticOnly?render::WorldShadowCasters::Static:render::WorldShadowCasters::All);
+        }
         for(unsigned shadowIndex=0;shadowIndex<scheduledShadows.shadows.entries.size();++shadowIndex) {
             if(!scheduledShadows.refresh[shadowIndex])continue;
             const auto& entry=scheduledShadows.shadows.entries[shadowIndex];
@@ -1125,13 +1136,44 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         wetView.cameraValid=true;wetView.viewProjection=baseOptions.viewProjectionMatrix;wetView.cameraPosition=baseOptions.cameraPosition;
         surfaces_->bind(renderer,scope_,environment_,wetView);
     }
-    auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
-    const auto shadowView = cyberpunk::environment::outskirtDirectionalShadow(environment_,
-        !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
-    if (!prewarming && shadows && shadows->beginWorldDirectionalShadow(shadowView)) {
+    const bool nativeMotion=!prewarming && (temporalScene || env::flagEnabled("PHLOSION_NATIVE_MOTION"));
+    std::unique_ptr<render::WorldMotionCapture> motionCapture;
+    render::WorldTemporalView temporalView;
+    auto& motionState=motionViews_[motionView_];
+    std::string motionShot;
+    if(!prewarming && (nativeMotion || env::flagEnabled("PHLOSION_CAPTURE_MOTION_HISTORY"))) {
+        motionShot=freeCamera_.active() ? "free" : departing() ? "recall" : arriving() ?
+            "arrival/"+std::to_string(arrival_->cameraShot(arrivalTime)) : cameraDirector_.motionShot();
+        render::WorldMotionView view;
+        view.identity=motionView_+1;view.generation=1;view.frame=++motionState.frame;
+        ++motionFrames_;view.width=width;view.height=height;
+        view.viewProjection=baseOptions.viewProjectionMatrix;
+        view.reset=!motionState.valid || motionState.shot!=motionShot ||
+            glm::distance(motionState.camera,cameraPose_.position)>3.f ||
+            glm::dot(motionState.forward,cameraPose_.forward)<.5f;
+        motionCapture=std::make_unique<render::WorldMotionCapture>(motionHistory_,view);
+        temporalView={std::uint64_t(scope_)*8+view.identity,view.generation,view.frame,width,height,!motionHistory_.validView()};
+            temporalView.cameraValid=true;temporalView.viewProjection=view.viewProjection;
+            temporalView.cameraPosition=baseOptions.cameraPosition;
+            temporalView.deltaSeconds=motionState.valid?float(std::max(0,hostTick-motionState.tick))/60.f:0.f;
+            motionState.tick=hostTick;
+    }
+    render::WorldCloudView cloudView;
+    const bool renderClouds=nativeMotion && environment_.enabled;
+    if(renderClouds) {
+        cloudView=atmosphere_->cloudView(scope_,environment_,temporalView,unsigned(cyberpunk::environment::outskirtTemporalReflectionQuality()));
+        atmosphere_->prepareClouds(renderer,cloudView);
+    }
+    auto* shadows=dynamic_cast<IWorldDirectionalShadow*>(&renderer);
+    if(shadows && !prewarming) {
+        require(shadows->setWorldSunShadowPlan(sunPlan),"Sun shadow plan admission");
         engine::render::RenderPhaseScope phase(renderer,"shadow");
-        drawGeometry(true,shadowView.viewProjection.data());
-        require(shadows->endWorldDirectionalShadow(), "Battle shadow pass close failed");
+        for(unsigned tile=0;tile<9;++tile)if(sunPlan.drawMask&(1u<<tile)) {
+            const auto& view=sunPlan.draws[tile];
+            require(shadows->beginWorldDirectionalShadow(view),"Sun cascade admission");
+            drawGeometry(true,view.viewProjection.data(),nullptr,view.staticOnly?render::WorldShadowCasters::Static:render::WorldShadowCasters::All);
+            require(shadows->endWorldDirectionalShadow(),"Sun cascade close");
+        }
     }
     if (!prewarming && !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_SHADOWS")) {
         engine::render::RenderPhaseScope phase(renderer,"local-shadows");
@@ -1160,28 +1202,6 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     }
 
 
-    const bool nativeMotion=!prewarming && (temporalScene || env::flagEnabled("PHLOSION_NATIVE_MOTION"));
-    std::unique_ptr<render::WorldMotionCapture> motionCapture;
-    render::WorldTemporalView temporalView;
-    auto& motionState=motionViews_[motionView_];
-    std::string motionShot;
-    if(!prewarming && (nativeMotion || env::flagEnabled("PHLOSION_CAPTURE_MOTION_HISTORY"))) {
-        motionShot=freeCamera_.active() ? "free" : departing() ? "recall" : arriving() ?
-            "arrival/"+std::to_string(arrival_->cameraShot(arrivalTime)) : cameraDirector_.motionShot();
-        render::WorldMotionView view;
-        view.identity=motionView_+1;view.generation=1;view.frame=++motionState.frame;
-        ++motionFrames_;view.width=width;view.height=height;
-        view.viewProjection=baseOptions.viewProjectionMatrix;
-        view.reset=!motionState.valid || motionState.shot!=motionShot ||
-            glm::distance(motionState.camera,cameraPose_.position)>3.f ||
-            glm::dot(motionState.forward,cameraPose_.forward)<.5f;
-        motionCapture=std::make_unique<render::WorldMotionCapture>(motionHistory_,view);
-        temporalView={std::uint64_t(scope_)*8+view.identity,view.generation,view.frame,width,height,!motionHistory_.validView()};
-            temporalView.cameraValid=true;temporalView.viewProjection=view.viewProjection;
-            temporalView.cameraPosition=baseOptions.cameraPosition;
-            temporalView.deltaSeconds=motionState.valid?float(std::max(0,hostTick-motionState.tick))/60.f:0.f;
-            motionState.tick=hostTick;
-    }
     if (nativeMotion || (!prewarming && environment_.enabled &&
         rain_ && rain_->profile() &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_CONTACT_VISIBILITY"))) {
@@ -1233,7 +1253,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         engine::render::RenderPhaseScope phase(renderer,"fog");
         rain_->prepareSceneFog(renderer,scope_,environment_,temporalView);
     }
-    { engine::render::RenderPhaseScope phase(renderer,"sky");
+        if(renderClouds)atmosphere_->resolveClouds(renderer,cloudView);
+{ engine::render::RenderPhaseScope phase(renderer,"sky");
     if (!prewarming && environment_.enabled)
         atmosphere_->draw(renderer,scope_,environment_,baseOptions.cameraPosition,glm::value_ptr(viewProjection),width,height);
     }

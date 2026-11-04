@@ -112,8 +112,10 @@ int main() {
     overcast.configure("noon");overcast.configureWeather("overcast");
     check(noon.weatherCoverage()==0 && cloudy.weatherCoverage()==.5 && overcast.weatherCoverage()==.93,
         "Weather presets do not provide distinct coverage");
-    check(overcast.snapshot().sunRadiance[0] < cloudy.snapshot().sunRadiance[0] &&
-        cloudy.snapshot().sunRadiance[0] < noon.snapshot().sunRadiance[0],"Clouds did not attenuate sunlight");
+    check(overcast.snapshot().sunRadiance==cloudy.snapshot().sunRadiance &&
+        cloudy.snapshot().sunRadiance==noon.snapshot().sunRadiance,"Cloud sunlight was attenuated twice");
+    check(overcast.snapshot().clouds.density>cloudy.snapshot().clouds.density &&
+        cloudy.snapshot().sky.turbidity>noon.snapshot().sky.turbidity,"Weather omitted cloud density or atmospheric turbidity");
     check(overcast.snapshot().hazeDensity > noon.snapshot().hazeDensity &&
         overcast.snapshot().sunDirection == noon.snapshot().sunDirection,"Weather changed solar position or omitted haze");
     const auto clearPacket = engine::render::packWorldEnvironment(noon.snapshot());

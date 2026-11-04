@@ -185,6 +185,18 @@ engine::render::WorldEnvironmentLighting outskirtLighting(
         for (auto& channel : result.pointLights[i].intensity) channel *= groupGains[i];
     return result;
 }
+engine::render::WorldSunShadowInput outskirtSunShadowInput(
+    const engine::render::WorldEnvironmentLighting& atmosphere,const std::array<float,3>& camera,
+    const std::array<float,3>& forward,const glm::mat4& projection,unsigned quality,bool enabled) {
+    engine::render::WorldSunShadowInput result;result.camera=glm::make_vec3(camera.data());
+    result.forward=glm::make_vec3(forward.data());result.viewProjection=projection;result.quality=quality;
+    result.enabled=false;const auto packet=engine::render::packWorldEnvironment(atmosphere);
+    if(!enabled||packet[0][3]==0)return result;
+    const auto brightness=[](const auto& v){return std::max({v[0],v[1],v[2]});};
+    const bool moon=brightness(packet[7])>brightness(packet[1]);const auto& direction=packet[moon?6:0];
+    if(brightness(packet[moon?7:1])<=0||direction[1]<=.01f)return result;
+    result.light={direction[0],direction[1],direction[2]};result.enabled=true;return result;
+}
 engine::render::WorldDirectionalShadowView outskirtDirectionalShadow(
     const engine::render::WorldEnvironmentLighting& atmosphere, bool enabled) {
     engine::render::WorldDirectionalShadowView result;

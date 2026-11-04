@@ -1,6 +1,7 @@
 #pragma once
 #include "engine/render/WorldEnvironmentLighting.h"
 #include "engine/render/IWorldDirectionalShadow.h"
+#include "engine/render/WorldSunShadows.h"
 #include "game/environment/OutdoorProfile.h"
 #include <span>
 #include <vector>
@@ -37,6 +38,9 @@ engine::render::WorldEnvironmentLighting outskirtLighting(
 // Recovered sky shells and distant painted billboards replaced by atmosphere.
 std::vector<int> outskirtAtmosphereBackdropNodes(
     const engine::render::gltf::scene::GltfSceneAsset& asset);
+engine::render::WorldSunShadowInput outskirtSunShadowInput(
+    const engine::render::WorldEnvironmentLighting&,const std::array<float,3>& camera,
+    const std::array<float,3>& forward,const glm::mat4& projection,unsigned quality,bool enabled);
 engine::render::WorldDirectionalShadowView outskirtDirectionalShadow(
     const engine::render::WorldEnvironmentLighting& atmosphere, bool enabled = true);
 }

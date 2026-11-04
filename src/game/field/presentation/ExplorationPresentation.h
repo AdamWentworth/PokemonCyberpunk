@@ -1,6 +1,7 @@
 #include "engine/render/WorldShadowSchedule.h"
 #include "engine/render/WorldPlacedProbes.h"
 #pragma once
+#include "engine/render/WorldSunShadows.h"
 #include "game/environment/OutskirtDiffuse.h"
 #include "game/environment/OutskirtShadowCache.h"
 #include "game/field/ExplorationSession.h"
@@ -103,6 +104,7 @@ private:
     render::gltf::scene::GltfSceneCollectionScheduler collectionScheduler_;
     cyberpunk::environment::OutskirtShadowCache staticShadowKeys_;
     engine::render::WorldShadowSchedule shadowSchedule_;
+    engine::render::WorldSunShadowPlanner sunShadows_;
     engine::render::WorldPlacedProbes reflectionProbes_;
 };
 void writeHandshake(const std::string& path, const char* host, const std::string& requested,

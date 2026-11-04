@@ -314,17 +314,35 @@ engine::render::WorldEnvironmentLighting WorldEnvironment::snapshot(double remai
     out.precipitationWindOffset=wind_.offset;
     out.precipitationWindIntegrated=true;
     out.timeOfDayHours=static_cast<float>(hour_);
+    out.sky.turbidity=4.f+cloud*3.f;
+    const float skyDay=smooth(-.14f,.02f,out.sunDirection[1]);
+    // The sky shader converts this authored star-map input to radiance with a 1000x scale.
+    out.starIntensity=.0005f*(1-skyDay);
+    for(unsigned i=0;i<3;++i) {
+        out.sky.domeColor[i]=100.f*(skyDay+(1-skyDay)*out.nightSkyRadiance[i]);
+        out.sky.skylightColor[i]=out.sky.domeColor[i];
+    }
+    out.sky.cirrusOpacity=.18f+cloud*.35f;
+    out.sky.groundReflectance={.18f,.14f,.09f};
+    out.clouds.density=.035f+cloud*.08f;
+    // Shared integrated wind is continuous across pauses, presets and scenes.
+    for(unsigned i=0;i<2;++i) {
+        const double offset=wind_.offset[i];
+        out.clouds.coverageOffset[i]=float(std::fmod(offset/3500.0,10.0));
+        out.clouds.noiseOffset[i]=float(std::fmod(offset/3500.0,10.0));
+        out.clouds.detailOffset[i]=float(std::fmod(offset/3500.0,10.0));
+    }
     out.precipitationSeed = weatherSeed_;
     if (cloud > 0) {
         out.cloudDensity = 1.15f+cloud*.7f;
         out.cloudTint = {1,.98f,.96f};
         for (std::size_t i = 0; i < cloudOffsets_.size(); ++i)
             out.cloudOffsets[i] = std::min(static_cast<float>(cloudOffsets_[i]),std::nextafter(1.f,0.f));
-        const float direct = 1-cloud*.70f;
+
         const auto luma = [](const auto& c) { return c[0]*.2126f+c[1]*.7152f+c[2]*.0722f; };
         const float ambient = luma(out.ambientRadiance)*1.15f, haze = luma(out.hazeRadiance);
         for (std::size_t i = 0; i < 3; ++i) {
-            out.sunRadiance[i] *= direct;out.moonRadiance[i] *= direct;
+            // Cloud shadows now attenuate direct light spatially in the renderer.
             out.ambientRadiance[i] += (ambient-out.ambientRadiance[i])*cloud*.65f;
             out.hazeRadiance[i] += (haze-out.hazeRadiance[i])*cloud*.65f;
             out.nightSkyRadiance[i] *= 1-cloud*.45f;
