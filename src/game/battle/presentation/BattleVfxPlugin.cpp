@@ -23,7 +23,7 @@ BattleVfxPlugin::BattleVfxPlugin(const std::string& path) {
         !api_.activeCount || !api_.activeBiteCount || !api_.destroy ||
         !api_.spawnConfusion || !api_.prewarmConfusion || !api_.stopConfusion ||
         !api_.activeConfusionCount || !api_.spawnMove || !api_.prewarmMove ||
-        !api_.stopMove || !api_.activeMoveCount || !api_.sampleMoveEnvironment) {
+        !api_.stopMove || !api_.activeMoveCount || !api_.sampleMoveEnvironment || !api_.visitMoveAudio) {
         if (api_.context && api_.destroy) api_.destroy(api_.context);
         SDL_UnloadObject(library_);
         library_ = nullptr;
@@ -103,6 +103,20 @@ bool BattleVfxPlugin::spawnMove(const char* id, int phase, float x, float y, flo
 }
 bool BattleVfxPlugin::prewarmMove(const char* id) {
     return library_ && api_.prewarmMove(api_.context, id);
+}
+std::vector<BattleMoveAudioCue> BattleVfxPlugin::moveAudio(const char* id,int phase) const {
+    std::vector<BattleMoveAudioCue> result;
+    const auto visitor=[](void* user,const BattleMoveAudioCueView* cue) noexcept {
+        try{
+            if(!cue||!cue->file)return false;
+            static_cast<std::vector<BattleMoveAudioCue>*>(user)->push_back(
+                {cue->file,cue->startMs,cue->sourceStartMs,cue->sourceEndMs});
+            return true;
+        }catch(...){return false;}
+    };
+    if(!library_||!api_.visitMoveAudio(api_.context,id,phase,&result,visitor))
+        throw std::runtime_error("Move audio metadata was not prewarmed");
+    return result;
 }
 bool BattleVfxPlugin::stopMove(const char* id, int phase) {
     return library_ && api_.stopMove(api_.context, id, phase);

@@ -1,3 +1,4 @@
+#include "game/environment/WorldEnvironmentDiagnostics.h"
 #include "engine/render/gltf/GltfSceneLod.h"
 #include "engine/render/WorldDiffuseProbes.h"
 #include "engine/render/IWorldDeformationPreparation.h"
@@ -68,6 +69,22 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
                 "Outskirt preview requires PHLOSION_OUTSKIRT_ENVIRONMENT_GLB and PHLOSION_OUTSKIRT_WES_GLB");
         std::string error;
         const auto* profile = encounter ? (encounter->outdoorProfile ? &*encounter->outdoorProfile : nullptr) : cyberpunk::environment::configuredOutdoorProfile();
+        std::vector<engine::assets::ResourceRequest> preparation;
+        if(auto* bank=engine::assets::currentResourceBank()) {
+            preparation.push_back(requestGltfSceneAsset(*bank,*environment,
+                cyberpunk::environment::outdoorSceneLoadOptions(*environment,profile)));
+            preparation.push_back(requestGltfSceneAsset(*bank,*character));
+            if(encounter) {
+                preparation.push_back(requestGltfSceneAsset(*bank,encounter->willieModel));
+                if(encounter->interior) {
+                    preparation.push_back(requestGltfSceneAsset(*bank,encounter->interior->environment));
+                    for(const auto& actor:encounter->interior->residents)
+                        preparation.push_back(requestGltfSceneAsset(*bank,actor.model));
+                }
+                if(encounter->story)for(const auto& actor:encounter->story->actors)
+                    preparation.push_back(requestGltfSceneAsset(*bank,actor.model));
+            }
+        }
         require(loadGltfSceneAsset(*environment, outskirt_, &error, cyberpunk::environment::outdoorSceneLoadOptions(*environment,profile)), error);
         atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*outskirt_);
         { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-rain"); rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*outskirt_,atmosphereBackdropNodes_,profile,rainStyle); }
@@ -216,6 +233,8 @@ void ExplorationPresentation::prewarmAtmosphere(IRenderBackend& renderer) {
         scope_=scopes_->createWorldResourceScope(rain_ ?
             rain_->resourceBudget()+cyberpunk::environment::OutdoorWind::resourceBudget+(foliage_?foliage_->additionalResourceBudget():0) : 16u*1024u*1024u);
         require(scope_!=0,"Could not create exploration GPU scope");
+        if(outskirt_)require(scopes_->bindWorldResourceAssetGroup(scope_,outskirt_->generation,1024ull*1024ull*1024ull),
+            "Could not bind exploration immutable asset group");
     }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
     if (outskirtMode_ || calibration_) {
@@ -288,7 +307,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     const auto& activeCamera=reviewCamera?*reviewCamera:s.cameraPose();
     storyFrame_ = nlohmann::json::array();
     residentFrame_ = nlohmann::json::array();
-    if(!scope_) { scopes_=dynamic_cast<IWorldResourceScope*>(&renderer); require(scopes_!=nullptr,"Managed world resources required"); scope_=scopes_->createWorldResourceScope(outskirtMode_ ? (rain_->resourceBudget()+cyberpunk::environment::OutdoorWind::resourceBudget+(foliage_?foliage_->additionalResourceBudget():0)) : 16u*1024u*1024u); require(scope_!=0,"Could not create exploration GPU scope"); }
+    if(!scope_) { scopes_=dynamic_cast<IWorldResourceScope*>(&renderer); require(scopes_!=nullptr,"Managed world resources required"); scope_=scopes_->createWorldResourceScope(outskirtMode_ ? (rain_->resourceBudget()+cyberpunk::environment::OutdoorWind::resourceBudget+(foliage_?foliage_->additionalResourceBudget():0)) : 16u*1024u*1024u); require(scope_!=0,"Could not create exploration GPU scope");
+        if(outskirt_)require(scopes_->bindWorldResourceAssetGroup(scope_,outskirt_->generation,1024ull*1024ull*1024ull),
+            "Could not bind exploration immutable asset group"); }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
     lastEnvironment_ = (outskirtMode_ || calibration_) && !s.indoors() ? environment : render::WorldEnvironmentLighting{};
     if (outskirtMode_ || (calibration_ && engine::env::flagEnabled("PHLOSION_NIGHT_LIGHT_CALIBRATION")))
@@ -958,6 +979,7 @@ void writeHandshake(const std::string& path,const char* host,const std::string& 
     j["motion_history"]=presentation.motionState();
     j["precipitation"]=presentation.rainState();
     j["surfaces"]=presentation.surfaceState();
+    j["asset_loading"]=cyberpunk::environment::assetLoadingState(engine::assets::currentResourceBank());
     j["weather_audio"]=weatherAudio;
     std::ofstream out(path); if(!out)throw std::runtime_error("Cannot write exploration handshake");out<<j.dump(2);
 }
@@ -978,6 +1000,7 @@ void writeEncounterHandshake(const std::string& path, const char* host, const st
     const auto environment = battle ? battle->environmentState() : presentation.environmentState();
     result["precipitation"]=battle?battle->rainState():presentation.rainState();
     result["surfaces"]=battle?battle->surfaceState():presentation.surfaceState();
+    result["asset_loading"]=cyberpunk::environment::assetLoadingState(engine::assets::currentResourceBank());
     result["weather_audio"]=weatherAudio;
     if (environment["enabled"].get<bool>()) result["environment"]=environment;
     if (battle) result["battle"] = battle->state(battleTick, viewport);

@@ -1,3 +1,7 @@
+#include "engine/assets/ResourceBank.h"
+#include "engine/core/Environment.h"
+#include "engine/vfx/portable/PortableAudio.h"
+#include "vfxlibrary/Effect.h"
 #include "game/battle/presentation/BattleVfxPlugin.h"
 #include "game/battle/MovePresentation.h"
 #include "game/battle/MoveEnvironment.h"
@@ -62,6 +66,44 @@ int main() try {
     require(!api.spawnMove(api.context, "bite", 2, 0, 0, 0, 0, 1));
     require(api.prewarmMove(api.context, "bite"));
     require(api.prewarmMove(api.context, "confusion"));
+    require(api.visitMoveAudio);
+    const auto collect=[](void* context,const BattleMoveAudioCueView* view) noexcept -> bool {
+        if(!context||!view||!view->file)return false;
+        try{static_cast<std::vector<BattleMoveAudioCue>*>(context)->push_back(
+            {view->file,view->startMs,view->sourceStartMs,view->sourceEndMs});return true;}
+        catch(...){return false;}
+    };
+    std::vector<BattleMoveAudioCue> cues;
+    require(!api.visitMoveAudio(api.context,"bite",-1,&cues,collect));
+    require(!api.visitMoveAudio(api.context,"bite",2,&cues,collect));
+    require(!api.visitMoveAudio(api.context,"missing",0,&cues,collect));
+    require(!api.visitMoveAudio(api.context,"bite",0,&cues,nullptr));
+    engine::assets::ResourceBank audioBank;
+    engine::assets::ResourceBankScope audioContext(audioBank);
+    unsigned audioCount=0;
+    for(const char* id:{"bite","confusion"})for(int phase=0;phase<2;++phase) {
+        const auto* move=cyberpunk::battle::findMovePresentation(id);
+        if(!move->packages[phase])continue;
+        cues.clear();require(api.visitMoveAudio(api.context,id,phase,&cues,collect));
+        const auto root=engine::env::get("PHLOSION_VFX_LIBRARY_ROOT");
+        require(root.has_value());
+        const auto old=vfxlibrary::loadAudioCues(std::filesystem::path(*root)/"effects/colosseum"/id/move->packages[phase]);
+        require(cues.size()==old.size());
+        vfxlibrary::Effect definition;
+        for(std::size_t i=0;i<cues.size();++i) {
+            require(std::filesystem::path(cues[i].file)==old[i].file &&
+                cues[i].startMs==old[i].startMs && cues[i].sourceStartMs==old[i].sourceStartMs &&
+                cues[i].sourceEndMs==old[i].sourceEndMs);
+            definition.audio.push_back(old[i]);++audioCount;
+        }
+        const auto first=vfx::portable::loadAudio(definition),second=vfx::portable::loadAudio(definition);
+        require(first.size()==second.size());
+        for(std::size_t i=0;i<first.size();++i)
+            require(first[i].clip==second[i].clip && first[i].startMs==second[i].startMs &&
+                !first[i].clip->samples().empty());
+    }
+    require(audioCount>0 && audioBank.stats().hits>0);
+
     require(api.sampleMoveEnvironment != nullptr);
     BattleEnvironmentColor environment;
     const auto environmentAt = [&](double tick, bool enabled = true, bool hit = true,

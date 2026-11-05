@@ -1,3 +1,4 @@
+#include "engine/assets/ResourceBank.h"
 #include "engine/render/WorldShadowSchedule.h"
 #include "engine/render/IWorldDeformationPreparation.h"
 #include "engine/render/IWorldSurfaceBuffer.h"
@@ -30,23 +31,30 @@ double option(const char* key,double fallback,double lo,double hi) {
     std::size_t n=0;const double v=std::stod(*s,&n);
     require(n==s->size()&&std::isfinite(v)&&v>=lo&&v<=hi,"invalid review option");return v;
 }
-std::vector<unsigned char> read(const std::filesystem::path& path,std::size_t size) {
-    require(size>0&&size<16*1024*1024&&std::filesystem::is_regular_file(path)&&std::filesystem::file_size(path)==size,"invalid payload; run Prepare-Outskirt-Foliage.ps1");
-    std::vector<unsigned char> out(size);std::ifstream f(path,std::ios::binary);
-    require(static_cast<bool>(f.read(reinterpret_cast<char*>(out.data()),size)),"payload read failed");return out;
+std::shared_ptr<const std::vector<unsigned char>> read(const std::filesystem::path& path,std::size_t size) {
+    require(size>0&&size<16*1024*1024,"invalid vegetation payload size");
+    const auto load=[path,size](engine::assets::ResourceLoadContext& context){
+        auto bytes=context.read(path,16ull<<20);
+        require(bytes.size()==size,"invalid payload; run Prepare-Outskirt-Foliage.ps1");
+        auto out=std::make_shared<const std::vector<unsigned char>>(std::move(bytes));
+        return engine::assets::ResourceValue<std::vector<unsigned char>>{out,out->size()};
+    };
+    if(auto* bank=engine::assets::currentResourceBank())
+        return bank->acquire<std::vector<unsigned char>>("vegetation:"+engine::assets::canonicalResourcePath(path)+"/"+std::to_string(size),load);
+    engine::assets::ResourceLoadContext context;return load(context).value;
 }
 struct Image {
     std::string key;
     int width=0,height=0;
-    std::vector<unsigned char> base,lower;
+    std::shared_ptr<const std::vector<unsigned char>> base,lower;
     std::vector<Mip> mips;
     void load(const std::filesystem::path& root,const std::string& name,int w,int h,bool chain) {
         require(w>0&&h>0&&w<=1024&&h<=1024,"texture dimensions exceed budget");
         key="vegetation/v2/"+name;width=w;height=h;base=read(root/(name+".rgba"),std::size_t(w)*h*4);
-        mips.push_back({base.data(),w,h});if(!chain)return;
+        mips.push_back({base->data(),w,h});if(!chain)return;
         std::size_t size=0;for(int x=w,y=h;x>1||y>1;){x=std::max(1,x/2);y=std::max(1,y/2);size+=std::size_t(x)*y*4;}
         lower=read(root/(name+"-mips.rgba"),size);std::size_t offset=0;
-        for(;w>1||h>1;){w=std::max(1,w/2);h=std::max(1,h/2);mips.push_back({lower.data()+offset,w,h});offset+=std::size_t(w)*h*4;}
+        for(;w>1||h>1;){w=std::max(1,w/2);h=std::max(1,h/2);mips.push_back({lower->data()+offset,w,h});offset+=std::size_t(w)*h*4;}
     }
 };
 struct Maps {Image color,normal,surface;};
@@ -104,11 +112,11 @@ struct DesertVegetation::Data {
     std::vector<Vertex> referenceVertices;
     Texture texture(const Species& s,const Mesh& mesh) const {
         const auto& m=maps[mesh.maps];Texture t;const auto& a=s.appearance;
-        t.key=t.cacheKey=m.color.key.c_str();t.rgba=m.color.base.data();t.width=m.color.width;t.height=m.color.height;
+        t.key=t.cacheKey=m.color.key.c_str();t.rgba=m.color.base->data();t.width=m.color.width;t.height=m.color.height;
         t.mipLevels=m.color.mips.data();t.mipLevelCount=static_cast<std::uint32_t>(m.color.mips.size());
-        t.normalKey=t.normalCacheKey=m.normal.key.c_str();t.normalRgba=m.normal.base.data();t.normalWidth=m.normal.width;t.normalHeight=m.normal.height;
+        t.normalKey=t.normalCacheKey=m.normal.key.c_str();t.normalRgba=m.normal.base->data();t.normalWidth=m.normal.width;t.normalHeight=m.normal.height;
         t.normalMipLevels=m.normal.mips.data();t.normalMipLevelCount=static_cast<std::uint32_t>(m.normal.mips.size());t.normalTextureSrgb=1;
-        t.metallicRoughnessKey=t.metallicRoughnessCacheKey=m.surface.key.c_str();t.metallicRoughnessRgba=m.surface.base.data();t.metallicRoughnessWidth=m.surface.width;t.metallicRoughnessHeight=m.surface.height;
+        t.metallicRoughnessKey=t.metallicRoughnessCacheKey=m.surface.key.c_str();t.metallicRoughnessRgba=m.surface.base->data();t.metallicRoughnessWidth=m.surface.width;t.metallicRoughnessHeight=m.surface.height;
         t.metallicRoughnessMipLevels=m.surface.mips.data();t.metallicRoughnessMipLevelCount=static_cast<std::uint32_t>(m.surface.mips.size());
         t.materialFlipbook0Cols=a.at("cutoffAlphaMinMip");t.materialFlipbook0Rows=a.at("cutoffAlphaMaxMip");
         t.materialFlipbook0Frames=a.at("colorGradientWeight");t.materialFlipbook0Fps=a.at("colorGradientDarkenWeight");
@@ -137,14 +145,14 @@ DesertVegetation::DesertVegetation(const std::filesystem::path& root):data_(std:
         m.color.load(root,name+"-color",v.at("color_size")[0],v.at("color_size")[1],true);
         m.normal.load(root,name+"-normal",512,1024,true);
         m.surface.load(root,name+"-surface",v.at("surface_size")[0],v.at("surface_size")[1],true);
-        for(const Image* p:{&m.color,&m.normal,&m.surface})d.textureBytes+=p->base.size()+p->lower.size();
+        for(const Image* p:{&m.color,&m.normal,&m.surface})d.textureBytes+=p->base->size()+p->lower->size();
     }
     require(d.textureBytes<=32*1024*1024,"texture budget exceeded");
     if(d.cpuReference) {
         const auto& raw=d.maps[std::find(atlasNames.begin(),atlasNames.end(),"atriplex")-atlasNames.begin()].normal.base;
         d.noise.resize(512*512);
         for(std::size_t i=0;i<d.noise.size();++i)for(int c=0;c<4;++c) {
-            const float x=raw[4*i+c]/255.f;d.noise[i][c]=c==3?x:x<=.04045f?x/12.92f:std::pow((x+.055f)/1.055f,2.4f);
+            const float x=(*raw)[4*i+c]/255.f;d.noise[i][c]=c==3?x:x<=.04045f?x/12.92f:std::pow((x+.055f)/1.055f,2.4f);
         }
     }
     d.species.reserve(4);
@@ -177,7 +185,7 @@ DesertVegetation::DesertVegetation(const std::filesystem::path& root):data_(std:
             require(map!=atlasNames.end(),"missing LOD atlas");mesh.maps=map-atlasNames.begin();mesh.vertices.resize(n);mesh.indices.resize(count);
             auto raw=read(root/(prefix+".f32"),n*112);
             for(std::size_t i=0;i<n;++i) {
-                std::array<float,28> f;std::memcpy(f.data(),raw.data()+i*112,112);
+                std::array<float,28> f;std::memcpy(f.data(),raw->data()+i*112,112);
                 for(float x:f)require(std::isfinite(x)&&std::abs(x)<10000,"invalid vertex");
                 auto& x=mesh.vertices[i];x.x=f[0];x.y=f[1];x.z=f[2];x.nx=f[3];x.ny=f[4];x.nz=f[5];
                 x.tx=f[6];x.ty=f[7];x.tz=f[8];x.tw=f[23];x.u=f[9];x.v=f[10];x.sourceUv1U=s.cutoff;x.sourceUv1V=mesh.billboard?1.f:0.f;
@@ -186,7 +194,7 @@ DesertVegetation::DesertVegetation(const std::filesystem::path& root):data_(std:
                 x.joint0=f[15];x.joint1=f[16];x.joint2=f[17];x.joint3=f[18];
                 x.weight0=f[19];x.weight1=f[20];x.weight2=f[21];x.weight3=f[22];
             }
-            raw=read(root/(prefix+".u32"),count*4);std::memcpy(mesh.indices.data(),raw.data(),raw.size());
+            raw=read(root/(prefix+".u32"),count*4);std::memcpy(mesh.indices.data(),raw->data(),raw->size());
             for(auto i:mesh.indices)require(i<n,"index outside mesh");
             s.lods.push_back(std::move(mesh));
         }

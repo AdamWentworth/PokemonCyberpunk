@@ -3,12 +3,21 @@
 #include "game/environment/WorldEnvironment.h"
 #include "game/environment/WeatherAudio.h"
 #include "engine/core/Environment.h"
+#include "engine/assets/ResourceBank.h"
 #include "engine/render/IRenderBackend.h"
 #include "engine/render/IWorldResourceScope.h"
 #include <nlohmann/json.hpp>
 #include <iostream>
 
 namespace cyberpunk::environment {
+inline nlohmann::json assetLoadingState(const engine::assets::ResourceBank* bank) {
+    if(!bank)return nullptr;
+    const auto s=bank->stats();
+    return {{"hits",s.hits},{"loads",s.loads},{"failures",s.failures},{"cancellations",s.cancellations},
+        {"evictions",s.evictions},{"resident_bytes",s.residentBytes},{"retired_bytes",s.retiredBytes},
+        {"peak_bytes",s.peakResidentBytes},{"loaded_bytes",s.loadedBytes},{"input_bytes",s.inputBytes},
+        {"load_us",s.loadMicroseconds},{"entries",s.entries},{"queued",s.queued},{"loading",s.loading}};
+}
 inline bool environmentTraceEnabled() {
     static const bool enabled=engine::env::get("PHLOSION_WORLD_ENVIRONMENT_TRACE").value_or("0")=="1";
     return enabled;
@@ -40,6 +49,7 @@ inline void traceEnvironment(const WorldEnvironment& world, IRenderBackend& rend
         data["allocation_failures"]=stats.allocationFailures;
     }
     data["graphics"]=settings::graphicsPreferences().state();
+    data["asset_loading"]=assetLoadingState(engine::assets::currentResourceBank());
     if (audio) data["weather_audio"]=audio->state();
     std::cout<<"[WorldEnvironment] "<<data.dump()<<'\n';
 }

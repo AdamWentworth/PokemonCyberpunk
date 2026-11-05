@@ -126,13 +126,13 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inp
     return result;
 }
 void addOutskirtSurfaceCollision(collision::CollisionWorld& world,
-                                 const std::vector<std::string>& names, const std::string& environmentPath) {
+                                 const std::vector<std::string>& names, const std::string& environmentPath, const environment::OutdoorProfile* profile) {
     using namespace render::gltf::scene;
     const auto path = environmentPath.empty() ? env::get("PHLOSION_OUTSKIRT_ENVIRONMENT_GLB") : std::optional<std::string>(environmentPath);
     require(path && !path->empty(), "Outskirt collision requires PHLOSION_OUTSKIRT_ENVIRONMENT_GLB");
     std::shared_ptr<const GltfSceneAsset> asset;
     std::string error;
-    const bool loaded = loadGltfSceneAsset(*path, asset, &error);
+    const bool loaded = loadGltfSceneAsset(*path, asset, &error,environment::outdoorSceneLoadOptions(*path,profile));
     require(loaded, error);
     GltfScenePose pose;
     const bool sampled = sampleGltfScenePose(asset, 0, kBindPoseClip, pose, &error);

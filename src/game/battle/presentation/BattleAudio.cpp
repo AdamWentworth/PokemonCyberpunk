@@ -1,6 +1,7 @@
 #include "game/battle/presentation/BattleAudio.h"
 #include "game/battle/MovePresentation.h"
 #include <algorithm>
+#include "vfxlibrary/Effect.h"
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
@@ -41,6 +42,21 @@ void BattleAudio::preloadMove(const char* id, int phase) {
             std::filesystem::path(*root) / "effects/colosseum" / id / move->packages[phase]);
         loaded[static_cast<std::size_t>(phase)] = true;
     }
+}
+void BattleAudio::preloadMove(const char* id,int phase,const std::vector<BattleMoveAudioCue>& cues) {
+    require(phase==0||phase==1,"Invalid move audio phase");
+    const auto* move=battle::findMovePresentation(id);
+    require(move&&move->packages[phase],"Missing move audio package");
+    if(loaded_[id][static_cast<std::size_t>(phase)])return;
+    vfxlibrary::Effect definition;
+    for(const auto& cue:cues){
+        vfxlibrary::AudioCue value;value.file=cue.file;value.startMs=cue.startMs;
+        value.sourceStartMs=cue.sourceStartMs;value.sourceEndMs=cue.sourceEndMs;
+        definition.audio.push_back(std::move(value));
+    }
+    auto audio=vfx::portable::loadAudio(definition);
+    moves_[id][static_cast<std::size_t>(phase)]=std::move(audio);
+    loaded_[id][static_cast<std::size_t>(phase)]=true;
 }
 void BattleAudio::startMove(const char* id, int phase, const glm::vec3& position) {
     if (outputRequested_ && !output_.deviceReady()) {

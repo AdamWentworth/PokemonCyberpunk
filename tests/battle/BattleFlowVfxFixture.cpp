@@ -51,5 +51,8 @@ extern "C" __declspec(dllexport) bool phlosionBattleVfxPluginCreate(std::uint32_
     out->activeConfusionCount=countConfusion;out->spawnMove=spawn;out->prewarmMove=warm;
     out->stopMove=stop;out->activeMoveCount=count;
     out->sampleMoveEnvironment=environmentColor;
+    out->visitMoveAudio=[](void*,const char*,int phase,void*,BattleMoveAudioVisitor visitor) noexcept {
+        return phase>=0&&phase<=1&&visitor!=nullptr;
+    };
     return true;
 }

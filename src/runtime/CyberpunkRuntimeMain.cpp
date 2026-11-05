@@ -1,4 +1,5 @@
 #define SDL_MAIN_HANDLED
+#include "engine/assets/ResourceBank.h"
 #include "game/settings/GraphicsMenu.h"
 #include "engine/render/ShaderPreparation.h"
 #include "engine/render/IWorldSurfaceBuffer.h"
@@ -140,6 +141,8 @@ int main(int argc,char** argv) {
         if(a.api!=renderer.backendId())throw std::runtime_error("Unexpected renderer fallback");
         int width=a.width,height=a.height;renderer.onResize(width,height);renderer.prewarmWorldRenderAssets();
         {
+            engine::assets::ResourceBank assetBank;
+            engine::assets::ResourceBankScope assetPreparation(assetBank);
             std::unique_ptr<engine::input::SdlInputReplay> replay;
             if(!a.replay.empty())replay=std::make_unique<engine::input::SdlInputReplay>(a.replay);
             const bool battleMode = a.caseName == "outskirt-battle";
@@ -179,7 +182,10 @@ int main(int argc,char** argv) {
                 graphics.window->setTitle("Outskirt Battle | WASD move | Q/E down/up | RMB look | Shift fast | wheel dolly | R reset | P pause");
             const int capture=std::stoi(engine::env::get("PHLOSION_BACKEND_SCREENSHOT_FRAME").value_or("160"));
             const int drawFrom = std::stoi(engine::env::get("PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM").value_or("0"));
+            auto lastAssetTrim=std::chrono::steady_clock::now();
             while(running && (a.frames==0||frame<a.frames)) {
+                const auto loadingNow=std::chrono::steady_clock::now();
+                if(loadingNow-lastAssetTrim>std::chrono::seconds(1)){assetBank.trim();lastAssetTrim=loadingNow;}
                 cyberpunk::battle::presentation::BattlePerformance frameTrace("host-frame", frame+1);
                 ++frame; const auto now=std::chrono::steady_clock::now();
                 const double elapsed=std::chrono::duration<double>(now-previous).count();

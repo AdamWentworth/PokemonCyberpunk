@@ -1,3 +1,4 @@
+#include "game/environment/WorldEnvironmentDiagnostics.h"
 #include "engine/render/gltf/GltfSceneLod.h"
 #include <optional>
 #include "engine/render/IWorldDeformationPreparation.h"
@@ -119,7 +120,7 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
                     }
                     BattlePerformance audioTrace("load-move-audio");
                     for (int phase = 0; phase < 2; ++phase)
-                        if (move->packages[phase]) audio_.preloadMove(move->id.data(), phase);
+                        if (move->packages[phase]) audio_.preloadMove(move->id.data(), phase,vfxPlugin_.moveAudio(move->id.data(),phase));
                 }
     }
     const bool skipArrival = inputs.automation.value_or("0") == "1" &&
@@ -657,6 +658,8 @@ void BattlePresentation::ensureScope(IRenderBackend& renderer) {
         scope_ = scopes_->createWorldResourceScope(rain_->resourceBudget()+cyberpunk::environment::OutdoorWind::resourceBudget+
             (foliage_?foliage_->additionalResourceBudget():0)+actorBudget);
         require(scope_ != 0, "Could not create battle GPU scope");
+        require(scopes_->bindWorldResourceAssetGroup(scope_,assets_->field()->generation,1024ull*1024ull*1024ull),
+            "Could not bind battle immutable asset group");
     }
     require(dynamic_cast<IWorldResourceScope*>(&renderer) == scopes_,
             "Battle renderer changed without release");
@@ -1588,6 +1591,7 @@ void writeBattleHandshake(const std::string& path, const char* host,
                           {"render_frame", renderFrame},
                           {"state", preview.state(tick, viewport)},
                           {"imports", preview.imports()}};
+    result["asset_loading"]=cyberpunk::environment::assetLoadingState(engine::assets::currentResourceBank());
     result["weather_audio"]=weatherAudio;
     result["surfaces"]=preview.surfaceState();
     std::ofstream output(path);

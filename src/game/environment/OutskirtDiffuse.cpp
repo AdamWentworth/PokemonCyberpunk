@@ -16,7 +16,7 @@ void OutskirtDiffuseBinding::bind(const gltf::scene::GltfSceneAsset& asset,const
     if(!profile||profile->fixtures.empty())return;
     const auto path=std::filesystem::path(asset.sourcePath).parent_path()/"indirect-transport.gi";
     if(!std::filesystem::exists(path))throw std::runtime_error("Missing station indirect transport; run Prepare-Outskirt-Bounce.ps1");
-    auto transport=std::make_shared<IndirectTransport>(readIndirectTransport(path));
+    auto transport=acquireIndirectTransport(path);
     if(transport->sceneIdentity!=indirectSceneIdentity(asset))
         throw std::runtime_error("Station indirect transport is stale; run Prepare-Outskirt-Bounce.ps1");
     if(profile->fixtures.size()>emissionScale_.size())throw std::runtime_error("Indirect fixture capacity");

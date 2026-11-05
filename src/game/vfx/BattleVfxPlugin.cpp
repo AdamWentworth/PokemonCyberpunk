@@ -301,6 +301,20 @@ public:
         return result;
     }
 
+    bool visitMoveAudio(const char* id,int phase,void* user,
+        cyberpunk::battle::presentation::BattleMoveAudioVisitor visitor) const {
+        if(!id||phase<0||phase>1||!visitor)return false;
+        const auto found=effects_.find(id);
+        if(found==effects_.end()||!found->second[phase])return false;
+        for(const auto& cue:found->second[phase]->effect().audio){
+            const auto file=cue.file.string();
+            const cyberpunk::battle::presentation::BattleMoveAudioCueView view{
+                file.c_str(),cue.startMs,cue.sourceStartMs,cue.sourceEndMs};
+            if(!visitor(user,&view))return false;
+        }
+        return true;
+    }
+
 private:
     bool loadMoveEffect(const char* id, int phase) {
         const auto* move = cyberpunk::battle::findMovePresentation(id);
@@ -425,6 +439,13 @@ bool sampleMoveEnvironment(void* context, const char* id, int phase, double time
     } catch (...) { return false; }
 }
 
+bool visitMoveAudio(void* context,const char* id,int phase,void* user,
+    cyberpunk::battle::presentation::BattleMoveAudioVisitor visitor) noexcept {
+    if(!context)return false;
+    try{return static_cast<BattleVfxAdapter*>(context)->visitMoveAudio(id,phase,user,visitor);}
+    catch(...){return false;}
+}
+
 } // namespace
 
 #if defined(_WIN32)
@@ -462,6 +483,7 @@ BATTLE_VFX_EXPORT bool phlosionBattleVfxPluginCreate(
         &stopMove,
         &activeMoveCount,
         &sampleMoveEnvironment,
+        &visitMoveAudio,
     };
     return true;
 }

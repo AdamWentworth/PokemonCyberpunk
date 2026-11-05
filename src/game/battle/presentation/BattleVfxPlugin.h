@@ -6,12 +6,13 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace cyberpunk::battle::presentation {
 using namespace engine;
 
-// ABI 20 requires the expanded temporal view/material contracts.
-inline constexpr std::uint32_t battleVfxPluginAbi = 20;
+// ABI 21 adds borrowed audio metadata from already prewarmed move definitions.
+inline constexpr std::uint32_t battleVfxPluginAbi = 21;
 
 struct BattleEnvironmentColor {
     bool active = false;
@@ -33,6 +34,16 @@ struct BattleVfxFrame {
     const char* casterMoveId = nullptr;
     float casterPosition[3]{};
 };
+
+struct BattleMoveAudioCueView {
+    const char* file=nullptr;
+    std::int32_t startMs=0,sourceStartMs=0,sourceEndMs=-1;
+};
+struct BattleMoveAudioCue {
+    std::string file;
+    std::int32_t startMs=0,sourceStartMs=0,sourceEndMs=-1;
+};
+using BattleMoveAudioVisitor=bool (*)(void*,const BattleMoveAudioCueView*) noexcept;
 
 struct BattleVfxPluginApi {
     std::uint32_t abi = 0;
@@ -58,6 +69,7 @@ struct BattleVfxPluginApi {
     std::size_t (*activeMoveCount)(void*, const char*, int) noexcept = nullptr;
     // Stateless, optional environment request. Only reads prewarmed packages.
     bool (*sampleMoveEnvironment)(void*, const char*, int, double, bool, BattleEnvironmentColor*) noexcept = nullptr;
+    bool (*visitMoveAudio)(void*,const char*,int,void*,BattleMoveAudioVisitor) noexcept = nullptr;
 };
 
 using CreateBattleVfxPlugin = bool (*)(std::uint32_t, BattleVfxPluginApi*) noexcept;
@@ -85,6 +97,7 @@ public:
     std::size_t activeConfusionCount(int phase) const noexcept;
     bool spawnMove(const char* id, int phase, float x, float y, float z, float yaw, float scale);
     bool prewarmMove(const char* id);
+    std::vector<BattleMoveAudioCue> moveAudio(const char* id,int phase) const;
     bool stopMove(const char* id, int phase);
     std::size_t activeMoveCount(const char* id, int phase) const noexcept;
     BattleEnvironmentColor sampleMoveEnvironment(const char* id, int phase,

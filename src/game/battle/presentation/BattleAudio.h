@@ -3,6 +3,7 @@
 #include "engine/audio/SdlAudioOutput.h"
 #include "engine/vfx/portable/PortableAudio.h"
 #include <array>
+#include "game/battle/presentation/BattleVfxPlugin.h"
 #include <optional>
 #include <unordered_map>
 #include <vector>
@@ -15,6 +16,7 @@ class BattleAudio {
     BattleAudio& operator=(const BattleAudio&) = delete;
     void prepare();
     void preloadMove(const char* id, int phase);
+    void preloadMove(const char* id,int phase,const std::vector<BattleMoveAudioCue>& cues);
     void startMove(const char* id, int phase, const glm::vec3& position);
     void tickMoves();
     void playImpact(const glm::vec3& position);

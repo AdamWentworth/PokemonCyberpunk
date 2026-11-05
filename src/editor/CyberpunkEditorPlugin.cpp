@@ -1,3 +1,4 @@
+#include "engine/assets/ResourceBank.h"
 #include "game/settings/GraphicsMenu.h"
 #include "game/battle/BattleEncounter.h"
 #include "game/battle/presentation/BattlePerformance.h"
@@ -30,9 +31,13 @@ bool battleNavigationEnabled(const engine::editor::EditorSdlGameInputContext& c)
            !c.textEditing && c.viewport.width > 0 && c.viewport.height > 0;
 }
 class Runtime final : public engine::editor::IEditorProjectRuntime {
+    engine::assets::ResourceBank assetBank_;
+    std::chrono::steady_clock::time_point lastAssetTrim_{};
 public:
+    ~Runtime() override {assetBank_.stop();}
     bool open(const engine::editor::EditorProjectOpenContext& context,std::string* outError) override {
         try {
+        engine::assets::ResourceBankScope assetPreparation(assetBank_);
         assetPreview_.configure(env::get("PHLOSION_VFX_LIBRARY_ROOT").value_or(""),
             env::get("PHLOSION_COLOSSEUM_MODEL_ROOT").value_or(""));
         worldEnvironment_.emplace(cyberpunk::environment::configuredWorldEnvironment());
@@ -103,6 +108,8 @@ public:
         dynamic_cast<IWorldDirectionalShadow&>(renderer).prewarmWorldSunShadows(cyberpunk::settings::graphicsSettings().sunShadows);
     }
     void update(float) override {
+        const auto loadingNow=std::chrono::steady_clock::now();
+        if(loadingNow-lastAssetTrim_>std::chrono::seconds(1)){assetBank_.trim();lastAssetTrim_=loadingNow;}
         if (!battle()||graphicsMenu_.isOpen()) {cameraUpdateTime_={};return;}
         const auto now = std::chrono::steady_clock::now();
         const float delta = cameraUpdateTime_ == std::chrono::steady_clock::time_point{}
@@ -111,6 +118,7 @@ public:
         battle()->navigationFrame(delta);
     }
     void render(const engine::editor::EditorProjectRenderContext& c) override {
+        engine::assets::ResourceBankScope assetContext(assetBank_);
         if(!c.renderer)return;
         if(layoutEditor_.available()) {
             auto pose=session_->cameraPose();
@@ -292,6 +300,7 @@ public:
         return reset;
     }
     void renderGamePreview(const engine::editor::EditorProjectRenderContext& c) override {
+        engine::assets::ResourceBankScope assetContext(assetBank_);
         cyberpunk::battle::presentation::BattlePerformance frameTrace("host-render", frames_+1);
         if(!c.renderer)return;++frames_;c.renderer->beginWorldSceneColorPass(c.surfaceWidth,c.surfaceHeight);
         if (automation_ && !battle() && frames_ < std::stoi(env::get("PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM").value_or("0"))) {
@@ -423,6 +432,8 @@ private:
     }
     bool loadLocation(const std::string& id,std::string* error) {
         try {
+            engine::assets::ResourceBankScope assetPreparation(assetBank_);
+            assetBank_.trim();
             const auto& location=locations_.at("locations").at(id);
             auto world=cyberpunk::environment::configuredWorldEnvironment();
             auto rainStyle=cyberpunk::environment::configuredRainStyle();

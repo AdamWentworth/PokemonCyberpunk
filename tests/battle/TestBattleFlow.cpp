@@ -66,6 +66,9 @@ struct Backend final : IRenderBackend,IWorldDepthControl,IWorldResourceScope,IWo
     void clearWorldDirectionalShadow() override{}
     bool beginWorldDirectionalShadow(const WorldDirectionalShadowView&) override{return true;}
     bool endWorldDirectionalShadow() override{return true;}
+    bool bindWorldResourceAssetGroup(WorldResourceScopeId id,std::uint64_t identity,std::uint64_t limit) override {
+        record({"asset-group",id,limit});return identity!=0;
+    }
     WorldResourceScopeId createWorldResourceScope(std::uint64_t limit) override{record({"scope-create",limit});return 1;}
     bool beginWorldResourceScope(WorldResourceScopeId id) override{CHECK(id==1 && !scopeActive);scopeActive=true;record({"scope-begin"});return true;}
     bool endWorldResourceScope() override{CHECK(scopeActive);scopeActive=false;record({"scope-end"});return true;}

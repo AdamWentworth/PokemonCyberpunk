@@ -49,6 +49,6 @@ struct OutskirtSceneInputs {
 };
 OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& = OutskirtSceneInputs::fromEnvironment());
 void addOutskirtSurfaceCollision(collision::CollisionWorld& world,
-                                const std::vector<std::string>& names, const std::string& environmentPath = {});
+                                const std::vector<std::string>& names, const std::string& environmentPath = {}, const environment::OutdoorProfile* profile = nullptr);
 inline constexpr float fixedDelta = 1.0f / 60;
 } // namespace cyberpunk::field

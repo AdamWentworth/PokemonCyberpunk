@@ -67,7 +67,8 @@ ExplorationSession::ExplorationSession(std::string name, bool automation,
             "S1_out_mesh_0.002", "S1_out_mesh_094"};
         addOutskirtSurfaceCollision(world_, encounterScene_ ?
                                     encounterScene_->collisionMeshNodes : fallbackMeshNodes,
-                                    encounterScene_ ? encounterScene_->environmentPath : "");
+                                    encounterScene_ ? encounterScene_->environmentPath : "",
+                                    encounterScene_ && encounterScene_->outdoorProfile ? &*encounterScene_->outdoorProfile : nullptr);
     }
     std::uint64_t id = outskirt ? 100 : 1;
     const auto& boxes = encounterScene_ ? encounterScene_->collisionBoxes :
