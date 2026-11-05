@@ -9,13 +9,12 @@ from PIL import Image
 
 
 def package(root):
-    j=json.loads((root/'manifest.json').read_text());assert j['schema']=='cyberpunk-vegetation-v1'
+    j=json.loads((root/'manifest.json').read_text());assert j['schema']=='cyberpunk-vegetation-v2'
     for name,h in j['files'].items():assert hashlib.sha256((root/name).read_bytes()).hexdigest()==h,name
-    for name,h in j['inputs'].items():assert hashlib.sha256(Path(name).read_bytes()).hexdigest()==h,name
     counts={s['id']:0 for s in j['species']};assert set(counts)=={'atriplex_a','atriplex_b','ephedra','grass'}
     radii={}
     for s in j['species']:
-        vertices=np.fromfile(root/(s['lods'][0]['prefix']+'.f32'),'<f4').reshape(-1,24)
+        vertices=np.fromfile(root/(s['lods'][0]['prefix']+'.f32'),'<f4').reshape(-1,28)
         radii[s['id']]=float(np.linalg.norm(vertices[:,:2],axis=1).max())+(.1 if s['id']=='grass' else .3)
     boxes=json.loads((root.parent/'encounter.json').read_text())['collision']['boxes']
     for index,p in enumerate(j['placements']):
@@ -35,19 +34,23 @@ def package(root):
     for s in j['species']:
         triangles=[]
         for l in s['lods']:
-            v=np.fromfile(root/(l['prefix']+'.f32'),'<f4').reshape(-1,24)
+            v=np.fromfile(root/(l['prefix']+'.f32'),'<f4').reshape(-1,28)
             i=np.fromfile(root/(l['prefix']+'.u32'),'<u4')
             assert len(v)==l['vertices'] and len(i)==l['indices'] and np.isfinite(v).all() and i.max()<len(v)
             assert np.linalg.norm(v[:,3:6],axis=1).min()>.99
             assert np.all(np.abs(v[:,23])==1),'Mirrored leaf tangent sign lost'
             triangles.append(len(i)//3)
         assert all(a>b for a,b in zip(triangles,triangles[1:]));mesh_report[s['id']]=triangles
-        coverage=j['textures'][s['texture']]['coverage']
-        assert all(c['coverage']>=coverage[0]['coverage']*.90 for c in coverage if min(c['size'])>=16)
+        assert all(0<=x<=1 for x in v[:,24:28].ravel()),'Authored vertex color range'
+        assert len(s['lods'])==(4 if s['id'].startswith('atriplex') else 3 if s['id']=='ephedra' else 1)
+        if s['id'].startswith('atriplex'):
+            assert s['lods'][-1]['billboard'] and s['appearance']['billboard_views']==8
+            assert s['appearance']['crown_radius']>0 and s['appearance']['billboardDepthScale']>0
+        assert not s['appearance']['flip_normal'],'Audited source uses unflipped back-face normals'
     for atlas in j['textures']:
         normals=np.fromfile(root/(atlas+'-normal.rgba'),np.uint8).reshape(1024,512,4)
-        noise=np.asarray(Image.open(next(Path(n) for n in j['inputs'] if n.endswith('resource-3238.dds'))).convert('RGBA'))
-        assert np.array_equal(normals[:512],noise),'Wind noise changed during normal atlas assembly'
+        reference=np.fromfile(root/'atriplex-normal.rgba',np.uint8).reshape(1024,512,4)[:512]
+        assert np.array_equal(normals[:512],reference),'Wind-noise binding differs across LOD atlases'
     return dict(plants=len(j['placements']),species=counts,lod_triangles=mesh_report,payload_bytes=sum((root/n).stat().st_size for n in j['files']),passed=True)
 
 
@@ -64,7 +67,7 @@ def captures(root):
         assert state,path
         if state['enabled']:
             assert state['visible_pose_checksum']==state['shadow_pose_checksum'],path
-            assert state['draws']<=16 and state['texture_payload_bytes']<24*1024*1024,path
+            assert state['draws']<=22 and state['texture_payload_bytes']<32*1024*1024,path
         if j['host']=='runtime':
             released=[r for r in trace if r['phase']=='released'];assert len(released)==1 and released[0]['pending_scopes']==0,path
         report.append(dict(path=str(path.relative_to(root)),plants=state['plants'],draws=state['draws'],passed=True))

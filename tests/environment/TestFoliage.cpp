@@ -13,7 +13,7 @@ namespace {
 void check(bool v,const char* message){if(!v)throw std::runtime_error(message);}
 class RecordingFoliage final : public IRenderBackend,public IWorldResourceScope {
 public:
-    std::size_t instances=0;std::vector<float> palette;
+    std::size_t instances=0;std::vector<float> palette;glm::vec3 camera{},forward{};
     const char* backendId() const override{return "recording";}
     void beginFrame(float,float,float,float) override{}
     void endFrame() override{}void onResize(int,int) override{}
@@ -28,6 +28,8 @@ public:
     void drawWorldIndexedMeshTexturedCachedInstanced(const char*,const WorldMeshVertex*,std::size_t,
         const std::uint32_t*,std::size_t,const WorldTextureData* texture,
         const WorldMeshInstance*,std::size_t count,const float*,int,int) override {
+        camera={texture->cameraPosX,texture->cameraPosY,texture->cameraPosZ};
+        forward={texture->cameraForwardX,texture->cameraForwardY,texture->cameraForwardZ};
         instances+=count;palette.assign(texture->skinMatrices,texture->skinMatrices+64);
     }
 };
@@ -114,14 +116,16 @@ int main(int argc,char** argv) {
         if(argc>2) {
             DesertVegetation vegetation(argv[2]);const auto state=vegetation.state();
             check(state.at("plants").get<int>()>100&&state.at("plants").get<int>()<=2048,"Mixed vegetation instance budget");
-            check(state.at("species").size()==4&&state.at("texture_payload_bytes").get<std::size_t>()<24*1024*1024,"Vegetation texture/species contract");
+            check(state.at("species").size()==4&&state.at("texture_payload_bytes").get<std::size_t>()<32*1024*1024,"Vegetation texture/species contract");
             check(!state.at("distance_cull").get<bool>(),"Unexpected short foliage cutoff");
             RecordingFoliage renderer;engine::render::WorldEnvironmentLighting env;
             env.enabled=true;env.animationSeconds=2;env.precipitationWind={1,0};
             auto broad=glm::scale(glm::mat4(1),glm::vec3(.001f));
             vegetation.collect(env);
             auto draw=[&](glm::vec3 camera,const glm::mat4& vp,bool shadow=false) {
-                renderer.instances=0;vegetation.draw(renderer,1,env,camera,glm::value_ptr(vp),640,360,shadow);
+                renderer.instances=0;vegetation.draw(renderer,1,env,camera,{0,0,-1},glm::value_ptr(vp),640,360,shadow);
+                if(renderer.instances)check(renderer.camera==camera && renderer.forward==glm::vec3(0,0,-1),
+                    "Foliage lost the exact primary-view camera required for shared composition");
             };
             vegetation.prepareView(env,{0,0,0},glm::value_ptr(broad));
             check(renderer.instances==0 && vegetation.state()["collection"]["view_builds"]==1,
@@ -136,6 +140,11 @@ int main(int argc,char** argv) {
                 "Repeated view rebuilt selection or wind / changed shadow pose");
             draw({500,0,0},broad);
             check(vegetation.state()["collection"]["view_builds"]==2,"Camera distance reused stale LOD selection");
+            const auto distant=vegetation.state();
+            check(distant["lod_instances"].size()==4 && distant["lod_instances"][3].get<unsigned>()>0,
+                "Distant view did not admit authored billboard LOD");
+            check(distant["lod_instances"][0]==distant["species"]["grass"] && distant["lod_instances"][1]==0,
+                "Distant view retained near mesh LODs");
             const glm::mat4 empty=glm::translate(glm::mat4(1),glm::vec3(10000));
             draw({500,0,0},empty);
             check(renderer.instances==0 && vegetation.state()["collection"]["view_builds"]==3,

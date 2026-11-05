@@ -53,6 +53,8 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/config/render/world_materials.json" _fol_
 string(REPLACE "\"vulkan\": {" "\"vulkan\": {\n    \"motion_vertex\": \".phlosion/materials/world/world_motion.vert.spv\",\n    \"surface\": \".phlosion/materials/world/world_surface.frag.spv\","
     _fol_profile "${_fol_profile}")
 string(REPLACE "\"modes\": {" "\"modes\": {\n    \"238\": {\n      \"pbr_packing\": false,\n      \"opengl_debug_parameter\": false,\n      \"d3d12_debug_parameter\": false\n    }," _fol_profile "${_fol_profile}")
+string(JSON _fol_profile SET "${_fol_profile}" modes 238 shared_local_lighting true)
+string(JSON _fol_profile SET "${_fol_profile}" modes 238 foliage_composition true)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/config/render/pipeline_warmup.json" _pipeline_warmup)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/config/render/pipeline_warmup.json")

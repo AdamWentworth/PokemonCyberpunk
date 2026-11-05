@@ -17,6 +17,7 @@
     float side=s[5].y*0.5*h*h*(0.5/inv)*sin((phase+s[5].w)*7.0);
     float x=p.x-side*direction.y+bend*direction.x,y=p.y+side*direction.x+bend*direction.y;
     p.x=x*cos(angle)+y*sin(angle);p.y=y*cos(angle)-x*sin(angle);p.z-=bend*0.25;
+    if(!folBillboard) {
     float wave=sin(rest.z*6.28*inv);
     vec4 ripple; FOL_SAMPLE(ripple,s[8].xy+seed+p.xy*s[8].w)
     float rippleAmount=s[9].y*extra2.w*s[1].z*(ripple.y+0.5);
@@ -34,5 +35,6 @@
     float amount=extra1.w*s[1].y*stiffness*(branch.y*s[7].y+s[7].x);
     p+=amount*adjusted;
     p+=cross(cross(branchDirection,adjusted),adjusted)*(amount*0.57);
+    }
 }
 #undef FOL_SAMPLE

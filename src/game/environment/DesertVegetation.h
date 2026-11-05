@@ -18,7 +18,7 @@ public:
     void prepareView(const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,const float* viewProjection);
     void prepareDeformations(IRenderBackend&);
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,
-        const engine::render::WorldEnvironmentLighting&,glm::vec3,const float*,int,int,bool,
+        const engine::render::WorldEnvironmentLighting&,glm::vec3,glm::vec3,const float*,int,int,bool,
         engine::render::WorldMotionHistory* motion=nullptr);
     std::uint64_t shadowRevision(const engine::render::WorldEnvironmentLighting&,glm::vec3,const float*);
     nlohmann::json state() const;

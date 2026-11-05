@@ -32,6 +32,10 @@
     "variant": 1040
   },
   {
+    "mode": 2,
+    "variant": 1296
+  },
+  {
     "mode": 28,
     "variant": 0
   },
@@ -126,5 +130,9 @@
   {
     "mode": 255,
     "variant": 80
+  },
+  {
+    "mode": 238,
+    "variant": 256
   }
 ]

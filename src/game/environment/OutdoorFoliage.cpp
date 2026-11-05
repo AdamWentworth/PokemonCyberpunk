@@ -148,13 +148,13 @@ void OutdoorFoliage::prepareDeformations(IRenderBackend& renderer) {
     if(vegetation_)vegetation_->prepareDeformations(renderer);
 }
 void OutdoorFoliage::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
-    const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,const float* vp,int width,int height,bool shadow,engine::render::WorldMotionHistory* motion) {
-    if(vegetation_){vegetation_->draw(renderer,scope,e,camera,vp,width,height,shadow,motion);return;}
+    const engine::render::WorldEnvironmentLighting& e,glm::vec3 camera,glm::vec3 cameraForward,const float* vp,int width,int height,bool shadow,engine::render::WorldMotionHistory* motion) {
+    if(vegetation_){vegetation_->draw(renderer,scope,e,camera,cameraForward,vp,width,height,shadow,motion);return;}
     if (vertices_.empty()||disabled_||!e.enabled) return;
     update(e);
     if(shadow) shadowChecksum_=checksum_;else visibleChecksum_=checksum_;
     auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);check(scopes&&scopes->beginWorldResourceScope(scope),"draw scope admission failed");
-    auto t=texture();t.environment=e;t.cameraPosX=camera.x;t.cameraPosY=camera.y;t.cameraPosZ=camera.z;
+    auto t=texture();t.environment=e;t.cameraPosX=camera.x;t.cameraPosY=camera.y;t.cameraPosZ=camera.z;t.cameraForwardX=cameraForward.x;t.cameraForwardY=cameraForward.y;t.cameraForwardZ=cameraForward.z;
     renderer.drawWorldIndexedMeshTextured(vertices_.data(),vertices_.size(),asset_.indices.data(),asset_.indices.size(),&t,vp,width,height);
     check(scopes->endWorldResourceScope(),"draw scope close failed");
 }

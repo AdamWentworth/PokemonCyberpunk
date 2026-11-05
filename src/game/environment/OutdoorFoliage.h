@@ -31,11 +31,11 @@ public:
     void prepareView(const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,const float* viewProjection);
     void prepareDeformations(IRenderBackend&);
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,
-        const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,const float* vp,int width,int height,bool shadow,
+        const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,glm::vec3 cameraForward,const float* vp,int width,int height,bool shadow,
         engine::render::WorldMotionHistory* motion=nullptr);
     std::uint64_t shadowRevision(const engine::render::WorldEnvironmentLighting&,glm::vec3,const float*);
     nlohmann::json state() const;
-    std::uint64_t additionalResourceBudget() const { return vegetation_?32ull*1024*1024:0; }
+    std::uint64_t additionalResourceBudget() const { return vegetation_?40ull*1024*1024:0; }
 private:
     std::unique_ptr<DesertVegetation> vegetation_;
     void update(const engine::render::WorldEnvironmentLighting&);

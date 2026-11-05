@@ -57,12 +57,12 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args()
-    config,inputs=load_catalog('cp2077-vegetation-catalog-v1',args.out,'cp2077.vegetation-catalog/v1')
+    config,inputs=load_catalog('cp2077-vegetation-catalog-v1',args.out,'cp2077.vegetation-catalog/v2')
     encounter=args.out.parent/'encounter.json'
     inputs.update({str(encounter.resolve()):sha(encounter),
                    str(Path(__file__).with_name('outskirt_road_layout.py')):sha(Path(__file__).with_name('outskirt_road_layout.py'))})
     rows=placements(json.loads(encounter.read_text(encoding='utf-8-sig'))['collision']['boxes'])
-    config.update(schema='cyberpunk-vegetation-v1',placements=rows,lod_distances=[20,26,42,54],strength=.35,
+    config.update(schema='cyberpunk-vegetation-v2',placements=rows,lod_distances=[20,26,42,54,60,72],strength=.35,
                   recipe_sha256=sha(Path(__file__)),inputs=inputs)
     (args.out/'manifest.json').write_text(json.dumps(config,indent=2)+'\n')
     print(json.dumps(dict(plants=len(rows),output=str(args.out))))

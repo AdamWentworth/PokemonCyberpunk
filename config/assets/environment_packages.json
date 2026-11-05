@@ -60,8 +60,8 @@
     {
       "id": "outskirt-vegetation-v1",
       "owner": "game",
-      "release": "outskirt-vegetation-v1/2026-10-18",
-      "manifest_sha256": "4abc1d697ab501fbf4190e09ae1ceefa19fa2f2917569481b7e08bcbf9ff6bd9",
+      "release": "outskirt-vegetation-v1/2026-11-04-foliage-complete",
+      "manifest_sha256": "d871946af9abd0a293e8fd712e2cb44a27531993a67fdb8c78f1c5f8d624d760",
       "target": ".phlosion/outskirt-station/v1/vegetation"
     },
     {
@@ -74,8 +74,8 @@
     {
       "id": "cp2077-vegetation-catalog-v1",
       "owner": "research",
-      "release": "cp2077-vegetation-catalog-v1/2026-10-18",
-      "manifest_sha256": "c908e29df032c96296d8b355ce756824d9e47afa6f5349deaf1f346b57724838",
+      "release": "cp2077-vegetation-catalog-v1/2026-11-04-foliage-complete",
+      "manifest_sha256": "0b64b9aa478823cfced140c9dad8be44b8fbf4c465f3f3bfde24f0d02cda1b9c",
       "target": ".phlosion/cp2077-catalogs/vegetation-v1"
     },
     {
@@ -88,8 +88,8 @@
     {
       "id": "scene-shaders-v1",
       "owner": "game",
-      "release": "scene-shaders-v1/2026-11-04-foliage",
-      "manifest_sha256": "712332d86e5cb6e6c7dbae25a367e9308ff49ac10a47814ec3ff6b67e9767795",
+      "release": "scene-shaders-v1/2026-11-04-foliage-complete",
+      "manifest_sha256": "19728090924a9585b732eb28d1d200ccc2b7c291cdde33aeed0364a9eb5d32be",
       "target": ".phlosion/shaders"
     },
     {

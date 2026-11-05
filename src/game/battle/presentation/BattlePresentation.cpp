@@ -975,12 +975,13 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         engine::render::RenderCpuPhaseScope phase(renderer,"static-geometry");
         if(hasStatic)require(collectedView.drawWithMotion(renderer,0,motion,stats,&error),error);
     }
-    if(casters==render::WorldShadowCasters::Static)return;
+    if(casters==render::WorldShadowCasters::Static && !localFace)return;
     std::size_t actorRequest=hasStatic?1:0;
     options.cullingViewProjection.reset();
     { engine::render::RenderCpuPhaseScope phase(renderer,"foliage");
-    if (!localFace && !prewarming) foliage_->draw(renderer,scope_,environment_,glm::make_vec3(options.cameraPosition.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass,motion);
+    if (!prewarming) foliage_->draw(renderer,scope_,environment_,glm::make_vec3(options.cameraPosition.data()),glm::make_vec3(options.cameraForward.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass,motion);
     }
+    if(casters==render::WorldShadowCasters::Static)return;
     if(boundary_) {auto boundaryOptions=options;boundaryOptions.motionObject=2;boundary_->draw(renderer,boundaryOptions);}
     engine::render::RenderCpuPhaseScope actorPhase(renderer,"actors");
     options.excludedNodes = {};
@@ -1103,7 +1104,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         const auto prepareFoliage=[&] {
             if(!prewarming)for(const auto& planned:plannedGeometry) {
                 const auto kind=std::get<0>(planned.key);
-                if(kind==3 || std::get<1>(planned.key)==render::WorldShadowCasters::Static)continue;
+                if(kind!=3 && std::get<1>(planned.key)==render::WorldShadowCasters::Static)continue;
                 const auto& options=planned.options;
                 const auto& matrix=kind==1?std::get<4>(planned.key):options.viewProjectionMatrix;
                 foliage_->prepareView(environment_,glm::make_vec3(options.cameraPosition.data()),matrix.data());

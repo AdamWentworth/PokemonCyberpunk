@@ -186,6 +186,7 @@ camera::ExplorationCameraSettings configuredCameraSettings(camera::ExplorationCa
     read("PHLOSION_EXPLORATION_CAMERA_DISTANCE",settings.desiredDistance);
     read("PHLOSION_EXPLORATION_CAMERA_PITCH",settings.initialPitchRadians);
     read("PHLOSION_EXPLORATION_CAMERA_YAW",settings.initialYawRadians);
+    read("PHLOSION_EXPLORATION_CAMERA_FOV",settings.verticalFovDegrees);
     return settings;
 }
 } // namespace cyberpunk::field
