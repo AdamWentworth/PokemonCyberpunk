@@ -104,10 +104,13 @@ std::optional<engine::render::RainHit> OutdoorRain::query(glm::vec3 origin,glm::
 void OutdoorRain::prepareSceneFog(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
     const engine::render::WorldEnvironmentLighting& environment,const engine::render::WorldTemporalView& view) {
     sceneFogLighting_={};sceneFogFrame_=~std::uint64_t{0};sceneFogView_=0;
-    if(!environment.enabled||!environment.volumetricFogDeferred)return;
+    if(!settings::graphicsSettings().fog||!environment.enabled||!environment.volumetricFogDeferred) {
+        if(auto* fog=dynamic_cast<engine::render::IWorldPrecipitationLighting*>(&renderer))fog->bindWorldFog(nullptr);
+        return;
+    }
     engine::render::WorldPrecipitationLightingView update;
     update.owner=scope;update.view=view;update.environment=environment;update.usePreparedSurfaceDepth=true;
-    update.quality=unsigned(outskirtTemporalReflectionQuality());
+    update.quality=settings::graphicsSettings().fog-1;
     // Outskirt authoring: a shallow moisture layer around each sheltered apron,
     // plus sparse drifting spray. The engine consumes these as density in 3D.
     const float wet=engine::env::flagEnabled("PHLOSION_DISABLE_RAIN")?0.f:std::clamp(environment.rainIntensity,0.f,1.f);
@@ -169,7 +172,7 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
             else {
                 engine::render::WorldPrecipitationLightingView update;
                 update.owner=scope;update.view=*view;update.environment=visible;
-                update.quality=unsigned(outskirtTemporalReflectionQuality());
+                update.quality=settings::graphicsSettings().particleLighting;
                 cp2077v2_->useLighting(lighting->updateWorldPrecipitationLighting(update));
             }
         }
@@ -186,7 +189,7 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
                 if(!lighting)throw std::runtime_error("Splash lighting backend unavailable");
                 std::vector<engine::render::WorldParticleQuad> quads;
                 engine::render::appendParticleLightingQuads(quads,cp2077v2_->splashVertices(),true);
-                const auto result=lighting->updateWorldParticleLighting({scope,*view,visible,unsigned(outskirtTemporalReflectionQuality()),quads});
+                const auto result=lighting->updateWorldParticleLighting({scope,*view,visible,settings::graphicsSettings().particleLighting,quads});
                 cp2077v2_->useSplashLighting(result.texture,result.coordinates);
             }
             cp2077v2_->draw(renderer,scope,vp,width,height,reviewMask_);return;
@@ -214,7 +217,7 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
         if(!quads.empty()) {
             auto* lighting=dynamic_cast<engine::render::IWorldParticleLighting*>(&renderer);
             if(!lighting||!view)throw std::runtime_error("Hybrid impact lighting requires the owned particle-light view");
-            impactLighting_=lighting->updateWorldParticleLighting({scope,*view,visible,unsigned(outskirtTemporalReflectionQuality()),quads});
+            impactLighting_=lighting->updateWorldParticleLighting({scope,*view,visible,settings::graphicsSettings().particleLighting,quads});
             const std::span coordinates(impactLighting_.coordinates);
             cp2077v2_->useSplashLighting(impactLighting_.texture,coordinates.first(sourceCount));
             rain_.useImpactLighting(impactLighting_.texture,coordinates.subspan(sourceCount,solidEnd-sourceCount));

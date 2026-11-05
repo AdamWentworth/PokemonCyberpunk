@@ -1,6 +1,9 @@
 #define SDL_MAIN_HANDLED
 #include "game/environment/WorldEnvironmentInput.h"
 #include "game/environment/OutskirtLighting.h"
+#include "game/environment/OutdoorProfile.h"
+#include <chrono>
+#include <filesystem>
 #include "game/environment/OutskirtShadowCache.h"
 #include "game/environment/OutskirtReflections.h"
 #include "game/environment/OutdoorRain.h"
@@ -20,6 +23,10 @@ template<class F> void rejected(F action) { bool failed=false;try { action(); } 
 }
 int main() {
     try {
+    const auto preferencesPath=std::filesystem::temp_directory_path()/("cyberpunk-environment-settings-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".json");
+    struct Cleanup {std::filesystem::path path;~Cleanup(){std::error_code ignored;std::filesystem::remove(path,ignored);}} cleanup{preferencesPath};
+    SDL_setenv("CYBERPUNK_GRAPHICS_SETTINGS_PATH",preferencesPath.string().c_str(),1);
+    cyberpunk::settings::initializeGraphicsSettings("medium");
     using Q=engine::render::WorldTemporalReflectionQuality;
     for(const auto& [name,tier]:std::array<std::pair<const char*,Q>,4>{{
             {"low",Q::Low},{"MEDIUM",Q::Medium},{"high",Q::High},{"ultra",Q::Ultra}}})
@@ -30,32 +37,8 @@ int main() {
         catch(const std::invalid_argument&){invalid=true;}
         check(invalid,"Unknown quality silently changed the requested renderer");
     }
-    const auto setQuality=[](const char* name,const char* value) {
-#if defined(_WIN32)
-        check(_putenv_s(name,value)==0,"Quality setup failed");
-#else
-        check(setenv(name,value,1)==0,"Quality setup failed");
-#endif
-    };
-    setQuality("CYBERPUNK_GRAPHICS_QUALITY","");
-    setQuality("CYBERPUNK_REFLECTION_QUALITY","");
-    check(cyberpunk::environment::outskirtReflectionSteps()==12 &&
-          cyberpunk::environment::outskirtReflectionRays()==2,"Normal launch is not temporal Medium");
-    setQuality("CYBERPUNK_REFLECTION_QUALITY","ultra");
-    check(cyberpunk::environment::outskirtReflectionRays()==4,"Legacy quality alias failed");
-    setQuality("CYBERPUNK_GRAPHICS_QUALITY","low");
-    check(!cyberpunk::environment::outskirtScreenReflectionsEnabled() &&
-          cyberpunk::environment::outskirtReflectionRays()==0,"Low must omit SSR without replacing the renderer");
-    setQuality("CYBERPUNK_GRAPHICS_QUALITY","medium");
-    check(cyberpunk::environment::outskirtReflectionRays()==2,"Graphics quality must take precedence");
-    check(cyberpunk::environment::outskirtContactVisibilityEnabled()&&cyberpunk::environment::outskirtContactVisibilityQuality()==0,"Medium contact budget");
-    for(const auto& [name,quality]:std::array<std::pair<const char*,unsigned>,3>{{{"low",0},{"high",1},{"ultra",2}}}){
-        setQuality("CYBERPUNK_GRAPHICS_QUALITY",name);
-        check(cyberpunk::environment::outskirtContactVisibilityEnabled()!=(std::string_view(name)=="low"),"AO preset enable");
-        check(cyberpunk::environment::outskirtContactVisibilityQuality()==quality,"AO preset quality");
-    }
-    setQuality("CYBERPUNK_GRAPHICS_QUALITY","");
-    setQuality("CYBERPUNK_REFLECTION_QUALITY","");
+    const auto medium=cyberpunk::settings::presetSettings(cyberpunk::settings::GraphicsPreset::Medium);
+    check(medium.reflections==2&&medium.ambientOcclusion==1,"Medium reflection/contact budget");
     const auto probes=cyberpunk::environment::outskirtPlacedProbes();
     check(probes[0].position!=probes[1].position,"Placed probes share a capture position");
     for(const auto& probe:probes) {
@@ -411,6 +394,14 @@ int main() {
         "Rain cover ignored transforms or included backdrop/cutout/skinned geometry");
     const auto groundHit=coveredRain.query({0,3,0},{0,-5,0});
     check(groundHit&&std::abs(groundHit->point.y)<.001f,"Rain cover omitted terrain");
+    cyberpunk::environment::OutdoorProfile lightingProfile;
+    check(cyberpunk::settings::graphicsPreferences().apply(cyberpunk::settings::presetSettings(cyberpunk::settings::GraphicsPreset::Low)),"Could not apply Low");
+    const auto lowLit=cyberpunk::environment::outskirtLighting(night.snapshot(),true,&lightingProfile);
+    check(lowLit.localHazeAlbedo>.5f&&lowLit.volumetricFogDeferred,"Fog Off removed the independent rain lighting medium");
+    const auto lowPacket=engine::render::packWorldEnvironment(lowLit);
+    check(lowPacket[18][2]==0.f&&lowPacket[3][3]<0.f,"Fog Off restored analytic haze");
+    check(lowLit.localShadowMapResolution==0,"Low still admits local shadows");
+    check(cyberpunk::settings::graphicsPreferences().apply(medium),"Could not restore Medium");
     return 0;
     } catch (const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}
 }

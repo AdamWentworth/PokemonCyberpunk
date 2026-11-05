@@ -1,9 +1,10 @@
+#define SDL_MAIN_HANDLED
+#include "game/settings/GraphicsMenu.h"
 #include "engine/render/ShaderPreparation.h"
 #include "engine/render/IWorldSurfaceBuffer.h"
 #include <fstream>
 #include "ProjectRendererPolicy.h"
 #include "engine/render/LegacyOpenGL.h"
-#define SDL_MAIN_HANDLED
 #include "engine/platform/SdlPreparationProgress.h"
 #include "game/battle/BattleEncounter.h"
 #include "game/battle/presentation/BattlePerformance.h"
@@ -107,16 +108,7 @@ int main(int argc,char** argv) {
             else throw std::runtime_error("Unknown argument: "+v);
         }
         if(a.width<64||a.width>4096||a.height<64||a.height>4096||a.frames<0||a.frames>10000)throw std::runtime_error("Invalid window/frame bounds");
-        if(!a.quality.empty()) {
-            (void)cyberpunk::environment::outskirtGraphicsQuality(a.quality);
-#if defined(_WIN32)
-            if(_putenv_s("CYBERPUNK_GRAPHICS_QUALITY",a.quality.c_str())!=0)
-#else
-            if(setenv("CYBERPUNK_GRAPHICS_QUALITY",a.quality.c_str(),1)!=0)
-#endif
-                throw std::runtime_error("Cannot set graphics quality");
-        }
-        (void)cyberpunk::environment::outskirtTemporalReflectionQuality();
+        cyberpunk::settings::initializeGraphicsSettings(a.quality.empty()?std::nullopt:std::optional(a.quality));
         const auto candidates = engine::render::rendererCandidates(projectRendererPolicy(), a.api);
         engine::render::WorldMaterialProfile initialProfile;
         if (a.caseName == "outskirt-battle" || a.caseName == "outskirt-encounter") {
@@ -131,6 +123,7 @@ int main(int argc,char** argv) {
                     *projectRoot, *materialPath);
             }
         }
+        cyberpunk::settings::configureGraphicsMaterialProfile(initialProfile);
         Graphics graphics;
         std::string errors;
         for (const auto& candidate : candidates) {
@@ -178,6 +171,8 @@ int main(int argc,char** argv) {
             engine::editor::EditorSdlGameInputContext context;context.windowId=SDL_GetWindowID(graphics.window->getSDLWindow());
             context.windowFocused=(SDL_GetWindowFlags(graphics.window->getSDLWindow())&SDL_WINDOW_INPUT_FOCUS)!=0;
             context.activeGameViewport=true;context.viewportFocused=true;context.viewportHovered=true;context.playing=true;
+            cyberpunk::settings::GraphicsMenu graphicsMenu;
+            const bool graphicsControls=battleMode||encounterMode||a.caseName=="outskirt";
             bool running=true;int frame=0;
             double accumulator=0;auto previous=std::chrono::steady_clock::now();
             if (battle && !a.hidden)
@@ -194,9 +189,10 @@ int main(int argc,char** argv) {
                 previous=now;
                 {
                 cyberpunk::battle::presentation::BattlePerformance inputTrace("host-input",frame);
-                context.viewport={0,0,width,height}; if(replay)replay->frame(context);if(session&&!battle)session->begin(context);
-                if(battle)battle->beginMenuInput(context);
-                if(battle)battle->setNavigationEnabled(context.windowFocused&&
+                graphicsMenu.setBattleMode(bool(battle));
+                context.viewport={0,0,width,height}; if(replay)replay->frame(context);if(session&&!battle)session->begin(graphicsMenu.inputContext(context));
+                if(battle)battle->beginMenuInput(graphicsMenu.inputContext(context));
+                if(battle)battle->setNavigationEnabled(!graphicsMenu.isOpen()&&context.windowFocused&&
                     (!battle->usesRules()||!context.paused));
                 SDL_Event e{};while(SDL_PollEvent(&e)) {
                     if(replay && !replay->acceptsEvent(e))continue;
@@ -206,7 +202,10 @@ int main(int argc,char** argv) {
                         if(e.window.event==SDL_WINDOWEVENT_FOCUS_GAINED)context.windowFocused=true;
                         if(e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED) {graphics.window->getDrawableSize(width,height);width=std::max(1,width);height=std::max(1,height);renderer.onResize(width,height);}
                     }
-                    if (cyberpunk::environment::environmentEvent(worldEnvironment,context,e)) continue;
+                    if(graphicsControls&&graphicsMenu.event(context,e))continue;
+                    if(graphicsMenu.isOpen())continue;
+                    const auto gameContext=graphicsMenu.inputContext(context);
+                    if (cyberpunk::environment::environmentEvent(worldEnvironment,gameContext,e)) continue;
                     if(battle)battle->menuInputEvent(context,e);
                     if(e.type==SDL_KEYDOWN && !e.key.repeat && e.key.windowID==context.windowId) {
                         if(e.key.keysym.sym==SDLK_ESCAPE) {
@@ -226,7 +225,7 @@ int main(int argc,char** argv) {
                         if(e.cbutton.button==SDL_CONTROLLER_BUTTON_A)battle->skip();
                     }
                     if(battle) {
-                        battle->setNavigationEnabled(context.windowFocused&&
+                        battle->setNavigationEnabled(!graphicsMenu.isOpen()&&context.windowFocused&&
                             (!battle->usesRules()||!context.paused));
                         const bool inside = e.type==SDL_MOUSEBUTTONDOWN || e.type==SDL_MOUSEBUTTONUP
                             ? e.button.x>=0&&e.button.y>=0&&e.button.x<width&&e.button.y<height
@@ -237,14 +236,14 @@ int main(int argc,char** argv) {
                     }
                     if(session&&!battle)session->event(context,e);
                 }
-                if(session&&!battle)session->end(context);
-                if(battle)battle->endMenuInput(context);
-                if(battle)battle->navigationFrame(static_cast<float>(std::min(.05, delta)));
+                if(session&&!battle)session->end(graphicsMenu.inputContext(context));
+                if(battle)battle->endMenuInput(graphicsMenu.inputContext(context));
+                if(battle&&!graphicsMenu.isOpen())battle->navigationFrame(static_cast<float>(std::min(.05, delta)));
                 }
                 {
                 cyberpunk::battle::presentation::BattlePerformance updateTrace("host-update",frame);
-                if(!engine::editor::gameInputEnabled(context))weatherAudio.suspend();
-                if(context.playing&&!context.paused) {
+                if(graphicsMenu.isOpen()||!engine::editor::gameInputEnabled(context))weatherAudio.suspend();
+                if(context.playing&&!context.paused&&!graphicsMenu.isOpen()) {
                     accumulator+=delta;int ticks=0;
                     const int catchupLimit=battle?120:4;
                     while(accumulator+1e-12>=1.0/60.0&&ticks<catchupLimit) {
@@ -267,6 +266,7 @@ int main(int argc,char** argv) {
                     if(ticks==4&&!battle)accumulator=0;
                 }
                 }
+                if(presentation||battle)dynamic_cast<IWorldDirectionalShadow&>(renderer).prewarmWorldSunShadows(cyberpunk::settings::graphicsSettings().sunShadows);
                 renderer.beginFrame(.035f,.05f,.085f,1);
                 if (replay && !battle && frame < drawFrom) { renderer.endFrame(); continue; }
                 renderer.beginWorldSceneColorPass(width,height);
@@ -299,6 +299,7 @@ int main(int argc,char** argv) {
                 else renderer.endWorldSceneColorPass();
                 if(battle)battle->drawOverlay(renderer,width,height);
                 else session->drawFieldOverlay(renderer,width,height);
+                if(graphicsControls){graphicsMenu.setBattleMode(bool(battle));graphicsMenu.draw(renderer,width,height);}
                 renderer.endFrame();
                 if(frame == 1) std::clog << "[Startup] first_frame_ms="
                     << std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-startupBegin).count() << '\n';

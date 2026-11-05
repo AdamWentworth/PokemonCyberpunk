@@ -97,6 +97,7 @@ public:
     nlohmann::json state(int tick, std::array<int, 4> viewport) const;
 
 private:
+    std::uint64_t graphicsRevision_=0;
     render::WorldMotionHistory motionHistory_;
     struct MotionView {
         int tick=0;

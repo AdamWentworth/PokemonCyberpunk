@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/core/Environment.h"
+#include "game/settings/GraphicsSettings.h"
 #include "engine/render/IWorldLocalReflection.h"
 #include "engine/render/IWorldScreenReflection.h"
 #include <string_view>
@@ -9,30 +10,18 @@
 #include "engine/render/gltf/GltfSceneContentRevision.h"
 
 namespace cyberpunk::environment {
-// All quality levels use the same temporal renderer. Low omits SSR; the
-// engine's individual Low SSR variant remains available to native diagnostics.
 inline engine::render::WorldTemporalReflectionQuality outskirtGraphicsQuality(std::string_view quality) {
-    using Q=engine::render::WorldTemporalReflectionQuality;
-    if(engine::env::iequals(quality,"low"))return Q::Low;
-    if(engine::env::iequals(quality,"medium"))return Q::Medium;
-    if(engine::env::iequals(quality,"high"))return Q::High;
-    if(engine::env::iequals(quality,"ultra"))return Q::Ultra;
-    throw std::invalid_argument("Graphics quality must be low, medium, high or ultra");
+    return engine::render::WorldTemporalReflectionQuality(settings::parseGraphicsPreset(quality));
 }
 inline engine::render::WorldTemporalReflectionQuality outskirtTemporalReflectionQuality() {
-    return outskirtGraphicsQuality(engine::env::get("CYBERPUNK_GRAPHICS_QUALITY").value_or(
-        engine::env::get("CYBERPUNK_REFLECTION_QUALITY").value_or("medium")));
+    const auto v=settings::graphicsSettings().reflections;
+    return engine::render::WorldTemporalReflectionQuality(v?v-1:0);
 }
-inline bool outskirtContactVisibilityEnabled() {
-    return outskirtTemporalReflectionQuality()!=engine::render::WorldTemporalReflectionQuality::Low;
-}
+inline bool outskirtContactVisibilityEnabled() { return settings::graphicsSettings().ambientOcclusion!=0; }
 inline unsigned outskirtContactVisibilityQuality() {
-    const auto preset=unsigned(outskirtTemporalReflectionQuality());
-    return preset?std::min(preset-1,2u):0u;
+    const auto v=settings::graphicsSettings().ambientOcclusion;return v?v-1:0;
 }
-inline bool outskirtScreenReflectionsEnabled() {
-    return outskirtTemporalReflectionQuality()!=engine::render::WorldTemporalReflectionQuality::Low;
-}
+inline bool outskirtScreenReflectionsEnabled() { return settings::graphicsSettings().reflections!=0; }
 inline int outskirtReflectionSteps() {
     return outskirtScreenReflectionsEnabled()?engine::render::worldTemporalReflectionBudget(outskirtTemporalReflectionQuality()).steps:0;
 }
@@ -66,13 +55,10 @@ inline std::uint64_t outskirtProbeRevision(std::uint64_t scope,
     return outskirtProbeRevision(scope,engine::render::gltf::scene::prepareGltfSceneContentRevision(asset,pose,excluded));
 }
 inline unsigned outskirtShadowUpdateBudget() {
-    using Q=engine::render::WorldTemporalReflectionQuality;
-    switch(outskirtTemporalReflectionQuality()){case Q::Low:return 2;case Q::Medium:return 4;case Q::High:return 6;case Q::Ultra:return 8;}
-    return 4;
+    return std::array<unsigned,4>{0,2,3,5}.at(settings::graphicsSettings().localShadows);
 }
 inline unsigned outskirtProbeFaceBudget() {
-    using Q=engine::render::WorldTemporalReflectionQuality;
-    switch(outskirtTemporalReflectionQuality()){case Q::Low:return 1;case Q::Ultra:return 6;default:return 3;}
+    return std::array<unsigned,4>{1,3,3,6}.at(settings::graphicsSettings().reflectionProbes);
 }
 inline void applyOutskirtReflectionView(engine::render::gltf::scene::GltfSceneDrawOptions& options,
                                       const engine::render::WorldLocalReflectionFace& face) {

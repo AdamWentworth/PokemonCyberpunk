@@ -677,7 +677,7 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
     auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
     require(localShadows != nullptr, "Local-shadow renderer required");
     localShadows->prewarmWorldLocalShadows();
-    shadows->prewarmWorldSunShadows(unsigned(cyberpunk::environment::outskirtTemporalReflectionQuality()));
+    shadows->prewarmWorldSunShadows(cyberpunk::settings::graphicsSettings().sunShadows);
     const auto previousCamera=cameraPose_;
     cameraPose_=arrival_ ? arrival_->camera(0,16.0f/9.0f) : battleFloorCameraPose(0,16.0f/9.0f,arenaOffset_);
     drawScene(renderer,0,0,640,360,0,true);
@@ -688,7 +688,10 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
 void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tick,int width,int height,
                               double presentationRemainderSeconds,bool prewarming) {
     engine::render::RenderPhaseScope viewPhase(renderer,"battle-view");
-    framePreparation_={};frameCollection_={};frameSpecialized_={};
+    framePreparation_={};frameCollection_={};
+    const auto settingsRevision=cyberpunk::settings::graphicsPreferences().revision();
+    if(graphicsRevision_!=settingsRevision) {invalidateMotionHistory();graphicsRevision_=settingsRevision;}
+    frameSpecialized_={};
     std::string error;
     const auto rulesDocument = usesRules() ? rulesState() : nlohmann::json();
     const BattleRulesView rulesFrame(rulesDocument);
@@ -728,7 +731,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     options.materialMode = 2;
     auto sceneExcluded=atmosphereBackdropNodes_;
     appendGltfSceneLodExclusions(*assets_->field(),assets_->fieldPose(),options.cameraPosition,
-        std::array{.75f,1.f,1.25f,1.5f}.at(unsigned(cyberpunk::environment::outskirtTemporalReflectionQuality())),sceneExcluded);
+        std::array{.75f,1.f,1.25f,1.5f}.at(cyberpunk::settings::graphicsSettings().geometry),sceneExcluded);
     options.environment = environment_;
 
     if (!prewarming && environment_.enabled) {
@@ -1067,7 +1070,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         });
     }
     auto sunInput=cyberpunk::environment::outskirtSunShadowInput(environment_,baseOptions.cameraPosition,
-        baseOptions.cameraForward,sunProjection,unsigned(cyberpunk::environment::outskirtTemporalReflectionQuality()),
+        baseOptions.cameraForward,sunProjection,cyberpunk::settings::graphicsSettings().sunShadows,
         !prewarming && !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
     sunInput.view=std::uint64_t(scope_)*8+motionView_+1;sunInput.sceneRevision=cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision);
     sunInput.deltaSeconds=std::min(1.f,float(std::max(0,hostTick-motionViews_[motionView_].tick))/60.f);
@@ -1168,7 +1171,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     render::WorldCloudView cloudView;
     const bool renderClouds=nativeMotion && environment_.enabled;
     if(renderClouds) {
-        cloudView=atmosphere_->cloudView(scope_,environment_,temporalView,unsigned(cyberpunk::environment::outskirtTemporalReflectionQuality()));
+        cloudView=atmosphere_->cloudView(scope_,environment_,temporalView,cyberpunk::settings::graphicsSettings().clouds);
         atmosphere_->prepareClouds(renderer,cloudView);
     }
     auto* shadows=dynamic_cast<IWorldDirectionalShadow*>(&renderer);

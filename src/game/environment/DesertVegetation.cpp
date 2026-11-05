@@ -217,7 +217,7 @@ void DesertVegetation::prewarm(IRenderBackend& renderer,engine::render::WorldRes
 void DesertVegetation::collect(const engine::render::WorldEnvironmentLighting& e) {
     auto& d=*data_;d.activeViews=0;d.viewBuilds=0;d.viewReuses=0;d.windEvaluations=0;
     d.collected=true;
-    d.quality=unsigned(outskirtTemporalReflectionQuality());
+    d.quality=settings::graphicsSettings().foliage;
     d.lodScale=std::array{.75f,1.f,1.25f,1.5f}.at(d.quality);
     const std::array<float,6> base{20,26,42,54,60,72};
     for(std::size_t i=0;i<base.size();++i)d.distances[i]=base[i]*d.lodScale;

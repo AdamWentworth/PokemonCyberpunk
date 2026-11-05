@@ -52,6 +52,7 @@ public:
     nlohmann::json imports() const;
     nlohmann::json animationState() const;
 private:
+    std::uint64_t graphicsRevision_=0;
     bool nativeMotion_=false;
     render::WorldMotionHistory motionHistory_;
     std::unordered_map<std::string,std::uint64_t> motionActors_;

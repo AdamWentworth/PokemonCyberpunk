@@ -48,7 +48,7 @@ void OutskirtDiffuseBinding::apply(IRenderBackend& renderer,const WorldEnvironme
     if(!transport_||!environment.enabled||engine::env::flagEnabled("PHLOSION_DISABLE_DIFFUSE_BOUNCE")){clear(renderer);return;}
     WorldIndirectLightingUpdate update;update.identity=identity;update.revision=revision;update.resourceScope=identity;
     update.transport=transport_;update.environment=environment;update.camera=camera;update.viewProjection=viewProjection;
-    update.quality=unsigned(outskirtTemporalReflectionQuality());update.environmentProbes={1,2,0,0};
+    update.quality=settings::graphicsSettings().indirectLighting;update.environmentProbes={1,2,0,0};
     for(unsigned i=0;i<32;++i)for(unsigned c=0;c<3;++c)update.emission[i][c]=emission[i][c]*emissionScale_[i][c];
     if(!gi->prepareWorldIndirectLighting(std::span(&update,1),identity))throw std::runtime_error("Station indirect update rejected");
     enabled_=true;

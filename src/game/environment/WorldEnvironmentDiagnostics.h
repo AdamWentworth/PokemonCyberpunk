@@ -1,4 +1,5 @@
 #pragma once
+#include "game/settings/GraphicsSettings.h"
 #include "game/environment/WorldEnvironment.h"
 #include "game/environment/WeatherAudio.h"
 #include "engine/core/Environment.h"
@@ -38,6 +39,7 @@ inline void traceEnvironment(const WorldEnvironment& world, IRenderBackend& rend
         data["retained_bytes"]=stats.retained.payloadBytes;data["reclaimed_bytes"]=stats.reclaimed.payloadBytes;
         data["allocation_failures"]=stats.allocationFailures;
     }
+    data["graphics"]=settings::graphicsPreferences().state();
     if (audio) data["weather_audio"]=audio->state();
     std::cout<<"[WorldEnvironment] "<<data.dump()<<'\n';
 }

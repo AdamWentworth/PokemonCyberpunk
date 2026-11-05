@@ -225,7 +225,7 @@ void ExplorationPresentation::prewarmAtmosphere(IRenderBackend& renderer) {
         auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
         require(localShadows != nullptr, "Local-shadow renderer required");
         localShadows->prewarmWorldLocalShadows();
-    shadows->prewarmWorldSunShadows(unsigned(cyberpunk::environment::outskirtTemporalReflectionQuality()));
+    shadows->prewarmWorldSunShadows(cyberpunk::settings::graphicsSettings().sunShadows);
     }
     { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("prepare-field-atmosphere"); atmosphere_->prewarm(renderer,scope_); }
     if (rain_) { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("prepare-field-rain"); rain_->prewarm(renderer,scope_); }
@@ -239,7 +239,8 @@ nlohmann::json ExplorationPresentation::environmentState() const {
     for(std::size_t i=0;i<filters.size();++i) filters[i]=static_cast<std::uint32_t>(lastEnvironment_.rectLights[i].shadowFilter);
     const auto shadowWork=shadowSchedule_.stats();
     const auto probeWork=reflectionProbes_.stats();
-    return {{"shadow_schedule",{{"admitted",shadowWork.admitted},{"refreshed",shadowWork.refreshed},
+    return {{"graphics",cyberpunk::settings::graphicsPreferences().state()},
+        {"local_shadow_resolution",lastEnvironment_.localShadowMapResolution},{"shadow_schedule",{{"admitted",shadowWork.admitted},{"refreshed",shadowWork.refreshed},
         {"reused",shadowWork.reused},{"deferred",shadowWork.deferred},{"unready",shadowWork.unready}}},
         {"probe_schedule",{{"captures",probeWork.captures},{"faces",probeWork.faces},
         {"filter_frames",probeWork.filterFrames},{"published",probeWork.published},{"waiting_for_blend",probeWork.waitingForBlend},
@@ -282,6 +283,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     const camera::ExplorationCameraPose* reviewCamera,const float* reviewMatrix,bool captureMotion,unsigned motionView) {
     engine::render::RenderPhaseScope viewPhase(renderer,"field-view");
     framePreparation_={};frameCollection_={};
+    const auto settingsRevision=cyberpunk::settings::graphicsPreferences().revision();
+    if(graphicsRevision_!=settingsRevision) {invalidateMotionHistory();graphicsRevision_=settingsRevision;}
     const auto& activeCamera=reviewCamera?*reviewCamera:s.cameraPose();
     storyFrame_ = nlohmann::json::array();
     residentFrame_ = nlohmann::json::array();
@@ -361,7 +364,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     const auto& p=activeCamera;options.cameraPosition={p.position.x,p.position.y,p.position.z};options.cameraTarget={p.lookTarget.x,p.lookTarget.y,p.lookTarget.z};options.cameraForward={p.forward.x,p.forward.y,p.forward.z};options.resourceScope=scope_;
     auto sceneExcluded=atmosphereBackdropNodes_;
     if(outskirt_)appendGltfSceneLodExclusions(*outskirt_,outskirtPose_,options.cameraPosition,
-        std::array{.75f,1.f,1.25f,1.5f}.at(unsigned(cyberpunk::environment::outskirtTemporalReflectionQuality())),sceneExcluded);
+        std::array{.75f,1.f,1.25f,1.5f}.at(cyberpunk::settings::graphicsSettings().geometry),sceneExcluded);
     options.environment=lastEnvironment_;
     // Public color-coded course, using the existing unlit material mode.
     options.materialMode=calibration_ ? 2 : 0;
@@ -639,7 +642,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         });
     }
     auto sunInput=cyberpunk::environment::outskirtSunShadowInput(lastEnvironment_,baseOptions.cameraPosition,
-        baseOptions.cameraForward,sunProjection,unsigned(cyberpunk::environment::outskirtTemporalReflectionQuality()),
+        baseOptions.cameraForward,sunProjection,cyberpunk::settings::graphicsSettings().sunShadows,
         perspectiveView && !s.indoors() && !engine::env::flagEnabled("PHLOSION_DISABLE_DIRECTIONAL_SHADOWS"));
     sunInput.view=std::uint64_t(scope_)*8+motionView+1;sunInput.sceneRevision=cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision);
     sunInput.deltaSeconds=std::min(1.f,float(std::max(0,s.ticks()-motionViews_[motionView].tick))/60.f);
@@ -736,7 +739,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     render::WorldCloudView cloudView;
     const bool renderClouds=nativeMotion && lastEnvironment_.enabled && !s.indoors();
     if(renderClouds) {
-        cloudView=atmosphere_->cloudView(scope_,lastEnvironment_,temporalView,unsigned(cyberpunk::environment::outskirtTemporalReflectionQuality()));
+        cloudView=atmosphere_->cloudView(scope_,lastEnvironment_,temporalView,cyberpunk::settings::graphicsSettings().clouds);
         atmosphere_->prepareClouds(renderer,cloudView);
     }
     auto* shadows=dynamic_cast<IWorldDirectionalShadow*>(&renderer);

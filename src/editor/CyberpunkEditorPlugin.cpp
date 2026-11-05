@@ -1,3 +1,4 @@
+#include "game/settings/GraphicsMenu.h"
 #include "game/battle/BattleEncounter.h"
 #include "game/battle/presentation/BattlePerformance.h"
 #include "editor/BattleAssetPreview.h"
@@ -91,12 +92,18 @@ public:
         return loadLocation(context.sceneId ? context.sceneId : "",error);
     }
     void prewarm(IRenderBackend& renderer,const engine::editor::EditorProjectCameraContext&) override {
+        auto profile=renderer.worldMaterialProfile();
+        cyberpunk::settings::configureGraphicsMaterialProfile(profile);
+        renderer.setWorldMaterialProfile(profile);
         renderer.prewarmWorldRenderAssets();
         if(presentation_)presentation_->prewarmAtmosphere(renderer);
         if(encounter_)encounter_->prewarm(renderer);
     }
+    void prepareFrame(IRenderBackend& renderer) override {
+        dynamic_cast<IWorldDirectionalShadow&>(renderer).prewarmWorldSunShadows(cyberpunk::settings::graphicsSettings().sunShadows);
+    }
     void update(float) override {
-        if (!battle()) return;
+        if (!battle()||graphicsMenu_.isOpen()) {cameraUpdateTime_={};return;}
         const auto now = std::chrono::steady_clock::now();
         const float delta = cameraUpdateTime_ == std::chrono::steady_clock::time_point{}
             ? 0.0f : std::chrono::duration<float>(now - cameraUpdateTime_).count();
@@ -218,15 +225,22 @@ public:
     bool redoSceneEdit(std::string* error) override { return finishLayoutChange(layoutEditor_.redo(error),error); }
     bool layoutOverlayVisible() const noexcept override { return layoutEditor_.overlay; }
     void setLayoutOverlayVisible(bool visible) override { layoutEditor_.overlay=visible; }
-    std::size_t projectCommandCount() const noexcept override { return layoutEditor_.available()?1:0; }
+    bool graphicsControls() const noexcept { return encounterMode_||battleMode_||(session_&&session_->caseName()=="outskirt"); }
+    std::size_t projectCommandCount() const noexcept override { return graphicsControls()?(layoutEditor_.available()?2:1):0; }
     engine::editor::EditorProjectCommand projectCommand(std::size_t i) const noexcept override {
-        if(i==0) return {.id="station-layout-view",.displayName="Layout plan / free camera",.category="Outskirt layout",
+        if(i==0 && graphicsControls()) return {.id="graphics-settings",.displayName="Graphics settings",.category="Game",
+            .description="Open the graphics panel in the Game viewport.",.buttonLabel="Open graphics"};
+        if(i==1 && layoutEditor_.available()) return {.id="station-layout-view",.displayName="Layout plan / free camera",.category="Outskirt layout",
             .description="Switch the Scene viewport between the overhead layout and the editor camera.",.buttonLabel="Switch view"};
         return {};
     }
     bool executeProjectCommand(const char* id,const engine::editor::EditorProjectCommandValue*,std::size_t,
         engine::editor::EditorProjectCommandResult& result,std::string*) override {
-        if(!layoutEditor_.available()||!id) return false;
+        if(!id)return false;
+        if(std::string_view(id)=="graphics-settings" && graphicsControls()) {
+            graphicsMenu_.open();result={.status="Graphics settings opened in the Game viewport"};return true;
+        }
+        if(!layoutEditor_.available()) return false;
         if(std::string(id)=="station-layout-view") {
             layoutEditor_.planView=!layoutEditor_.planView;result={.status="Layout view changed",.sceneChanged=true};return true;
         }
@@ -245,6 +259,7 @@ public:
     void updateAssetPreview(float seconds) override { assetPreview_.update(seconds); }
     void renderAssetPreview(const engine::editor::EditorProjectRenderContext& context) override { assetPreview_.render(context); }
     void resetGamePreview() override {
+        graphicsMenu_.cancel();
         rainControls_.reset();
         worldEnvironment_->reset();
         weatherAudio_->reset();
@@ -255,6 +270,7 @@ public:
         } else session_->reset();
     }
     void fixedUpdateGamePreview(float dt) override {
+        if(graphicsMenu_.isOpen()){weatherAudio_->suspend();return;}
         if(std::abs(dt-cyberpunk::field::fixedDelta)>.00001f)throw std::runtime_error("Fixture requires 60 Hz ticks");
         worldEnvironment_->advance(dt,environmentActive_);
         const float shelter=session_ && session_->indoors()?1.f: battle()?battle()->weatherShelter():
@@ -303,6 +319,7 @@ public:
         }
         if(battle())battle()->drawOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
         else session_->drawFieldOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
+        if(graphicsControls()){graphicsMenu_.setBattleMode(battle()!=nullptr);graphicsMenu_.draw(*c.renderer,c.surfaceWidth,c.surfaceHeight);}
         if (comparison_) rainControls_.draw(*c.renderer,c.surfaceWidth,c.surfaceHeight,*worldEnvironment_,comparisonSource_);
         traceLocation(*c.renderer);
         cyberpunk::environment::traceEnvironment(*worldEnvironment_,*c.renderer,frames_,environmentActive_,
@@ -318,7 +335,9 @@ public:
                 env::get("PHLOSION_EXPLORATION_API").value_or(c.renderer->backendId()),*session_,*presentation_,*c.renderer,c.surfaceWidth,c.surfaceHeight,frames_,weatherAudio_->state());
         }
     }
-    void begin(const engine::editor::EditorSdlGameInputContext& c){
+    void begin(const engine::editor::EditorSdlGameInputContext& host){
+        graphicsMenu_.setBattleMode(battle()!=nullptr);
+        const auto c=graphicsMenu_.inputContext(host);
         if (comparison_) rainControls_.begin(c);
         environmentActive_=engine::editor::gameInputEnabled(c);
         if(!environmentActive_ && weatherAudio_)weatherAudio_->suspend();
@@ -330,7 +349,9 @@ public:
         }
         else session_->begin(c);
     }
-    void event(const engine::editor::EditorSdlGameInputContext& c,const SDL_Event& e){
+    void event(const engine::editor::EditorSdlGameInputContext& host,const SDL_Event& e){
+        if((graphicsControls()&&graphicsMenu_.event(host,e))||graphicsMenu_.isOpen())return;
+        const auto c=graphicsMenu_.inputContext(host);
         if (comparison_ && rainControls_.event(*worldEnvironment_,c,e)) return;
         if(cyberpunk::environment::environmentEvent(*worldEnvironment_,c,e))return;
         if(session_ && !battle()){session_->event(c,e);return;}
@@ -363,7 +384,8 @@ public:
             if(e.cbutton.button==SDL_CONTROLLER_BUTTON_A)battle()->skip();
         }
     }
-    void end(const engine::editor::EditorSdlGameInputContext& c){
+    void end(const engine::editor::EditorSdlGameInputContext& host){
+        const auto c=graphicsMenu_.inputContext(host);
         environmentActive_=engine::editor::gameInputEnabled(c);
         if(session_ && !battle())session_->end(c);
         if(battle())battle()->endMenuInput(c);
@@ -472,6 +494,7 @@ private:
     std::string locationName_="Outskirt Stand";
     bool comparison_=false;
     std::string comparisonSource_;
+    cyberpunk::settings::GraphicsMenu graphicsMenu_;
     cyberpunk::editor::RainComparisonControls rainControls_;
     cyberpunk::editor::StationLayoutEditor layoutEditor_;
     std::optional<cyberpunk::environment::WorldEnvironment> worldEnvironment_;

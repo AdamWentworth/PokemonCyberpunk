@@ -1,4 +1,6 @@
+#include "engine/render/IWorldPrecipitationLighting.h"
 #include "game/environment/OutskirtLighting.h"
+#include "game/settings/GraphicsSettings.h"
 #include "game/environment/OutdoorProfile.h"
 #include "engine/core/Environment.h"
 #include "engine/render/gltf/GltfSceneAsset.h"
@@ -15,6 +17,8 @@ namespace cyberpunk::environment {
 void configureOutskirtPost(IRenderBackend& renderer,const OutdoorProfile* profile,
     const engine::render::WorldEnvironmentLighting& environment) {
     const bool enabled=engine::render::packWorldEnvironment(environment)[0][3]>0;
+    if(!settings::graphicsSettings().fog||!environment.volumetricFogDeferred)
+        if(auto* fog=dynamic_cast<engine::render::IWorldPrecipitationLighting*>(&renderer))fog->bindWorldFog(nullptr);
     auto* radiance=dynamic_cast<engine::render::IWorldSceneRadiance*>(&renderer);
     if (!radiance) throw std::runtime_error("Scene radiance renderer required");
     engine::render::WorldDisplaySettings display;
@@ -25,7 +29,7 @@ void configureOutskirtPost(IRenderBackend& renderer,const OutdoorProfile* profil
     radiance->setWorldSceneRadianceExposure(enabled&&!engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")
         ? environment.exposure : 0.f);
     if(auto* bloom=dynamic_cast<engine::render::IWorldBloom*>(&renderer))
-        bloom->setWorldBloomStrength(profile&&enabled&&!engine::env::flagEnabled("PHLOSION_DISABLE_BLOOM")?1.f:0.f);
+        bloom->setWorldBloomStrength(profile&&enabled&&settings::graphicsSettings().bloom&&!engine::env::flagEnabled("PHLOSION_DISABLE_BLOOM")?1.f:0.f);
 }
 namespace {
 float daylightGain(const engine::render::WorldEnvironmentLighting& atmosphere,float dayGain) {
@@ -146,7 +150,10 @@ engine::render::WorldEnvironmentLighting outskirtLighting(
         !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE") ? .55f : 0.f;
     result.localHazeAnisotropy = .25f;
     result.localHazeDeferred = true;
+    // Scene fog can be disabled independently of the light volume sampled by rain.
+    // Keep analytic fog deferred so Off does not silently fall back to inline haze.
     result.volumetricFogDeferred = result.localHazeAlbedo>0;
+    result.localShadowMapResolution=std::array<unsigned,4>{0,512,512,1024}.at(settings::graphicsSettings().localShadows);
     const auto packet = engine::render::packWorldEnvironment(atmosphere);
     if (!fixturesEnabled || packet[0][3] == 0) return result;
     const float gain = daylightGain(atmosphere,profile?profile->daylightLightGain:0.f);

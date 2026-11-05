@@ -72,6 +72,8 @@ file(CONFIGURE OUTPUT "${CMAKE_CURRENT_SOURCE_DIR}/config/render/world_materials
 
 set(CYBERPUNK_GAME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src")
 add_library(cyberpunk_game STATIC
+    src/game/settings/GraphicsSettings.cpp
+    src/game/settings/GraphicsMenu.cpp
     src/game/environment/RainPresets.cpp
     src/game/environment/RainArt.cpp
     src/game/environment/Cp2077Rain.cpp
@@ -192,6 +194,11 @@ if(BUILD_TESTING)
     target_link_libraries(CyberpunkBattlePerformanceTests PRIVATE cyberpunk_game)
     foreach(mode IN ITEMS disabled immediate deferred overflow)
         add_test(NAME CyberpunkBattlePerformance-${mode} COMMAND CyberpunkBattlePerformanceTests ${mode})
+    endforeach()
+    add_executable(CyberpunkGraphicsSettingsTests tests/settings/TestGraphicsSettings.cpp)
+    target_link_libraries(CyberpunkGraphicsSettingsTests PRIVATE cyberpunk_game)
+    foreach(mode IN ITEMS menu legacy environment cli)
+        add_test(NAME CyberpunkGraphicsSettings-${mode} COMMAND CyberpunkGraphicsSettingsTests ${mode})
     endforeach()
     add_executable(CyberpunkWorldEnvironmentTests tests/environment/TestWorldEnvironment.cpp)
     target_link_libraries(CyberpunkWorldEnvironmentTests PRIVATE cyberpunk_game)
