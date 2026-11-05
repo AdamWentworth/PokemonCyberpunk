@@ -87,6 +87,15 @@ int main(int argc,char** argv) try {
         p.indices={0,2,1,0,3,2};scene.primitives.push_back(p);
         scene.nodes[i].defaultGlobal=glm::translate(glm::mat4(1),glm::vec3(0,i*3,0));
     }
+    {
+        engine::render::gltf::scene::GltfSceneLodGroup levels;
+        levels.nodes={0,1};levels.distances={35};scene.lodGroups.push_back(levels);
+        OutdoorRain physical(scene,{});
+        const auto hit=physical.query({0,5,0},{0,-10,0});
+        CHECK(hit && std::abs(hit->point.y)<1e-5f);
+        CHECK(physical.state()["cover_triangles"]==2);
+        scene.lodGroups.clear();
+    }
     const std::array excluded{1};OutdoorRain exposed(scene,excluded);OutdoorSurfaces puddlesOnGround(exposed,"ground");
     CHECK(puddlesOnGround.state()["puddles"]==8 && puddlesOnGround.state()["shelters"]==0);
     auto waterEnvironment=before;waterEnvironment.puddleAmount=.8f;

@@ -19,6 +19,11 @@ OutdoorRain::OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset& asse
         std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT))/"config/environment/rain_hybrid_experiment.json");
     if (const auto* profile=this->profile()) validateOutdoorProfileGeometry(*profile,asset.sourceIdentity);
     std::vector<int> coverExclusions(excludedNodes.begin(),excludedNodes.end());
+    // Alternate visual LODs are not extra physical surfaces. Keep the base
+    // geometry for stable shelter, impact and puddle queries at every distance.
+    for(const auto& group:asset.lodGroups)
+        for(std::size_t level=1;level<group.nodes.size();++level)
+            coverExclusions.push_back(group.nodes[level]);
     const auto* coverProfile=profile();
     const float minAltitude=coverProfile?coverProfile->rainCoverMinAltitude:0;
     if (const auto* profile=this->profile()) for (const auto& name:profile->rainCoverExcludedNodes) {

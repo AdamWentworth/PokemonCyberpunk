@@ -26,14 +26,14 @@ vec3 foliageLight(vec3 albedo,vec3 normal,vec4 tangent,vec3 normalTexel,
         albedo=visibleSurface.albedo;n=visibleSurface.normal;
         roughness=visibleSurface.roughness;
         if(blendHeight>0.0 && worldTerrainMaterialAvailable(position))
-            surface.x=worldFoliageTerrainTransmission(surface.x,.04,terrain.x,blendHeight);
+            surface.x=worldFoliageTerrainTransmission(surface.x,worldTerrainProperties(position).y,terrain.x,blendHeight);
     } else {
         n=worldFoliageNormal(normal,tangent,normalTexel,frontFace||profile1.w<.5||billboard);
         albedo=worldFoliageTint(albedo,tint,surface.x,profile0.zw);
         if(blendHeight>0.0) {
             vec4 normalHeight;vec4 ground=worldTerrainMaterial(position,normalHeight);
             if(ground.w>.5)worldFoliageTerrainBlend(albedo,n,surface.x,ground.rgb,normalHeight.xyz,
-                .04,terrain.x,blendHeight,terrain.y,maximumDistance);
+                worldTerrainProperties(position).y,terrain.x,blendHeight,terrain.y,maximumDistance);
         }
         albedo*=ao;
         if(billboard)surface.y+=profile1.y;

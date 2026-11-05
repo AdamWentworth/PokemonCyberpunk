@@ -1,5 +1,6 @@
 #pragma once
 #include "engine/render/WorldEnvironmentLighting.h"
+#include "engine/render/gltf/GltfSceneAsset.h"
 #include <nlohmann/json.hpp>
 #include <array>
 #include <optional>
@@ -21,6 +22,7 @@ struct OutdoorFixture {
 };
 struct OutdoorProfile {
     std::string id, geometrySha256, geometryIdentity;
+    std::string layeredMaterialPackage, staticLodPackage;
     float daylightLightGain = 0;
     std::array<engine::render::WorldPointLight,4> lights{};
     std::vector<std::array<float,4>> shelters, puddles;
@@ -29,6 +31,8 @@ struct OutdoorProfile {
     std::vector<std::string> rainCoverExcludedNodes;
     float rainCoverMinAltitude = 0;
 };
+engine::render::gltf::scene::GltfSceneLoadOptions outdoorSceneLoadOptions(
+    const std::string& scene,const OutdoorProfile*);
 OutdoorProfile parseOutdoorProfile(const nlohmann::json&);
 // Immutable launch default for legacy callers. Switchable scenes load and own
 // explicit snapshots; an empty path selects recovered-location behavior.

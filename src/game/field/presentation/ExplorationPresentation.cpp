@@ -1,3 +1,4 @@
+#include "engine/render/gltf/GltfSceneLod.h"
 #include "engine/render/WorldDiffuseProbes.h"
 #include "engine/render/IWorldDeformationPreparation.h"
 #include "engine/render/WorldViewSubmission.h"
@@ -66,9 +67,9 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
         require(environment && !environment->empty() && character && !character->empty(),
                 "Outskirt preview requires PHLOSION_OUTSKIRT_ENVIRONMENT_GLB and PHLOSION_OUTSKIRT_WES_GLB");
         std::string error;
-        require(loadGltfSceneAsset(*environment, outskirt_, &error), error);
-        atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*outskirt_);
         const auto* profile = encounter ? (encounter->outdoorProfile ? &*encounter->outdoorProfile : nullptr) : cyberpunk::environment::configuredOutdoorProfile();
+        require(loadGltfSceneAsset(*environment, outskirt_, &error, cyberpunk::environment::outdoorSceneLoadOptions(*environment,profile)), error);
+        atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*outskirt_);
         { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-rain"); rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*outskirt_,atmosphereBackdropNodes_,profile,rainStyle); }
         fixtures_.bind(*outskirt_,rain_->profile());
         wind_.bind(*outskirt_);
@@ -358,6 +359,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     if(temporalScene)render::jitterWorldTemporalProjection(glm::value_ptr(vp),width,height,motionViews_.at(motionView).frame+1);
     std::copy_n(glm::value_ptr(vp),16,options.viewProjectionMatrix.begin()); options.surfaceWidth=width;options.surfaceHeight=height;
     const auto& p=activeCamera;options.cameraPosition={p.position.x,p.position.y,p.position.z};options.cameraTarget={p.lookTarget.x,p.lookTarget.y,p.lookTarget.z};options.cameraForward={p.forward.x,p.forward.y,p.forward.z};options.resourceScope=scope_;
+    auto sceneExcluded=atmosphereBackdropNodes_;
+    if(outskirt_)appendGltfSceneLodExclusions(*outskirt_,outskirtPose_,options.cameraPosition,
+        std::array{.75f,1.f,1.25f,1.5f}.at(unsigned(cyberpunk::environment::outskirtTemporalReflectionQuality())),sceneExcluded);
     options.environment=lastEnvironment_;
     // Public color-coded course, using the existing unlit material mode.
     options.materialMode=calibration_ ? 2 : 0;
@@ -366,7 +370,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             auto [it,inserted]=motionActors_.try_emplace(name,motionActors_.size()+1);
             return it->second;
         };
-        const auto sceneRevision=prepareGltfSceneContentRevision(*outskirt_,outskirtPose_,atmosphereBackdropNodes_);
+        const auto sceneRevision=prepareGltfSceneContentRevision(*outskirt_,outskirtPose_,sceneExcluded);
         ++framePreparation_[0];
         struct PreparedActor {
             std::shared_ptr<const GltfSceneAsset> asset;
@@ -547,7 +551,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             options.cullingViewProjection.emplace();
             std::copy_n(shadowMatrix,16,options.cullingViewProjection->begin());
         }
-        if (lastEnvironment_.enabled) options.excludedNodes = atmosphereBackdropNodes_;
+        if (lastEnvironment_.enabled) options.excludedNodes = sceneExcluded;
         if (surfaces_) options.environment=surfaces_->materialEnvironment(lastEnvironment_);
         if (!s.indoors()) options.emissiveFactors=fixtures_.update(lastEnvironment_,
             cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr),reflection!=nullptr || screenSource || localFace);
@@ -616,7 +620,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         const auto contents=s.indoors()?render::WorldShadowCacheKey{}:cyberpunk::environment::outskirtShadowCacheKey(scope_,sceneRevision);
         localShadowPlan=render::planWorldRectShadowsCachedByLight(*local,lastEnvironment_,[&](auto light,const auto& view) {
             if(!contents.scene)return render::WorldShadowCacheKey{};
-            return staticShadowKeys_.key(light,contents,*outskirt_,outskirtPose_,atmosphereBackdropNodes_,view);
+            return staticShadowKeys_.key(light,contents,*outskirt_,outskirtPose_,sceneExcluded,view);
         },engine::env::flagEnabled("PHLOSION_REFRESH_STATIC_SHADOW_CACHE"),baseOptions.cameraPosition);
     }
     render::WorldShadowSchedule::Plan scheduledShadows;

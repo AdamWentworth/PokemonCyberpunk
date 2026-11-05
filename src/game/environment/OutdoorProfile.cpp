@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <filesystem>
 #include <optional>
 #include <stdexcept>
 #include <set>
@@ -60,6 +61,13 @@ engine::render::WorldLocalLightSource parseLightSource(const nlohmann::json& dat
 OutdoorProfile parseOutdoorProfile(const nlohmann::json& data) {
     require(data.at("schema")=="cyberpunk-outdoor-profile-v1","unsupported schema");
     OutdoorProfile result;
+    result.layeredMaterialPackage=data.value("layered_material_package",std::string{});
+    result.staticLodPackage=data.value("static_lod_package",std::string{});
+    for(const auto& entry:{result.layeredMaterialPackage,result.staticLodPackage})if(!entry.empty()){
+        const std::filesystem::path path(entry);
+        require(!path.is_absolute()&&!path.has_root_name()&&entry.find(':')==std::string::npos&&
+            std::find(path.begin(),path.end(),std::filesystem::path(".."))==path.end(),"layered package must stay inside the prepared scene");
+    }
     result.id=data.at("id").get<std::string>();
     require(!result.id.empty()&&result.id.size()<=80,"invalid profile identity");
     result.geometrySha256=data.at("geometry_sha256").get<std::string>();
@@ -166,6 +174,28 @@ OutdoorProfile parseOutdoorProfile(const nlohmann::json& data) {
     if (data.contains("rain_cover_min_altitude"))
         result.rainCoverMinAltitude=number(data.at("rain_cover_min_altitude"),0,.01f);
     return result;
+}
+engine::render::gltf::scene::GltfSceneLoadOptions outdoorSceneLoadOptions(
+    const std::string& scene,const OutdoorProfile* profile) {
+    engine::render::gltf::scene::GltfSceneLoadOptions options;
+    if(profile&&!profile->layeredMaterialPackage.empty()){
+        std::string error;
+        const auto path=std::filesystem::path(scene).parent_path()/profile->layeredMaterialPackage;
+        if(!engine::render::loadWorldLayerMaterialPackage(path.string(),options.layeredMaterials,&error))
+            throw std::runtime_error("Outdoor layered materials: "+error);
+    }
+    if(profile&&!profile->staticLodPackage.empty()){
+        const auto path=std::filesystem::path(scene).parent_path()/profile->staticLodPackage;
+        std::error_code sizeError;
+        const auto size=std::filesystem::file_size(path,sizeError);
+        require(!sizeError&&size<=4u*1024u*1024u,"static LOD package exceeds byte budget or is missing");
+        std::ifstream file(path);if(!file)throw std::runtime_error("Outdoor static LOD package missing");
+        const auto data=nlohmann::json::parse(file);
+        require(data.at("version")==1&&data.at("groups").is_array()&&data.at("groups").size()<=2048,"static LOD schema");
+        for(const auto& group:data.at("groups"))
+            options.lodGroups.push_back({group.at("nodes").get<std::vector<std::string>>(),group.at("distances").get<std::vector<float>>()});
+    }
+    return options;
 }
 std::optional<OutdoorProfile> loadOutdoorProfile(const std::string& path) {
         if (path.empty()) return {};

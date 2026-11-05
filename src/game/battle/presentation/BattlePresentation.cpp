@@ -1,3 +1,4 @@
+#include "engine/render/gltf/GltfSceneLod.h"
 #include <optional>
 #include "engine/render/IWorldDeformationPreparation.h"
 #include "engine/render/WorldViewSubmission.h"
@@ -725,6 +726,9 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     options.resourceScope = scope_;
     options.prewarmOnly = prewarming;
     options.materialMode = 2;
+    auto sceneExcluded=atmosphereBackdropNodes_;
+    appendGltfSceneLodExclusions(*assets_->field(),assets_->fieldPose(),options.cameraPosition,
+        std::array{.75f,1.f,1.25f,1.5f}.at(unsigned(cyberpunk::environment::outskirtTemporalReflectionQuality())),sceneExcluded);
     options.environment = environment_;
 
     if (!prewarming && environment_.enabled) {
@@ -739,7 +743,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         options.tint={tint.r,tint.g,tint.b,1};
     }
     const auto baseOptions = options;
-    const auto sceneRevision=prepareGltfSceneContentRevision(*assets_->field(),assets_->fieldPose(),atmosphereBackdropNodes_);
+    const auto sceneRevision=prepareGltfSceneContentRevision(*assets_->field(),assets_->fieldPose(),sceneExcluded);
     ++framePreparation_[0];
     GltfSceneViewFamily family(&collectionScheduler_);
     std::size_t collectedField=0;
@@ -906,7 +910,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         options.cullingViewProjection.emplace();
         std::copy_n(shadowMatrix,16,options.cullingViewProjection->begin());
     }
-    if (environment_.enabled) options.excludedNodes = atmosphereBackdropNodes_;
+    if (environment_.enabled) options.excludedNodes = sceneExcluded;
     options.environment=surfaces_->materialEnvironment(environment_);
     options.emissiveFactors=fixtures_.update(environment_,
         cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr),reflection!=nullptr || screenSource || localFace);
@@ -1037,7 +1041,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         const auto contents=cyberpunk::environment::outskirtShadowCacheKey(scope_,sceneRevision);
         localShadowPlan=render::planWorldRectShadowsCachedByLight(*local,environment_,[&](auto light,const auto& view) {
             if(!contents.scene)return render::WorldShadowCacheKey{};
-            return staticShadowKeys_.key(light,contents,*assets_->field(),assets_->fieldPose(),atmosphereBackdropNodes_,view);
+            return staticShadowKeys_.key(light,contents,*assets_->field(),assets_->fieldPose(),sceneExcluded,view);
         },engine::env::flagEnabled("PHLOSION_REFRESH_STATIC_SHADOW_CACHE"),baseOptions.cameraPosition);
     }
     render::WorldShadowSchedule::Plan scheduledShadows;

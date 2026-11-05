@@ -67,7 +67,7 @@ BattleAssets::BattleAssets(const BattleConstructionInputs& inputs,
             "Battle cast needs both PHLOSION_BATTLE_SCENE_JSON and PHLOSION_BATTLE_CAST_ROOT");
     std::string error;
     { BattlePerformance trace("load-field");
-    const bool loadedField = loadGltfSceneAsset(*fieldPath, field_, &error);
+    const bool loadedField = loadGltfSceneAsset(*fieldPath, field_, &error, cyberpunk::environment::outdoorSceneLoadOptions(*fieldPath,inputs.outdoorProfile?&*inputs.outdoorProfile:nullptr));
     require(loadedField, error);
     const bool posedField = sampleGltfScenePose(field_, 0.0f, kBindPoseClip,
                                                 fieldPose_, &error);

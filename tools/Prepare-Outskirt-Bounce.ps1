@@ -25,6 +25,13 @@ for($i=0;$i -lt $profile.fixtures.Count;$i++){
 }
 $request|Add-Member -NotePropertyName emission_channels -NotePropertyValue $channels
 $request|Add-Member -NotePropertyName emission_factors -NotePropertyValue $factors
+foreach($name in @('layered_material_package','static_lod_package')){
+    if($profile.PSObject.Properties.Name -contains $name){
+        $request|Add-Member -NotePropertyName $name -NotePropertyValue $profile.$name
+        $sidecar=Join-Path $station $profile.$name
+        $request|Add-Member -NotePropertyName ($name+'_sha256') -NotePropertyValue (Get-FileHash -LiteralPath $sidecar).Hash
+    }
+}
 $requestPath=Join-Path $station 'indirect-request.json'
 $requestText=$request|ConvertTo-Json -Depth 10 -Compress
 if(!(Test-Path -LiteralPath $requestPath) -or (Get-Content -LiteralPath $requestPath -Raw).Trim() -ne $requestText){
