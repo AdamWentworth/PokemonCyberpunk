@@ -26,6 +26,7 @@ public:
         int clip = -1;
         float time = 0.0f;
         bool reacting = false;
+        bool attacking = false;
     };
     struct Attack {
         const std::string* animation = nullptr;
@@ -40,6 +41,8 @@ public:
         int startRulesTick = -1;
         float playbackRate = 1.0f;
         bool unscaledRootTravel = false;
+        int turn = -1;
+        int actionIndex = -1;
     };
     struct Trail {
         int actor = -1;
@@ -60,10 +63,9 @@ public:
     std::optional<glm::vec3> sampleAnimatedPart(int index, const BattleRulesView& rules,
         const BattleAnimationClock& clock, const BattleArrival* arrival, bool arriving,
         const engine::render::ModelRenderPluginApi& model) const;
-    std::vector<int> captureReactions(const BattleRulesView& before,
+    void captureReactions(const BattleRulesView& before,
         const BattleRulesView& after, int rulesTick);
-    std::optional<int> attackCompletion(std::size_t index,
-        const battle::MovePresentation& cue, int actionTick) const;
+    bool actionAnimationPending(const BattleRulesView& rules, int rulesTick) const;
     const auto& reactions() const noexcept { return reactions_; }
     void reset() noexcept { reactions_ = {}; }
     void swapPlayerPoses() { std::swap(castPoses_[0], castPoses_[1]); }

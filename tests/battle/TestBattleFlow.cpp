@@ -147,6 +147,14 @@ int main(int argc,char** argv) try {
                 const auto& current=state["rules"];
                 if(previous["action_index"]!=current["action_index"] || previous["turn"]!=current["turn"]) {
                     CHECK(!state["encounter"]["vfx_active"].get<bool>());
+                    if (!verifiedHandoff) {
+                        // Public four-second clips: completion is the first finished
+                        // animation boundary, with no extra estimated-deadline tick.
+                        if (name=="bite") CHECK(tick==547);
+                        if (name=="confusion") CHECK(tick==446);
+                        if (name=="confusion-faint") CHECK(tick==494);
+                        if (name=="confusion-miss") CHECK(tick==430);
+                    }
                     verifiedHandoff=true;
                 }
                 const auto* cue=cyberpunk::battle::findMovePresentation(move);

@@ -76,16 +76,33 @@ int main(int argc, char** argv) try {
     near(animation.attack(1,quick).playbackRate,1.5f);
     CHECK(animation.attack(1,quick).endTick==440);
     CHECK(animation.attackCameraCut(1,quick,300)==80);
-    CHECK(animation.attackCompletion(1,quick,40)==441);
-    CHECK(!animation.attackCompletion(1,quick,41));
+    auto attacking=rules("quick-attack",1,0);
+    attacking["action_delay"]=39;
+    CHECK(animation.actionAnimationPending(attacking,39));
+    attacking["action_delay"]=438;
+    CHECK(animation.actionAnimationPending(attacking,438));
+    attacking["action_delay"]=439;
+    CHECK(!animation.actionAnimationPending(attacking,439));
+    auto noAction=attacking; noAction["current_action"]=nullptr;
+    CHECK(!animation.actionAnimationPending(noAction,39));
 
     auto before=rules("confusion",1,0), after=before;
     after["action_delay"]=198; after["party"][0]["hp"]=50;
-    CHECK(animation.captureReactions(before,after,100)==std::vector<int>{735});
+    animation.captureReactions(before,after,100);
     CHECK(animation.reactions()[0].startRulesTick==156 && animation.reactions()[0].unscaledRootTravel);
     near(animation.reactions()[0].playbackRate,1.25f);
+    CHECK(animation.reactions()[0].turn==1 && animation.reactions()[0].actionIndex==0);
+    auto waiting=after;
+    waiting["action_delay"]=733;
+    CHECK(animation.actionAnimationPending(waiting,634));
+    waiting["action_delay"]=734;
+    CHECK(!animation.actionAnimationPending(waiting,635));
+    waiting["action_delay"]=900;
+    CHECK(animation.actionAnimationPending(waiting,120)); // Scheduled delayed recoil.
+    waiting["action_index"]=1;
+    CHECK(!animation.actionAnimationPending(waiting,120)); // Old action owns that recoil.
     auto successor=rules("bite",2,3); successor["action_index"]=1;
-    CHECK(animation.captureReactions(after,successor,157).empty());
+    animation.captureReactions(after,successor,157);
     BattleAnimationClock clock{900,200,180,161,1.0/240,true};
     auto reaction=animation.motion(0,successor,clock,nullptr,false);
     CHECK(reaction.animation==&assets.actors()[0].damageAnimation && reaction.reacting);
@@ -104,21 +121,27 @@ int main(int argc, char** argv) try {
     CHECK(animation.motion(0,successor,clock,nullptr,false).time==reaction.time);
     animation.reset();
     CHECK(animation.reactions()[0].startRulesTick==-1);
+    waiting=after; waiting["action_delay"]=900;
+    CHECK(!animation.actionAnimationPending(waiting,120));
     CHECK(animation.castPose(0).global.data()==durable && animation.castPose(0).global==saved);
-    CHECK(animation.captureReactions(before,before,100).empty());
+    animation.captureReactions(before,before,100);
     CHECK(!animation.motion(0,successor,clock,nullptr,false).reacting);
 
     // Execution and same-step handoff retain the policy of the executed move.
     after=before; after["party"][0]["hp"]=50;
     after["current_action"]=successor["current_action"]; after["action_index"]=1;
-    CHECK(animation.captureReactions(before,after,100).empty());
+    animation.captureReactions(before,after,100);
     CHECK(animation.reactions()[0].startRulesTick==156 && animation.reactions()[0].unscaledRootTravel);
     near(animation.reactions()[0].playbackRate,1.25f);
     clock.rulesTick=636; clock.presentationRemainderSeconds=0;
     CHECK(!animation.motion(0,after,clock,nullptr,false).reacting);
     animation.reset(); after=before; after["action_delay"]=198; after["party"][0]["hp"]=0;
-    CHECK(animation.captureReactions(before,after,100)==std::vector<int>{855});
+    animation.captureReactions(before,after,100);
     near(animation.reactions()[0].playbackRate,1);
+    waiting=after; waiting["action_delay"]=853;
+    CHECK(animation.actionAnimationPending(waiting,754));
+    waiting["action_delay"]=854;
+    CHECK(!animation.actionAnimationPending(waiting,755));
     clock.rulesTick=755;
     auto faint=animation.motion(0,after,clock,nullptr,false);
     CHECK(faint.animation==&assets.actors()[0].faintAnimation && faint.reacting);

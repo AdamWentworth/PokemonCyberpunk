@@ -490,6 +490,12 @@ void BattlePresentation::advanceRules(int tick, int width, int height) {
         if (!consumeMenuIntent(width, height)) break;
         const auto beforeDocument = rulesState();
         const BattleRulesView before(beforeDocument);
+        if (animation_->actionAnimationPending(before, rulesTick_)) {
+            plugins_.rules().deferActionCompletion(plugins_.rules().context, before.actionTick + 2);
+            const char* issue = plugins_.rules().lastError(plugins_.rules().context);
+            require(!issue || !*issue, std::string("Battle animation wait failed: ") +
+                    (issue ? issue : ""));
+        }
         plugins_.rules().step(plugins_.rules().context);
         ++rulesTick_;
         const char* issue = plugins_.rules().lastError(plugins_.rules().context);
@@ -503,12 +509,7 @@ void BattlePresentation::advanceRules(int tick, int width, int height) {
             stopMovePhase(*before.move, 1);
         }
         display_.captureHealing(before, actionFrame, rulesTick_);
-        for (const int completion : animation_->captureReactions(before, actionFrame, rulesTick_)) {
-            plugins_.rules().deferActionCompletion(plugins_.rules().context, completion);
-            const char* holdError = plugins_.rules().lastError(plugins_.rules().context);
-            require(!holdError || !*holdError, std::string("Battle reaction timing failed: ") +
-                    (holdError ? holdError : ""));
-        }
+        animation_->captureReactions(before, actionFrame, rulesTick_);
         cameraDirector_.advance(actionFrame, rulesTick_, cameraScene(actionFrame));
         frameCamera(rulesTick_, static_cast<float>(width) / height);
         if (presentation) dispatchMovePresentation(actionFrame, *presentation, width, height);
@@ -526,8 +527,6 @@ void BattlePresentation::dispatchMovePresentation(const BattleRulesView& actionF
     const int damageTick = presentation.damageTick;
     if (delay == damageTick && presentation.packages[1])
         stopMovePhase(presentation, 0);
-    if (const auto completion = animation_->attackCompletion(actionFrame.actor, presentation, delay))
-        plugins_.rules().deferActionCompletion(plugins_.rules().context, *completion);
     for (int phase = 0; phase < 2; ++phase) {
         if (!presentation.packages[phase] ||
             delay != (phase == 0 ? attackTick : damageTick) ||

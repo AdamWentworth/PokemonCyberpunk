@@ -68,7 +68,7 @@ BattleAnimation::Motion BattleAnimation::motion(std::size_t index, const BattleR
             const float age = static_cast<float>(
                 ((delay - attack.startTick) * battleFixedDelta + extraSeconds) * attack.playbackRate);
             if (delay >= attack.startTick && delay < attack.endTick && age < attack.duration)
-                return {attack.animation, attack.clip, age};
+                return {attack.animation, attack.clip, age, false, true};
         }
     }
     const auto& reaction = reactions_[index];
@@ -166,9 +166,8 @@ std::optional<glm::vec3> BattleAnimation::sampleAnimatedPart(int index, const Ba
         glm::vec4(glm::vec3(pose.global[actor.cameraTargetNode][3]), 1.0f));
 }
 
-std::vector<int> BattleAnimation::captureReactions(const BattleRulesView& before,
+void BattleAnimation::captureReactions(const BattleRulesView& before,
     const BattleRulesView& after, int rulesTick) {
-    std::vector<int> completion;
     // Attribute HP changes to the action that ran, including same-step handoff.
     const auto* reactionPresentation = before.move;
     for (std::size_t index = 0; index < reactions_.size(); ++index)
@@ -184,28 +183,33 @@ std::vector<int> BattleAnimation::captureReactions(const BattleRulesView& before
             auto& reaction = reactions_[index];
             reaction = {rulesTick + recoilDelay,
                 moveTarget && !fainted ? reactionPresentation->recoilRate : 1.0f,
-                moveTarget && reactionPresentation->unscaledRecoilRoot};
-            if (assets_.authoredCast() && moveTarget &&
-                before.turn == after.turn &&
-                before.actionIndex == after.actionIndex) {
-                const auto& actor = assets_.actors()[index];
-                const double duration = fainted ? actor.faintDuration : actor.damageDuration;
-                const double endTick = after.actionTick + recoilDelay +
-                    std::ceil(duration / reaction.playbackRate / battleFixedDelta) + 1;
-                require(std::isfinite(endTick) && endTick <= 36000,
-                        "Invalid battle reaction duration");
-                completion.push_back(static_cast<int>(endTick));
-            }
+                moveTarget && reactionPresentation->unscaledRecoilRoot,
+                before.turn, before.actionIndex};
         }
-    return completion;
 }
 
-std::optional<int> BattleAnimation::attackCompletion(std::size_t index,
-    const battle::MovePresentation& cue, int actionTick) const {
-    if (!assets_.authoredCast()) return std::nullopt;
-    const auto motion = attack(index, cue);
-    if (actionTick == motion.startTick) return motion.endTick + 1;
-    return std::nullopt;
+bool BattleAnimation::actionAnimationPending(const BattleRulesView& rules, int rulesTick) const {
+    if (!assets_.authoredCast() || !rules.hasAction) return false;
+    // Check the next simulation boundary, using the same selection as rendering.
+    // Colosseum's sequence entry checks model completion (0x801D81CC);
+    // future animation entries remain pending rather than completing early.
+    BattleAnimationClock clock;
+    clock.rulesEnabled = true;
+    clock.rulesTick = rulesTick + 1;
+    clock.actionTick = rules.actionTick + 1;
+    for (std::size_t index = 0; index < reactions_.size(); ++index) {
+        if (rules.move && rules.actor == static_cast<int>(index)) {
+            const auto selected = attack(index, *rules.move);
+            if (clock.actionTick < selected.startTick ||
+                motion(index, rules, clock, nullptr, false).attacking) return true;
+        }
+        const auto& reaction = reactions_[index];
+        if (reaction.startRulesTick >= 0 && reaction.turn == rules.turn &&
+            reaction.actionIndex == rules.actionIndex &&
+            (clock.rulesTick < reaction.startRulesTick ||
+             motion(index, rules, clock, nullptr, false).reacting)) return true;
+    }
+    return false;
 }
 
 const GltfScenePose& BattleAnimation::sampleCastPose(std::size_t index, const Motion& selected,
