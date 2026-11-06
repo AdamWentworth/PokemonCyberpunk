@@ -149,7 +149,7 @@ nlohmann::json OutdoorSurfaces::state(const engine::render::WorldEnvironmentLigh
         {"puddles_enabled",!engine::env::flagEnabled("PHLOSION_DISABLE_PUDDLES")},
         {"puddles",pockets_.size()},{"rejected_puddles",rejected_},{"shelters",shelterCount_},
         {"visible_amount",enabled?e.puddleAmount:0},
-        {"reflection_mode","shared-surface-ssr-probes"},{"wet_material","source-texture-v1"},{"physical_puddles","two-scale-mask"}};
+        {"reflection_mode","shared-surface-ssr-probes"},{"wet_material","source-texture-v1"},{"physical_puddles","two-scale-mask"},{"impact_shelter","static-roof-ray"}};
 }
 
 IRenderBackend::WorldTextureData OutdoorSurfaces::wetTexture(unsigned index) const {
@@ -203,55 +203,28 @@ float OutdoorSurfaces::wetExposure(glm::vec3 point,glm::vec3 normal) const {
     float mask=1-std::lerp(std::lerp(interior(gx,gz),interior(gx+1,gz),frac.x),
                           std::lerp(interior(gx,gz+1),interior(gx+1,gz+1),frac.x),frac.y);
     if(mask<=0)return 0;
-    auto cascades=cover_->surfaceRainMap().published();
-    if(!cover_->surfaceRainMap().ready())cascades={WorldRainMap::Published{{-10,-10},20.f/2048,true},
-                                                  WorldRainMap::Published{{-100,-100},200.f/2048,true}};
-    const auto sample=[&](glm::vec3 p,bool compare) {
-        for(const auto& cascade:cascades) {
-            const glm::vec2 uv=(glm::vec2(p.x,p.z)-glm::vec2(cascade.origin[0],cascade.origin[1]))/(cascade.step*2048);
-            if(uv.x<=0||uv.y<=0||uv.x>=1||uv.y>=1)continue;
-            const glm::vec2 xy=uv*2048.f-.5f,f=glm::fract(xy);
-            const auto tap=[&](int x,int z) {
-                const float wx=cascade.origin[0]+(std::clamp(x,0,2047)+.5f)*cascade.step;
-                const float wz=cascade.origin[1]+(std::clamp(z,0,2047)+.5f)*cascade.step;
-                const auto key=std::uint64_t(std::bit_cast<std::uint32_t>(wx))<<32|std::bit_cast<std::uint32_t>(wz);
-                auto found=rainDepthCache_.find(key);
-                float depth;
-                if(found!=rainDepthCache_.end()) {
-                    depth=found->second.depth;
-                    rainDepthRecency_.splice(rainDepthRecency_.end(),rainDepthRecency_,found->second.recent);
-                }
-                else {
-                    const auto hit=cover_->query({wx,8000,wz},{0,-16000,0});
-                    depth=hit?(8000.f-hit->point.y)/16000.f:1.f;
-                    if(rainDepthCache_.size()>=65536) {
-                        auto oldest=rainDepthRecency_.begin();rainDepthCache_.erase(*oldest);*oldest=key;
-                        rainDepthRecency_.splice(rainDepthRecency_.end(),rainDepthRecency_,oldest);
-                        rainDepthCache_.emplace(key,RainDepthSample{depth,oldest});
-                    } else {
-                        rainDepthRecency_.push_back(key);
-                        rainDepthCache_.emplace(key,RainDepthSample{depth,std::prev(rainDepthRecency_.end())});
-                    }
-                }
-                return compare?((8000.f-p.y)/16000.f<=depth?1.f:0.f):depth;
-            };
-            const int x=int(std::floor(xy.x)),z=int(std::floor(xy.y));
-            return std::lerp(std::lerp(tap(x,z),tap(x+1,z),f.x),std::lerp(tap(x,z+1),tap(x+1,z+1),f.x),f.y);
+    // Splash placement needs stable physical shelter, not a CPU reconstruction
+    // of twenty filtered GPU rain-map taps at every ring sample. Static cover
+    // owns this cache; camera/cascade scrolling cannot change its result.
+    const auto key=std::uint64_t(std::bit_cast<std::uint32_t>(offset.x))<<32|
+        std::bit_cast<std::uint32_t>(offset.z);
+    auto found=rainDepthCache_.find(key);
+    float height;
+    if(found!=rainDepthCache_.end()) {
+        height=found->second.depth;
+        rainDepthRecency_.splice(rainDepthRecency_.end(),rainDepthRecency_,found->second.recent);
+    } else {
+        const auto hit=cover_->query({offset.x,8000,offset.z},{0,-16000,0});
+        height=hit?hit->point.y:-8000.f;
+        if(rainDepthCache_.size()>=65536) {
+            auto oldest=rainDepthRecency_.begin();rainDepthCache_.erase(*oldest);*oldest=key;
+            rainDepthRecency_.splice(rainDepthRecency_.end(),rainDepthRecency_,oldest);
+            rainDepthCache_.emplace(key,RainDepthSample{height,oldest});
+        } else {
+            rainDepthRecency_.push_back(key);
+            rainDepthCache_.emplace(key,RainDepthSample{height,std::prev(rainDepthRecency_.end())});
         }
-        return 1.f;
-    };
-    const float distance=offset.y+8000-sample(offset,false)*16000;
-    if(distance<0)return mask;
-    std::uint32_t hash=std::uint32_t(int(std::floor(offset.x*100)))*1597334677u^
-        std::uint32_t(int(std::floor(-offset.z*100)))*3812015801u;
-    hash^=hash>>16;hash*=2146121005u;hash^=hash>>15;hash*=2221713035u;hash^=hash>>16;
-    const glm::vec3 rotation=glm::vec3(hash&1023u,(hash>>10)&1023u,(hash>>20)&1023u)/511.5f-glm::vec3(1);
-    float visible=0;
-    for(const auto& poisson:std::array<glm::vec2,4>{{{.5857539f,-.01466949f},{.2023499f,-.1068985f},
-                                                   {.991432f,.09448081f},{.34052f,-.45828f}}}) {
-        const auto delta=(distance*poisson*glm::vec2(rotation.x,rotation.y)+poisson*glm::vec2(rotation.z,rotation.x))*.05f;
-        visible+=sample(offset+glm::vec3(delta.x,0,-delta.y),true);
     }
-    return mask*visible*.25f;
+    return offset.y>=height?mask:0.f;
 }
 } // namespace cyberpunk::environment

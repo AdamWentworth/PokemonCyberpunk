@@ -750,7 +750,9 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         options.tint={tint.r,tint.g,tint.b,1};
     }
     const auto baseOptions = options;
-    const auto sceneRevision=prepareGltfSceneContentRevision(*assets_->field(),assets_->fieldPose(),sceneExcluded);
+    const auto cachedExcluded=cyberpunk::environment::outskirtCachedSceneExclusions(
+        *assets_->field(),assets_->fieldPose(),atmosphereBackdropNodes_,cyberpunk::settings::graphicsSettings().geometry);
+    const auto sceneRevision=prepareGltfSceneContentRevision(*assets_->field(),assets_->fieldPose(),cachedExcluded);
     ++framePreparation_[0];
     GltfSceneViewFamily family(&collectionScheduler_);
     std::size_t collectedField=0;
@@ -917,7 +919,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         options.cullingViewProjection.emplace();
         std::copy_n(shadowMatrix,16,options.cullingViewProjection->begin());
     }
-    if (environment_.enabled) options.excludedNodes = sceneExcluded;
+    if (environment_.enabled) options.excludedNodes = (shadowPass || localFace) ? cachedExcluded : sceneExcluded;
     options.environment=surfaces_->materialEnvironment(environment_);
     options.emissiveFactors=fixtures_.update(environment_,
         cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr),reflection!=nullptr || screenSource || localFace);
@@ -1048,7 +1050,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         const auto contents=cyberpunk::environment::outskirtShadowCacheKey(scope_,sceneRevision);
         localShadowPlan=render::planWorldRectShadowsCachedByLight(*local,environment_,[&](auto light,const auto& view) {
             if(!contents.scene)return render::WorldShadowCacheKey{};
-            return staticShadowKeys_.key(light,contents,*assets_->field(),assets_->fieldPose(),sceneExcluded,view);
+            return staticShadowKeys_.key(light,contents,*assets_->field(),assets_->fieldPose(),cachedExcluded,view);
         },engine::env::flagEnabled("PHLOSION_REFRESH_STATIC_SHADOW_CACHE"),baseOptions.cameraPosition);
     }
     render::WorldShadowSchedule::Plan scheduledShadows;

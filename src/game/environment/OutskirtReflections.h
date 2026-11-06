@@ -8,6 +8,7 @@
 #include "engine/render/ModelRenderPlugin.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
 #include "engine/render/gltf/GltfSceneContentRevision.h"
+#include "engine/render/gltf/GltfSceneLod.h"
 
 namespace cyberpunk::environment {
 inline engine::render::WorldTemporalReflectionQuality outskirtGraphicsQuality(std::string_view quality) {
@@ -37,6 +38,17 @@ inline std::array<engine::render::WorldLocalReflectionProbe,2> outskirtPlacedPro
     probes[0].position={-16,2.3f,-24};probes[0].minimum={-34,-3,-40};probes[0].maximum={-3,12,6};
     probes[1].position={0,2,-19.5f};probes[1].minimum={-14,-3,-40};probes[1].maximum={19,12,6};
     return probes;
+}
+// Cached views belong to the station, not the moving player camera. Keep their
+// geometry selection stable while still honoring authored hides and quality.
+inline std::vector<int> outskirtCachedSceneExclusions(
+        const engine::render::gltf::scene::GltfSceneAsset& asset,
+        const engine::render::gltf::scene::GltfScenePose& pose,
+        std::span<const int> authored,unsigned geometryQuality) {
+    std::vector<int> excluded(authored.begin(),authored.end());
+    engine::render::gltf::scene::appendGltfSceneLodExclusions(asset,pose,{-8.f,2.f,-22.f},
+        std::array{.75f,1.f,1.25f,1.5f}.at(geometryQuality),excluded);
+    return excluded;
 }
 inline std::uint64_t outskirtProbeRevision(std::uint64_t scope,
         const engine::render::gltf::scene::GltfSceneContentRevision& prepared) {

@@ -199,8 +199,9 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
         // At t=1/(1.4*speed), the recovered phase loses its per-card hash term.
         // Offset presentation only, leaving gameplay/wetness/audio clocks intact.
         if(hybrid_) source.precipitationSeconds+=hybrid_->phaseSeconds;
-        cp2077v2_->build(source,camera,vp,[this](glm::vec3 p,glm::vec3 d){return query(p,d);},smallSplashes,
-            settings.motion?settings.motion->generation:0);
+        { engine::render::RenderCpuPhaseScope phase(renderer,"rain-source-prepare");
+          cp2077v2_->build(source,camera,vp,[this](glm::vec3 p,glm::vec3 d){return query(p,d);},smallSplashes,
+            settings.motion?settings.motion->generation:0); }
         if(!hybrid_) {
             if(!cp2077v2_->splashVertices().empty()||(dust_&&dust_->visible())) {
                 if(!view)throw std::runtime_error("Splash lighting needs its owned view");
@@ -221,7 +222,8 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
         cp2077_->draw(renderer,scope,vp,width,height,reviewMask_);dustOnly();return;
     }
     if(hybrid_) {
-        { battle::presentation::BattlePerformance trace("rain-surface-placement",view?int(view->frame):-1);
+        { engine::render::RenderCpuPhaseScope phase(renderer,"rain-surface-prepare");
+          battle::presentation::BattlePerformance trace("rain-surface-placement",view?int(view->frame):-1);
         surfaceFrame_=surfaceImpacts_.build(visible,camera,settings.motion?settings.motion->generation:0,
             [this](glm::vec3 p,glm::vec3 d){return query(p,d);},
             surfaces?surfaces->rainTargets():std::span<const RainImpactRegion>{},
@@ -239,7 +241,8 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
         if(!quads.empty()) {
             auto* lighting=dynamic_cast<engine::render::IWorldParticleLighting*>(&renderer);
             if(!lighting||!view)throw std::runtime_error("Hybrid impact lighting requires the owned particle-light view");
-            impactLighting_=lighting->updateWorldParticleLighting({scope,*view,visible,settings::graphicsSettings().particleLighting,quads});
+            { engine::render::RenderCpuPhaseScope phase(renderer,"rain-light-prepare");
+              impactLighting_=lighting->updateWorldParticleLighting({scope,*view,visible,settings::graphicsSettings().particleLighting,quads}); }
             const std::span coordinates(impactLighting_.coordinates);
             cp2077v2_->useSplashLighting(impactLighting_.texture,coordinates.first(sourceCount));
             rain_.useImpactLighting(impactLighting_.texture,coordinates.subspan(sourceCount,solidEnd-sourceCount));

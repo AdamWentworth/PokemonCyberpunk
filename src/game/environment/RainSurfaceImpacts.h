@@ -65,6 +65,7 @@ public:
                     glm::dot(hit->normal,hit->normal)<.001f||glm::length(hit->point-camera)>12) continue;
                 auto normal=glm::normalize(hit->normal);if(normal.y<0) normal=-normal;
                 if(normal.y<.4f) continue;
+                if(kind==0 && !hit->spawnImpact) continue;
                 const float wet=std::clamp(sampleWater(hit->point,normal),0.f,1.f);
                 // Puddles own their events; no duplicate hard-surface response.
                 if(kind==0 && (!hit->spawnImpact||wet>0)) continue;

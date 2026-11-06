@@ -395,7 +395,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             auto [it,inserted]=motionActors_.try_emplace(name,motionActors_.size()+1);
             return it->second;
         };
-        const auto sceneRevision=prepareGltfSceneContentRevision(*outskirt_,outskirtPose_,sceneExcluded);
+        const auto cachedExcluded=cyberpunk::environment::outskirtCachedSceneExclusions(
+            *outskirt_,outskirtPose_,atmosphereBackdropNodes_,cyberpunk::settings::graphicsSettings().geometry);
+        const auto sceneRevision=prepareGltfSceneContentRevision(*outskirt_,outskirtPose_,cachedExcluded);
         ++framePreparation_[0];
         struct PreparedActor {
             std::shared_ptr<const GltfSceneAsset> asset;
@@ -576,7 +578,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             options.cullingViewProjection.emplace();
             std::copy_n(shadowMatrix,16,options.cullingViewProjection->begin());
         }
-        if (lastEnvironment_.enabled) options.excludedNodes = sceneExcluded;
+        if (lastEnvironment_.enabled) options.excludedNodes = (shadowPass || localFace) ? cachedExcluded : sceneExcluded;
         if (surfaces_) options.environment=surfaces_->materialEnvironment(lastEnvironment_);
         if (!s.indoors()) options.emissiveFactors=fixtures_.update(lastEnvironment_,
             cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr),reflection!=nullptr || screenSource || localFace);
@@ -645,7 +647,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         const auto contents=s.indoors()?render::WorldShadowCacheKey{}:cyberpunk::environment::outskirtShadowCacheKey(scope_,sceneRevision);
         localShadowPlan=render::planWorldRectShadowsCachedByLight(*local,lastEnvironment_,[&](auto light,const auto& view) {
             if(!contents.scene)return render::WorldShadowCacheKey{};
-            return staticShadowKeys_.key(light,contents,*outskirt_,outskirtPose_,sceneExcluded,view);
+            return staticShadowKeys_.key(light,contents,*outskirt_,outskirtPose_,cachedExcluded,view);
         },engine::env::flagEnabled("PHLOSION_REFRESH_STATIC_SHADOW_CACHE"),baseOptions.cameraPosition);
     }
     render::WorldShadowSchedule::Plan scheduledShadows;

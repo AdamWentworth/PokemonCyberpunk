@@ -30,6 +30,25 @@ int main() try {
         cyberpunk::environment::outskirtShadowCacheKey(7,asset,pose,{}),"Prepared static revision changed identity");
     check(cyberpunk::environment::outskirtProbeRevision(7,prepared)==probeRevision(),
         "Prepared probe revision changed identity");
+    // A moving primary view crosses a rock LOD threshold without changing the
+    // scene captured by persistent lighting. Actual authored edits still do.
+    auto lodAsset=asset;auto lodPose=pose;
+    lodPose.global[0]=lodPose.global[1]=glm::translate(glm::mat4(1),glm::vec3(-8,2,-22));
+    lodAsset.lodGroups={{{0,1},{10},{{-.5f,-.5f,-.5f},{-.5f,-.5f,-.5f}},{{.5f,.5f,.5f},{.5f,.5f,.5f}}}};
+    const auto cachedScene=[&](std::span<const int> authored=std::span<const int>{}) {
+        const auto excluded=cyberpunk::environment::outskirtCachedSceneExclusions(lodAsset,lodPose,authored,1);
+        return cyberpunk::environment::outskirtProbeRevision(7,lodAsset,lodPose,excluded);
+    };
+    const auto stable=cachedScene();
+    std::vector<int> nearLod,farLod;
+    appendGltfSceneLodExclusions(lodAsset,lodPose,{-8,2,-22},1,nearLod);
+    appendGltfSceneLodExclusions(lodAsset,lodPose,{100,2,-22},1,farLod);
+    check(nearLod!=farLod && cachedScene()==stable,"Player LOD invalidated persistent lighting");
+    check(cyberpunk::environment::outskirtCachedSceneExclusions(lodAsset,lodPose,{},1)==nearLod,
+        "Station cache selected the player distant LOD");
+    check(cachedScene(std::array<int,1>{0})!=stable,"Authored hide did not invalidate persistent lighting");
+    lodPose.global[0][3][0]+=2;
+    check(cachedScene()!=stable,"Authored movement did not invalidate persistent lighting");
     const auto originalPoseHash=prepared.pose;
     pose.global[0][3][0]=3;
     const auto movedPrepared=prepareGltfSceneContentRevision(asset,pose,{});
