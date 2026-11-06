@@ -497,6 +497,11 @@ void BattlePresentation::advanceRules(int tick, int width, int height) {
         const auto afterDocument = rulesState();
         const BattleRulesView actionFrame(afterDocument);
         const auto* presentation = actionFrame.move;
+        if (before.move && (!actionFrame.hasAction ||
+            before.turn != actionFrame.turn || before.actionIndex != actionFrame.actionIndex)) {
+            stopMovePhase(*before.move, 0);
+            stopMovePhase(*before.move, 1);
+        }
         display_.captureHealing(before, actionFrame, rulesTick_);
         for (const int completion : animation_->captureReactions(before, actionFrame, rulesTick_)) {
             plugins_.rules().deferActionCompletion(plugins_.rules().context, completion);
@@ -516,20 +521,11 @@ void BattlePresentation::advanceRules(int tick, int width, int height) {
 
 void BattlePresentation::dispatchMovePresentation(const BattleRulesView& actionFrame,
     const battle::MovePresentation& presentation, int width, int height) {
-    const bool confusionAction = actionFrame.hasAction && actionFrame.cue == "confusion";
     const int delay = actionFrame.actionTick;
     const int attackTick = presentation.attackTick;
     const int damageTick = presentation.damageTick;
-    if (delay == damageTick && presentation.packages[1]) {
-        if (confusionAction) {
-            // The attack package ends at this cut. Clear its queued
-            // audio so the hit cue starts with the target effect.
-            audio_.stopOutput();
-            audio_.clearScheduled();
-        }
-        require(vfxPlugin_.stopMove(presentation.id.data(), 0),
-                "Could not end move attack VFX");
-    }
+    if (delay == damageTick && presentation.packages[1])
+        stopMovePhase(presentation, 0);
     if (const auto completion = animation_->attackCompletion(actionFrame.actor, presentation, delay))
         plugins_.rules().deferActionCompletion(plugins_.rules().context, *completion);
     for (int phase = 0; phase < 2; ++phase) {
@@ -561,6 +557,14 @@ void BattlePresentation::dispatchMovePresentation(const BattleRulesView& actionF
                     binding.audioPosition);
         }
     }
+}
+
+void BattlePresentation::stopMovePhase(const battle::MovePresentation& move, int phase) {
+    if (!move.packages[phase]) return;
+    // Sequence completion releases its own entries (Colosseum 0x801DBB10 /
+    // 0x801D7E58). Keep unrelated voices and the other phase intact.
+    require(vfxPlugin_.stopMove(move.id.data(), phase), "Could not end move VFX phase");
+    audio_.stopMove(move.id.data(), phase);
 }
 
 void BattlePresentation::advanceScriptedSequence(int tick) {

@@ -1,5 +1,6 @@
 #define SDL_MAIN_HANDLED
 #include "game/battle/presentation/BattleAudio.h"
+#include "game/battle/MovePresentation.h"
 #include <SDL.h>
 #include <filesystem>
 #include <fstream>
@@ -57,6 +58,51 @@ int main(int argc, char** argv) try {
         for (int i = 0; i < 3; ++i) audio.tickMoves();
         CHECK(audio.activeVoices() == 0);
         audio.pumpOpening(); audio.capturePeak(); CHECK(audio.lastPeak() == 0);
+    }
+    // Source entry-stop owns only that sequence's sounds, including delayed cues.
+    manifest["audio"] = nlohmann::json::array();
+    for (int ms : {0, 500}) manifest["audio"].push_back(
+        {{"encoding", "pcm-wav"}, {"file", "tone.wav"}, {"startMs", ms}});
+    for (const char* id : {"bite", "confusion"}) {
+        const auto directory = root / "effects/colosseum" / id;
+        fs::create_directories(directory);
+        if (directory != package) fs::copy_file(package / "tone.wav", directory / "tone.wav",
+                                                fs::copy_options::overwrite_existing);
+        for (const char* phase : {"attack", "damage"}) {
+            manifest["phase"] = phase;
+            const auto* move = cyberpunk::battle::findMovePresentation(id);
+            std::ofstream file(directory / move->packages[std::string_view(phase) == "attack" ? 0 : 1]);
+            file << manifest.dump(); CHECK(file.good());
+        }
+    }
+    {
+        BattleAudio audio(root.string(), false);
+        audio.prepare();
+        audio.startMove("bite", 0, {});
+        audio.startMove("bite", 1, {});
+        audio.startMove("confusion", 0, {});
+        audio.playImpact({});
+        audio.tickMoves(); CHECK(audio.activeVoices() == 4);
+        audio.stopMove("bite", 0); CHECK(audio.activeVoices() == 3);
+        for (int i = 0; i < 30; ++i) audio.tickMoves();
+        CHECK(audio.activeVoices() == 5); // Two surviving late cues, no stopped attack cue.
+        audio.stopMove("bite", 1); CHECK(audio.activeVoices() == 3);
+        audio.stopMove("confusion", 0); CHECK(audio.activeVoices() == 1);
+        audio.stopMove("confusion", 0); CHECK(audio.activeVoices() == 1);
+        for (int i = 0; i < 20; ++i) audio.pumpBattle();
+        CHECK(audio.activeVoices() == 0);
+        audio.startMove("bite", 0, {});
+        audio.tickMoves();
+        for (int i = 0; i < 20; ++i) audio.pumpBattle();
+        CHECK(audio.activeVoices() == 0);
+        audio.stopMove("bite", 0); // Expired one-shots and the unplayed late cue.
+        for (int i = 0; i < 35; ++i) audio.tickMoves();
+        CHECK(audio.activeVoices() == 0);
+        audio.startMove("bite", 0, {});
+        audio.tickMoves();
+        audio.stopOutput(); audio.clearScheduled(); audio.resetMixer();
+        audio.playImpact({});
+        audio.stopMove("bite", 0); CHECK(audio.activeVoices() == 1); // Reused mixer IDs are safe.
     }
     CHECK(SDL_setenv("SDL_AUDIODRIVER", "phlosion-invalid-driver", 1) == 0);
     {

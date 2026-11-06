@@ -18,15 +18,16 @@ class BattleAudio {
     void preloadMove(const char* id, int phase);
     void preloadMove(const char* id,int phase,const std::vector<BattleMoveAudioCue>& cues);
     void startMove(const char* id, int phase, const glm::vec3& position);
+    void stopMove(const char* id, int phase);
     void tickMoves();
     void playImpact(const glm::vec3& position);
     void setListener(const glm::vec3& position, const glm::vec3& right);
     void pumpBattle();
     void pumpOpening();
     void capturePeak() { lastPeak_ = output_.lastPeak(); }
-    void stopOutput() { output_.stopAll(); }
+    void stopOutput() { output_.stopAll(); moveVoices_.clear(); }
     void clearScheduled() { scheduled_.clear(); }
-    void resetMixer() { mixer_.reset(); }
+    void resetMixer() { mixer_.reset(); moveVoices_.clear(); }
     void clearPeak() { lastPeak_ = 0.0f; }
     // Arrival owns its packages; its synchronous cue calls borrow this mixer.
     engine::audio::AudioMixer& mixer() noexcept { return mixer_; }
@@ -38,6 +39,8 @@ class BattleAudio {
 
   private:
     struct ScheduledCue {
+        std::string move;
+        int phase = 0;
         int ticks = 0;
         std::shared_ptr<const engine::audio::AudioClip> clip;
         glm::vec3 position{0.0f};
@@ -50,6 +53,12 @@ class BattleAudio {
     std::unordered_map<std::string, std::array<std::vector<vfx::portable::AudioCue>, 2>> moves_;
     std::unordered_map<std::string, std::array<bool, 2>> loaded_;
     std::vector<ScheduledCue> scheduled_;
+    struct MoveVoice {
+        std::string move;
+        int phase;
+        engine::audio::AudioVoiceId voice;
+    };
+    std::vector<MoveVoice> moveVoices_;
     float lastPeak_ = 0.0f;
 };
 } // namespace cyberpunk::battle::presentation

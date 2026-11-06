@@ -139,6 +139,7 @@ private:
     void advanceRules(int tick, int width, int height);
     void dispatchMovePresentation(const BattleRulesView& rules,
         const battle::MovePresentation& move, int width, int height);
+    void stopMovePhase(const battle::MovePresentation& move, int phase);
     void advanceScriptedSequence(int tick);
     void advanceRecall(int hostTick);
     void sampleFrameCamera(int hostTick, int tick, int width, int height, double remainder);

@@ -118,25 +118,45 @@ int main(int argc,char** argv) try {
         input.commandFontAtlas=input.moveFontAtlas=input.messageFontAtlas=input.moveTypeAtlas=(out/"hud.fixture").string();
     const auto shipped=read(project/"config/scenes/outskirt_willie_battle_rules.json");
     Backend backend;
-    for(const std::string name:{"bite","confusion","quick-attack","swift","moonlight","morning-sun","reflect","helping-hand","growl","tail-whip","tackle-miss","bite-faint"}){
-        const std::string move=name=="tackle-miss"?"tackle":name=="bite-faint"?"bite":name;
+    for(const std::string name:{"bite","confusion","quick-attack","swift","moonlight","morning-sun","reflect","helping-hand","growl","tail-whip","tackle-miss","bite-faint","bite-miss","confusion-miss","confusion-faint","opponent-bite"}){
+        const std::string move=name=="tackle-miss"?"tackle":
+            name=="bite-faint" || name=="bite-miss" || name=="opponent-bite"?"bite":
+            name=="confusion-miss" || name=="confusion-faint"?"confusion":name;
         auto rules=shipped;Json selected;
         for(const auto& pokemon:shipped["pokemon"])for(const auto& m:pokemon["moves"])
             if(const auto* cue=cyberpunk::battle::findMovePresentation(m["name"].get<std::string>());cue && cue->id==move)selected=m;
         if(move=="tackle")selected={{"name","Tackle"},{"type","normal"},{"category","physical"},{"power",35},{"accuracy",1},{"pp",99},{"priority",0}};
         CHECK(!selected.is_null());
+        if (name=="bite-miss" || name=="confusion-miss") selected["accuracy"]=1;
         for(auto& p:rules["pokemon"]){p["max_hp"]=999;p["hp"]=400;p["speed"]=1;
             p["moves"]=Json::array({{{"name","Wait"},{"type","normal"},{"category","physical"},{"power",1},{"accuracy",100},{"pp",99},{"priority",-6}}});}
-        rules["pokemon"][0]["moves"]=Json::array({selected});rules["pokemon"][0]["speed"]=999;
-        if(name=="bite-faint")rules["pokemon"][2]["hp"]=1;
+        const int attacker=name=="opponent-bite"?2:0;
+        rules["pokemon"][attacker]["moves"]=Json::array({selected});rules["pokemon"][attacker]["speed"]=999;
+        if(name=="bite-faint" || name=="confusion-faint")rules["pokemon"][2]["hp"]=1;
         write(out/(name+"-rules.json"),rules);input.rulesConfig=(out/(name+"-rules.json")).string();
         const auto events=out/(name+"-events.jsonl");{std::ofstream f(events);}environment("CYBERPUNK_FLOW_TRACE",events.string());
         std::ofstream states(out/(name+"-states.jsonl"));
         {
             BattlePresentation battle(input,false);select(battle,move);
             CHECK(battle.state(0,{0,0,832,468})["rules"]["current_action"]["vfx_cue"]==move);
+            CHECK(battle.state(0,{0,0,832,468})["rules"]["current_action"]["actor"]==attacker);
+            Json previous=battle.state(0,{0,0,832,468})["rules"];
+            bool verifiedHandoff=false, verifiedRecipients=false;
             for(int tick=0;tick<=550;++tick){record({"frame",tick});battle.draw(backend,tick,832,468,false);
                 const auto state=battle.state(tick,{0,0,832,468});states<<state.dump()<<'\n';
+                const auto& current=state["rules"];
+                if(previous["action_index"]!=current["action_index"] || previous["turn"]!=current["turn"]) {
+                    CHECK(!state["encounter"]["vfx_active"].get<bool>());
+                    verifiedHandoff=true;
+                }
+                const auto* cue=cyberpunk::battle::findMovePresentation(move);
+                if(current["action_index"]==0 && current["action_delay"]==cue->damageTick) {
+                    const bool missed=name.ends_with("-miss");
+                    CHECK(current["last_move_succeeded"].get<bool>()!=missed);
+                    CHECK(state["encounter"]["vfx_active"].get<bool>()!=missed);
+                    verifiedRecipients=true;
+                }
+                previous=current;
                 if(tick==180){const auto spawns=occurrences(events,"spawn"),steps=occurrences(events,"step");
                     battle.draw(backend,tick,832,468,false,1.0/240.0);
                     auto paused=battle.state(tick,{0,0,832,468});CHECK(paused["rules"]==state["rules"]);
@@ -145,6 +165,7 @@ int main(int argc,char** argv) try {
                     record({"fractional",tick});states<<paused.dump()<<'\n';
                 }
             }
+            CHECK(verifiedHandoff && verifiedRecipients);
             CHECK((occurrences(events,"spawn")==0)==(name=="tackle-miss"));
             battle.reset();CHECK(battle.state(0,{0,0,832,468})["encounter"]["audio_voices"]==0);
             CHECK(battle.state(0,{0,0,832,468})["encounter"]["audio_peak"]==0);

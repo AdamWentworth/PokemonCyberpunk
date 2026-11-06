@@ -67,7 +67,19 @@ void BattleAudio::startMove(const char* id, int phase, const glm::vec3& position
     preloadMove(id, phase);
     const auto& audio = moves_.at(id);
     for (const auto& cue : audio[static_cast<std::size_t>(phase)])
-        scheduled_.push_back({(cue.startMs * 60 + 999) / 1000 + 1, cue.clip, position});
+        scheduled_.push_back({id, phase, (cue.startMs * 60 + 999) / 1000 + 1, cue.clip, position});
+}
+void BattleAudio::stopMove(const char* id, int phase) {
+    require(id && (phase == 0 || phase == 1), "Invalid move audio phase");
+    std::erase_if(scheduled_, [&](const ScheduledCue& cue) {
+        return cue.move == id && cue.phase == phase;
+    });
+    std::erase_if(moveVoices_, [&](const MoveVoice& voice) {
+        if (voice.move != id || voice.phase != phase) return false;
+        // Completed one-shots may already have left the mixer.
+        mixer_.stop(voice.voice);
+        return true;
+    });
 }
 void BattleAudio::tickMoves() {
     for (auto& cue : scheduled_) {
@@ -82,6 +94,7 @@ void BattleAudio::tickMoves() {
         engine::audio::AudioVoiceId voice = 0;
         std::string error;
         require(mixer_.play(cue.clip, options, voice, &error), error);
+        moveVoices_.push_back({cue.move, cue.phase, voice});
         cue.ticks = -1;
     }
     std::erase_if(scheduled_, [](const ScheduledCue& cue) { return cue.ticks < 0; });
