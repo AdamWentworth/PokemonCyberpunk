@@ -116,6 +116,7 @@ add_library(cyberpunk_game STATIC
     src/game/battle/presentation/BattleIdleCamera.cpp
     src/game/battle/presentation/BattleWazaCamera.cpp
     src/game/battle/presentation/BattleArrival.cpp
+    src/game/battle/presentation/BattleRecall.cpp
     src/game/battle/presentation/BattlePokeBall.cpp
     src/game/battle/presentation/BattlePluginResources.cpp
     src/game/battle/BattleEncounter.cpp

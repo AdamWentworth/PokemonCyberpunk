@@ -141,8 +141,10 @@ int main(int argc,char** argv) try {
             CHECK(battle.state(0,{0,0,832,468})["rules"]["current_action"]["vfx_cue"]==move);
             CHECK(battle.state(0,{0,0,832,468})["rules"]["current_action"]["actor"]==attacker);
             Json previous=battle.state(0,{0,0,832,468})["rules"];
-            bool verifiedHandoff=false, verifiedRecipients=false;
-            for(int tick=0;tick<=550;++tick){record({"frame",tick});battle.draw(backend,tick,832,468,false);
+            bool verifiedHandoff=false, verifiedRecipients=false, verifiedFaint=false, verifiedRecall=false;
+            const bool knockout=name=="bite-faint" || name=="confusion-faint";
+            const int lastTick=knockout?800:550;
+            for(int tick=0;tick<=lastTick;++tick){record({"frame",tick});battle.draw(backend,tick,832,468,false);
                 const auto state=battle.state(tick,{0,0,832,468});states<<state.dump()<<'\n';
                 const auto& current=state["rules"];
                 if(previous["action_index"]!=current["action_index"] || previous["turn"]!=current["turn"]) {
@@ -152,7 +154,11 @@ int main(int argc,char** argv) try {
                         // animation boundary, with no extra estimated-deadline tick.
                         if (name=="bite") CHECK(tick==547);
                         if (name=="confusion") CHECK(tick==446);
-                        if (name=="confusion-faint") CHECK(tick==494);
+                        if (knockout) {
+                            CHECK(verifiedFaint && verifiedRecall);
+                            CHECK(!state["actors"][2]["visible"].get<bool>());
+                            CHECK(!state["actors"][2]["faint_recall_active"].get<bool>());
+                        }
                         if (name=="confusion-miss") CHECK(tick==430);
                     }
                     verifiedHandoff=true;
@@ -163,6 +169,25 @@ int main(int argc,char** argv) try {
                     CHECK(current["last_move_succeeded"].get<bool>()!=missed);
                     CHECK(state["encounter"]["vfx_active"].get<bool>()!=missed);
                     verifiedRecipients=true;
+                }
+                if (knockout && current["party"][2]["hp"].get<int>()==0) {
+                    const auto& actor=state["actors"][2];
+                    if (current["action_index"]==0 && current["action_delay"]==cue->damageTick) {
+                        CHECK(actor["animation"]=="faint" && actor["damage_reaction"].get<bool>());
+                        CHECK(actor["animation_time"].get<double>()==0);
+                        CHECK(state["camera_mode"]=="knockout");
+                        CHECK(state["camera"]["position"][1].get<float>()>2.0f);
+                        verifiedFaint=true;
+                    }
+                    CHECK(actor["animation"]!="damage");
+                    if (actor["faint_recall_active"].get<bool>()) {
+                        CHECK(actor["animation"]=="faint");
+                        const double recallTick=actor["faint_recall_tick"];
+                        CHECK(actor["arrival_scale"].get<float>()==BattleRecall::scale(recallTick));
+                        if(recallTick>=60)CHECK(!actor["visible"].get<bool>());
+                        CHECK(state["camera_mode"]=="knockout");
+                        verifiedRecall=true;
+                    }
                 }
                 previous=current;
                 if(tick==180){const auto spawns=occurrences(events,"spawn"),steps=occurrences(events,"step");

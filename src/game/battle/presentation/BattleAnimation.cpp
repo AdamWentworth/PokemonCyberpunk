@@ -61,25 +61,26 @@ BattleAnimation::Motion BattleAnimation::motion(std::size_t index, const BattleR
         motion.time=arrival->idleSeconds(index,arrival->duration()+tick+extraSeconds*60.0);
     if (!clock.rulesEnabled || index >= reactions_.size()) return motion;
 
-    if (rules.hasAction && rules.actor == static_cast<int>(index)) {
-        if (const auto* cue = rules.move) {
-            const int delay = clock.actionTick;
-            const auto attack = this->attack(index, *cue);
-            const float age = static_cast<float>(
-                ((delay - attack.startTick) * battleFixedDelta + extraSeconds) * attack.playbackRate);
-            if (delay >= attack.startTick && delay < attack.endTick && age < attack.duration)
-                return {attack.animation, attack.clip, age, false, true};
-        }
-    }
     const auto& reaction = reactions_[index];
     const int start = reaction.startRulesTick;
     const float age = static_cast<float>(
         (clock.rulesTick - start) * battleFixedDelta + extraSeconds);
-    if (start >= 0 && age >= 0.0f &&
+    if (reaction.knockout && start >= 0 && age >= 0.0f &&
         rules.document.at("party")[index].at("hp").get<int>() == 0) {
-        if (age < actor.faintDuration)
-            return {&actor.faintAnimation, actor.faintClip, age, true};
-        return motion;
+        // A KO goes straight to faint, including recoil damage to the attacker.
+        // Hold the final pose while recall shrinks it, never return to idle.
+        return {&actor.faintAnimation, actor.faintClip,
+            std::min(age, actor.faintDuration), age < actor.faintDuration};
+    }
+    if (rules.hasAction && rules.actor == static_cast<int>(index)) {
+        if (const auto* cue = rules.move) {
+            const int delay = clock.actionTick;
+            const auto attack = this->attack(index, *cue);
+            const float attackAge = static_cast<float>(
+                ((delay - attack.startTick) * battleFixedDelta + extraSeconds) * attack.playbackRate);
+            if (delay >= attack.startTick && delay < attack.endTick && attackAge < attack.duration)
+                return {attack.animation, attack.clip, attackAge, false, true};
+        }
     }
     const float damageAge = age * reaction.playbackRate;
     if (start >= 0 && damageAge >= 0.0f && damageAge < actor.damageDuration)
@@ -171,21 +172,34 @@ void BattleAnimation::captureReactions(const BattleRulesView& before,
     // Attribute HP changes to the action that ran, including same-step handoff.
     const auto* reactionPresentation = before.move;
     for (std::size_t index = 0; index < reactions_.size(); ++index)
-        if (after.document["party"][index]["hp"].get<int>() <
+        if (before.document["party"][index]["hp"].get<int>() == 0 &&
+            after.document["party"][index]["hp"].get<int>() > 0) {
+            reactions_[index] = {};
+        } else if (after.document["party"][index]["hp"].get<int>() <
             before.document["party"][index]["hp"].get<int>()) {
             const bool moveTarget = reactionPresentation &&
                 std::find(before.targets.begin(),
                           before.targets.end(), index) !=
                           before.targets.end();
-            const int recoilDelay = moveTarget ?
-                reactionPresentation->recoilTick - reactionPresentation->damageTick : 0;
             const bool fainted = after.document["party"][index]["hp"].get<int>() == 0;
+            const int recoilDelay = moveTarget && !fainted ?
+                reactionPresentation->recoilTick - reactionPresentation->damageTick : 0;
             auto& reaction = reactions_[index];
             reaction = {rulesTick + recoilDelay,
                 moveTarget && !fainted ? reactionPresentation->recoilRate : 1.0f,
-                moveTarget && reactionPresentation->unscaledRecoilRoot,
-                before.turn, before.actionIndex};
+                moveTarget && !fainted && reactionPresentation->unscaledRecoilRoot,
+                before.turn, before.actionIndex, fainted};
         }
+}
+
+double BattleAnimation::faintRecallTick(std::size_t index, const BattleRulesView& rules,
+    double rulesTick) const {
+    if (index >= reactions_.size()) return -1;
+    const auto& reaction = reactions_[index];
+    if (!reaction.knockout || reaction.startRulesTick < 0 ||
+        rules.document.at("party")[index].at("hp").get<int>() != 0) return -1;
+    const int faintTicks = static_cast<int>(std::ceil(assets_.actors()[index].faintDuration * 60.0f));
+    return std::max(-1.0, rulesTick - reaction.startRulesTick - faintTicks);
 }
 
 bool BattleAnimation::actionAnimationPending(const BattleRulesView& rules, int rulesTick) const {
@@ -198,7 +212,8 @@ bool BattleAnimation::actionAnimationPending(const BattleRulesView& rules, int r
     clock.rulesTick = rulesTick + 1;
     clock.actionTick = rules.actionTick + 1;
     for (std::size_t index = 0; index < reactions_.size(); ++index) {
-        if (rules.move && rules.actor == static_cast<int>(index)) {
+        if (rules.move && rules.actor == static_cast<int>(index) &&
+            rules.document.at("party")[index].at("hp").get<int>() > 0) {
             const auto selected = attack(index, *rules.move);
             if (clock.actionTick < selected.startTick ||
                 motion(index, rules, clock, nullptr, false).attacking) return true;
@@ -207,7 +222,9 @@ bool BattleAnimation::actionAnimationPending(const BattleRulesView& rules, int r
         if (reaction.startRulesTick >= 0 && reaction.turn == rules.turn &&
             reaction.actionIndex == rules.actionIndex &&
             (clock.rulesTick < reaction.startRulesTick ||
-             motion(index, rules, clock, nullptr, false).reacting)) return true;
+             motion(index, rules, clock, nullptr, false).reacting ||
+             (reaction.knockout && rules.document.at("party")[index].at("hp").get<int>() == 0 &&
+                 faintRecallTick(index, rules, clock.rulesTick) < BattleRecall::durationTicks))) return true;
     }
     return false;
 }
@@ -350,7 +367,10 @@ glm::vec3 BattleAnimation::modelOffset(std::size_t index, const Motion& motion, 
 
 bool BattleAnimation::hidden(std::size_t index, const BattleRulesView& rules,
     const Motion& motion, const BattleAnimationClock& clock) const {
-    return clock.rulesEnabled && index < 4 && rules.document["party"][index]["hp"].get<int>() == 0 &&
-        !motion.reacting && reactions_[index].startRulesTick < clock.rulesTick;
+    if (!clock.rulesEnabled || index >= reactions_.size() ||
+        rules.document["party"][index]["hp"].get<int>() != 0 || motion.reacting) return false;
+    const double recallTick = faintRecallTick(index, rules,
+        clock.rulesTick + clock.presentationRemainderSeconds * 60.0);
+    return recallTick < 0 || BattleRecall::scale(recallTick) <= 0.0f;
 }
 }

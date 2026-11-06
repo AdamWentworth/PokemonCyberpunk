@@ -19,9 +19,7 @@ BattleArrival::BattleArrival(const std::filesystem::path& evidence,
                              const std::filesystem::path& library,glm::vec3 origin)
     : origin_(origin), balls_(evidence.parent_path().parent_path()/"assets/battle_pokeball.json"),
       enemy_(balls_.replace(timedLoad(library / "effects/colosseum/pokemon-sendout/poke-ball/double-enemy-native.vfx.json"),1)),
-      player_(balls_.replace(timedLoad(library / "effects/colosseum/pokemon-sendout/poke-ball/double-player-native.vfx.json"),0)),
-      recall_(library / "effects/colosseum/pokemon-recall/poke-ball/recall.vfx.json"),
-      recallAudio_(vfx::portable::loadAudio(recall_.effect())) {
+      player_(balls_.replace(timedLoad(library / "effects/colosseum/pokemon-sendout/poke-ball/double-player-native.vfx.json"),0)) {
     std::ifstream stream(evidence);
     const auto data = nlohmann::json::parse(stream);
     if (data.at("schema") != "cyberpunk.battle-opening/v1" || data.at("cameraTicksPerSecond") != 60)
@@ -65,7 +63,7 @@ BattleArrival::BattleArrival(const std::filesystem::path& evidence,
 }
 
 void BattleArrival::prewarm(IRenderBackend& renderer) const {
-    enemy_.prewarm(renderer); player_.prewarm(renderer); recall_.prewarm(renderer);
+    enemy_.prewarm(renderer); player_.prewarm(renderer);
     balls_.prewarm(renderer);
 }
 
@@ -183,26 +181,4 @@ nlohmann::json BattleArrival::state(double tick) const {
         {"evidence","accepted-opening/2026-10-07"}};
 }
 
-float BattleArrival::recallScale(double tick) {
-    // Game-authored model envelope; the native IN package contains the effect,
-    // not the creature's shrink controller. Finish before its closing cue.
-    const auto t=std::clamp((tick-12.0)/48.0,0.0,1.0);
-    return static_cast<float>(1.0-t*t*(3.0-2.0*t));
-}
-
-void BattleArrival::recallAudioAt(int tick,engine::audio::AudioMixer& mixer) const {
-    for(const auto& cue:recallAudio_) if(tick==static_cast<int>(std::lround(cue.startMs*.06))) {
-        engine::audio::AudioVoiceId voice=0;std::string error;
-        if(!mixer.play(cue.clip,{},voice,&error))throw std::runtime_error(error);
-    }
-}
-
-void BattleArrival::renderRecall(IRenderBackend& renderer,double tick,
-    const std::array<glm::vec3,2>& positions,const std::array<bool,2>& visible,
-    const engine::camera::BattleCameraPose& camera,const float* vp,int width,int height) const {
-    const auto ms=static_cast<std::int64_t>(std::llround(tick*1000.0/60.0));
-    for(std::size_t i=0;i<2;++i)if(visible[i])
-        recall_.render(renderer,ms,glm::translate(glm::mat4(1),positions[i]),
-            camera.right,camera.up,vp,width,height);
-}
 }

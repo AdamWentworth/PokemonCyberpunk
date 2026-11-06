@@ -1,4 +1,5 @@
 #include "game/battle/presentation/BattleArrival.h"
+#include "game/battle/presentation/BattleRecall.h"
 #include <iostream>
 #include <fstream>
 #include <stdexcept>
@@ -32,8 +33,8 @@ int main(int argc,char** argv) {
     try {
         cyberpunk::battle::presentation::BattleArrival arrival(argv[1],argv[2]);
         check(arrival.transitionEnd()==161,"Native scheduler profile changed");
-        check(arrival.recallScale(12)==1 && arrival.recallScale(60)==0 &&
-              std::abs(arrival.recallScale(36)-.5f)<1e-6f,"Recall model envelope changed");
+        check(cyberpunk::battle::presentation::BattleRecall::scale(12)==1 && cyberpunk::battle::presentation::BattleRecall::scale(60)==0 &&
+              std::abs(cyberpunk::battle::presentation::BattleRecall::scale(36)-.5f)<1e-6f,"Recall model envelope changed");
         vfx::portable::PortableEffect recall(std::filesystem::path(argv[2])/
             "effects/colosseum/pokemon-recall/poke-ball/recall.vfx.json");
         check(!recall.sample(600,glm::mat4(1),{1,0,0},{0,1,0}).empty(),"Recall lost its native geometry");

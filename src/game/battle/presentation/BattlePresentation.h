@@ -82,7 +82,7 @@ public:
     void navigationFrame(float deltaSeconds);
     bool usesAuthoredCast() const noexcept { return assets_->authoredCast(); }
     bool complete() const noexcept { return usesRules() ? plugins_.rules().complete(plugins_.rules().context) &&
-        (!arrival_ || cancelled_ || recallTick_ >= arrival_->recallDuration())
+        (!arrival_ || cancelled_ || recallTick_ >= BattleRecall::durationTicks)
                                                          : !sequence_.state().active; }
     nlohmann::json environmentState() const;
     nlohmann::json rainState() const { return rain_->state(); }
@@ -176,9 +176,11 @@ private:
     glm::vec3 arenaOffset_{0};
     std::unique_ptr<cyberpunk::field::presentation::StationBoundary> boundary_;
     std::unique_ptr<BattleArrival> arrival_;
+    std::unique_ptr<BattleRecall> recall_;
     int arrivalTick_ = -1;
     int recallStart_ = -1, recallTick_ = -1;
     bool cancelled_ = false;
+    bool knockoutCamera_ = false;
     bool activeEffect_ = false;
     std::string automationAction_;
     int automationActionTick_ = -1;

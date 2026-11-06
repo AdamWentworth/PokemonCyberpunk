@@ -123,6 +123,10 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
                         if (move->packages[phase]) audio_.preloadMove(move->id.data(), phase,vfxPlugin_.moveAudio(move->id.data(),phase));
                 }
     }
+    if (usesRules() && assets_->authoredCast()) {
+        require(inputs.vfxLibraryRoot.has_value(), "Battle recall requires VFXLibrary");
+        recall_ = std::make_unique<BattleRecall>(*inputs.vfxLibraryRoot);
+    }
     const bool skipArrival = inputs.automation.value_or("0") == "1" &&
         inputs.skipArrival.value_or("0") == "1";
     if (usesRules() && assets_->authoredCast() && !skipArrival) {
@@ -219,7 +223,7 @@ void BattlePresentation::setFieldState(const nlohmann::json& state) {
 void BattlePresentation::reset() {
     invalidateMotionHistory();
     arrivalTick_ = -1;
-    recallStart_ = recallTick_ = -1; cancelled_ = false;
+    recallStart_ = recallTick_ = -1; cancelled_ = false; knockoutCamera_ = false;
     if (arrival_) arrival_->reset();
     menus_.reset();
     if (usesRules()) { plugins_.rules().reset(plugins_.rules().context); rulesTick_ = 0; }
@@ -413,6 +417,29 @@ void BattlePresentation::frameCamera(int tick, float aspect, double remainder) {
     const BattleRulesView rules(document);
     cameraDirector_.frame(rules, tick, aspect, remainder, cameraScene(rules));
     cameraPose_ = cameraDirector_.pose();
+    knockoutCamera_ = false;
+    if (assets_->authoredCast() && rules.hasAction) {
+        std::vector<camera::BattleCameraTarget> targets;
+        for (std::size_t i = 0; i < animation_->reactions().size(); ++i) {
+            const auto& reaction = animation_->reactions()[i];
+            if (!reaction.knockout || reaction.turn != rules.turn ||
+                reaction.actionIndex != rules.actionIndex ||
+                rules.document["party"][i]["hp"].get<int>() != 0) continue;
+            const auto& actor = assets_->actors()[i];
+            targets.push_back({actor.position + glm::vec3(0,actor.focusHeight*.5f,0),
+                               std::max(1.4f,actor.focusHeight)});
+        }
+        if (!targets.empty()) {
+            // Our KO sequence keeps the fallen body and recall in one stable shot.
+            camera::BattleCameraShot shot;
+            shot.yawRadians = 0; shot.pitchRadians = .48f;
+            shot.verticalFovDegrees = 45; shot.minDistance = 6; shot.maxDistance = 30;
+            shot.nearPlane = .05f; shot.farPlane = 3276.8f;
+            std::string error;
+            require(camera::frameBattleTargets(shot,targets,aspect,cameraPose_,&error),error);
+            knockoutCamera_ = true;
+        }
+    }
 }
 
 int BattlePresentation::advanceArrival(int hostTick) {
@@ -513,6 +540,18 @@ void BattlePresentation::advanceRules(int tick, int width, int height) {
         cameraDirector_.advance(actionFrame, rulesTick_, cameraScene(actionFrame));
         frameCamera(rulesTick_, static_cast<float>(width) / height);
         if (presentation) dispatchMovePresentation(actionFrame, *presentation, width, height);
+        if (recall_) {
+            std::array<int,4> played{-1,-1,-1,-1};
+            for (std::size_t i = 0; i < played.size(); ++i) {
+                const int recallTick = static_cast<int>(animation_->faintRecallTick(i, actionFrame, rulesTick_));
+                // Simultaneous group KOs share audio, not doubled volume.
+                if (recallTick >= 0 && recallTick < BattleRecall::durationTicks &&
+                    std::find(played.begin(), played.end(), recallTick) == played.end()) {
+                    recall_->audioAt(recallTick, audio_.mixer());
+                    played[i] = recallTick;
+                }
+            }
+        }
         audio_.tickMoves();
         vfxPlugin_.step(battleFixedDelta);
         audio_.pumpBattle();
@@ -586,11 +625,11 @@ void BattlePresentation::advanceRecall(int hostTick) {
             menus_.reset(); vfxPlugin_.stopAll();
             audio_.stopOutput(); audio_.resetMixer(); audio_.clearScheduled();
         }
-        while(recallTick_<std::min(hostTick-recallStart_,arrival_->recallDuration())) {
+        while(recallTick_<std::min(hostTick-recallStart_,BattleRecall::durationTicks)) {
             ++recallTick_;
             const auto party=rulesState().at("party");
             if(party[0].at("hp").get<int>()>0 || party[1].at("hp").get<int>()>0)
-                arrival_->recallAudioAt(recallTick_,audio_.mixer());
+                recall_->audioAt(recallTick_,audio_.mixer());
             audio_.pumpOpening();
         }
         audio_.capturePeak();
@@ -599,6 +638,7 @@ void BattlePresentation::advanceRecall(int hostTick) {
 
 void BattlePresentation::sampleFrameCamera(int hostTick, int tick, int width, int height,
     double presentationRemainderSeconds) {
+    knockoutCamera_ = false;
     if (usesRules()) {
         // Fixed-tick updates above own all shot/RNG/follow changes. The final
         // sample can be repeated at any render cadence without advancing them.
@@ -706,7 +746,12 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     const auto arrivalScale = [&](std::size_t index) {
         if(prewarming)return 1.0f;
         if(arriving())return arrival_->scale(index,arrivalTime);
-        if(departing() && index<2)return BattleArrival::recallScale(recallTick_+presentationRemainderSeconds*60.0);
+        if(departing() && index<2)return BattleRecall::scale(recallTick_+presentationRemainderSeconds*60.0);
+        if (recall_ && usesRules()) {
+            const double recallTick = animation_->faintRecallTick(index, rulesFrame,
+                rulesTick_ + presentationRemainderSeconds * 60.0);
+            if (recallTick >= 0) return BattleRecall::scale(recallTick);
+        }
         return 1.0f;
     };
     const auto clock = animationClock(rulesFrame, hostTick, tick, presentationRemainderSeconds);
@@ -1160,7 +1205,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     auto& motionState=motionViews_[motionView_];
     std::string motionShot;
     if(!prewarming && (nativeMotion || env::flagEnabled("PHLOSION_CAPTURE_MOTION_HISTORY"))) {
-        motionShot=freeCamera_.active() ? "free" : departing() ? "recall" : arriving() ?
+        motionShot=freeCamera_.active() ? "free" : departing() ? "recall" : knockoutCamera_ ? "knockout" : arriving() ?
             "arrival/"+std::to_string(arrival_->cameraShot(arrivalTime)) : cameraDirector_.motionShot();
         render::WorldMotionView view;
         view.identity=motionView_+1;view.generation=1;view.frame=++motionState.frame;
@@ -1289,6 +1334,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     }
     if(prewarming) {
         if(arrival_)arrival_->prewarm(renderer);
+        if(recall_)recall_->prewarm(renderer);
         return;
     }
     cyberpunk::environment::resolveOutskirtHeatHaze(renderer);
@@ -1333,10 +1379,14 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     BattlePerformance effectTrace("draw-effects", hostTick);
     vfxPlugin_.render(effectFrame);
     if (arriving()) arrival_->render(renderer,arrivalTime,cameraPose_,glm::value_ptr(viewProjection),width,height);
-    if(departing()) arrival_->renderRecall(renderer,recallTick_+presentationRemainderSeconds*60.0,
-        {assets_->actors()[0].position,assets_->actors()[1].position},
-        {rulesFrame.document["party"][0]["hp"].get<int>()>0,rulesFrame.document["party"][1]["hp"].get<int>()>0},
-        cameraPose_,glm::value_ptr(viewProjection),width,height);
+    if (recall_) for (std::size_t i = 0; i < 4; ++i) {
+        const double recallTick = departing() && i < 2 &&
+            rulesFrame.document["party"][i]["hp"].get<int>() > 0 ?
+            recallTick_ + presentationRemainderSeconds * 60.0 :
+            animation_->faintRecallTick(i, rulesFrame, rulesTick_ + presentationRemainderSeconds * 60.0);
+        recall_->render(renderer, recallTick, assets_->actors()[i].position,
+            cameraPose_, glm::value_ptr(viewProjection), width, height);
+    }
     menus_.drawWorld(renderer, width, height);
     if(motionCapture) {
         motionCapture->commit();nativeMotion_=nativeMotion;
@@ -1480,7 +1530,7 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
                               {"scale", actor.scale}, {"model_offset", vec(actor.modelOffset)},
                               {"focus_height", actor.focusHeight}};
             entry["arrival_scale"] = arriving() ? arrival_->scale(index,tick) :
-                departing() && index<2 ? BattleArrival::recallScale(recallTick_) : 1.0f;
+                departing() && index<2 ? BattleRecall::scale(recallTick_) : 1.0f;
             entry["visible"] = entry["arrival_scale"].get<float>() > 0;
             if (usesRules()) {
                 const auto motion = animation_->presentedMotion(index, rulesView, animationClock(rulesView, tick, tick), arrival_.get(), arriving());
@@ -1488,7 +1538,15 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
                 entry["animation_clip"] = motion.clip;
                 entry["animation_time"] = motion.time;
                 entry["damage_reaction"] = motion.reacting;
+                const auto clock = animationClock(rulesView, tick, tick);
+                const double faintRecall = animation_->faintRecallTick(index, rulesView, rulesTick_);
+                entry["faint_recall_tick"] = faintRecall;
+                entry["faint_recall_active"] = faintRecall >= 0 && faintRecall < BattleRecall::durationTicks;
+                if (faintRecall >= 0) entry["arrival_scale"] = BattleRecall::scale(faintRecall);
+                entry["visible"] = entry["arrival_scale"].get<float>() > 0 &&
+                    !animation_->hidden(index, rulesView, motion, clock);
                 if (index < animation_->reactions().size()) {
+                    entry["knockout_reaction"] = animation_->reactions()[index].knockout;
                     entry["reaction_start_tick"] = animation_->reactions()[index].startRulesTick;
                     entry["reaction_playback_rate"] = animation_->reactions()[index].playbackRate;
                     entry["damage_duration_seconds"] = actor.damageDuration;
@@ -1547,7 +1605,7 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
     if (usesRules()) {
         const auto& activeRules = result["rules"];
         result["phase"] = "interactive";
-        result["camera_mode"] = freeCamera_.active() ? "free" : cameraDirector_.phase();
+        result["camera_mode"] = freeCamera_.active() ? "free" : knockoutCamera_ ? "knockout" : cameraDirector_.phase();
         cameraDirector_.writeState(result);
         result["move_effects"] = nlohmann::json::object();
         for (const auto& move : battle::movePresentations)
@@ -1581,7 +1639,7 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
     }
     if (arrival_) result["arrival"] = arrival_->state(tick);
     result["recall"]={{"active",departing()},{"tick",recallTick_},{"start_tick",recallStart_},
-        {"scale",BattleArrival::recallScale(recallTick_)},{"duration_ticks",arrival_?arrival_->recallDuration():0}};
+        {"scale",BattleRecall::scale(recallTick_)},{"duration_ticks",arrival_?BattleRecall::durationTicks:0}};
     return result;
 }
 
