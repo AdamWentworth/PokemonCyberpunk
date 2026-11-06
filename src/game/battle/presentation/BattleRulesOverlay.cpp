@@ -381,6 +381,7 @@ IRenderBackend::DebugSprite targetCursorSprite(const std::string& atlas,
 }
 
 std::vector<std::string> battleMessageLines(const nlohmann::json& state) {
+    if (!state.value("message_visible", true)) return {};
     const auto effectiveness = state.value("effectiveness_message", std::string{});
     if (!effectiveness.empty()) return {effectiveness};
     const auto resultMessage = state.value("result_message", std::string{});
@@ -540,7 +541,7 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
     }
     const auto title = layout.title();
     const auto menu = layout.menu();
-    if (screen == "resolving") {
+    if (screen == "resolving" && !narration.empty()) {
         const float t = layout.statusScale;
         const float preferred = (18.0f/7.0f)*t;
         messageScale = preferred;
@@ -562,8 +563,8 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
         softMessagePanel(messagePanel,
             {53.0f*t, panelY,
              std::max(t,messageWidth - t), panelHeight}, t);
-    } else if (screen == "target") {
-        // Colosseum leaves the field clear while the portrait arrow chooses a target.
+    } else if (screen == "target" || screen == "resolving") {
+        // No command panel while choosing a target or after closing a battle message.
     } else if (screen == "command") {
         constexpr std::array<Rect, 5> destinations{{
             {37,319,32,122}, {69,319,203,122}, {272,319,32,122},
@@ -712,7 +713,7 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
                   ink, fittedTextScale(font, upperAscii(heading), 2.2f*s,
                                        title.w - 27*s), 28);
     }
-    if (screen == "resolving") {
+    if (screen == "resolving" && !narration.empty()) {
         const float t = layout.statusScale;
         for (std::size_t line = 0; line < narration.size(); ++line)
             textLabel(quads, messageFont, narration[line],

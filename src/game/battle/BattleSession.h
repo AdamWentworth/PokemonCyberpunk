@@ -86,8 +86,11 @@ private:
     std::array<bool, 4> acted_{};
     std::array<int, 2> reflectTurns_{};
     float lastMoveEffectiveness_ = 1.0f;
-    // Readable result hold on the 60 Hz battle clock, independent of rendering.
-    static constexpr int effectivenessMessageTicks = 90;
+    // GC6E01 normal result script: wsCmd0F, wsCmd12(0x40), default 100% speed.
+    // See docs/colosseum/SOURCE_RESULT_MESSAGE_WAIT.md; one tick is 1/60 second.
+    static constexpr int effectivenessMessageTicks = 64;
+    // Existing game allowance, separate from the source effectiveness wait.
+    static constexpr int faintMessageTicks = 90;
     bool complete_ = false;
     std::uint32_t randomState_ = 0x4d595df4u;
 };

@@ -1,6 +1,8 @@
 #define SDL_MAIN_HANDLED
 #include "game/field/presentation/FieldUiAssets.h"
 #include "game/battle/presentation/BattleUiAssets.h"
+#include "game/battle/presentation/BattleRulesOverlay.h"
+#include <cmath>
 #include <stb_image_write.h>
 #include <SDL.h>
 #include <filesystem>
@@ -110,11 +112,55 @@ void battleAssets(const fs::path& temp) {
     write(a.parent_path() / "manifest.json", battleManifest(a)); CHECK(recreated.font(a.string()).advances[0] == 12);
     fs::remove(a); CHECK(first == &ui.font(a.string())); BattleUiAssets missing; rejects([&] { missing.font(a.string()); });
 }
+struct UiBackend final : IRenderBackend {
+    std::size_t quads = 0, sprites = 0;
+    const char* backendId() const override { return "message-panel-recorder"; }
+    void beginFrame(float, float, float, float) override {}
+    void endFrame() override {}
+    void onResize(int, int) override {}
+    void shutdown() override {}
+    bool requiresOpenGLContext() const override { return false; }
+    bool handlesPresentation() const override { return false; }
+    void drawDebugQuads(const DebugQuad* values, std::size_t count, int, int) override {
+        quads += count; CHECK(quads < 100000);
+        for (std::size_t i = 0; i < count; ++i)
+            CHECK(std::isfinite(values[i].h) && std::abs(values[i].h) < 10000);
+    }
+    void drawDebugSprites(const DebugSprite*, std::size_t count, int, int) override { sprites += count; }
+};
+void messageWindow(const fs::path& temp) {
+    using namespace cyberpunk::battle::presentation;
+    BattleUiAssets ui;
+    const auto path = temp / "message/font.png";
+    write(path.parent_path() / "manifest.json", battleManifest(path)); png(path);
+    ui.paths.statusFont = path.string();
+    ui.paths.commandFont = path.string();
+    ui.paths.moveFont = path.string();
+    ui.paths.messageFont = path.string();
+    const Json pokemon{{"name","Umbreon"},{"gender","male"},{"level",26},
+                       {"portrait","fixture.png"},{"hp",90},{"max_hp",100},{"exp_percent",0}};
+    Json state{{"screen","resolving"},{"actor",0},{"cursor",0},{"title","TURN RESOLVING"},
+               {"message","Umbreon USED Bite ON Zigzagoon"},{"effectiveness_message","It's super effective!"},
+               {"action_delay",200},{"party",Json::array({pokemon,pokemon,pokemon,pokemon})},
+               {"options",Json::array()}};
+    for (int width : {640,840}) {
+        UiBackend visible; drawBattleRulesOverlay(visible,state,width,360,ui);
+        state["message_visible"] = false;
+        UiBackend closed; drawBattleRulesOverlay(closed,state,width,360,ui);
+        CHECK(closed.sprites == visible.sprites && closed.sprites > 0);
+        CHECK(closed.quads > 0 && closed.quads < visible.quads); // HUD remains; message panel/ink is absent.
+        state["message_visible"] = true;
+        UiBackend reopened; drawBattleRulesOverlay(reopened,state,width,360,ui);
+        CHECK(reopened.quads == visible.quads && reopened.sprites == visible.sprites);
+        state.erase("message_visible"); // Older snapshots keep their existing visible message.
+    }
+}
+
 }
 int main() try {
     const auto temp = fs::temp_directory_path() / ("cyberpunk-ui-" + std::to_string(SDL_GetPerformanceCounter()));
     CHECK(fs::create_directory(temp));
-    fieldAssets(temp); battleAssets(temp);
+    fieldAssets(temp); battleAssets(temp); messageWindow(temp);
     fs::remove_all(temp);
     std::cout << "PASS lazy view assets, failed-load retries, stable path entries, project changes and session recreation\n";
     return 0;

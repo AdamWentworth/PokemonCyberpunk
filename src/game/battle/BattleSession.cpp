@@ -549,9 +549,9 @@ void BattleSession::step() {
         log(user.name + " USED " + user.moves[action.move].name + " - HEALED " + std::to_string(restored));
     }
     if (lastMoveHit_ && lastMoveEffectiveness_ != 1.0f) {
-        const int messages = party_[action.target].hp == 0 ? 2 : 1;
+        const int faintHold = party_[action.target].hp == 0 ? faintMessageTicks : 0;
         completionTick = std::max(completionTick,
-            executionTick + messages * effectivenessMessageTicks);
+            executionTick + effectivenessMessageTicks + faintHold);
     }
     if (actionTick_ < std::max(completionTick, minimumActionCompletionTick_)) return;
     actionTick_ = 0;
@@ -684,18 +684,23 @@ nlohmann::json BattleSession::state() const {
         "TURN RESOLVING";
     nlohmann::json currentAction;
     std::string effectivenessMessage;
+    bool messageVisible = true;
     if (screen_ == BattleScreen::Resolving && actionIndex_ < static_cast<int>(order_.size())) {
         const auto& action = order_[actionIndex_];
         const auto* cue = presentation(action);
         const int executionTick = cue ? cue->damageTick : 24;
-        if (lastMoveHit_ && actionTick_ >= executionTick &&
-            (party_[action.target].hp > 0 ||
-             actionTick_ < executionTick + effectivenessMessageTicks)) {
-            // Retail fight bank 0x7637 / 0x7636. A knockout follows this result.
-            if (lastMoveEffectiveness_ > 1.0f)
-                effectivenessMessage = "It's super effective!";
-            else if (lastMoveEffectiveness_ > 0.0f && lastMoveEffectiveness_ < 1.0f)
-                effectivenessMessage = "It's not very effective...";
+        if (lastMoveHit_ && lastMoveEffectiveness_ != 1.0f && actionTick_ >= executionTick) {
+            if (actionTick_ < executionTick + effectivenessMessageTicks) {
+                // Retail fight bank 0x7637 / 0x7636. A knockout follows this result.
+                if (lastMoveEffectiveness_ > 1.0f)
+                    effectivenessMessage = "It's super effective!";
+                else if (lastMoveEffectiveness_ > 0.0f)
+                    effectivenessMessage = "It's not very effective...";
+            } else {
+                // wsCmd12 closes the result window even when the effect is still busy.
+                // Keep the history text, but do not redisplay the old move announcement.
+                messageVisible = party_[action.target].hp == 0;
+            }
         }
         currentAction = {{"actor", action.actor}, {"target", action.target}, {"targets", action.targets},
             {"kind", action.kind == ActionKind::Move ? "move" :
@@ -707,7 +712,7 @@ nlohmann::json BattleSession::state() const {
     return {{"schema", "pokemon-cyberpunk-battle-state-v1"}, {"screen", battleScreenName(screen_)},
         {"outcome", outcome_}, {"complete", complete_}, {"turn", turn_},
         {"actor", actor_}, {"cursor", cursor_}, {"title", title},
-        {"message", message_}, {"options", options()}, {"party", std::move(members)},
+        {"message", message_}, {"message_visible", messageVisible}, {"options", options()}, {"party", std::move(members)},
         {"history", history_}, {"potion_count", potionCount_}, {"available_potions", availablePotions()},
         {"action_index", actionIndex_}, {"action_delay", actionTick_},
         {"minimum_action_completion_tick", minimumActionCompletionTick_},

@@ -371,6 +371,8 @@ void effectivenessNarration() {
                 const int target = actor == 0 ? 2 : 1;
                 rules["pokemon"][actor]["speed"] = 999;
                 rules["pokemon"][target]["type"] = targetType;
+                rules["pokemon"][target]["max_hp"] = 999; // Nonlethal close; knockout is tested below.
+                rules["pokemon"][target]["hp"] = 999;
                 if (!sharedCue) rules["pokemon"][actor]["moves"][0]["name"] = "Other Dark move";
                 BattleSession battle(rules);
                 chooseMove(battle, 0, 0);
@@ -389,11 +391,23 @@ void effectivenessNarration() {
                       hit["effectiveness_message"] == expected,
                       "Either side's move must announce its resolved type matchup");
                 if (multiplier != 1) {
-                    for (int tick = 0; tick < 89; ++tick) battle.step();
+                    for (int tick = 0; tick < 63; ++tick) battle.step();
                     const auto held = state(battle);
                     check(held["action_index"] == 0 && held["effectiveness_message"] == expected &&
                           held["party"] == hit["party"] && held["history"] == hit["history"],
                           "Result text must remain readable without repeating damage or PP use");
+                    battle.step(); // Original result script closes after 0x40 ticks at 100%.
+                    const auto closed = state(battle);
+                    check(closed["effectiveness_message"] == "",
+                          "The result window must close at 64 ticks even while the move is busy");
+                    if (sharedCue) {
+                        check(closed["action_index"] == 0 && !closed["message_visible"].get<bool>() &&
+                              closed["party"] == hit["party"] && closed["history"] == hit["history"],
+                              "Closing a message must not repeat damage or restore the move announcement");
+                    } else {
+                        check(closed["action_index"] == 1 && closed["message_visible"].get<bool>(),
+                              "A short move must finish at the result wait boundary");
+                    }
                     for (int tick = 0; tick < 1000 && state(battle)["action_index"] == 0; ++tick)
                         battle.step();
                     check(state(battle)["action_index"] == 1 &&
@@ -420,18 +434,23 @@ void effectivenessNarration() {
         chooseMove(battle, 0, 0);
         chooseMove(battle, 1, 1);
         const int impact = sharedCue ? bite::damageVfxTick : 24;
-        for (int tick = 0; tick < impact + 89; ++tick) battle.step();
+        for (int tick = 0; tick < impact + 63; ++tick) battle.step();
         check(state(battle)["party"][1]["hp"] == 0 &&
               state(battle)["effectiveness_message"] == "It's super effective!",
               "A knockout must announce effectiveness before fainting");
         battle.step();
         check(state(battle)["action_index"] == 0 &&
               state(battle)["effectiveness_message"] == "" &&
+              state(battle)["message_visible"].get<bool>() &&
               state(battle)["message"].get<std::string>().find("Espeon FAINTED") != std::string::npos,
               "Faint narration must follow the effectiveness hold");
         for (int tick = 0; tick < 89; ++tick) battle.step();
         check(state(battle)["action_index"] == 0,
               "A short move must also leave time to read the faint announcement");
+        battle.step();
+        if (!sharedCue)
+            check(state(battle)["action_index"] == 1,
+                  "The separate 90-tick faint allowance must finish after the 64-tick result wait");
     }
 }
 void biteRetargetsLivingOpponent() {
