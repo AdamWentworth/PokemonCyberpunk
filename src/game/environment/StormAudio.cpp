@@ -1,4 +1,5 @@
 #include "game/environment/StormAudio.h"
+#include "engine/core/Environment.h"
 #include "engine/vfx/portable/PortableAudio.h"
 #include <fstream>
 #include <iomanip>
@@ -22,9 +23,12 @@ std::string fnv(const std::string& b){
     std::uint64_t h=14695981039346656037ull;for(unsigned char c:b){h^=c;h*=1099511628211ull;}
     std::ostringstream s;s<<std::hex<<std::setfill('0')<<std::setw(16)<<h;return s.str();
 }
-std::shared_ptr<const engine::audio::AudioClip> filtered(const engine::audio::AudioClip& clip){
+std::shared_ptr<const engine::audio::AudioClip> filtered(const engine::audio::AudioClip& clip,bool sheltered){
     auto s=std::vector<float>(clip.samples().begin(),clip.samples().end());std::array<float,2> low{};
-    for(std::size_t i=0;i<s.size();++i){low[i%2]+=(s[i]-low[i%2])*.035f;s[i]=low[i%2];}
+    for(std::size_t i=0;i<s.size();++i){
+        low[i%2]+=(s[i]-low[i%2])*(sheltered?.035f:.18f);
+        s[i]=sheltered?low[i%2]:.6f*low[i%2]+.4f*s[i];
+    }
     std::shared_ptr<const engine::audio::AudioClip> result;std::string error;
     require(engine::audio::AudioClip::create(48000,2,s,result,&error),error);return result;
 }
@@ -53,18 +57,33 @@ StormAudio::StormAudio(const std::filesystem::path& root,engine::audio::AudioMix
             clip.dry=vfx::portable::loadPcmWav(root/name);
             require(clip.dry->channels()==2&&clip.dry->frameCount()==v.at("frames").get<std::size_t>()&&
                 clip.dry->frameCount()>96000&&clip.dry->frameCount()<960000,"Storm audio dimensions");
-            clip.muffled=filtered(*clip.dry);
+            clip.muffled=filtered(*clip.dry,true);
+            // Keep the wind's low body while softening the rain-like broadband hiss.
+            clip.dry=filtered(*clip.dry,false);
         }
     }
+    const auto library=std::filesystem::path(engine::env::get("PHLOSION_VFX_LIBRARY_ROOT").value_or(
+        (std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT))/
+            "../../VFX/VFXLibrary").lexically_normal().string()));
+    const std::array names{"attack.wav","all.wav"};
+    for(unsigned i=0;i<accents_.size();++i){
+        auto& clip=accents_[i];
+        clip.dry=vfx::portable::loadPcmWav(library/"effects/colosseum/sandstorm/audio"/names[i]);
+        require(clip.dry->channels()==2&&clip.dry->frameCount()>48000&&clip.dry->frameCount()<240000,
+            "Colosseum sandstorm cue dimensions");
+        clip.muffled=filtered(*clip.dry,true);
+    }
 }
-StormAudio::~StormAudio(){for(auto& l:layers_){stop(l.current);stop(l.next);}}
+StormAudio::~StormAudio(){for(auto& l:layers_){stop(l.current);stop(l.next);}stop(accent_);}
 void StormAudio::start(Layer& layer,Voice& voice){
     unsigned index;
     do{auto& x=layer.random;x^=x<<13;x^=x>>17;x^=x<<5;index=x%5;}while(index==layer.previous[0]||index==layer.previous[1]);
     layer.previous={index,layer.previous[0]};voice={};voice.clip=index;++selections_;
+    play(layer.clips[index],voice);
+}
+void StormAudio::play(const Clip& clip,Voice& voice){
     engine::audio::AudioPlayOptions options;options.bus=engine::audio::AudioBus::Ambient;
     options.loop=true;options.retainWhenSilent=true;options.gain=0;std::string error;
-    const auto& clip=layer.clips[index];
     for(unsigned k=0;k<2;++k){
         const auto& source=k?clip.muffled:clip.dry;
         require(live_.play(source,options,voice.live[k],&error),error);
@@ -86,15 +105,42 @@ void StormAudio::volume(Voice& v,float gain,float exposure,std::uint32_t frames)
 void StormAudio::advance(double seconds,float intensity,float speed,float exposure){
     require(std::isfinite(seconds)&&seconds>=0&&seconds<=1&&std::isfinite(intensity)&&intensity>=0&&intensity<=1&&
         std::isfinite(exposure)&&exposure>=0&&exposure<=1,"Storm audio update");
+    if(seconds==0)return;
     const float decay=float(std::exp(-seconds/.45));
     gain_=intensity+(gain_-intensity)*decay;exposure_=exposure+(exposure_-exposure)*decay;
     weights_=stormAudioWeights(speed);
     if(intensity==0&&gain_<.0001f){
         gain_=0;
         for(auto& l:layers_){stop(l.current);stop(l.next);l.started=l.crossfading=false;}
+        stop(accent_);accentPlaying_=onsetPlayed_=false;seconds_=0;nextAccent_=.25;
         return;
     }
+    seconds_+=seconds;
+    const float gust=.8f+.12f*std::sin(float(seconds_*.7))+.08f*std::sin(float(seconds_*.31));
     const auto frames=std::uint32_t(std::round(seconds*48000));
+    if(accentPlaying_){
+        accent_.age+=seconds;
+        if(accent_.age>=double(accents_[accent_.clip].dry->frameCount())/48000){
+            stop(accent_);accentPlaying_=false;
+        }
+    }
+    if(!accentPlaying_&&intensity>0&&seconds_>=nextAccent_){
+        accent_={};accent_.clip=onsetPlayed_?1:0;
+        play(accents_[accent_.clip],accent_);accentPlaying_=true;++accentSelections_[accent_.clip];
+        if(!onsetPlayed_){onsetPlayed_=true;nextAccent_=seconds_+5.95;}
+        else{
+            auto& x=accentRandom_;x^=x<<13;x^=x>>17;x^=x<<5;
+            nextAccent_=seconds_+11.+double(x%8001)/1000.;
+        }
+    }
+    if(accentPlaying_){
+        // Explicit lifetime stops these retained voices before any repeat.
+        // A short tail fade also handles weather/shelter changes without clicks.
+        const auto duration=double(accents_[accent_.clip].dry->frameCount())/48000;
+        const auto remaining=std::uint32_t(std::max(0.,std::round((duration-accent_.age)*48000)));
+        const float tail=std::clamp(float((duration-accent_.age-seconds)/.08),0.f,1.f);
+        volume(accent_,(accent_.clip?.20f:.16f)*gain_*tail,exposure_,std::min(frames,remaining));
+    }
     for(unsigned i=0;i<2;++i){
         auto& l=layers_[i];
         if(!l.started){start(l,l.current);l.started=true;}
@@ -105,14 +151,16 @@ void StormAudio::advance(double seconds,float intensity,float speed,float exposu
         const float t=l.crossfading?std::clamp(float(l.next.age),0.f,1.f):0;
         // One second equal-power crossfade and avoidance of the previous two
         // samples reproduce the controlled bank's sequence policy.
-        volume(l.current,.7f*gain_*weights_[i]*std::max(0.f,std::cos(t*1.5707963268f)),exposure_,frames);
-        if(l.crossfading)volume(l.next,.7f*gain_*weights_[i]*std::sin(t*1.5707963268f),exposure_,frames);
+        volume(l.current,.7f*gain_*weights_[i]*gust*std::max(0.f,std::cos(t*1.5707963268f)),exposure_,frames);
+        if(l.crossfading)volume(l.next,.7f*gain_*weights_[i]*gust*std::sin(t*1.5707963268f),exposure_,frames);
     }
 }
 nlohmann::json StormAudio::state()const{
     nlohmann::json clips=nlohmann::json::array();
     for(const auto& l:layers_)clips.push_back({l.started?l.clips[l.current.clip].id:0,l.crossfading?l.clips[l.next.clip].id:0});
-    return {{"source","retail-sandstorm-controlled-layers"},{"gain",gain_},{"wind_weights",weights_},
-        {"exposure",exposure_},{"clips",clips},{"selections",selections_},{"max_voices",8}};
+    return {{"source","cp2077-wind-colosseum-sandstorm"},{"gain",gain_},{"wind_weights",weights_},
+        {"exposure",exposure_},{"tone","soft-wind"},{"gust_seconds",seconds_},{"clips",clips},{"selections",selections_},{"max_voices",maxVoices},
+        {"accent",accentPlaying_?(accent_.clip?"sustain":"arrival"):"none"},
+        {"accent_selections",accentSelections_},{"next_accent_seconds",nextAccent_}};
 }
 }

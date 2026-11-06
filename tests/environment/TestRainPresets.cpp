@@ -251,10 +251,12 @@ int main(int argc,char** argv) try {
     context.windowId=7;context.windowFocused=true;context.activeGameViewport=true;context.viewportFocused=true;
     SDL_Event key{};key.type=SDL_KEYDOWN;key.key.windowID=7;key.key.keysym.sym=SDLK_DELETE;
     CHECK(!environmentEvent(world,context,key));key.key.keysym.mod=KMOD_LCTRL;
-    CHECK(environmentEvent(world,context,key) && world.rainPreset()=="steady");
-    CHECK(environmentEvent(world,context,key) && world.rainPreset()=="heavy");
-    CHECK(environmentEvent(world,context,key) && world.rainPreset()=="cycle");
-    CHECK(environmentEvent(world,context,key) && world.rainPreset()=="light");
+    // The weather panel unified this shortcut with gameplay intensity choices.
+    world.selectGameplayWeather(GameplayWeather::Clear);
+    CHECK(environmentEvent(world,context,key) && world.gameplayWeather()==GameplayWeather::LightRain);
+    CHECK(environmentEvent(world,context,key) && world.gameplayWeather()==GameplayWeather::MediumRain);
+    CHECK(environmentEvent(world,context,key) && world.gameplayWeather()==GameplayWeather::HeavyRain);
+    CHECK(environmentEvent(world,context,key) && world.gameplayWeather()==GameplayWeather::Automatic);
     context.textEditing=true;CHECK(!environmentEvent(world,context,key));
     world.reset();CHECK(world.rainPreset()=="light");
     world.transitionWeather("cloudy",0);world.advance(1,true);CHECK(world.rainIntensity()==0 && world.rainPreset()=="light");

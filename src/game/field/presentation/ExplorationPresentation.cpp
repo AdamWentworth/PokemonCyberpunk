@@ -754,6 +754,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             motionCapture=std::make_unique<render::WorldMotionCapture>(motionHistory_,view);
             temporalView={std::uint64_t(scope_)*8+view.identity,view.generation,view.frame,width,height,!motionHistory_.validView()};
             temporalView.cameraValid=true;temporalView.viewProjection=view.viewProjection;
+            if(temporalScene)temporalView.jitterPixels=render::worldTemporalJitter(view.frame);
             temporalView.cameraPosition=options.cameraPosition;
             temporalView.deltaSeconds=motionState.valid?float(std::max(0,s.ticks()-motionState.tick))/60.f:0.f;
             motionState.tick=s.ticks();

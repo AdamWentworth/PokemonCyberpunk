@@ -1169,6 +1169,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         motionCapture=std::make_unique<render::WorldMotionCapture>(motionHistory_,view);
         temporalView={std::uint64_t(scope_)*8+view.identity,view.generation,view.frame,width,height,!motionHistory_.validView()};
             temporalView.cameraValid=true;temporalView.viewProjection=view.viewProjection;
+            if(temporalScene)temporalView.jitterPixels=render::worldTemporalJitter(view.frame);
             temporalView.cameraPosition=baseOptions.cameraPosition;
             temporalView.deltaSeconds=motionState.valid?float(std::max(0,hostTick-motionState.tick))/60.f:0.f;
             motionState.tick=hostTick;

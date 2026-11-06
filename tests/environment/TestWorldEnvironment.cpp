@@ -103,6 +103,16 @@ int main() {
         overcast.snapshot().sunDirection == noon.snapshot().sunDirection,"Weather changed solar position or omitted haze");
     const auto clearPacket = engine::render::packWorldEnvironment(noon.snapshot());
     for (int i = 9; i < 12; ++i) check(clearPacket[i]==std::array<float,4>{},"Clear sky retained cloud uniforms");
+    // Daylight sky must retain chroma in this scene's normalized radiance range.
+    for(double hour:{9.3,12.0,16.0}) {
+        WorldEnvironment clear;clear.configure("noon",hour);clear.configureWeather("clear");
+        const auto env=clear.snapshot();
+        const auto model=engine::render::prepareSkyModel(env.sky.turbidity,env.sky.groundReflectance,std::asin(env.sunDirection[1]));
+        const auto rgb=engine::render::evaluateSkyModel(model,.5f,-.2f);
+        const float red=rgb[0]*env.sky.domeColor[0],blue=rgb[2]*env.sky.domeColor[2];
+        check(env.hazeDensity<.001f,"Clear weather retained dense fog");
+        check(blue>red*1.5f&&blue<1.5f,"Clear daytime sky is washed out or lost blue scattering");
+    }
     const auto seededInitial = cloudy.snapshot();
     {
         WorldEnvironment wind;wind.configure("noon");wind.configureWeather("clear");wind.setWind({18,5});

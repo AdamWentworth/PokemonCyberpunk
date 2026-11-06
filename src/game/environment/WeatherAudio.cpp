@@ -289,7 +289,7 @@ nlohmann::json WeatherAudio::state() const {
         {"shelter",shelter_},{"sample_frames",frames_},{"peak",peak_},{"voices",mixer_.activeVoices()},
         {"output_requested",requested_},{"device_ready",output_.deviceReady()},{"queued_frames",output_.queuedFrames()},
         {"queue_mode","buffered"},{"queue_underruns",output_.underrunCount()},
-        {"max_voices",2+(stormAudio_?8:0)},{"bed_voices",voices_[0]?2:0},{"local_voices",0},{"local_enabled",false},
+        {"max_voices",2+(stormAudio_?StormAudio::maxVoices:0)},{"bed_voices",voices_[0]?2:0},{"local_voices",0},{"local_enabled",false},
         {"captured_frames",capturedFrames_}};
     auto sources=nlohmann::json::array();
     for (std::size_t i=0;i<4;++i) {
@@ -303,7 +303,7 @@ nlohmann::json WeatherAudio::state() const {
         {"output_requested",requested_},{"device_ready",output_.deviceReady()},{"queued_frames",output_.queuedFrames()},
         {"source","colosseum-rain-dance/v1"},{"queue_mode","buffered"},{"queue_underruns",output_.underrunCount()},
         {"profile_gains",profileGains_},{"muffled_profile_gains",muffledProfileGains_},
-        {"clip_frames",loopFrames},{"profile_clip_frames",profileFrames},{"max_voices",11+(stormAudio_?8:0)},{"bed_voices",voices_[0]?7:0},
+        {"clip_frames",loopFrames},{"profile_clip_frames",profileFrames},{"max_voices",11+(stormAudio_?StormAudio::maxVoices:0)},{"bed_voices",voices_[0]?7:0},
         {"local_voices",localVoices_[0]?4:0},{"local_sources",sources},{"local_exposure",localExposure_},
         {"local_enabled",localEnabled_},
         {"listener_position",{listenerPosition_.x,listenerPosition_.y,listenerPosition_.z}},

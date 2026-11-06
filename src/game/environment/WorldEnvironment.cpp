@@ -410,15 +410,19 @@ WorldEnvironmentSnapshot WorldEnvironment::snapshot(double remainderSeconds, boo
     out.precipitationWindOffset=wind_.offset;
     out.precipitationWindIntegrated=true;
     out.timeOfDayHours=static_cast<float>(hour_);
-    out.sky.turbidity=4.f+cloud*3.f;
+    out.sky.turbidity=2.5f+cloud*4.5f;
     const float skyDay=smooth(-.14f,.02f,out.sunDirection[1]);
     // The sky shader converts this authored star-map input to radiance with a 1000x scale.
     out.starIntensity=.0005f*(1-skyDay);
     for(unsigned i=0;i<3;++i) {
-        out.sky.domeColor[i]=100.f*(skyDay+(1-skyDay)*out.nightSkyRadiance[i]);
-        out.sky.skylightColor[i]=out.sky.domeColor[i];
+        // Match the normalized daylight radiance used by this scene's sun and materials.
+        // The previous 100x daylight scale pushed the blue sky into the display shoulder.
+        constexpr std::array<float,3> clearDome{5.f,8.f,12.f};
+        out.sky.domeColor[i]=std::lerp(clearDome[i],12.f,cloud)*skyDay+
+            100.f*(1-skyDay)*out.nightSkyRadiance[i];
+        out.sky.skylightColor[i]=12.f*skyDay+100.f*(1-skyDay)*out.nightSkyRadiance[i];
     }
-    out.sky.cirrusOpacity=.18f+cloud*.35f;
+    out.sky.cirrusOpacity=.02f+cloud*.51f;
     out.sky.groundReflectance={.18f,.14f,.09f};
     out.clouds.density=.035f+cloud*.08f;
     // Shared integrated wind is continuous across pauses, presets and scenes.
@@ -446,6 +450,8 @@ WorldEnvironmentSnapshot WorldEnvironment::snapshot(double remainderSeconds, boo
         out.hazeDensity *= 1+cloud*.65f;
         out.skyIntensity *= 1-cloud*.25f;
     }
+    // Clear weather keeps atmospheric depth, without the thick rain/storm veil.
+    out.hazeDensity*=.06f+.94f*std::max(cloud,out.rainIntensity);
     out.blowingDustWeight=static_cast<float>(sandstormWeight());
     out.dustEffectSeconds=sandstormEffect_.seconds();out.dustGeneration=sandstormEffect_.generation();
     out.dustEffectActive=sandstormEffect_.active();

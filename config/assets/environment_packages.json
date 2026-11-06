@@ -88,8 +88,8 @@
     {
       "id": "scene-shaders-v1",
       "owner": "game",
-      "release": "scene-shaders-v1/2026-11-06-weather-controls",
-      "manifest_sha256": "924f9a68c155e019d2a15bbb2e3a3942db469a8f7cd50024958c5130fbbfeada",
+      "release": "scene-shaders-v1/2026-11-06-stable-clear-weather",
+      "manifest_sha256": "1525c80dba9f1d226b6438376c7e7c8cba53e66622f50a34657a5f17da935819",
       "target": ".phlosion/shaders"
     },
     {

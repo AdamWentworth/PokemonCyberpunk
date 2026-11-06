@@ -155,15 +155,23 @@ int main(int argc,char** argv)try {
         engine::audio::AudioMixer live,capture;
         StormAudio audio(std::filesystem::path(argv[1]).parent_path()/"audio",live,&capture);
         std::vector<float> pcm(1600),reference(1600);std::string error;
+        std::vector<double> accentTimes;std::uint64_t lastAccents=0;
         float peak=0;double energy=0;std::array<std::vector<unsigned>,2> recent;
         for(unsigned tick=0;tick<60*45;++tick){
             const float intensity=tick<60*35?1.f:0.f;
             audio.advance(1./60.,intensity,tick<60*10?2.5f:20.f,tick<60*20?1.f:0.f);
-            check(live.activeVoices()<=8,"Storm voice budget");
+            check(live.activeVoices()<=StormAudio::maxVoices,"Storm voice budget");
             check(live.render(800,pcm,&error)&&capture.render(800,reference,&error),"Storm audio render");
             check(pcm==reference,"Captured storm differs from playback mixer");
             for(float v:pcm){check(std::isfinite(v),"Nonfinite storm audio");peak=std::max(peak,std::abs(v));energy+=double(v)*v;}
             const auto state=audio.state();
+            const auto counts=state["accent_selections"].get<std::array<std::uint64_t,2>>();
+            const auto count=counts[0]+counts[1];
+            if(count!=lastAccents){accentTimes.push_back(double(tick)/60);lastAccents=count;}
+            check(counts[0]<=1,"Arrival cue repeated within one storm");
+            const auto beforePause=audio.state();
+            audio.advance(0,0,0,0);
+            check(audio.state()==beforePause,"Paused storm changed its audio sequence");
             for(unsigned l=0;l<2;++l){
                 const auto id=state["clips"][l][0].get<unsigned>();
                 auto& history=recent[l];
@@ -174,18 +182,23 @@ int main(int argc,char** argv)try {
             }
         }
         check(energy>1&&peak<1,"Storm silent or clipping");
+        check(accentTimes.size()>=3&&accentTimes.size()<=5,"Missing or repetitive Colosseum accents");
+        check(accentTimes[0]<.3&&accentTimes[1]>6&&accentTimes[1]<6.4,"Approved onset/gust timing changed");
+        for(std::size_t i=2;i<accentTimes.size();++i)
+            check(accentTimes[i]-accentTimes[i-1]>=11,"Colosseum sustain became a short loop");
         check(live.activeVoices()==0&&audio.gain()==0,"Silent storm retained voices");
         check(recent[0].size()>8&&recent[1].size()>8,"Storm sequence did not progress");
         for(unsigned tick=0;tick<1200;++tick){
             const float t=float(tick%240)/239;
             audio.advance(1./60.,tick<600?1.f-t:t,20*(tick<600?1.f-t:t),t);
             check(live.render(800,pcm,&error)&&capture.render(800,reference,&error),"Transition audio render");
-            check(pcm==reference&&live.activeVoices()<=8,"Transition audio capture or voice budget");
+            check(pcm==reference&&live.activeVoices()<=StormAudio::maxVoices,"Transition audio capture or voice budget");
         }
+        check(audio.state()["accent_selections"][0].get<unsigned>()==2,"New storm did not rearm arrival cue");
         audio.advance(0,1,20,1); // paused updates preserve valid gains
         for(unsigned tick=0;tick<12;++tick)audio.advance(1,1,20,1); // exact crossfade endpoints
 
-        std::cout<<"PASS storm audio RTPC/power crossfade/avoid-two/shelter/reset, peak "<<peak<<"\n";
+        std::cout<<"PASS blended storm audio RTPC/crossfade/avoid-two/shelter/reset/arrival/sparse accents/pause, peak "<<peak<<"\n";
     }
     WorldEnvironment rain;rain.configure("noon");rain.configureRainIntensity(.4);rain.configureWeather("sandstorm");
     rain.advance(1,true);check(near(rain.rainIntensity(),.4),"Independent rain control overwritten");
