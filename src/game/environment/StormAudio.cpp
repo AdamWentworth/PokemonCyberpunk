@@ -33,32 +33,34 @@ std::shared_ptr<const engine::audio::AudioClip> filtered(const engine::audio::Au
     require(engine::audio::AudioClip::create(48000,2,s,result,&error),error);return result;
 }
 }
+std::shared_ptr<const engine::audio::AudioClip> prepareStormAudioClip(const engine::audio::AudioClip& clip,bool sheltered){return filtered(clip,sheltered);}
 std::array<float,2> stormAudioWeights(float speed){
     if(!std::isfinite(speed)||speed<0)throw std::invalid_argument("Storm audio wind");
     const float rtpc=speed/5.f;
     const float strong=curve((rtpc-.5f)/(3.999500036f-.5f));
-    const float light=rtpc<.5f?curve(rtpc/.5f):1-strong;
+    const float light=rtpc<.5f?curve(rtpc/.5f):1.f;
     return {strong,light};
 }
 StormAudio::StormAudio(const std::filesystem::path& root,engine::audio::AudioMixer& live,engine::audio::AudioMixer* capture)
     :live_(live),capture_(capture){
     const auto j=nlohmann::json::parse(bytes(root/"audio.json",65536));
-    require(j.at("schema")=="phlosion.sandstorm-audio/v1"&&j.at("container")==974416613&&
+    require(j.at("schema")=="phlosion.sandstorm-audio/v2"&&j.at("event_name")=="amb_bl_g_wind_quad_01_FL"&&
         j.at("rtpc")==38032056&&j.at("crossfade_seconds")==1&&j.at("avoid_repeat")==2&&j.at("layers").size()==2,
         "Storm audio manifest contract");
     for(unsigned l=0;l<2;++l){
         auto& layer=layers_[l];layer.random=417+l*17161;
-        const auto& rows=j.at("layers").at(l).at("clips");require(rows.size()==5,"Storm clip count");
-        for(unsigned k=0;k<5;++k){
+        const auto& rows=j.at("layers").at(l).at("clips");require(rows.size()==(l==0?3u:4u),"Badlands storm clip count");
+        layer.clips.resize(rows.size());
+        for(unsigned k=0;k<rows.size();++k){
             auto& clip=layer.clips[k];const auto& v=rows.at(k);clip.id=v.at("id");
             const std::string name=std::to_string(clip.id)+".wav";
             require(v.at("file")==name,"Storm audio path");
             require(fnv(bytes(root/name,8000000))==v.at("fnv64").get<std::string>(),"Storm audio fingerprint");
             clip.dry=vfx::portable::loadPcmWav(root/name);
             require(clip.dry->channels()==2&&clip.dry->frameCount()==v.at("frames").get<std::size_t>()&&
-                clip.dry->frameCount()>96000&&clip.dry->frameCount()<960000,"Storm audio dimensions");
+                clip.dry->frameCount()>96000&&clip.dry->frameCount()<1920000,"Storm audio dimensions");
             clip.muffled=filtered(*clip.dry,true);
-            // Keep the wind's low body while softening the rain-like broadband hiss.
+            // Soften outdoor wind; sheltered playback uses the separate low-pass version.
             clip.dry=filtered(*clip.dry,false);
         }
     }
@@ -77,7 +79,7 @@ StormAudio::StormAudio(const std::filesystem::path& root,engine::audio::AudioMix
 StormAudio::~StormAudio(){for(auto& l:layers_){stop(l.current);stop(l.next);}stop(accent_);}
 void StormAudio::start(Layer& layer,Voice& voice){
     unsigned index;
-    do{auto& x=layer.random;x^=x<<13;x^=x>>17;x^=x<<5;index=x%5;}while(index==layer.previous[0]||index==layer.previous[1]);
+    do{auto& x=layer.random;x^=x<<13;x^=x>>17;x^=x<<5;index=x%unsigned(layer.clips.size());}while(index==layer.previous[0]||index==layer.previous[1]);
     layer.previous={index,layer.previous[0]};voice={};voice.clip=index;++selections_;
     play(layer.clips[index],voice);
 }
@@ -150,16 +152,16 @@ void StormAudio::advance(double seconds,float intensity,float speed,float exposu
         if(l.current.age>=duration&&l.crossfading){stop(l.current);l.current=l.next;l.next={};l.crossfading=false;}
         const float t=l.crossfading?std::clamp(float(l.next.age),0.f,1.f):0;
         // One second equal-power crossfade and avoidance of the previous two
-        // samples reproduce the controlled bank's sequence policy.
-        volume(l.current,.7f*gain_*weights_[i]*gust*std::max(0.f,std::cos(t*1.5707963268f)),exposure_,frames);
-        if(l.crossfading)volume(l.next,.7f*gain_*weights_[i]*gust*std::sin(t*1.5707963268f),exposure_,frames);
+        // samples keep the selected Badlands recordings from repeating immediately.
+        volume(l.current,(i==0?.32f:.7f)*gain_*weights_[i]*gust*std::max(0.f,std::cos(t*1.5707963268f)),exposure_,frames);
+        if(l.crossfading)volume(l.next,(i==0?.32f:.7f)*gain_*weights_[i]*gust*std::sin(t*1.5707963268f),exposure_,frames);
     }
 }
 nlohmann::json StormAudio::state()const{
     nlohmann::json clips=nlohmann::json::array();
     for(const auto& l:layers_)clips.push_back({l.started?l.clips[l.current.clip].id:0,l.crossfading?l.clips[l.next.clip].id:0});
-    return {{"source","cp2077-wind-colosseum-sandstorm"},{"gain",gain_},{"wind_weights",weights_},
-        {"exposure",exposure_},{"tone","soft-wind"},{"gust_seconds",seconds_},{"clips",clips},{"selections",selections_},{"max_voices",maxVoices},
+    return {{"source","badlands-wind-colosseum-sandstorm"},{"gain",gain_},{"wind_weights",weights_},
+        {"exposure",exposure_},{"tone","badlands-wind"},{"gust_seconds",seconds_},{"clips",clips},{"selections",selections_},{"max_voices",maxVoices},
         {"accent",accentPlaying_?(accent_.clip?"sustain":"arrival"):"none"},
         {"accent_selections",accentSelections_},{"next_accent_seconds",nextAccent_}};
 }

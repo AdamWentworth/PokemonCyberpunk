@@ -88,8 +88,8 @@
     {
       "id": "scene-shaders-v1",
       "owner": "game",
-      "release": "scene-shaders-v1/2026-11-06-stable-clear-weather",
-      "manifest_sha256": "1525c80dba9f1d226b6438376c7e7c8cba53e66622f50a34657a5f17da935819",
+      "release": "scene-shaders-v1/2026-11-06-particle-footprint",
+      "manifest_sha256": "4ece5f070ad4463523dac24e9fd02599a4dd7919576521b46526c0e34db63c73",
       "target": ".phlosion/shaders"
     },
     {
@@ -102,8 +102,8 @@
     {
       "id": "cp2077-sandstorm-v1",
       "owner": "research",
-      "release": "cp2077-sandstorm-v1/2026-11-05",
-      "manifest_sha256": "a4fa38ae86c48cecd4dc61cd1be5290f01dfe63bc48976aeb8386358b015797a",
+      "release": "cp2077-sandstorm-v1/2026-11-06-badlands-wind",
+      "manifest_sha256": "65eadb61b3f48682cdd965965491e5b0aa0ce5f7c931c31e6ef84885e028b0a8",
       "target": ".phlosion/sandstorm/v1"
     }
   ]

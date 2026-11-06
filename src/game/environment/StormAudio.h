@@ -2,8 +2,10 @@
 #include "engine/audio/AudioMixer.h"
 #include <nlohmann/json.hpp>
 #include <filesystem>
+#include <vector>
 namespace cyberpunk::environment {
 std::array<float,2> stormAudioWeights(float windMetresPerSecond);
+std::shared_ptr<const engine::audio::AudioClip> prepareStormAudioClip(const engine::audio::AudioClip&,bool sheltered);
 class StormAudio {
 public:
     StormAudio(const std::filesystem::path&,engine::audio::AudioMixer&,engine::audio::AudioMixer*);
@@ -16,7 +18,7 @@ private:
     struct Clip {std::uint32_t id;std::shared_ptr<const engine::audio::AudioClip> dry,muffled;};
     struct Voice {unsigned clip=0;double age=0;std::array<engine::audio::AudioVoiceId,2> live{},capture{};};
     struct Layer {
-        std::array<Clip,5> clips;
+        std::vector<Clip> clips;
         std::array<unsigned,2> previous{99,99};
         std::uint32_t random=1;
         Voice current{},next{};

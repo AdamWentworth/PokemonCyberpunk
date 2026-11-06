@@ -157,8 +157,10 @@ void SandstormProfile::fog(WorldPrecipitationLightingView& out) const {
     out.range=std::lerp(out.range,value(fogArea,"range",h)[0],w);
     out.absorption=std::lerp(out.absorption,value(fogArea,"absorption",h)[0],w);
     // This view's phase is the global volumetric phase; local lights are isotropic.
-    out.environment.localHazeAnisotropy=std::lerp(out.environment.localHazeAnisotropy,
-        value(fogArea,"globalLightAnisotropy",h)[0],w);
+    // Keep the low desert sun readable through dense dust instead of washing out
+    // the whole forward view. This is game tuning; the prepared profile stays intact.
+    const float sunPhase=std::min(value(fogArea,"globalLightAnisotropy",h)[0],.35f);
+    out.environment.localHazeAnisotropy=std::lerp(out.environment.localHazeAnisotropy,sunPhase,w);
     blend(out.medium.albedoTint,hdr(value(fogArea,"albedo",h)),w);
     blend(out.medium.distantAlbedoTint,hdr(value(fogArea,"distantAlbedo",h)),w);
     out.medium.globalLightScale=std::lerp(out.medium.globalLightScale,value(fogArea,"globalLightScale",h)[0],w);

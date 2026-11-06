@@ -35,7 +35,8 @@ int main(int argc,char** argv)try {
         check(near(display.minEV,-1.2)&&near(display.speedDown,7)&&near(display.speedUp,8),"Source exposure adaptation");
         WorldPrecipitationLightingView fog;fog.environment=e;profile.fog(fog);
         check(near(fog.range,64)&&near(fog.absorption,.5),"Storm fog range");
-        check(near(fog.environment.localHazeAnisotropy,.65),"Storm global fog phase");
+        check(near(profile.value("VolumetricFogAreaSettings","globalLightAnisotropy",hour)[0],.65),"Prepared fog phase remains intact");
+        check(near(fog.environment.localHazeAnisotropy,.35),"Playable storm global fog phase");
         check(fog.distantFog.weight==1&&near(fog.distantFog.start,120),"Storm distant fog");
         check(near(profile.value("WindAreaSettings","strength",hour)[0],20)&&
               near(profile.value("WindAreaSettings","direction",hour)[1],1),"Authored storm wind");
@@ -50,7 +51,7 @@ int main(int argc,char** argv)try {
               near(e.globalSpecularTint[2],.8),"Directional specular weather blend");
         WorldPrecipitationLightingView fog;fog.environment=e;fog.environment.localHazeAnisotropy=.25f;
         profile.fog(fog);
-        check(near(fog.environment.localHazeAnisotropy,.45),"Fog phase must blend once");
+        check(near(fog.environment.localHazeAnisotropy,.30),"Fog phase must blend once");
     }
     WorldDisplaySettings original,zero=original;profile.display(zero,12,0);
     check(zero==original,"Inactive profile changed display");
@@ -149,7 +150,7 @@ int main(int argc,char** argv)try {
     {
         check(stormAudioWeights(0)==std::array<float,2>{0,0},"Calm audio has wind");
         check(stormAudioWeights(2.5f)==std::array<float,2>{0,1},"Light storm RTPC");
-        check(stormAudioWeights(20)==std::array<float,2>{1,0},"Strong storm RTPC");
+        check(stormAudioWeights(20)==std::array<float,2>{1,1},"Strong storm RTPC");
         rejects([]{stormAudioWeights(-1);});
         for(unsigned i=0;i<=25000;++i){
             const auto weights=stormAudioWeights(float(i)/1000);
@@ -162,8 +163,8 @@ int main(int argc,char** argv)try {
         std::vector<float> pcm(1600),reference(1600);std::string error;
         std::vector<double> accentTimes;std::uint64_t lastAccents=0;
         float peak=0;double energy=0;std::array<std::vector<unsigned>,2> recent;
-        for(unsigned tick=0;tick<60*45;++tick){
-            const float intensity=tick<60*35?1.f:0.f;
+        for(unsigned tick=0;tick<60*100;++tick){
+            const float intensity=tick<60*90?1.f:0.f;
             audio.advance(1./60.,intensity,tick<60*10?2.5f:20.f,tick<60*20?1.f:0.f);
             check(live.activeVoices()<=StormAudio::maxVoices,"Storm voice budget");
             check(live.render(800,pcm,&error)&&capture.render(800,reference,&error),"Storm audio render");
@@ -187,12 +188,13 @@ int main(int argc,char** argv)try {
             }
         }
         check(energy>1&&peak<1,"Storm silent or clipping");
-        check(accentTimes.size()>=3&&accentTimes.size()<=5,"Missing or repetitive Colosseum accents");
+        check(accentTimes.size()>=6&&accentTimes.size()<=10,"Missing or repetitive Colosseum accents");
         check(accentTimes[0]<.3&&accentTimes[1]>6&&accentTimes[1]<6.4,"Approved onset/gust timing changed");
         for(std::size_t i=2;i<accentTimes.size();++i)
             check(accentTimes[i]-accentTimes[i-1]>=11,"Colosseum sustain became a short loop");
         check(live.activeVoices()==0&&audio.gain()==0,"Silent storm retained voices");
-        check(recent[0].size()>8&&recent[1].size()>8,"Storm sequence did not progress");
+        check(recent[0].size()>=12&&recent[1].size()>=4,"Full-length Badlands sequences did not progress");
+        check(audio.state()["source"]=="badlands-wind-colosseum-sandstorm","Old background palette retained");
         for(unsigned tick=0;tick<1200;++tick){
             const float t=float(tick%240)/239;
             audio.advance(1./60.,tick<600?1.f-t:t,20*(tick<600?1.f-t:t),t);
