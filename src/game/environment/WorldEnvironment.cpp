@@ -111,7 +111,7 @@ void WorldEnvironment::configure(std::string_view preset, double hour, double cy
     cycleSeconds_=cycleSeconds;reset();
 }
 void WorldEnvironment::reset() {
-    storm_.reset();weatherStepRemainder_=0;
+    storm_.reset();weatherStepRemainder_=0;mistEnabled_=true;
     rainControlled_=initialRainControlled_;rainSweeping_=initialRainSweeping_;manualRain_=initialManualRain_;
     rainSweepPosition_=std::acos(1-2*manualRain_)/6.283185307179586*180;
     hour_=initialHour_;enabled_=initialEnabled_;cycling_=initialCycling_;resetWeather();
@@ -234,6 +234,31 @@ void WorldEnvironment::toggleWeatherCycle() {
         if (std::abs(currentRain-current/.93)>1e-12||stormBefore>0) transitionSeconds_=4;
     }
 }
+GameplayWeather WorldEnvironment::gameplayWeather() const {
+    if(weatherCycling_||rainSweeping_)return GameplayWeather::Automatic;
+    if(weatherPreset_==WeatherPreset::Sandstorm)return GameplayWeather::Sandstorm;
+    const double rain=rainControlled_?manualRain_:weatherRainTo_;
+    if(rain>.01)return rain<.35?GameplayWeather::LightRain:rain<.75?GameplayWeather::MediumRain:GameplayWeather::HeavyRain;
+    return weatherPreset_==WeatherPreset::Clear?GameplayWeather::Clear:
+        weatherPreset_==WeatherPreset::Cloudy?GameplayWeather::Cloudy:GameplayWeather::Overcast;
+}
+void WorldEnvironment::selectGameplayWeather(GameplayWeather choice) {
+    // One coherent weather choice replaces any independent rain-review override.
+    if(choice==GameplayWeather::Automatic) {
+        const auto clouds=weatherCoverage();
+        setRainIntensity(rainIntensity());
+        transitionFrom_=transitionTo_=clouds;weatherCycling_=false;
+        toggleWeatherCycle();rainControlled_=rainSweeping_=false;
+    } else {
+        const auto sky=choice==GameplayWeather::Clear?"clear":choice==GameplayWeather::Cloudy?"cloudy":
+            choice==GameplayWeather::Sandstorm?"sandstorm":"overcast";
+        transitionWeather(sky,4);
+        rainControlled_=rainSweeping_=false;
+        weatherRainTo_=choice==GameplayWeather::LightRain?.2:choice==GameplayWeather::MediumRain?.55:
+            choice==GameplayWeather::HeavyRain?1.:0.;
+    }
+    transitionRain("cycle",4);
+}
 void WorldEnvironment::setWeatherObserver(std::array<float,3> p,bool indoors,unsigned quality) {
     if(!std::all_of(p.begin(),p.end(),[](float v){return std::isfinite(v);})||quality>3)
         throw std::invalid_argument("Storm observer");
@@ -339,7 +364,7 @@ WorldEnvironmentSnapshot WorldEnvironment::snapshot(double remainderSeconds, boo
         auto interpolated=*this;interpolated.advanceState(remainderSeconds,true,false);
         return interpolated.snapshot();
     }
-    WorldEnvironmentSnapshot out;out.enabled=enabled_;
+    WorldEnvironmentSnapshot out;out.enabled=enabled_;out.mistEnabled=mistEnabled_;
     if (!enabled_) return out;
     std::size_t next=1;while (profiles[next].hour<hour_) ++next;
     const auto& a=profiles[next-1];const auto& b=profiles[next];

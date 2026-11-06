@@ -316,7 +316,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     if (outskirtMode_ || (calibration_ && engine::env::flagEnabled("PHLOSION_NIGHT_LIGHT_CALIBRATION")))
         lastEnvironment_ = cyberpunk::environment::outskirtLighting(lastEnvironment_,
             cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr), rain_ ? rain_->profile() : nullptr);
-    if(rain_) lastEnvironment_=rain_->presentationEnvironment(lastEnvironment_);
+    if(rain_) lastEnvironment_=rain_->presentationEnvironment(lastEnvironment_,environment.mistEnabled);
     const auto rectControl=calibration_?env::get("PHLOSION_RECT_LIGHT_CALIBRATION").value_or(""):std::string();
     if (!rectControl.empty()) {
         require(rectControl=="diffuse" || rectControl=="specular" || rectControl=="rotated" ||

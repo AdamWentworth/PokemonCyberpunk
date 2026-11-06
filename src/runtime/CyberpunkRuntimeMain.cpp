@@ -12,6 +12,7 @@
 #include "game/field/presentation/ExplorationPresentation.h"
 #include "engine/input/SdlInputReplay.h"
 #include "game/environment/WorldEnvironmentInput.h"
+#include "game/environment/WeatherControls.h"
 #include "game/environment/OutskirtReflections.h"
 #include "game/environment/WorldEnvironmentDiagnostics.h"
 #include "game/environment/WeatherAudio.h"
@@ -175,6 +176,7 @@ int main(int argc,char** argv) {
             context.windowFocused=(SDL_GetWindowFlags(graphics.window->getSDLWindow())&SDL_WINDOW_INPUT_FOCUS)!=0;
             context.activeGameViewport=true;context.viewportFocused=true;context.viewportHovered=true;context.playing=true;
             cyberpunk::settings::GraphicsMenu graphicsMenu;
+            cyberpunk::environment::WeatherControls weatherControls;
             const bool graphicsControls=battleMode||encounterMode||a.caseName=="outskirt";
             bool running=true;int frame=0;
             double accumulator=0;auto previous=std::chrono::steady_clock::now();
@@ -195,10 +197,10 @@ int main(int argc,char** argv) {
                 previous=now;
                 {
                 cyberpunk::battle::presentation::BattlePerformance inputTrace("host-input",frame);
-                graphicsMenu.setBattleMode(bool(battle));
-                context.viewport={0,0,width,height}; if(replay)replay->frame(context);if(session&&!battle)session->begin(graphicsMenu.inputContext(context));
-                if(battle)battle->beginMenuInput(graphicsMenu.inputContext(context));
-                if(battle)battle->setNavigationEnabled(!graphicsMenu.isOpen()&&context.windowFocused&&
+                graphicsMenu.setBattleMode(bool(battle));weatherControls.setBattleMode(bool(battle));
+                context.viewport={0,0,width,height}; if(replay)replay->frame(context);if(session&&!battle)session->begin(weatherControls.inputContext(graphicsMenu.inputContext(context)));
+                if(battle)battle->beginMenuInput(weatherControls.inputContext(graphicsMenu.inputContext(context)));
+                if(battle)battle->setNavigationEnabled(!graphicsMenu.isOpen()&&!weatherControls.isOpen()&&context.windowFocused&&
                     (!battle->usesRules()||!context.paused));
                 SDL_Event e{};while(SDL_PollEvent(&e)) {
                     if(replay && !replay->acceptsEvent(e))continue;
@@ -208,9 +210,13 @@ int main(int argc,char** argv) {
                         if(e.window.event==SDL_WINDOWEVENT_FOCUS_GAINED)context.windowFocused=true;
                         if(e.window.event==SDL_WINDOWEVENT_SIZE_CHANGED) {graphics.window->getDrawableSize(width,height);width=std::max(1,width);height=std::max(1,height);renderer.onResize(width,height);}
                     }
-                    if(graphicsControls&&graphicsMenu.event(context,e))continue;
+                    if(graphicsControls&&!graphicsMenu.isOpen()&&weatherControls.event(worldEnvironment,context,e))continue;
+                    if(graphicsControls&&graphicsMenu.event(context,e)) {
+                        if(graphicsMenu.isOpen())weatherControls.close();continue;
+                    }
                     if(graphicsMenu.isOpen())continue;
-                    const auto gameContext=graphicsMenu.inputContext(context);
+                    if(weatherControls.isOpen())continue;
+                    const auto gameContext=weatherControls.inputContext(graphicsMenu.inputContext(context));
                     if (cyberpunk::environment::environmentEvent(worldEnvironment,gameContext,e)) continue;
                     if(battle)battle->menuInputEvent(context,e);
                     if(e.type==SDL_KEYDOWN && !e.key.repeat && e.key.windowID==context.windowId) {
@@ -231,7 +237,7 @@ int main(int argc,char** argv) {
                         if(e.cbutton.button==SDL_CONTROLLER_BUTTON_A)battle->skip();
                     }
                     if(battle) {
-                        battle->setNavigationEnabled(!graphicsMenu.isOpen()&&context.windowFocused&&
+                        battle->setNavigationEnabled(!graphicsMenu.isOpen()&&!weatherControls.isOpen()&&context.windowFocused&&
                             (!battle->usesRules()||!context.paused));
                         const bool inside = e.type==SDL_MOUSEBUTTONDOWN || e.type==SDL_MOUSEBUTTONUP
                             ? e.button.x>=0&&e.button.y>=0&&e.button.x<width&&e.button.y<height
@@ -240,11 +246,11 @@ int main(int argc,char** argv) {
                                 : true;
                         battle->navigationEvent(e,context.windowId,inside);
                     }
-                    if(session&&!battle)session->event(context,e);
+                    if(session&&!battle)session->event(gameContext,e);
                 }
-                if(session&&!battle)session->end(graphicsMenu.inputContext(context));
-                if(battle)battle->endMenuInput(graphicsMenu.inputContext(context));
-                if(battle&&!graphicsMenu.isOpen())battle->navigationFrame(static_cast<float>(std::min(.05, delta)));
+                if(session&&!battle)session->end(weatherControls.inputContext(graphicsMenu.inputContext(context)));
+                if(battle)battle->endMenuInput(weatherControls.inputContext(graphicsMenu.inputContext(context)));
+                if(battle&&!graphicsMenu.isOpen()&&!weatherControls.isOpen())battle->navigationFrame(static_cast<float>(std::min(.05, delta)));
                 }
                 {
                 cyberpunk::battle::presentation::BattlePerformance updateTrace("host-update",frame);
@@ -309,7 +315,8 @@ int main(int argc,char** argv) {
                 else renderer.endWorldSceneColorPass();
                 if(battle)battle->drawOverlay(renderer,width,height);
                 else session->drawFieldOverlay(renderer,width,height);
-                if(graphicsControls){graphicsMenu.setBattleMode(bool(battle));graphicsMenu.draw(renderer,width,height);}
+                if(graphicsControls&&!graphicsMenu.isOpen())weatherControls.draw(renderer,width,height,worldEnvironment);
+                if(graphicsControls&&!weatherControls.isOpen()){graphicsMenu.setBattleMode(bool(battle));graphicsMenu.draw(renderer,width,height);}
                 renderer.endFrame();
                 if(frame == 1) std::clog << "[Startup] first_frame_ms="
                     << std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-startupBegin).count() << '\n';

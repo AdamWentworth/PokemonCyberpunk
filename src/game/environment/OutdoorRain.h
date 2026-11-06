@@ -70,7 +70,7 @@ public:
     }
     nlohmann::json state() const;
     std::optional<engine::render::RainHit> query(glm::vec3 origin,glm::vec3 displacement) const;
-    engine::render::WorldEnvironmentLighting presentationEnvironment(engine::render::WorldEnvironmentLighting) const;
+    engine::render::WorldEnvironmentLighting presentationEnvironment(engine::render::WorldEnvironmentLighting,bool mistEnabled=true) const;
 private:
     std::unique_ptr<OutdoorDust> dust_;
     engine::render::WorldParticleLightingResult impactLighting_;

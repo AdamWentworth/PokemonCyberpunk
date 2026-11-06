@@ -15,13 +15,20 @@ inline bool environmentEvent(WorldEnvironment& world,
     case SDLK_PAGEDOWN: world.scrub(-.25);return true;
     case SDLK_HOME: world.toggleCycle();return true;
     case SDLK_END:
-        world.transitionWeather(world.weatherPreset() == "clear" ? "cloudy" :
-            world.weatherPreset() == "cloudy" ? "overcast" :
-            world.weatherPreset() == "overcast" ? "sandstorm" : "clear");return true;
-    case SDLK_INSERT: world.toggleWeatherCycle();return true;
+        world.selectGameplayWeather(world.weatherPreset()=="clear"?GameplayWeather::Cloudy:
+            world.weatherPreset()=="cloudy"?GameplayWeather::Overcast:
+            world.weatherPreset()=="overcast"?GameplayWeather::Sandstorm:GameplayWeather::Clear);return true;
+    case SDLK_INSERT:
+        if(world.weatherCycling()||world.rainSweeping()) {
+            const double rain=world.rainIntensity();
+            if(world.weatherCycling())world.toggleWeatherCycle();
+            world.setRainIntensity(rain);
+        } else world.selectGameplayWeather(GameplayWeather::Automatic);
+        return true;
     case SDLK_DELETE:
-        world.transitionRain(world.rainPreset()=="cycle"?"light":world.rainPreset()=="light"?"steady":
-            world.rainPreset()=="steady"?"heavy":"cycle");return true;
+        world.selectGameplayWeather(world.gameplayWeather()==GameplayWeather::LightRain?GameplayWeather::MediumRain:
+            world.gameplayWeather()==GameplayWeather::MediumRain?GameplayWeather::HeavyRain:
+            world.gameplayWeather()==GameplayWeather::HeavyRain?GameplayWeather::Automatic:GameplayWeather::LightRain);return true;
     default:return false;
     }
 }

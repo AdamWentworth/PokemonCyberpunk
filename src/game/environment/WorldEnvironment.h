@@ -8,6 +8,7 @@
 
 namespace cyberpunk::environment {
 class StormSimulation;
+enum class GameplayWeather { Automatic, Clear, Cloudy, Overcast, LightRain, MediumRain, HeavyRain, Sandstorm };
 enum class WeatherPreset { Clear, Cloudy, Overcast, Sandstorm, Cycle };
 class WorldEnvironment {
 public:
@@ -23,6 +24,10 @@ public:
         double cycleSeconds = 180);
     void transitionWeather(std::string_view preset, double seconds = 12);
     void toggleWeatherCycle();
+    void selectGameplayWeather(GameplayWeather);
+    GameplayWeather gameplayWeather() const;
+    bool mistEnabled() const { return mistEnabled_; }
+    void setMistEnabled(bool enabled) { mistEnabled_=enabled; }
     void configureRain(std::string_view preset);
     void transitionRain(std::string_view preset,double seconds=4);
     void configureRainIntensity(double intensity, bool sweep=false);
@@ -89,6 +94,7 @@ private:
     double weatherRainFrom_ = 0, weatherRainTo_ = 0;
     double transitionSeconds_ = 0, transitionElapsed_ = 0;
     bool weatherCycling_ = false;
+    bool mistEnabled_ = true;
     std::array<double, 4> cloudOffsets_{};
     double precipitationSeconds_ = 0;
     double animationSeconds_ = 0;

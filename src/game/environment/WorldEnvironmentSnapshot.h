@@ -10,5 +10,6 @@ struct WorldEnvironmentSnapshot : engine::render::WorldEnvironmentLighting {
     WorldEnvironmentSnapshot(const engine::render::WorldEnvironmentLighting& values)
         :engine::render::WorldEnvironmentLighting(values){}
     std::shared_ptr<const engine::render::WeatherParticleFrame> weatherParticles;
+    bool mistEnabled=true;
 };
 }

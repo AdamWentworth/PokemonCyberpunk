@@ -86,6 +86,7 @@ add_library(cyberpunk_game STATIC
     src/game/environment/RainArt.cpp
     src/game/environment/Cp2077Rain.cpp
     src/game/environment/Cp2077RainV2.cpp
+    src/game/environment/WeatherControls.cpp
     src/game/environment/WorldEnvironment.cpp
     src/game/environment/StormSimulation.cpp
     src/game/environment/StormAudio.cpp
@@ -220,6 +221,9 @@ if(BUILD_TESTING)
         add_test(NAME CyberpunkSandstormPrivate COMMAND CyberpunkSandstormTests
             "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/sandstorm/v1/environment.json")
     endif()
+    add_executable(CyberpunkWeatherControlsTests tests/environment/TestWeatherControls.cpp)
+    target_link_libraries(CyberpunkWeatherControlsTests PRIVATE cyberpunk_game)
+    add_test(NAME CyberpunkWeatherControls COMMAND CyberpunkWeatherControlsTests)
     add_executable(CyberpunkWorldEnvironmentTests tests/environment/TestWorldEnvironment.cpp)
     target_link_libraries(CyberpunkWorldEnvironmentTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkWorldEnvironment COMMAND CyberpunkWorldEnvironmentTests)

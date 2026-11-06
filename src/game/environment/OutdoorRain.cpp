@@ -104,7 +104,7 @@ std::optional<engine::render::RainHit> OutdoorRain::query(glm::vec3 origin,glm::
 }
 void OutdoorRain::prepareSceneFog(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
     const engine::render::WorldEnvironmentLighting& environment,const engine::render::WorldTemporalView& view) {
-    sceneFogLighting_={};sceneFogFrame_=~std::uint64_t{0};sceneFogView_=0;
+    sceneFogLighting_={};sceneFogFrame_=~std::uint64_t{0};sceneFogView_=0;sceneFogParticles_=sceneFogBoxes_=0;
     if(!environment.enabled||!environment.volumetricFogDeferred) {
         if(auto* fog=dynamic_cast<engine::render::IWorldPrecipitationLighting*>(&renderer))fog->bindWorldFog(nullptr);
         return;
@@ -262,7 +262,13 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
     rain_.draw(renderer,scope,vp,width,height,hybrid_?(reviewMask_&2):reviewMask_);
     dustOnly();
 }
-engine::render::WorldEnvironmentLighting OutdoorRain::presentationEnvironment(engine::render::WorldEnvironmentLighting e) const {
+engine::render::WorldEnvironmentLighting OutdoorRain::presentationEnvironment(engine::render::WorldEnvironmentLighting e,bool mistEnabled) const {
+    if(!mistEnabled) {
+        e.hazeDensity=e.hazeMaxOpacity=e.localHazeAlbedo=0;
+        e.distantHazeDensity=e.distantHazeMaxOpacity=0;
+        e.localHazeDeferred=e.volumetricFogDeferred=false;
+        return e;
+    }
     if(hybrid_ && e.enabled && !engine::env::flagEnabled("PHLOSION_DISABLE_RAIN") &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_HYBRID_DISTANT_HAZE")) {
         e.distantHazeStart=hybrid_->hazeStart;

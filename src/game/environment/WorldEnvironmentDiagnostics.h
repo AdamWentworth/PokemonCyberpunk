@@ -29,7 +29,7 @@ inline void traceEnvironment(const WorldEnvironment& world, IRenderBackend& rend
     const bool hasTimings=renderer.getLastFrameTimings(timings);
     nlohmann::json data{{"frame",frame},{"hour",world.hour()},{"enabled",world.enabled()},
         {"cycling",world.cycling()},{"active",activePlay},{"phase",phase},
-        {"weather",world.weatherPreset()},{"weather_cycling",world.weatherCycling()},
+        {"mist_enabled",world.mistEnabled()},{"weather",world.weatherPreset()},{"weather_cycling",world.weatherCycling()},
         {"weather_transitioning",world.weatherTransitioning()},
         {"weather_cycle_seconds",world.weatherCycleSeconds()},{"weather_cycle_position",world.weatherCyclePosition()},
         {"cloud_coverage",world.weatherCoverage()},{"weather_seed",world.weatherSeed()},

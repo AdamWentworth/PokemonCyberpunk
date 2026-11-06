@@ -626,7 +626,7 @@ void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int
     weatherParticles_=environment.weatherParticles;
     environment_ = cyberpunk::environment::outskirtLighting(environment,
         cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr), rain_ ? rain_->profile() : nullptr);
-    if(rain_) environment_=rain_->presentationEnvironment(environment_);
+    if(rain_) environment_=rain_->presentationEnvironment(environment_,environment.mistEnabled);
     cyberpunk::environment::configureOutskirtPost(renderer,rain_?rain_->profile():nullptr,environment_);
     diffuse_.clear(renderer);
     BattlePerformance drawTrace("draw-battle", tick);

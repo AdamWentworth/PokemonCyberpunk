@@ -9,6 +9,7 @@
 #include "game/field/presentation/ExplorationPresentation.h"
 #include "engine/core/Environment.h"
 #include "game/environment/WorldEnvironmentInput.h"
+#include "game/environment/WeatherControls.h"
 #include "game/environment/WorldEnvironmentDiagnostics.h"
 #include "game/environment/WeatherAudio.h"
 #include "engine/editor/EditorProjectPlugin.h"
@@ -234,11 +235,13 @@ public:
     bool layoutOverlayVisible() const noexcept override { return layoutEditor_.overlay; }
     void setLayoutOverlayVisible(bool visible) override { layoutEditor_.overlay=visible; }
     bool graphicsControls() const noexcept { return encounterMode_||battleMode_||(session_&&session_->caseName()=="outskirt"); }
-    std::size_t projectCommandCount() const noexcept override { return graphicsControls()?(layoutEditor_.available()?2:1):0; }
+    std::size_t projectCommandCount() const noexcept override { return graphicsControls()?(1+unsigned(!comparison_)+unsigned(layoutEditor_.available())):0; }
     engine::editor::EditorProjectCommand projectCommand(std::size_t i) const noexcept override {
         if(i==0 && graphicsControls()) return {.id="graphics-settings",.displayName="Graphics settings",.category="Game",
             .description="Open the graphics panel in the Game viewport.",.buttonLabel="Open graphics"};
-        if(i==1 && layoutEditor_.available()) return {.id="station-layout-view",.displayName="Layout plan / free camera",.category="Outskirt layout",
+        if(i==1 && graphicsControls() && !comparison_)return {.id="weather-controls",.displayName="Weather controls",.category="Game",
+            .description="See current weather and change weather, mist or time in the Game viewport.",.buttonLabel="Open weather"};
+        if(i==std::size_t(comparison_?1:2) && layoutEditor_.available()) return {.id="station-layout-view",.displayName="Layout plan / free camera",.category="Outskirt layout",
             .description="Switch the Scene viewport between the overhead layout and the editor camera.",.buttonLabel="Switch view"};
         return {};
     }
@@ -246,7 +249,10 @@ public:
         engine::editor::EditorProjectCommandResult& result,std::string*) override {
         if(!id)return false;
         if(std::string_view(id)=="graphics-settings" && graphicsControls()) {
-            graphicsMenu_.open();result={.status="Graphics settings opened in the Game viewport"};return true;
+            weatherControls_.close();graphicsMenu_.open();result={.status="Graphics settings opened in the Game viewport"};return true;
+        }
+        if(std::string_view(id)=="weather-controls" && graphicsControls() && !comparison_) {
+            graphicsMenu_.cancel();weatherControls_.open();result={.status="Weather controls opened in the Game viewport"};return true;
         }
         if(!layoutEditor_.available()) return false;
         if(std::string(id)=="station-layout-view") {
@@ -268,7 +274,7 @@ public:
     void renderAssetPreview(const engine::editor::EditorProjectRenderContext& context) override { assetPreview_.render(context); }
     void resetGamePreview() override {
         graphicsMenu_.cancel();
-        rainControls_.reset();
+        rainControls_.reset();weatherControls_.close();
         worldEnvironment_->reset();
         weatherAudio_->reset();
         gameTimeReset_ = true;
@@ -332,7 +338,8 @@ public:
         }
         if(battle())battle()->drawOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
         else session_->drawFieldOverlay(*c.renderer,c.surfaceWidth,c.surfaceHeight);
-        if(graphicsControls()){graphicsMenu_.setBattleMode(battle()!=nullptr);graphicsMenu_.draw(*c.renderer,c.surfaceWidth,c.surfaceHeight);}
+        if(graphicsControls()&&!comparison_&&!graphicsMenu_.isOpen())weatherControls_.draw(*c.renderer,c.surfaceWidth,c.surfaceHeight,*worldEnvironment_);
+        if(graphicsControls()&&!weatherControls_.isOpen()){graphicsMenu_.setBattleMode(battle()!=nullptr);graphicsMenu_.draw(*c.renderer,c.surfaceWidth,c.surfaceHeight);}
         if (comparison_) rainControls_.draw(*c.renderer,c.surfaceWidth,c.surfaceHeight,*worldEnvironment_,comparisonSource_);
         traceLocation(*c.renderer);
         cyberpunk::environment::traceEnvironment(*worldEnvironment_,*c.renderer,frames_,environmentActive_,
@@ -349,10 +356,11 @@ public:
         }
     }
     void begin(const engine::editor::EditorSdlGameInputContext& host){
-        graphicsMenu_.setBattleMode(battle()!=nullptr);
-        const auto c=graphicsMenu_.inputContext(host);
+        graphicsMenu_.setBattleMode(battle()!=nullptr);weatherControls_.setBattleMode(battle()!=nullptr);
+        const auto active=graphicsMenu_.inputContext(host);
+        const auto c=weatherControls_.inputContext(active);
         if (comparison_) rainControls_.begin(c);
-        environmentActive_=engine::editor::gameInputEnabled(c);
+        environmentActive_=engine::editor::gameInputEnabled(active);
         if(!environmentActive_ && weatherAudio_)weatherAudio_->suspend();
         if(battle()){
             battle()->beginMenuInput(c);
@@ -363,8 +371,12 @@ public:
         else session_->begin(c);
     }
     void event(const engine::editor::EditorSdlGameInputContext& host,const SDL_Event& e){
-        if((graphicsControls()&&graphicsMenu_.event(host,e))||graphicsMenu_.isOpen())return;
+        if(graphicsControls()&&!comparison_&&!graphicsMenu_.isOpen()&&weatherControls_.event(*worldEnvironment_,host,e))return;
+        if((graphicsControls()&&graphicsMenu_.event(host,e))||graphicsMenu_.isOpen()) {
+            if(graphicsMenu_.isOpen())weatherControls_.close();return;
+        }
         const auto c=graphicsMenu_.inputContext(host);
+        if(weatherControls_.isOpen())return;
         if (comparison_ && rainControls_.event(*worldEnvironment_,c,e)) return;
         if(cyberpunk::environment::environmentEvent(*worldEnvironment_,c,e))return;
         if(session_ && !battle()){session_->event(c,e);return;}
@@ -398,8 +410,9 @@ public:
         }
     }
     void end(const engine::editor::EditorSdlGameInputContext& host){
-        const auto c=graphicsMenu_.inputContext(host);
-        environmentActive_=engine::editor::gameInputEnabled(c);
+        const auto active=graphicsMenu_.inputContext(host);
+        const auto c=weatherControls_.inputContext(active);
+        environmentActive_=engine::editor::gameInputEnabled(active);
         if(session_ && !battle())session_->end(c);
         if(battle())battle()->endMenuInput(c);
         if(battle())battle()->setNavigationEnabled(battleNavigationEnabled(c) &&
@@ -419,7 +432,7 @@ private:
         const auto resources=dynamic_cast<IWorldResourceScope&>(renderer).getWorldResourceStats();
         const auto* scene=session_->encounterScene();
         nlohmann::json sample{{"scene",activeScene_},{"api",renderer.backendId()},
-            {"comparison",comparison_},{"rain_intensity",worldEnvironment_->rainIntensity()},
+            {"mist_enabled",worldEnvironment_->mistEnabled()},{"weather_label",cyberpunk::environment::currentWeatherLabel(*worldEnvironment_)},{"comparison",comparison_},{"rain_intensity",worldEnvironment_->rainIntensity()},
             {"rain_sweeping",worldEnvironment_->rainSweeping()},{"hour",worldEnvironment_->hour()},
             {"day_cycling",worldEnvironment_->cycling()},
             {"cloud_coverage",worldEnvironment_->weatherCoverage()},{"weather_audio",weatherAudio_->state()},
@@ -511,6 +524,7 @@ private:
     std::string comparisonSource_;
     cyberpunk::settings::GraphicsMenu graphicsMenu_;
     cyberpunk::editor::RainComparisonControls rainControls_;
+    cyberpunk::environment::WeatherControls weatherControls_;
     cyberpunk::editor::StationLayoutEditor layoutEditor_;
     std::optional<cyberpunk::environment::WorldEnvironment> worldEnvironment_;
     std::unique_ptr<cyberpunk::environment::WeatherAudio> weatherAudio_;
