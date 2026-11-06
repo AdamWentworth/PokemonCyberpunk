@@ -347,7 +347,7 @@ int main(int argc,char** argv) {
                         {"reflection_mean_confidence",image.reflection.empty()?0:reflectionConfidence/image.reflection.size()},
                         {"reflection_maximum_radiance",reflectionMaximum},
                         {"reflection_depth_width",image.reflectionDepthWidth},{"reflection_depth_height",image.reflectionDepthHeight},
-                        {"maximum_radiance",maximum},{"feedback_width",image.feedbackWidth},{"feedback_height",image.feedbackHeight}}.dump(2);
+                        {"maximum_radiance",maximum},{"display_exposure",image.exposure},{"feedback_width",image.feedbackWidth},{"feedback_height",image.feedbackHeight}}.dump(2);
                 }
                 if(motionReadback) {
                     const auto image=motionSurface->readWorldSurfaceMotion();

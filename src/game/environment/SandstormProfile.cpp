@@ -14,6 +14,9 @@ constexpr auto atmosphereArea="AtmosphereAreaSettings";
 constexpr auto lightArea="LightAreaSettings";
 constexpr auto fogArea="VolumetricFogAreaSettings";
 constexpr auto exposureArea="ExposureAreaSettings";
+// The playable scene uses normalized radiance (noon sun ~3), not the source
+// weather's HDR units. Match the 100x reduction already used by the clear sky.
+constexpr float sceneRadianceScale=.01f;
 std::array<float,3> hdr(std::array<float,4> v,float scale=1) {
     return {v[0]*v[3]*scale,v[1]*v[3]*scale,v[2]*v[3]*scale};
 }
@@ -99,8 +102,8 @@ void SandstormProfile::atmosphere(WorldEnvironmentLighting& out) const {
     scalar(out.sky.horizonMinimum,atmosphereArea,"horizonMinZ");
     scalar(out.sky.horizonFalloff,atmosphereArea,"horizonFalloff");
     // Source FinalizeBaseSet converts sky authoring by SUN_COLOR_SCALE / 100.
-    color(out.sky.domeColor,atmosphereArea,"skydomeColor",1000);
-    color(out.sky.skylightColor,atmosphereArea,"skylightColor",1000);
+    color(out.sky.domeColor,atmosphereArea,"skydomeColor",1000*sceneRadianceScale);
+    color(out.sky.skylightColor,atmosphereArea,"skylightColor",1000*sceneRadianceScale);
     color(out.sky.groundReflectance,atmosphereArea,"groundReflectance");
     scalar(out.sky.moonGlow,atmosphereArea,"moonGlowIntensity");
     scalar(out.sky.moonGlowFalloff,atmosphereArea,"moonGlowFalloff");
@@ -120,11 +123,11 @@ void SandstormProfile::atmosphere(WorldEnvironmentLighting& out) const {
     scalar(out.sky.cirrusAmbient,atmosphereArea,"cloudAmbientIntensity");
     scalar(out.sky.cirrusSunScatter,atmosphereArea,"cloudSunScattering");
     scalar(out.sky.cirrusShadowFalloff,atmosphereArea,"cloudSunShadowFaloff");
-    out.sky.solarDiskColor=hdr(value(atmosphereArea,"sunColor",h),1000);
+    out.sky.solarDiskColor=hdr(value(atmosphereArea,"sunColor",h),1000*sceneRadianceScale);
     out.sky.lunarDiskColor=hdr(value(atmosphereArea,"moonColor",h));
     out.sky.celestialColorWeight=w;
     // The source sunlight authoring unit is 100,000; moon authoring is unscaled.
-    color(out.sunRadiance,lightArea,"sunColor",100000);
+    color(out.sunRadiance,lightArea,"sunColor",100000*sceneRadianceScale);
     color(out.moonRadiance,lightArea,"moonColor");
     color(out.globalSpecularTint,lightArea,"specularTint");
     scalar(out.moonAngularRadius,lightArea,"moonSize");
@@ -141,10 +144,11 @@ void SandstormProfile::display(WorldDisplaySettings& out,float hour,float w) con
     set(out.lowPercentile,"exposurePercentageThresholdLow");
     // Authoring excludes the top fraction; the engine accepts the retained upper percentile.
     out.highPercentile=std::lerp(out.highPercentile,1-value(exposureArea,"exposurePercentageThresholdHigh",hour)[0],w);
-    set(out.minEV,"exposureMin");set(out.maxEV,"exposureMax");set(out.compensationEV,"exposureCompensation");
+    // Exposure limits/compensation belong to the shared normalized scene.
+    // Importing source EVs here made legacy battle effects black in Sandstorm.
     set(out.skyWeight,"exposureSkyImpact");set(out.centerWeight,"exposureCenterImportance");
     set(out.velocityDamping,"cameraVelocityFaloff");
-    out.compensationEV+=w*value(exposureArea,"exposureCompensationOffset",hour)[0];
+
     constexpr auto heat="HeatHazeAreaSettings";
     out.heatHaze.strength=std::lerp(out.heatHaze.strength,value(heat,"effectStrength",hour)[0],w);
     out.heatHaze.startDistance=std::lerp(out.heatHaze.startDistance,value(heat,"startDistance",hour)[0],w);

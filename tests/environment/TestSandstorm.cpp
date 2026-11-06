@@ -29,10 +29,10 @@ int main(int argc,char** argv)try {
         check(e.cloudCoverage==0&&e.clouds.inVsOut==1,"Disabled volumetric cloud coverage");
         WorldDisplaySettings display;profile.display(display,hour,1);
         check(near(display.lowPercentile,.02)&&near(display.highPercentile,.95)&&
-              near(display.centerWeight,-3)&&near(display.compensationEV,-.65),"Source histogram semantics");
+              near(display.centerWeight,-3)&&near(display.compensationEV,1),"Source histogram semantics");
         check(near(display.heatHaze.strength,.4)&&near(display.heatHaze.startDistance,60)&&
               near(display.heatHaze.maxDistance,500),"Storm heat haze settings");
-        check(near(display.minEV,-1.2)&&near(display.speedDown,7)&&near(display.speedUp,8),"Source exposure adaptation");
+        check(near(display.minEV,-8)&&near(display.speedDown,7)&&near(display.speedUp,8),"Source exposure adaptation");
         WorldPrecipitationLightingView fog;fog.environment=e;profile.fog(fog);
         check(near(fog.range,64)&&near(fog.absorption,.5),"Storm fog range");
         check(near(profile.value("VolumetricFogAreaSettings","globalLightAnisotropy",hour)[0],.65),"Prepared fog phase remains intact");
@@ -52,6 +52,26 @@ int main(int argc,char** argv)try {
         WorldPrecipitationLightingView fog;fog.environment=e;fog.environment.localHazeAnisotropy=.25f;
         profile.fog(fog);
         check(near(fog.environment.localHazeAnisotropy,.30),"Fog phase must blend once");
+    }
+    // The source HDR unit jump used to stop exposure down until 0..1 battle
+    // effects became black. Qualify the actual shared weather snapshots over
+    // the whole day and partial weather blends, not just isolated profile math.
+    for(int step=0;step<96;++step) {
+        const float hour=step*.25f;
+        WorldEnvironment clear;clear.configure("noon");clear.scrub(hour-12);
+        clear.configureWeather("clear");clear.configureRainIntensity(0);
+        const auto baseline=clear.snapshot();
+        for(float weight:{0.f,.25f,.5f,1.f}) {
+            auto mixed=baseline;mixed.blowingDustWeight=weight;profile.atmosphere(mixed);
+            for(float c:mixed.sunRadiance)check(c>=0&&c<=6,"Storm sun escaped normalized scene units");
+            for(float c:mixed.sky.domeColor)check(c>=0&&c<=20,"Storm sky escaped normalized scene units");
+            WorldDisplaySettings display;display.minEV=.75f;display.maxEV=8;
+            const auto limits=display;profile.display(display,hour,weight);
+            check(display.minEV==limits.minEV&&display.maxEV==limits.maxEV&&
+                  display.compensationEV==limits.compensationEV,"Weather changed scene exposure domain");
+            if(weight==0)check(mixed.sunRadiance==baseline.sunRadiance&&mixed.sky.domeColor==baseline.sky.domeColor,
+                              "Inactive storm changed clear lighting");
+        }
     }
     WorldDisplaySettings original,zero=original;profile.display(zero,12,0);
     check(zero==original,"Inactive profile changed display");
