@@ -256,6 +256,8 @@ void WorldEnvironment::selectGameplayWeather(GameplayWeather choice) {
         rainControlled_=rainSweeping_=false;
         weatherRainTo_=choice==GameplayWeather::LightRain?.2:choice==GameplayWeather::MediumRain?.55:
             choice==GameplayWeather::HeavyRain?1.:0.;
+        // Selecting a dry dust storm must not carry the preceding rain into it.
+        if(choice==GameplayWeather::Sandstorm)weatherRainFrom_=0;
     }
     transitionRain("cycle",4);
 }

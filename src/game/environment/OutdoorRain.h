@@ -32,7 +32,9 @@ public:
         const OutdoorProfile* profile = configuredOutdoorProfile(), RainStyle style=configuredRainStyle());
     std::uint64_t resourceBudget() const { return outdoorResourceBudget(style_); }
     const OutdoorProfile* profile() const { return profile_ ? &*profile_ : nullptr; }
-    void prewarm(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope) const {
+    void prewarm(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope) {
+        prepareDust();
+        dust_->prewarm(renderer,scope);
         if(cp2077v2_) cp2077v2_->prewarm(renderer,scope);
         else if(cp2077_) cp2077_->prewarm(renderer,scope);else rain_.prewarm(renderer,scope);
         if(hybrid_) {rain_.prewarm(renderer,scope);waterRain_->prewarm(renderer,scope);}
@@ -72,6 +74,7 @@ public:
     std::optional<engine::render::RainHit> query(glm::vec3 origin,glm::vec3 displacement) const;
     engine::render::WorldEnvironmentLighting presentationEnvironment(engine::render::WorldEnvironmentLighting,bool mistEnabled=true) const;
 private:
+    void prepareDust();
     std::unique_ptr<OutdoorDust> dust_;
     engine::render::WorldParticleLightingResult impactLighting_;
     bool rasterRainMaps()const{return style_==RainStyle::Cp2077V4||style_==RainStyle::HybridExperiment;}

@@ -99,7 +99,9 @@ void OutdoorDust::build(const engine::render::WorldEnvironmentLighting& e,std::s
             for(const glm::vec2 uv:std::array<glm::vec2,4>{{{0,0},{1,0},{1,1},{0,1}}}){
                 const auto pos=geometry.corners[b.vertices.size()-base];
                 Vertex v;v.x=pos.x;v.y=pos.y;v.z=pos.z;v.u=uv.x;v.v=uv.y;
-                v.a=std::floor(std::clamp(p.alpha,0.f,1.f)*255)/255;v.sourceUv1U=p.frame;v.sourceUv1V=glm::dot(geometry.binormal,forward);
+                const float distance=glm::distance(center,camera);
+                const float nearFade=std::clamp((distance-.75f)/1.25f,0.f,1.f);
+                v.a=std::floor(std::clamp(p.alpha*cover*nearFade,0.f,1.f)*255)/255;v.sourceUv1U=p.frame;v.sourceUv1V=glm::dot(geometry.binormal,forward);
                 b.vertices.push_back(v);
             }
             b.indices.insert(b.indices.end(),{base,base+1,base+2,base,base+2,base+3});++quads_;
@@ -116,6 +118,31 @@ void OutdoorDust::useLighting(const std::string& key,std::span<const std::array<
     if(uv.size()!=quads_)throw std::invalid_argument("Storm lighting count");light_=key;std::size_t at=0;
     for(auto& b:batches_){const auto n=b.vertices.size()/4;engine::render::applyParticleLightingCoordinates(b.vertices,uv.subspan(at,n));at+=n;}
 }
+IRenderBackend::WorldTextureData OutdoorDust::texture(const Batch& b)const{
+    const auto& image=images_.at(b.texture);const auto& mask=images_.at(b.mask);const auto& m=b.material;
+    IRenderBackend::WorldTextureData t;t.key=t.cacheKey=image.key.c_str();t.rgba=image.bytes.data();t.width=image.width;t.height=image.height;
+    t.mipLevels=image.mips.data();t.mipLevelCount=std::uint32_t(image.mips.size());t.textureSrgb=image.srgb?1:0;t.linearMipSampling=2;
+    t.normalKey=t.normalCacheKey=mask.key.c_str();t.normalRgba=mask.bytes.data();t.normalWidth=mask.width;t.normalHeight=mask.height;
+    t.normalMipLevels=mask.mips.data();t.normalMipLevelCount=std::uint32_t(mask.mips.size());t.normalTextureSrgb=mask.srgb?1:0;
+    t.emissiveKey=light_.c_str();t.emissiveTextureSrgb=0;t.lightProjectionKey=IWorldDepthControl::snapshotTextureKey;
+    t.materialMode=237;t.alphaMode=2;t.blendMode=3;t.directionalShadowCaster=t.directionalShadowReceiver=0;t.materialTimeSec=float(seconds_);
+    t.materialRect0U=m.at("subUVWidth");t.materialRect0V=m.at("subUVHeight");t.materialRect0W=m.at("maxAlpha");t.materialRect0H=m.at("AlphaExponent");
+    t.materialRect1U=linear(m.at("DarkSmoke")[0]);t.materialRect1V=linear(m.at("DarkSmoke")[1]);t.materialRect1W=linear(m.at("DarkSmoke")[2]);t.materialRect1H=m.at("SoftAlpha");
+    t.materialFlipbook0Cols=linear(m.at("LightSmoke")[0]);t.materialFlipbook0Rows=linear(m.at("LightSmoke")[1]);t.materialFlipbook0Frames=linear(m.at("LightSmoke")[2]);t.materialFlipbook0Fps=m.at("MaskIntensity");
+    t.materialFlipbook1Cols=m.at("MaskTilingAndSpeed")[0];t.materialFlipbook1Rows=m.at("MaskTilingAndSpeed")[1];t.materialFlipbook1Frames=m.at("MaskTilingAndSpeed")[2];t.materialFlipbook1Fps=m.at("MaskTilingAndSpeed")[3];
+    t.lightProjectionUvRowU={m.at("InvertMask"),m.at("DotWithLookAt"),m.at("DoNotApplyLighting"),m.at("EatUpOrStraightAlpha")};
+    t.lightProjectionUvRowV={projection_.x,projection_.y,projection_.z,projection_.w};
+    return t;
+}
+void OutdoorDust::prewarm(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope)const{
+    auto* owner=dynamic_cast<IWorldResourceScope*>(&renderer);
+    if(!owner||!owner->beginWorldResourceScope(scope))throw std::runtime_error("Storm preparation scope");
+    try{
+        for(const auto& b:batches_){auto t=texture(b);t.emissiveKey=nullptr;t.lightProjectionKey=nullptr;
+            renderer.prewarmWorldTextureData(&t);}
+    }catch(...){owner->endWorldResourceScope();throw;}
+    if(!owner->endWorldResourceScope())throw std::runtime_error("Storm preparation failed");
+}
 void OutdoorDust::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,const float* vp,int width,int height){
     if(!quads_)return;
     if(light_.empty())throw std::runtime_error("Storm dust requires shared particle lighting");
@@ -127,19 +154,7 @@ void OutdoorDust::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
     try{
         for(const auto& b:batches_){
             if(b.indices.empty())continue;
-            const auto& image=images_.at(b.texture);const auto& mask=images_.at(b.mask);const auto& m=b.material;
-            IRenderBackend::WorldTextureData t;t.key=t.cacheKey=image.key.c_str();t.rgba=image.bytes.data();t.width=image.width;t.height=image.height;
-            t.mipLevels=image.mips.data();t.mipLevelCount=std::uint32_t(image.mips.size());t.textureSrgb=image.srgb?1:0;t.linearMipSampling=2;
-            t.normalKey=t.normalCacheKey=mask.key.c_str();t.normalRgba=mask.bytes.data();t.normalWidth=mask.width;t.normalHeight=mask.height;
-            t.normalMipLevels=mask.mips.data();t.normalMipLevelCount=std::uint32_t(mask.mips.size());t.normalTextureSrgb=mask.srgb?1:0;
-            t.emissiveKey=light_.c_str();t.emissiveTextureSrgb=0;t.lightProjectionKey=IWorldDepthControl::snapshotTextureKey;
-            t.materialMode=237;t.alphaMode=2;t.blendMode=3;t.directionalShadowCaster=t.directionalShadowReceiver=0;t.materialTimeSec=float(seconds_);
-            t.materialRect0U=m.at("subUVWidth");t.materialRect0V=m.at("subUVHeight");t.materialRect0W=m.at("maxAlpha");t.materialRect0H=m.at("AlphaExponent");
-            t.materialRect1U=linear(m.at("DarkSmoke")[0]);t.materialRect1V=linear(m.at("DarkSmoke")[1]);t.materialRect1W=linear(m.at("DarkSmoke")[2]);t.materialRect1H=m.at("SoftAlpha");
-            t.materialFlipbook0Cols=linear(m.at("LightSmoke")[0]);t.materialFlipbook0Rows=linear(m.at("LightSmoke")[1]);t.materialFlipbook0Frames=linear(m.at("LightSmoke")[2]);t.materialFlipbook0Fps=m.at("MaskIntensity");
-            t.materialFlipbook1Cols=m.at("MaskTilingAndSpeed")[0];t.materialFlipbook1Rows=m.at("MaskTilingAndSpeed")[1];t.materialFlipbook1Frames=m.at("MaskTilingAndSpeed")[2];t.materialFlipbook1Fps=m.at("MaskTilingAndSpeed")[3];
-            t.lightProjectionUvRowU={m.at("InvertMask"),m.at("DotWithLookAt"),m.at("DoNotApplyLighting"),m.at("EatUpOrStraightAlpha")};
-            t.lightProjectionUvRowV={projection_.x,projection_.y,projection_.z,projection_.w};
+            const auto t=texture(b);
             renderer.drawWorldIndexedMeshTextured(b.vertices.data(),b.vertices.size(),b.indices.data(),b.indices.size(),&t,vp,width,height);
         }
     }catch(...){owner->endWorldResourceScope();throw;}

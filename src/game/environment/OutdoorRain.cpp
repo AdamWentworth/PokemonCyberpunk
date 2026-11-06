@@ -95,6 +95,10 @@ OutdoorRain::OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset& asse
         else if (*layer!="all") throw std::runtime_error("PHLOSION_RAIN_REVIEW_LAYER: expected all, mist, impacts or streaks");
     }
 }
+void OutdoorRain::prepareDust(){
+    if(!dust_)dust_=std::make_unique<OutdoorDust>(
+        std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT))/".phlosion/sandstorm/v1");
+}
 std::optional<engine::render::RainHit> OutdoorRain::query(glm::vec3 origin,glm::vec3 displacement) const {
     std::optional<engine::collision::Hit> hit;std::string error;
     if (!cover_.rayCast(origin,displacement,hit,{},&error))
@@ -153,9 +157,7 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
     const engine::render::WorldEnvironmentLighting& environment,glm::vec3 camera,
     const float* vp,int width,int height,const RainPresentation& settings,const OutdoorSurfaces* surfaces,const engine::render::WorldTemporalView* view,std::shared_ptr<const engine::render::WeatherParticleFrame> weatherParticles) {
     lastRain_=settings;
-    if(!weatherParticles)dust_.reset();
-    if(weatherParticles&&!dust_)dust_=std::make_unique<OutdoorDust>(
-        std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT))/".phlosion/sandstorm/v1");
+    if(weatherParticles)prepareDust();
     if(dust_)dust_->build(environment,weatherParticles,camera,vp,settings::graphicsSettings().particleLighting,[this](auto p,auto d){return query(p,d);});
     const auto dustOnly=[&]{
         if(!dust_||!dust_->visible())return;

@@ -71,6 +71,7 @@ int review(const std::filesystem::path& root,bool device) {
                 audio.advance(1./60,e,frame.indoors?1.f:0.f,true,settings,frame);
                 CHECK(audio.state()["voices"]==11 && audio.state()["bed_voices"]==7 && audio.state()["local_voices"]==4);
                 CHECK(audio.state()["peak"]<.4);
+                CHECK(audio.state()["peak"]==audio.state()["playback_peak"]);
             }
             CHECK(audio.state()["sample_frames"]==960000 && audio.state()["captured_frames"]==960000);
             auto before=audio.state();

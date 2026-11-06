@@ -288,7 +288,7 @@ nlohmann::json WeatherAudio::state() const {
         {"rain_gain",rainGain_},{"muffled_gain",0},{"wind_gain",0},{"wash_gain",0},{"muffled_wash_gain",0},
         {"shelter",shelter_},{"sample_frames",frames_},{"peak",peak_},{"voices",mixer_.activeVoices()},
         {"output_requested",requested_},{"device_ready",output_.deviceReady()},{"queued_frames",output_.queuedFrames()},
-        {"queue_mode","buffered"},{"queue_underruns",output_.underrunCount()},
+        {"queue_mode","generated"},{"playback_peak",output_.lastPeak()},{"queue_underruns",output_.underrunCount()},
         {"max_voices",2+(stormAudio_?StormAudio::maxVoices:0)},{"bed_voices",voices_[0]?2:0},{"local_voices",0},{"local_enabled",false},
         {"captured_frames",capturedFrames_}};
     auto sources=nlohmann::json::array();
@@ -301,7 +301,7 @@ nlohmann::json WeatherAudio::state() const {
         {"wash_gain",washGain_},{"muffled_wash_gain",muffledWashGain_},
         {"shelter",shelter_},{"sample_frames",frames_},{"peak",peak_},{"voices",mixer_.activeVoices()},
         {"output_requested",requested_},{"device_ready",output_.deviceReady()},{"queued_frames",output_.queuedFrames()},
-        {"source","colosseum-rain-dance/v1"},{"queue_mode","buffered"},{"queue_underruns",output_.underrunCount()},
+        {"source","colosseum-rain-dance/v1"},{"queue_mode","generated"},{"playback_peak",output_.lastPeak()},{"queue_underruns",output_.underrunCount()},
         {"profile_gains",profileGains_},{"muffled_profile_gains",muffledProfileGains_},
         {"clip_frames",loopFrames},{"profile_clip_frames",profileFrames},{"max_voices",11+(stormAudio_?StormAudio::maxVoices:0)},{"bed_voices",voices_[0]?7:0},
         {"local_voices",localVoices_[0]?4:0},{"local_sources",sources},{"local_exposure",localExposure_},

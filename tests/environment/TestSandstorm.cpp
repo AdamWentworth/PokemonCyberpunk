@@ -116,6 +116,11 @@ int main(int argc,char** argv)try {
         for(int i=0;i<1200;++i)c.advance(1./120.,true);
         auto af=a.snapshot().weatherParticles,bf=b.snapshot().weatherParticles,cf=c.snapshot().weatherParticles;
         check(af&&bf&&cf&&af->count()>0,"No host-owned particles");
+        unsigned nearDust=0;
+        for(unsigned i=0;i<6;++i)for(const auto& p:af->emitters[i])
+            if(glm::distance(p.position,glm::vec3(10,-30,2))<20&&p.alpha>.01f)++nearDust;
+        check(nearDust>20,"Storm leaves the player inside an empty near field");
+        std::cout<<"Near storm particles within 20 m: "<<nearDust<<"\n";
         std::cout<<"Replay counts 30/60/120: "<<af->count()<<"/"<<bf->count()<<"/"<<cf->count()<<"\n";
         for(std::size_t i=0;i<af->emitters.size();++i)
             if(af->emitters[i].size()!=cf->emitters[i].size())std::cout<<"Emitter "<<i<<": "<<af->emitters[i].size()<<" vs "<<cf->emitters[i].size()<<"\n";

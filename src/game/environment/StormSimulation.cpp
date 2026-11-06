@@ -7,7 +7,28 @@ std::vector<engine::render::WeatherParticleEmitter> load(const std::filesystem::
         throw std::runtime_error("Missing or oversized prepared storm particles: "+p.string());
     std::ifstream f(p);nlohmann::json j;f>>j;
     auto all=engine::render::parseWeatherParticles(j);
-    std::erase_if(all,[local](const auto& e){return e.local!=local;});return all;
+    std::erase_if(all,[local](const auto& e){return e.local!=local;});
+    // Retain the prepared effect's particles and timing, but fit its near layers
+    // to an on-foot camera instead of the source's 30–60 m desert shell.
+    for(auto& e:all)if(e.name.starts_with("e_sandstorm_inside/")){
+        const auto name=e.name.substr(e.name.find('/')+1);
+        float inner=3,outer=16,size=.55f;
+        if(name=="desert_dust_ground"){inner=2;outer=12;size=.8f;}
+        else if(name.starts_with("desert_dust_soft_blur")){inner=14;outer=24;size=.45f;}
+        else if(name=="desert_dust_main"){inner=7;outer=18;size=.45f;}
+        else if(name=="desert_dust_floaters"){inner=2;outer=14;size=1;}
+        for(auto& m:e.modules){
+            if(m.op==engine::render::WeatherParticleOp::Sphere){
+                for(auto& v:m.a.values)v.x=inner;
+                for(auto& v:m.b.values)v.x=outer;
+            }else if(m.op==engine::render::WeatherParticleOp::Size){
+                for(auto& v:m.a.values)v*=size;
+            }else if(m.op==engine::render::WeatherParticleOp::Box){
+                for(auto& v:m.a.values)v*=.35f;
+            }
+        }
+    }
+    return all;
 }
 }
 StormSimulation::StormSimulation(const std::filesystem::path& p,

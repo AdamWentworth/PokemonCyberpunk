@@ -18,6 +18,9 @@ int main()try {
     close(w.rainIntensity(),0);check(currentWeatherLabel(w)=="Overcast","Dry overcast label");
     w.selectGameplayWeather(GameplayWeather::MediumRain);w.advance(5,true);
     close(w.rainIntensity(),.55);check(currentWeatherLabel(w)=="Medium rain","Rain label");
+    w.selectGameplayWeather(GameplayWeather::Sandstorm);
+    close(w.rainIntensity(),0);w.advance(.5,true);close(w.rainIntensity(),0);
+    w.selectGameplayWeather(GameplayWeather::MediumRain);w.advance(5,true);
     const auto rain=w.rainIntensity(),clouds=w.weatherCoverage();
     w.selectGameplayWeather(GameplayWeather::Automatic);close(w.rainIntensity(),rain);close(w.weatherCoverage(),clouds);
     check(w.weatherCycling()&&!w.rainControlled(),"Automatic failed to release manual override");

@@ -10,6 +10,7 @@ namespace cyberpunk::environment {
 class OutdoorDust {
 public:
     explicit OutdoorDust(const std::filesystem::path&);
+    void prewarm(IRenderBackend&,engine::render::WorldResourceScopeId) const;
     void build(const engine::render::WorldEnvironmentLighting&,std::shared_ptr<const engine::render::WeatherParticleFrame>,glm::vec3,const float*,unsigned quality,const engine::render::RainCoverQuery&);
     void appendLighting(std::vector<engine::render::WorldParticleQuad>&)const;
     void useLighting(const std::string&,std::span<const std::array<glm::vec2,4>>);
@@ -29,6 +30,7 @@ private:
         nlohmann::json material;
         std::string texture,mask;
     };
+    IRenderBackend::WorldTextureData texture(const Batch&) const;
     std::vector<engine::render::WeatherParticleEmitter> program_;
     std::shared_ptr<const engine::render::WeatherParticleFrame> frame_;
     std::unordered_map<std::string,Image> images_;

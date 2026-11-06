@@ -25,7 +25,7 @@ private:
     void advanceCp2077(double seconds,const engine::render::WorldEnvironmentLighting&,float shelter);
     void locals(double seconds,float rain,const RainAudioSettings&,const WeatherAudioFrame&,std::uint32_t fadeFrames);
     engine::audio::AudioMixer mixer_;
-    engine::audio::SdlAudioOutput output_{mixer_};
+    engine::audio::SdlAudioOutput output_{mixer_,engine::audio::AudioQueueMode::Generated};
     std::array<std::shared_ptr<const engine::audio::AudioClip>,7> clips_;
     std::array<engine::audio::AudioVoiceId,7> voices_{};
     std::array<float,3> profileGains_{},muffledProfileGains_{};
@@ -35,7 +35,7 @@ private:
     std::array<float,4> localGains_{};
     glm::vec3 listenerPosition_{},listenerRight_{1,0,0};
     float localExposure_=1;
-    // Review PCM follows simulation exactly; device playback may read ahead 125 ms.
+    // Both playback and review consume the same simulation-sized audio blocks.
     std::unique_ptr<engine::audio::AudioMixer> captureMixer_;
     std::array<engine::audio::AudioVoiceId,7> captureVoices_{};
     std::vector<float> captureBlock_;

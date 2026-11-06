@@ -183,7 +183,7 @@ int main(int argc,char** argv) try {
             WeatherAudio audio(device!=0);
             for(int i=0;i<120;++i) audio.advance(1./60,before,i>=60?1.f:0.f,true);
             CHECK(audio.state()["sample_frames"]==96000 && audio.state()["captured_frames"]==96000);
-            CHECK(audio.state()["source"]=="colosseum-rain-dance/v1" && audio.state()["queue_mode"]=="buffered");
+            CHECK(audio.state()["source"]=="colosseum-rain-dance/v1" && audio.state()["queue_mode"]=="generated");
             audio.suspend();audio.advance(.5,before,0,false);
             CHECK(audio.state()["captured_frames"]==96000 && audio.state()["queued_frames"]==0);
         }
