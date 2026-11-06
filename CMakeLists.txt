@@ -43,6 +43,13 @@ phlosion_compose_material_profile(TARGET CyberpunkRainMaterialShaders DIRECT_TRA
     SOURCE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/shaders/rain"
     POST_COMPOSE cyberpunk_compose_rain_family)
 add_dependencies(CyberpunkModelMaterialShaders CyberpunkRainMaterialShaders)
+include(cmake/ComposeDustFamily.cmake)
+phlosion_compose_material_profile(TARGET CyberpunkDustMaterialShaders DIRECT_TRANSPARENT
+    OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/materials/dust"
+    SOURCE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/shaders/dust"
+    POST_COMPOSE cyberpunk_compose_dust_family)
+add_dependencies(CyberpunkModelMaterialShaders CyberpunkDustMaterialShaders)
+
 add_dependencies(PokemonModelPreviewPlugin CyberpunkModelMaterialShaders)
 add_dependencies(PokemonModelRuntime CyberpunkModelMaterialShaders)
 set_target_properties(PokemonModelRuntime PokemonModelPreviewPlugin PokemonModelCook PROPERTIES
@@ -53,6 +60,7 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/config/render/world_materials.json" _fol_
 string(REPLACE "\"vulkan\": {" "\"vulkan\": {\n    \"motion_vertex\": \".phlosion/materials/world/world_motion.vert.spv\",\n    \"surface\": \".phlosion/materials/world/world_surface.frag.spv\","
     _fol_profile "${_fol_profile}")
 string(REPLACE "\"modes\": {" "\"modes\": {\n    \"238\": {\n      \"pbr_packing\": false,\n      \"opengl_debug_parameter\": false,\n      \"d3d12_debug_parameter\": false\n    }," _fol_profile "${_fol_profile}")
+string(JSON _fol_profile SET "${_fol_profile}" modes 237 "{\"pbr_packing\":false,\"opengl_debug_parameter\":false,\"d3d12_debug_parameter\":false}")
 string(JSON _fol_profile SET "${_fol_profile}" modes 238 shared_local_lighting true)
 string(JSON _fol_profile SET "${_fol_profile}" modes 238 foliage_composition true)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/config/render/pipeline_warmup.json" _pipeline_warmup)
@@ -79,6 +87,10 @@ add_library(cyberpunk_game STATIC
     src/game/environment/Cp2077Rain.cpp
     src/game/environment/Cp2077RainV2.cpp
     src/game/environment/WorldEnvironment.cpp
+    src/game/environment/StormSimulation.cpp
+    src/game/environment/StormAudio.cpp
+    src/game/environment/SandstormProfile.cpp
+    src/game/environment/OutdoorDust.cpp
     src/game/environment/OutdoorWind.cpp
     src/game/environment/OutdoorRain.cpp
     src/game/environment/OutdoorProfile.cpp
@@ -200,6 +212,14 @@ if(BUILD_TESTING)
     foreach(mode IN ITEMS menu legacy environment cli)
         add_test(NAME CyberpunkGraphicsSettings-${mode} COMMAND CyberpunkGraphicsSettingsTests ${mode})
     endforeach()
+    add_executable(CyberpunkDustNative tests/environment/TestDustNative.cpp)
+    target_link_libraries(CyberpunkDustNative PRIVATE cyberpunk_game engine_platform engine_render)
+    add_executable(CyberpunkSandstormTests tests/environment/TestSandstorm.cpp)
+    target_link_libraries(CyberpunkSandstormTests PRIVATE cyberpunk_game)
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/sandstorm/v1/environment.json")
+        add_test(NAME CyberpunkSandstormPrivate COMMAND CyberpunkSandstormTests
+            "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/sandstorm/v1/environment.json")
+    endif()
     add_executable(CyberpunkWorldEnvironmentTests tests/environment/TestWorldEnvironment.cpp)
     target_link_libraries(CyberpunkWorldEnvironmentTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkWorldEnvironment COMMAND CyberpunkWorldEnvironmentTests)

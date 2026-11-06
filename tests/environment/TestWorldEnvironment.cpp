@@ -392,6 +392,15 @@ int main() {
     check(roof&&std::abs(roof->point.y-4)<.001f&&coveredRain.state()["cover_triangles"]==4&&
         coveredRain.state()["degenerate_triangles"]==2,
         "Rain cover ignored transforms or included backdrop/cutout/skinned geometry");
+    check(coveredRain.windExposure({0,3,0},{20,0,0})==1,"Roof incorrectly blocks horizontal dust");
+    const auto wall=[](glm::vec3 p,glm::vec3 d)->std::optional<engine::render::RainHit>{
+        if(d.x==0)return {};
+        const float t=(-2-p.x)/d.x;
+        if(t<0||t>1)return {};
+        engine::render::RainHit h;h.fraction=t;return h;
+    };
+    check(engine::render::windExposure({0,2,0},{20,0,0},wall)==0,"Upwind wall failed to shelter");
+    check(engine::render::windExposure({0,2,0},{-20,0,0},wall)==1,"Downwind wall incorrectly shelters");
     const auto groundHit=coveredRain.query({0,3,0},{0,-5,0});
     check(groundHit&&std::abs(groundHit->point.y)<.001f,"Rain cover omitted terrain");
     cyberpunk::environment::OutdoorProfile lightingProfile;

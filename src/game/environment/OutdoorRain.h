@@ -1,5 +1,6 @@
 #pragma once
 #include "game/environment/RainPresets.h"
+#include "game/environment/OutdoorDust.h"
 #include "engine/render/IWorldWetSurfaces.h"
 #include "game/environment/RainSelection.h"
 #include "game/environment/RainHybridExperiment.h"
@@ -11,6 +12,7 @@
 #include "engine/render/RainVolume.h"
 #include "engine/render/gltf/GltfSceneAsset.h"
 #include <nlohmann/json.hpp>
+#include "engine/render/WeatherShelter.h"
 
 namespace cyberpunk::environment {
 inline std::uint64_t outdoorResourceBudget(RainStyle style=configuredRainStyle()) {
@@ -47,7 +49,7 @@ public:
         const engine::render::WorldEnvironmentLighting&,const engine::render::WorldTemporalView&);
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,
         const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,
-        const float* viewProjection,int width,int height,const RainPresentation& = {},const OutdoorSurfaces* = nullptr,const engine::render::WorldTemporalView* = nullptr);
+        const float* viewProjection,int width,int height,const RainPresentation& = {},const OutdoorSurfaces* = nullptr,const engine::render::WorldTemporalView* = nullptr,std::shared_ptr<const engine::render::WeatherParticleFrame> = {});
     std::vector<engine::render::WorldRainMap::Job> planRainMaps(const engine::render::WorldEnvironmentLighting& e,
         std::array<float,3> camera,std::uint64_t revision) {
         if(!rasterRainMaps()||!e.enabled)return {};
@@ -63,10 +65,14 @@ public:
         if(rainMap_.ready())cp2077v2_->useRainMap(dynamic_cast<engine::render::IWorldRainMap&>(renderer).worldRainMapTexture(scope),rainMap_.published());
     }
     const engine::render::WorldRainMap& surfaceRainMap() const {return rainMap_;}
+    float windExposure(glm::vec3 camera,glm::vec3 wind,bool soft=true) const {
+        return engine::render::windExposure(camera,wind,[this](auto p,auto d){return query(p,d);},soft);
+    }
     nlohmann::json state() const;
     std::optional<engine::render::RainHit> query(glm::vec3 origin,glm::vec3 displacement) const;
     engine::render::WorldEnvironmentLighting presentationEnvironment(engine::render::WorldEnvironmentLighting) const;
 private:
+    std::unique_ptr<OutdoorDust> dust_;
     engine::render::WorldParticleLightingResult impactLighting_;
     bool rasterRainMaps()const{return style_==RainStyle::Cp2077V4||style_==RainStyle::HybridExperiment;}
     engine::render::WorldRainMap rainMap_;

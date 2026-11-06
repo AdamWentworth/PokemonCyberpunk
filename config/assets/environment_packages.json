@@ -88,8 +88,8 @@
     {
       "id": "scene-shaders-v1",
       "owner": "game",
-      "release": "scene-shaders-v1/2026-11-05-terrain-complete",
-      "manifest_sha256": "a62852cf7a8c3fb242b61b5a17082da44e654bfadd89764a37022a71712c5ea9",
+      "release": "scene-shaders-v1/2026-11-05-sandstorm-complete",
+      "manifest_sha256": "5b0b27cbd6276932c1288cb6e53d37d135dbdae17c6cd86a9494938347e961e7",
       "target": ".phlosion/shaders"
     },
     {
@@ -98,6 +98,13 @@
       "release": "wet-surfaces-v1/2026-11-01",
       "manifest_sha256": "1c0147fe1bc3d486b73a5c70ac369494702fbbbc227f7b1c12a21c31101a1a5a",
       "target": ".phlosion/wet-surfaces/v1"
+    },
+    {
+      "id": "cp2077-sandstorm-v1",
+      "owner": "research",
+      "release": "cp2077-sandstorm-v1/2026-11-05",
+      "manifest_sha256": "a4fa38ae86c48cecd4dc61cd1be5290f01dfe63bc48976aeb8386358b015797a",
+      "target": ".phlosion/sandstorm/v1"
     }
   ]
 }

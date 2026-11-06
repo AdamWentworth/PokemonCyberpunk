@@ -16,7 +16,8 @@ inline bool environmentEvent(WorldEnvironment& world,
     case SDLK_HOME: world.toggleCycle();return true;
     case SDLK_END:
         world.transitionWeather(world.weatherPreset() == "clear" ? "cloudy" :
-            world.weatherPreset() == "cloudy" ? "overcast" : "clear");return true;
+            world.weatherPreset() == "cloudy" ? "overcast" :
+            world.weatherPreset() == "overcast" ? "sandstorm" : "clear");return true;
     case SDLK_INSERT: world.toggleWeatherCycle();return true;
     case SDLK_DELETE:
         world.transitionRain(world.rainPreset()=="cycle"?"light":world.rainPreset()=="light"?"steady":

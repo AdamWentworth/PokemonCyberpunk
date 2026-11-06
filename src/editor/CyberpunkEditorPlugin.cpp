@@ -280,11 +280,15 @@ public:
     void fixedUpdateGamePreview(float dt) override {
         if(graphicsMenu_.isOpen()){weatherAudio_->suspend();return;}
         if(std::abs(dt-cyberpunk::field::fixedDelta)>.00001f)throw std::runtime_error("Fixture requires 60 Hz ticks");
-        worldEnvironment_->advance(dt,environmentActive_);
         const float shelter=session_ && session_->indoors()?1.f: battle()?battle()->weatherShelter():
             presentation_ && session_?presentation_->weatherShelter(session_->cameraPose().position):0.f;
-        const auto acousticFrame=battle()?battle()->weatherAudioFrame():
-            presentation_ && session_?presentation_->weatherAudioFrame(session_->cameraPose(),session_->indoors()):cyberpunk::environment::WeatherAudioFrame{};
+        const auto stormWind=worldEnvironment_->windMetresPerSecond();
+        const glm::vec3 acousticWind(stormWind[0],0,stormWind[1]);
+        const auto acousticFrame=battle()?battle()->weatherAudioFrame(acousticWind):
+            presentation_ && session_?presentation_->weatherAudioFrame(session_->cameraPose(),session_->indoors(),acousticWind):cyberpunk::environment::WeatherAudioFrame{};
+        worldEnvironment_->setWeatherObserver({acousticFrame.position.x,acousticFrame.position.y,acousticFrame.position.z},
+            acousticFrame.indoors,cyberpunk::settings::graphicsSettings().particleLighting);
+        worldEnvironment_->advance(dt,environmentActive_);
         weatherAudio_->advance(dt,worldEnvironment_->snapshot(),shelter,environmentActive_,worldEnvironment_->rainSnapshot().profile.audio,acousticFrame);
         if (encounter_) {
             if (encounter_->tick(battleViewport_)) {

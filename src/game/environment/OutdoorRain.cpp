@@ -2,6 +2,7 @@
 #include "game/environment/OutskirtReflections.h"
 #include "engine/render/RenderPhaseProfile.h"
 #include "game/environment/OutdoorRain.h"
+#include "game/environment/SandstormProfile.h"
 #include "game/environment/RainArt.h"
 #include "game/environment/OutdoorSurfaces.h"
 #include "game/environment/OutdoorProfile.h"
@@ -104,13 +105,13 @@ std::optional<engine::render::RainHit> OutdoorRain::query(glm::vec3 origin,glm::
 void OutdoorRain::prepareSceneFog(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
     const engine::render::WorldEnvironmentLighting& environment,const engine::render::WorldTemporalView& view) {
     sceneFogLighting_={};sceneFogFrame_=~std::uint64_t{0};sceneFogView_=0;
-    if(!settings::graphicsSettings().fog||!environment.enabled||!environment.volumetricFogDeferred) {
+    if(!environment.enabled||!environment.volumetricFogDeferred) {
         if(auto* fog=dynamic_cast<engine::render::IWorldPrecipitationLighting*>(&renderer))fog->bindWorldFog(nullptr);
         return;
     }
     engine::render::WorldPrecipitationLightingView update;
     update.owner=scope;update.view=view;update.environment=environment;update.usePreparedSurfaceDepth=true;
-    update.quality=settings::graphicsSettings().fog-1;
+    update.quality=settings::graphicsSettings().fog?settings::graphicsSettings().fog-1:0;
     // Outskirt authoring: a shallow moisture layer around each sheltered apron,
     // plus sparse drifting spray. The engine consumes these as density in 3D.
     const float wet=engine::env::flagEnabled("PHLOSION_DISABLE_RAIN")?0.f:std::clamp(environment.rainIntensity,0.f,1.f);
@@ -138,15 +139,33 @@ void OutdoorRain::prepareSceneFog(IRenderBackend& renderer,engine::render::World
     update.medium.localLightScale=.08f;
     update.medium.distantGroundIrradiance=environment.ambientRadiance;
     update.medium.distantGroundScale=.25f;
+    if(environment.blowingDustWeight>0)sandstormProfile().fog(update);
     sceneFogParticles_=update.medium.particles.size();sceneFogBoxes_=update.medium.boxes.size();
+    if(!settings::graphicsSettings().fog) {
+        dynamic_cast<engine::render::IWorldPrecipitationLighting&>(renderer).bindWorldFog(&update);
+        return;
+    }
     const auto fog=engine::render::prepareWorldFog(renderer,update);
     sceneFogLighting_=fog.nearVolume;sceneFogFrame_=view.frame;sceneFogView_=view.identity;
 
 }
 void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
     const engine::render::WorldEnvironmentLighting& environment,glm::vec3 camera,
-    const float* vp,int width,int height,const RainPresentation& settings,const OutdoorSurfaces* surfaces,const engine::render::WorldTemporalView* view) {
+    const float* vp,int width,int height,const RainPresentation& settings,const OutdoorSurfaces* surfaces,const engine::render::WorldTemporalView* view,std::shared_ptr<const engine::render::WeatherParticleFrame> weatherParticles) {
     lastRain_=settings;
+    if(!weatherParticles)dust_.reset();
+    if(weatherParticles&&!dust_)dust_=std::make_unique<OutdoorDust>(
+        std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT))/".phlosion/sandstorm/v1");
+    if(dust_)dust_->build(environment,weatherParticles,camera,vp,settings::graphicsSettings().particleLighting,[this](auto p,auto d){return query(p,d);});
+    const auto dustOnly=[&]{
+        if(!dust_||!dust_->visible())return;
+        auto* lighting=dynamic_cast<engine::render::IWorldParticleLighting*>(&renderer);
+        if(!lighting||!view)throw std::runtime_error("Storm lighting requires an owned view");
+        std::vector<engine::render::WorldParticleQuad> q;dust_->appendLighting(q);
+        const auto result=lighting->updateWorldParticleLighting({scope,*view,environment,settings::graphicsSettings().particleLighting,q});
+        dust_->useLighting(result.texture,result.coordinates);dust_->draw(renderer,scope,vp,width,height);
+    };
+
     auto visible=environment;
     if (engine::env::flagEnabled("PHLOSION_DISABLE_RAIN")) visible.rainIntensity=0;
     const auto waterQuery=surfaces ? surfaces->impactWaterQuery(visible) :
@@ -183,21 +202,23 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
         cp2077v2_->build(source,camera,vp,[this](glm::vec3 p,glm::vec3 d){return query(p,d);},smallSplashes,
             settings.motion?settings.motion->generation:0);
         if(!hybrid_) {
-            if(!cp2077v2_->splashVertices().empty()) {
+            if(!cp2077v2_->splashVertices().empty()||(dust_&&dust_->visible())) {
                 if(!view)throw std::runtime_error("Splash lighting needs its owned view");
                 auto* lighting=dynamic_cast<engine::render::IWorldParticleLighting*>(&renderer);
                 if(!lighting)throw std::runtime_error("Splash lighting backend unavailable");
                 std::vector<engine::render::WorldParticleQuad> quads;
                 engine::render::appendParticleLightingQuads(quads,cp2077v2_->splashVertices(),true);
+                const auto sourceCount=quads.size();if(dust_)dust_->appendLighting(quads);
                 const auto result=lighting->updateWorldParticleLighting({scope,*view,visible,settings::graphicsSettings().particleLighting,quads});
-                cp2077v2_->useSplashLighting(result.texture,result.coordinates);
+                cp2077v2_->useSplashLighting(result.texture,std::span(result.coordinates).first(sourceCount));
+                if(dust_)dust_->useLighting(result.texture,std::span(result.coordinates).subspan(sourceCount));
             }
-            cp2077v2_->draw(renderer,scope,vp,width,height,reviewMask_);return;
+            cp2077v2_->draw(renderer,scope,vp,width,height,reviewMask_);if(dust_)dust_->draw(renderer,scope,vp,width,height);return;
         }
     }
     if(cp2077_) {
         cp2077_->build(visible,camera,vp,[this](glm::vec3 p,glm::vec3 d){return query(p,d);});
-        cp2077_->draw(renderer,scope,vp,width,height,reviewMask_);return;
+        cp2077_->draw(renderer,scope,vp,width,height,reviewMask_);dustOnly();return;
     }
     if(hybrid_) {
         { battle::presentation::BattlePerformance trace("rain-surface-placement",view?int(view->frame):-1);
@@ -214,6 +235,7 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
         engine::render::appendParticleLightingQuads(quads,rain_.impactVertices(),false);
         const auto solidEnd=quads.size();
         engine::render::appendParticleLightingQuads(quads,waterRain_->impactVertices(),false);
+        const auto waterEnd=quads.size();if(dust_)dust_->appendLighting(quads);
         if(!quads.empty()) {
             auto* lighting=dynamic_cast<engine::render::IWorldParticleLighting*>(&renderer);
             if(!lighting||!view)throw std::runtime_error("Hybrid impact lighting requires the owned particle-light view");
@@ -221,18 +243,21 @@ void OutdoorRain::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
             const std::span coordinates(impactLighting_.coordinates);
             cp2077v2_->useSplashLighting(impactLighting_.texture,coordinates.first(sourceCount));
             rain_.useImpactLighting(impactLighting_.texture,coordinates.subspan(sourceCount,solidEnd-sourceCount));
-            waterRain_->useImpactLighting(impactLighting_.texture,coordinates.subspan(solidEnd));
+            waterRain_->useImpactLighting(impactLighting_.texture,coordinates.subspan(solidEnd,waterEnd-solidEnd));
+            if(dust_)dust_->useLighting(impactLighting_.texture,coordinates.subspan(waterEnd));
         } else impactLighting_={};
         cp2077v2_->draw(renderer,scope,vp,width,height,reviewMask_);
         { engine::render::RenderPhaseScope phase(renderer,"rain-solid-impacts");
           rain_.draw(renderer,scope,vp,width,height,reviewMask_&2); }
         { engine::render::RenderPhaseScope phase(renderer,"rain-water-impacts");
           waterRain_->draw(renderer,scope,vp,width,height,reviewMask_&2); }
+        if(dust_)dust_->draw(renderer,scope,vp,width,height);
         return;
     }
     stats_=rain_.build(visible,camera,contactQuery,settings.profile.visual,
         settings.motion?&*settings.motion:nullptr,settings.profile.layers?&*settings.profile.layers:nullptr);
     rain_.draw(renderer,scope,vp,width,height,hybrid_?(reviewMask_&2):reviewMask_);
+    dustOnly();
 }
 engine::render::WorldEnvironmentLighting OutdoorRain::presentationEnvironment(engine::render::WorldEnvironmentLighting e) const {
     if(hybrid_ && e.enabled && !engine::env::flagEnabled("PHLOSION_DISABLE_RAIN") &&
@@ -248,6 +273,7 @@ engine::render::WorldEnvironmentLighting OutdoorRain::presentationEnvironment(en
 nlohmann::json OutdoorRain::state() const {
     if(cp2077_||cp2077v2_) {
         auto result=cp2077v2_?cp2077v2_->state():cp2077_->state();const auto* profile=this->profile();
+        result["sandstorm_dust"]=dust_?dust_->state():nlohmann::json{{"particles",0},{"quads",0}};
         result["scene_fog"]={{"prepared",!sceneFogLighting_.texture.empty()},{"frame",sceneFogFrame_},{"view",sceneFogView_},
             {"boxes",sceneFogBoxes_},{"particles",sceneFogParticles_},{"near_and_distant",true},{"legacy_local_haze",false}};
         result["environment_profile"]=profile?profile->id:"legacy";

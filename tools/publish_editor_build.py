@@ -45,7 +45,7 @@ def publish(project, engine, output, configuration):
     for file in (engine / "build-presentation/generated/vulkan").glob("*.spv"):
         add("engine", file)
     add("engine", engine / "build-presentation/generated/vulkan/debug.vert.spv")
-    for directory in ("world", "rain"):
+    for directory in ("world", "rain", "dust"):
         source = project / ".phlosion/materials" / directory
         if not source.is_dir():
             raise FileNotFoundError(source)

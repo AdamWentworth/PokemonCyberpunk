@@ -13,6 +13,7 @@ struct WeatherAudioFrame {
     glm::vec3 position{},right{1,0,0};
     std::span<const RainSoundSource> sources;
     bool indoors=false;
+    float windExposure=1;
 };
 // Authored Outskirt candidates, resolved once against the loaded solid scene.
 class WeatherAcoustics {

@@ -1,6 +1,7 @@
 #include "engine/render/WorldShadowSchedule.h"
 #include "engine/render/WorldPlacedProbes.h"
 #pragma once
+#include "game/environment/WorldEnvironmentSnapshot.h"
 #include "game/environment/OutdoorWind.h"
 #include "engine/render/WorldSunShadows.h"
 #include "game/environment/OutskirtDiffuse.h"
@@ -28,7 +29,7 @@ public:
         cyberpunk::environment::RainStyle rainStyle=cyberpunk::environment::configuredRainStyle());
     ~ExplorationPresentation();
     void draw(IRenderBackend& renderer, const cyberpunk::field::ExplorationSession& session, int width, int height,
-        const engine::render::WorldEnvironmentLighting& environment = {},
+        const cyberpunk::environment::WorldEnvironmentSnapshot& environment = {},
         const cyberpunk::environment::RainPresentation& rain = {},
         const camera::ExplorationCameraPose* reviewCamera=nullptr,const float* reviewMatrix=nullptr,
         bool captureMotion=true,unsigned motionView=0);
@@ -37,8 +38,8 @@ public:
     nlohmann::json rainState() const { return rain_?rain_->state():nlohmann::json(); }
     nlohmann::json surfaceState() const { return surfaces_?surfaces_->state(lastEnvironment_):nlohmann::json(); }
     float weatherShelter(glm::vec3 camera) const { return rain_ && rain_->query(camera+glm::vec3(0,.05f,0),{0,96,0})?1.f:0.f; }
-    cyberpunk::environment::WeatherAudioFrame weatherAudioFrame(const camera::ExplorationCameraPose& pose,bool indoors) const {
-        return {pose.position,glm::cross(pose.forward,pose.up),acoustics_?acoustics_->sources():std::span<const cyberpunk::environment::RainSoundSource>{},indoors};
+    cyberpunk::environment::WeatherAudioFrame weatherAudioFrame(const camera::ExplorationCameraPose& pose,bool indoors,glm::vec3 wind={}) const {
+        return {pose.position,glm::cross(pose.forward,pose.up),acoustics_?acoustics_->sources():std::span<const cyberpunk::environment::RainSoundSource>{},indoors,indoors?0.f:rain_?rain_->windExposure(pose.position,wind):1.f};
     }
     void invalidateMotionHistory() {nativeMotion_=false;motionHistory_.clear();for(auto& v:motionViews_)v.valid=false;}
     void release();
@@ -71,6 +72,7 @@ private:
     cyberpunk::environment::OutdoorWind wind_;
     std::unique_ptr<cyberpunk::environment::WeatherAcoustics> acoustics_;
     render::WorldEnvironmentLighting lastEnvironment_;
+    std::shared_ptr<const render::WeatherParticleFrame> weatherParticles_;
     cyberpunk::environment::OutskirtFixtureBinding fixtures_;
     cyberpunk::environment::OutskirtDiffuseBinding diffuse_;
     std::array<std::shared_ptr<const render::gltf::scene::GltfSceneAsset>,10> assets_;

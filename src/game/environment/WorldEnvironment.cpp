@@ -1,4 +1,6 @@
 #include "game/environment/WorldEnvironment.h"
+#include "game/environment/SandstormProfile.h"
+#include "game/environment/StormSimulation.h"
 #include "engine/core/Environment.h"
 #include "engine/render/WorldWetSurface.h"
 #include <algorithm>
@@ -11,10 +13,19 @@
 namespace cyberpunk::environment {
 namespace {
 double wrap(double hour) { return hour-std::floor(hour/24)*24; }
+engine::render::WorldWindSettings stormWindSettings(engine::render::WorldWindSettings settings,float hour) {
+    const auto& profile=sandstormProfile();
+    const auto direction=profile.value("WindAreaSettings","direction",hour);
+    settings.speed=profile.value("WindAreaSettings","strength",hour)[0];
+    settings.angle=std::atan2(-direction[1],direction[0]);
+    settings.gustStrength=settings.directionVariation=0;
+    return settings;
+}
 WeatherPreset parseWeather(std::string_view name) {
     if (name == "clear") return WeatherPreset::Clear;
     if (name == "cloudy") return WeatherPreset::Cloudy;
     if (name == "overcast") return WeatherPreset::Overcast;
+    if (name == "sandstorm") return WeatherPreset::Sandstorm;
     if (name == "cycle") return WeatherPreset::Cycle;
     throw std::runtime_error("Unknown world weather preset");
 }
@@ -83,7 +94,7 @@ void WorldEnvironment::transitionRain(std::string_view preset,double seconds) {
 }
 RainPresentation WorldEnvironment::rainSnapshot(double remainderSeconds,bool activePlay) const {
     if (remainderSeconds!=0 && activePlay && enabled_) {
-        auto interpolated=*this;interpolated.advance(remainderSeconds,true);return interpolated.rainSnapshot();
+        auto interpolated=*this;interpolated.advanceState(remainderSeconds,true,false);return interpolated.rainSnapshot();
     }
     RainPresentation result;result.profile=resolvedRain();result.selected=rainSelected_;
     if (rainControlled_) result.profile.audio.windScale*=static_cast<float>(rainIntensity());
@@ -100,6 +111,7 @@ void WorldEnvironment::configure(std::string_view preset, double hour, double cy
     cycleSeconds_=cycleSeconds;reset();
 }
 void WorldEnvironment::reset() {
+    storm_.reset();weatherStepRemainder_=0;
     rainControlled_=initialRainControlled_;rainSweeping_=initialRainSweeping_;manualRain_=initialManualRain_;
     rainSweepPosition_=std::acos(1-2*manualRain_)/6.283185307179586*180;
     hour_=initialHour_;enabled_=initialEnabled_;cycling_=initialCycling_;resetWeather();
@@ -123,6 +135,7 @@ void WorldEnvironment::configureWeather(std::string_view preset, std::uint32_t s
     const auto selected = parseWeather(preset);
     if (!std::isfinite(cycleSeconds) || cycleSeconds < 1 || cycleSeconds > 86400)
         throw std::runtime_error("Weather cycle must be finite and between one second and one day");
+    if(selected==WeatherPreset::Sandstorm)(void)sandstormProfile();
     initialWeatherPreset_ = selected;weatherSeed_ = seed;weatherCycleSeconds_ = cycleSeconds;
     resetWeather();
 }
@@ -135,6 +148,12 @@ void WorldEnvironment::resetWeather() {
     surfaceWetness_ = puddleAmount_ = 0;
     weatherPreset_ = initialWeatherPreset_;
     weatherCycling_ = weatherPreset_ == WeatherPreset::Cycle;
+    sandstormFrom_=sandstormTo_=weatherPreset_==WeatherPreset::Sandstorm?1:0;
+    sandstormEffect_.reset();
+    if(sandstormTo_>0) {
+        (void)sandstormProfile();sandstormEffect_.start();
+        wind_.reset(stormWindSettings(initialWind_,float(hour_)));
+    }
     weatherCyclePosition_ = 0;
     transitionFrom_ = transitionTo_ = coverage(weatherPreset_);
     weatherRainFrom_ = weatherRainTo_ = weatherPreset_==WeatherPreset::Overcast?1:0;
@@ -152,6 +171,9 @@ double WorldEnvironment::weatherCoverageAt(double offset) const {
             weatherCycleSeconds_)/weatherCycleSeconds_*6.283185307179586));
     return transitionFrom_ + (transitionTo_-transitionFrom_)*weatherWeight(offset);
 }
+double WorldEnvironment::sandstormWeight() const {
+    return sandstormFrom_+(sandstormTo_-sandstormFrom_)*weatherWeight();
+}
 double WorldEnvironment::weatherCoverage() const {
     return weatherCoverageAt(0);
 }
@@ -160,6 +182,7 @@ std::string_view WorldEnvironment::weatherPreset() const {
     case WeatherPreset::Clear:return "clear";
     case WeatherPreset::Cloudy:return "cloudy";
     case WeatherPreset::Overcast:return "overcast";
+    case WeatherPreset::Sandstorm:return "sandstorm";
     default:return "cycle";
     }
 }
@@ -176,6 +199,17 @@ void WorldEnvironment::transitionWeather(std::string_view preset, double seconds
     const auto selected = parseWeather(preset);
     if (selected == WeatherPreset::Cycle || !std::isfinite(seconds) || seconds < 0 || seconds > 86400)
         throw std::runtime_error("Weather transition needs a fixed preset and a finite duration up to one day");
+    const double stormBefore=sandstormWeight();
+    const bool storm=selected==WeatherPreset::Sandstorm;
+    if(storm)(void)sandstormProfile();
+    sandstormFrom_=stormBefore;sandstormTo_=storm?1:0;
+    if(storm&&!sandstormEffect_.looping())sandstormEffect_.resume();
+    if(!storm)sandstormEffect_.finish();
+    if(storm||stormBefore>0) {
+        auto nextWind=initialWind_;
+        if(storm)nextWind=stormWindSettings(initialWind_,float(hour_));
+        wind_.transition(nextWind,seconds);
+    }
     weatherRainFrom_ = rainIntensity();weatherRainTo_ = selected==WeatherPreset::Overcast?1:0;
     transitionFrom_ = weatherCoverage();transitionTo_ = coverage(selected);
     transitionSeconds_ = seconds;transitionElapsed_ = 0;
@@ -185,6 +219,9 @@ void WorldEnvironment::toggleWeatherCycle() {
     const double current = weatherCoverage();
     const double currentRain = rainIntensity();
     const bool resuming = weatherPreset_==WeatherPreset::Cycle;
+    const double stormBefore=sandstormWeight();
+    sandstormFrom_=stormBefore;sandstormTo_=0;sandstormEffect_.finish();
+    if(stormBefore>0)wind_.transition(initialWind_,4);
     weatherCycling_ = !weatherCycling_;enabled_ = true;
     transitionFrom_ = transitionTo_ = current;
     weatherRainFrom_ = weatherRainTo_ = currentRain;
@@ -194,17 +231,41 @@ void WorldEnvironment::toggleWeatherCycle() {
         if (!resuming)
             weatherCyclePosition_ = std::acos(std::clamp(1-2*current/.93,-1.,1.)) / 6.283185307179586 * weatherCycleSeconds_;
         // A fixed cloudy preset can have no rain at the same cloud coverage.
-        if (std::abs(currentRain-current/.93)>1e-12) transitionSeconds_=4;
+        if (std::abs(currentRain-current/.93)>1e-12||stormBefore>0) transitionSeconds_=4;
     }
 }
-void WorldEnvironment::advance(double seconds, bool activePlay) {
+void WorldEnvironment::setWeatherObserver(std::array<float,3> p,bool indoors,unsigned quality) {
+    if(!std::all_of(p.begin(),p.end(),[](float v){return std::isfinite(v);})||quality>3)
+        throw std::invalid_argument("Storm observer");
+    weatherObserver_=p;observerIndoors_=indoors;particleQuality_=quality;
+}
+void WorldEnvironment::advance(double seconds,bool activePlay) {
+    if(!std::isfinite(seconds)||seconds<0)throw std::runtime_error("Weather delta");
+    if(activePlay&&enabled_&&(sandstormEffect_.active()||storm_||weatherStepRemainder_>0)&&seconds<=120) {
+        // Keep fractional host frames out of the authoritative weather/effect
+        // clock as well as the particle integrator; both consume the same ticks.
+        weatherStepRemainder_+=seconds;
+        constexpr double step=1./60.;
+        while(weatherStepRemainder_+1e-10>=step){
+            weatherStepRemainder_=std::max(0.,weatherStepRemainder_-step);
+            advanceState(step,true,true);
+        }
+    }else advanceState(seconds,activePlay,true);
+}
+void WorldEnvironment::advanceState(double seconds,bool activePlay,bool simulate) {
     if (!std::isfinite(seconds) || seconds<0) throw std::runtime_error("Invalid environment update seconds");
     if (enabled_ && cycling_ && activePlay) hour_=wrap(hour_+(std::fmod(seconds,cycleSeconds_)/cycleSeconds_)*24);
     if (!enabled_ || !activePlay) return;
     if (seconds>std::numeric_limits<double>::max()-animationSeconds_)
         throw std::runtime_error("Environment animation clock overflow");
+    if(simulate&&(sandstormEffect_.active()||storm_)) {
+        if(!storm_)storm_=std::make_shared<StormSimulation>(std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT))/".phlosion/sandstorm/v1/particles.json",
+            snapshot(),glm::vec3(weatherObserver_[0],weatherObserver_[1],weatherObserver_[2]),observerIndoors_,particleQuality_);
+        else if(storm_.use_count()>1)storm_=std::make_shared<StormSimulation>(*storm_);
+    }
     const auto windBefore=wind_.offset;
     wind_.advance(seconds);
+    sandstormEffect_.advance(seconds);
     animationSeconds_+=seconds;
     // Integrate changing rain with short midpoint steps. Rates use a 60:1
     // weather-clock adapter; evaporation starts only once precipitation stops.
@@ -264,17 +325,21 @@ void WorldEnvironment::advance(double seconds, bool activePlay) {
         cloudOffsets_[i]=std::fmod(initial+wind_.offset[i%2]*scales[i],1.);
         if(cloudOffsets_[i]<0)cloudOffsets_[i]+=1;
     }
+    if(simulate&&storm_) {
+        storm_->advance(snapshot(),glm::vec3(weatherObserver_[0],weatherObserver_[1],weatherObserver_[2]),observerIndoors_,particleQuality_);
+        if(!sandstormEffect_.active()&&storm_->frame()->count()==0)storm_.reset();
+    }
 }
 void WorldEnvironment::scrub(double hours) {
     if (!std::isfinite(hours)) throw std::runtime_error("Invalid environment scrub");
     hour_=wrap(hour_+hours);enabled_=true;cycling_=false;
 }
-engine::render::WorldEnvironmentLighting WorldEnvironment::snapshot(double remainderSeconds, bool activePlay) const {
+WorldEnvironmentSnapshot WorldEnvironment::snapshot(double remainderSeconds, bool activePlay) const {
     if (remainderSeconds!=0 && activePlay && enabled_) {
-        auto interpolated=*this;interpolated.advance(remainderSeconds,true);
+        auto interpolated=*this;interpolated.advanceState(remainderSeconds,true,false);
         return interpolated.snapshot();
     }
-    engine::render::WorldEnvironmentLighting out;out.enabled=enabled_;
+    WorldEnvironmentSnapshot out;out.enabled=enabled_;
     if (!enabled_) return out;
     std::size_t next=1;while (profiles[next].hour<hour_) ++next;
     const auto& a=profiles[next-1];const auto& b=profiles[next];
@@ -356,6 +421,12 @@ engine::render::WorldEnvironmentLighting WorldEnvironment::snapshot(double remai
         out.hazeDensity *= 1+cloud*.65f;
         out.skyIntensity *= 1-cloud*.25f;
     }
+    out.blowingDustWeight=static_cast<float>(sandstormWeight());
+    out.dustEffectSeconds=sandstormEffect_.seconds();out.dustGeneration=sandstormEffect_.generation();
+    out.dustEffectActive=sandstormEffect_.active();
+    if(storm_)out.weatherParticles=storm_->frame();
+
+    if(out.blowingDustWeight>0)sandstormProfile().atmosphere(out);
     return out;
 }
 WorldEnvironment configuredWorldEnvironment() {

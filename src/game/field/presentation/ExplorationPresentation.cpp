@@ -298,7 +298,7 @@ nlohmann::json ExplorationPresentation::environmentState() const {
         {"directional_shadow",{{"matrix",shadow.viewProjection},{"parameters",shadow.parameters}}}};
 }
 void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::field::ExplorationSession& s,int width,int height,
-    const render::WorldEnvironmentLighting& environment,const cyberpunk::environment::RainPresentation& rain,
+    const cyberpunk::environment::WorldEnvironmentSnapshot& environment,const cyberpunk::environment::RainPresentation& rain,
     const camera::ExplorationCameraPose* reviewCamera,const float* reviewMatrix,bool captureMotion,unsigned motionView) {
     engine::render::RenderPhaseScope viewPhase(renderer,"field-view");
     framePreparation_={};frameCollection_={};
@@ -311,7 +311,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if(outskirt_)require(scopes_->bindWorldResourceAssetGroup(scope_,outskirt_->generation,1024ull*1024ull*1024ull),
             "Could not bind exploration immutable asset group"); }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
-    lastEnvironment_ = (outskirtMode_ || calibration_) && !s.indoors() ? environment : render::WorldEnvironmentLighting{};
+    weatherParticles_=s.indoors()?nullptr:environment.weatherParticles;
+    lastEnvironment_ = (outskirtMode_ || calibration_) && !s.indoors() ? static_cast<const render::WorldEnvironmentLighting&>(environment) : render::WorldEnvironmentLighting{};
     if (outskirtMode_ || (calibration_ && engine::env::flagEnabled("PHLOSION_NIGHT_LIGHT_CALIBRATION")))
         lastEnvironment_ = cyberpunk::environment::outskirtLighting(lastEnvironment_,
             cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr), rain_ ? rain_->profile() : nullptr);
@@ -754,6 +755,14 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             temporalView.cameraPosition=options.cameraPosition;
             temporalView.deltaSeconds=motionState.valid?float(std::max(0,s.ticks()-motionState.tick))/60.f:0.f;
             motionState.tick=s.ticks();
+        } else {
+            // Authoring/snapshot views still own particle lighting, even when
+            // perspective motion reconstruction is unavailable.
+            temporalView={std::uint64_t(scope_)*8+motionView+1,
+                2*(static_cast<std::uint64_t>(s.resets())+1)+(s.indoors()?1:0),
+                ++motionState.frame,width,height,true};
+            temporalView.cameraValid=true;temporalView.viewProjection=baseOptions.viewProjectionMatrix;
+            temporalView.cameraPosition=options.cameraPosition;
         }
     if(!s.indoors())wind_.prepare(renderer,scope_,lastEnvironment_,baseOptions.cameraPosition,baseOptions.cameraForward,&s.player().center,&s.player().velocity);
     else if(auto* wind=dynamic_cast<render::IWorldWindField*>(&renderer))wind->clearWorldWindField();
@@ -863,9 +872,10 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
               drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,nullptr,
                   motionCapture && !nativeMotion?&motionHistory_:nullptr); }
         }
+        if(temporalScene)cyberpunk::environment::resolveOutskirtHeatHaze(renderer);
         if (rain_) {
             cyberpunk::battle::presentation::BattlePerformance trace("field-rain",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"rain");
-            rain_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height,rain,surfaces_.get(),&temporalView);
+            rain_->draw(renderer,scope_,lastEnvironment_,p.position,glm::value_ptr(vp),width,height,rain,surfaces_.get(),&temporalView,weatherParticles_);
         }
         if(motionCapture) {
             motionCapture->commit();nativeMotion_=nativeMotion;

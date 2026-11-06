@@ -253,11 +253,15 @@ int main(int argc,char** argv) {
                     accumulator+=delta;int ticks=0;
                     const int catchupLimit=battle?120:4;
                     while(accumulator+1e-12>=1.0/60.0&&ticks<catchupLimit) {
-                        worldEnvironment.advance(1.0/60.0,engine::editor::gameInputEnabled(context));
                         const float shelter=session && session->indoors()?1.f: battle?battle->weatherShelter():
                             presentation && session?presentation->weatherShelter(session->cameraPose().position):0.f;
-                        const auto acousticFrame=battle?battle->weatherAudioFrame():
-                            presentation && session?presentation->weatherAudioFrame(session->cameraPose(),session->indoors()):cyberpunk::environment::WeatherAudioFrame{};
+                        const auto stormWind=worldEnvironment.windMetresPerSecond();
+                        const glm::vec3 acousticWind(stormWind[0],0,stormWind[1]);
+                        const auto acousticFrame=battle?battle->weatherAudioFrame(acousticWind):
+                            presentation && session?presentation->weatherAudioFrame(session->cameraPose(),session->indoors(),acousticWind):cyberpunk::environment::WeatherAudioFrame{};
+                        worldEnvironment.setWeatherObserver({acousticFrame.position.x,acousticFrame.position.y,acousticFrame.position.z},
+                            acousticFrame.indoors,cyberpunk::settings::graphicsSettings().particleLighting);
+                        worldEnvironment.advance(1.0/60.0,engine::editor::gameInputEnabled(context));
                         weatherAudio.advance(1.0/60.0,worldEnvironment.snapshot(),shelter,engine::editor::gameInputEnabled(context),worldEnvironment.rainSnapshot().profile.audio,acousticFrame);
                         if (encounter) {
                             const bool changed = encounter->tick({0,0,width,height});

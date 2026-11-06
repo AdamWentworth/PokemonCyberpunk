@@ -1,6 +1,7 @@
 #include "engine/render/WorldShadowSchedule.h"
 #include "engine/render/WorldPlacedProbes.h"
 #pragma once
+#include "game/environment/WorldEnvironmentSnapshot.h"
 #include "game/environment/OutdoorWind.h"
 #include "engine/render/WorldSunShadows.h"
 #include "game/field/presentation/StationBoundary.h"
@@ -50,7 +51,7 @@ public:
     void draw(IRenderBackend& renderer, int tick, int width, int height,
               bool cameraProbeAllowed = true,
               double presentationRemainderSeconds = 0.0,
-              const render::WorldEnvironmentLighting& environment = {},
+              const cyberpunk::environment::WorldEnvironmentSnapshot& environment = {},
               const cyberpunk::environment::RainPresentation& rain = {}, unsigned motionView = 0);
     void drawOverlay(IRenderBackend& renderer, int width, int height) const;
     void reset();
@@ -87,8 +88,8 @@ public:
     nlohmann::json rainState() const { return rain_->state(); }
     nlohmann::json surfaceState() const { return surfaces_->state(environment_); }
     float weatherShelter() const { return rain_->query(cameraPose_.position+glm::vec3(0,.05f,0),{0,96,0})?1.f:0.f; }
-    cyberpunk::environment::WeatherAudioFrame weatherAudioFrame() const {
-        return {cameraPose_.position,cameraPose_.right,acoustics_->sources(),false};
+    cyberpunk::environment::WeatherAudioFrame weatherAudioFrame(glm::vec3 wind={}) const {
+        return {cameraPose_.position,cameraPose_.right,acoustics_->sources(),false,rain_->windExposure(cameraPose_.position,wind)};
     }
     nlohmann::json imports() const;
     nlohmann::json motionState() const;
@@ -122,6 +123,7 @@ private:
     std::unique_ptr<cyberpunk::environment::OutdoorFoliage> foliage_;
     cyberpunk::environment::OutdoorWind wind_;
     render::WorldEnvironmentLighting environment_;
+    std::shared_ptr<const render::WeatherParticleFrame> weatherParticles_;
     cyberpunk::environment::OutskirtFixtureBinding fixtures_;
     cyberpunk::environment::OutskirtDiffuseBinding diffuse_;
     cyberpunk::environment::RainPresentation rainPresentation_;

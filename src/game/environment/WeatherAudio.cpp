@@ -133,7 +133,7 @@ WeatherAudio::WeatherAudio(bool requested, WeatherAudioStyle style) : requested_
 }
 WeatherAudio::~WeatherAudio() { if (capture_.is_open()) header(capture_,static_cast<std::uint32_t>(capturedFrames_)); }
 void WeatherAudio::voices() {
-    if (mixer_.activeVoices()) return;
+    if (voices_[0]) return;
     for (std::size_t i=0;i<clips_.size();++i) {
         if (!clips_[i]) continue;
         engine::audio::AudioPlayOptions options;options.bus=engine::audio::AudioBus::Ambient;
@@ -148,6 +148,17 @@ void WeatherAudio::advance(double seconds,const engine::render::WorldEnvironment
         throw std::runtime_error("Invalid weather audio update");
     if (!active || !e.enabled) { suspend();return; }
     if (seconds==0) return;
+    if(e.blowingDustWeight>0&&!stormAudio_){
+        const auto root=std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT));
+        stormAudio_=std::make_unique<StormAudio>(root/".phlosion/sandstorm/v1/audio",mixer_,captureMixer_.get());
+    }
+    if(stormAudio_)stormAudio_->advance(seconds,e.blowingDustWeight,
+        std::hypot(e.wind.velocity[0],e.wind.velocity[1]),frame.indoors?0.f:frame.windExposure);
+    if(stormAudio_&&e.blowingDustWeight==0&&stormAudio_->gain()==0)stormAudio_.reset();
+    if(requested_&&!attempted_&&stormAudio_&&stormAudio_->gain()>.001f){
+        attempted_=true;std::string error;
+        if(!output_.start(&error))std::cerr<<"[WeatherAudio] Null sink: "<<error<<'\n';
+    }
     if (cp2077_) {advanceCp2077(seconds,e,shelter);return;}
     const std::array weights{settings.lightWeight,settings.steadyWeight,settings.heavyWeight};
     float weightSum=0;
@@ -164,7 +175,7 @@ void WeatherAudio::advance(double seconds,const engine::render::WorldEnvironment
     // Let stronger rain feel fuller through its body, with patter audible in light showers.
     washGain_=body*(1-shelter_)*settings.bodyGain*settings.mixGain;muffledWashGain_=body*shelter_*settings.muffledBodyGain*settings.mixGain;
     windGain_=std::clamp(std::hypot(e.precipitationWind[0],e.precipitationWind[1])/20.f,0.f,1.f)*
-        (.025f+e.cloudCoverage*.025f)*(1-shelter_*.92f)*settings.windScale;
+        (.025f+e.cloudCoverage*.025f)*(1-shelter_*.92f)*settings.windScale*(1-e.blowingDustWeight);
     const double frames=sampleRemainder_+seconds*engine::audio::sampleRate;
     auto remaining=static_cast<std::size_t>(frames+1.e-8);sampleRemainder_=frames-remaining;
     for (std::size_t i=0;i<3;++i) {
@@ -260,6 +271,7 @@ void WeatherAudio::capture(std::size_t frames) {
 }
 void WeatherAudio::suspend() { if (active_) output_.suspend();active_=false;peak_=0; }
 void WeatherAudio::reset() {
+    stormAudio_.reset();
     output_.shutdown();mixer_.reset();voices_={};frames_=0;sampleRemainder_=0;
     if (captureMixer_) captureMixer_->reset();
     captureVoices_={};captureBlock_.clear();
@@ -269,7 +281,7 @@ void WeatherAudio::reset() {
     shelter_=rainGain_=muffledGain_=windGain_=washGain_=muffledWashGain_=peak_=0;active_=attempted_=false;
 }
 nlohmann::json WeatherAudio::state() const {
-    if (cp2077_) return {{"source","cp2077-original-rain/v1"},
+    if (cp2077_) return {{"sandstorm_audio",stormAudio_?stormAudio_->state():nlohmann::json{}},{"source","cp2077-original-rain/v1"},
         {"event","amb_g_weather_rain_generic_city_01_EXT_INT_EM_far"},
         {"sound_ids",{75260803,115524181}},{"clip_frames",{576000,696000}},
         {"mix","phlosion-intensity-shelter-adapter"},{"active",active_},
@@ -277,7 +289,7 @@ nlohmann::json WeatherAudio::state() const {
         {"shelter",shelter_},{"sample_frames",frames_},{"peak",peak_},{"voices",mixer_.activeVoices()},
         {"output_requested",requested_},{"device_ready",output_.deviceReady()},{"queued_frames",output_.queuedFrames()},
         {"queue_mode","buffered"},{"queue_underruns",output_.underrunCount()},
-        {"max_voices",2},{"bed_voices",voices_[0]?2:0},{"local_voices",0},{"local_enabled",false},
+        {"max_voices",2+(stormAudio_?8:0)},{"bed_voices",voices_[0]?2:0},{"local_voices",0},{"local_enabled",false},
         {"captured_frames",capturedFrames_}};
     auto sources=nlohmann::json::array();
     for (std::size_t i=0;i<4;++i) {
@@ -285,13 +297,13 @@ nlohmann::json WeatherAudio::state() const {
         sources.push_back({{"id",s.id},{"kind",i<2?"roof":"drip"},
             {"position",{s.position.x,s.position.y,s.position.z}},{"radius",s.radius},{"gain",localGains_[i]}});
     }
-    return {{"active",active_},{"rain_gain",rainGain_},{"muffled_gain",muffledGain_},{"wind_gain",windGain_},
+    return {{"sandstorm_audio",stormAudio_?stormAudio_->state():nlohmann::json{}},{"active",active_},{"rain_gain",rainGain_},{"muffled_gain",muffledGain_},{"wind_gain",windGain_},
         {"wash_gain",washGain_},{"muffled_wash_gain",muffledWashGain_},
         {"shelter",shelter_},{"sample_frames",frames_},{"peak",peak_},{"voices",mixer_.activeVoices()},
         {"output_requested",requested_},{"device_ready",output_.deviceReady()},{"queued_frames",output_.queuedFrames()},
         {"source","colosseum-rain-dance/v1"},{"queue_mode","buffered"},{"queue_underruns",output_.underrunCount()},
         {"profile_gains",profileGains_},{"muffled_profile_gains",muffledProfileGains_},
-        {"clip_frames",loopFrames},{"profile_clip_frames",profileFrames},{"max_voices",11},{"bed_voices",voices_[0]?7:0},
+        {"clip_frames",loopFrames},{"profile_clip_frames",profileFrames},{"max_voices",11+(stormAudio_?8:0)},{"bed_voices",voices_[0]?7:0},
         {"local_voices",localVoices_[0]?4:0},{"local_sources",sources},{"local_exposure",localExposure_},
         {"local_enabled",localEnabled_},
         {"listener_position",{listenerPosition_.x,listenerPosition_.y,listenerPosition_.z}},

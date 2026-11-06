@@ -16,7 +16,7 @@ param(
     [string]$EnvironmentPreset = "cycle",
     [double]$WorldHour = -1,
     [ValidateRange(1,86400)][double]$DayLengthSeconds = 120,
-    [ValidateSet('clear','cloudy','overcast','cycle')][string]$WeatherPreset = 'cycle',
+    [ValidateSet('clear','cloudy','overcast','sandstorm','cycle')][string]$WeatherPreset = 'cycle',
     [ValidateRange(1,86400)][double]$WeatherCycleSeconds = 180,
     [uint32]$WeatherSeed = 417,
     [ValidateSet('cycle','light','steady','heavy')][string]$RainPreset = 'cycle',
@@ -61,6 +61,8 @@ if ($Renderer -eq 'auto' -and $Probe) { $Renderer = @(& (Join-Path $PSScriptRoot
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
 & py -3.13 (Join-Path $PSScriptRoot 'asset_packages.py') ensure --id scene-shaders-v1
 if ($LASTEXITCODE -ne 0) { throw 'Prepared scene shaders are missing or changed.' }
+& py -3.13 (Join-Path $PSScriptRoot 'asset_packages.py') ensure --id cp2077-sandstorm-v1
+if ($LASTEXITCODE -ne 0) { throw 'Prepared sandstorm content is missing or changed.' }
 if ($DepotRoot -and -not (Test-Path -LiteralPath (Join-Path $DepotRoot 'publication-colosseum-runtime-v1.json') -PathType Leaf)) {
     & (Join-Path $PSScriptRoot 'Verify-Colosseum-Sources.ps1') -DepotRoot $DepotRoot
 } else {

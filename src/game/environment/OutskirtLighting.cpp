@@ -1,4 +1,5 @@
 #include "engine/render/IWorldPrecipitationLighting.h"
+#include "game/environment/SandstormProfile.h"
 #include "game/environment/OutskirtLighting.h"
 #include "game/settings/GraphicsSettings.h"
 #include "game/environment/OutdoorProfile.h"
@@ -7,6 +8,7 @@
 #include "engine/render/IRenderBackend.h"
 #include "engine/render/IWorldBloom.h"
 #include "engine/render/IWorldSceneRadiance.h"
+#include "engine/render/IWorldSurfaceBuffer.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -14,6 +16,12 @@
 #include <glm/gtc/type_ptr.hpp>
 
 namespace cyberpunk::environment {
+void resolveOutskirtHeatHaze(IRenderBackend& renderer) {
+    const auto* radiance=dynamic_cast<engine::render::IWorldSceneRadiance*>(&renderer);
+    if(!radiance||radiance->worldDisplaySettings().heatHaze.strength==0)return;
+    auto* surface=dynamic_cast<engine::render::IWorldSurfaceBuffer*>(&renderer);
+    if(!surface||!surface->resolveWorldHeatHaze())throw std::runtime_error("Heat haze needs primary surface depth");
+}
 void configureOutskirtPost(IRenderBackend& renderer,const OutdoorProfile* profile,
     const engine::render::WorldEnvironmentLighting& environment) {
     const bool enabled=engine::render::packWorldEnvironment(environment)[0][3]>0;
@@ -25,6 +33,11 @@ void configureOutskirtPost(IRenderBackend& renderer,const OutdoorProfile* profil
     // This scene uses normalized radiance. Keep its authored night exposure as
     // the upper adaptation limit; looking into bright sources can still stop down.
     display.minEV=.75f;display.maxEV=8.f;
+    if(environment.blowingDustWeight>0){
+        sandstormProfile().display(display,environment.timeOfDayHours,environment.blowingDustWeight);
+        display.heatHaze.seconds=static_cast<float>(environment.animationSeconds);
+        radiance->setWorldHeatHazeNoise(sandstormProfile().heatNoise());
+    }
     radiance->setWorldDisplaySettings(display);
     radiance->setWorldSceneRadianceExposure(enabled&&!engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")
         ? environment.exposure : 0.f);
@@ -149,6 +162,7 @@ engine::render::WorldEnvironmentLighting outskirtLighting(
     result.localHazeAlbedo = profile && !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_HAZE") &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE") ? .55f : 0.f;
     result.localHazeAnisotropy = .25f;
+    result.localHazeAlbedo = std::lerp(result.localHazeAlbedo,1.f,atmosphere.blowingDustWeight);
     result.localHazeDeferred = true;
     // Scene fog can be disabled independently of the light volume sampled by rain.
     // Keep analytic fog deferred so Off does not silently fall back to inline haze.

@@ -10,6 +10,7 @@ namespace engine::render::gltf::scene { struct GltfSceneAsset; }
 class IRenderBackend;
 
 namespace cyberpunk::environment {
+void resolveOutskirtHeatHaze(IRenderBackend& renderer);
 void configureOutskirtPost(IRenderBackend&,const OutdoorProfile*,const engine::render::WorldEnvironmentLighting&);
 float outskirtFixtureGain(const OutdoorProfile&, const OutdoorFixture&,
     const engine::render::WorldEnvironmentLighting&, bool enabled);

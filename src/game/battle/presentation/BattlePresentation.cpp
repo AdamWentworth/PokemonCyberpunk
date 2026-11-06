@@ -614,7 +614,7 @@ void BattlePresentation::sampleFrameCamera(int hostTick, int tick, int width, in
 void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int height,
                          bool cameraProbeAllowed,
                          double presentationRemainderSeconds,
-                         const render::WorldEnvironmentLighting& environment,const cyberpunk::environment::RainPresentation& rain,unsigned motionView) {
+                         const cyberpunk::environment::WorldEnvironmentSnapshot& environment,const cyberpunk::environment::RainPresentation& rain,unsigned motionView) {
     require(motionView<motionViews_.size(),"Invalid battle motion view");
     motionView_=motionView;
     rainPresentation_=rain;
@@ -623,6 +623,7 @@ void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int
         presentationRemainderSeconds < 0.0 ||
         presentationRemainderSeconds > battleFixedDelta)
         throw std::runtime_error("Invalid battle preview frame");
+    weatherParticles_=environment.weatherParticles;
     environment_ = cyberpunk::environment::outskirtLighting(environment,
         cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr), rain_ ? rain_->profile() : nullptr);
     if(rain_) environment_=rain_->presentationEnvironment(environment_);
@@ -1284,9 +1285,10 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         if(arrival_)arrival_->prewarm(renderer);
         return;
     }
+    cyberpunk::environment::resolveOutskirtHeatHaze(renderer);
     BattleVfxFrame effectFrame;
     { engine::render::RenderPhaseScope phase(renderer,"rain");
-    rain_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height,rainPresentation_,surfaces_.get(),&temporalView);
+    rain_->draw(renderer,scope_,environment_,cameraPose_.position,glm::value_ptr(viewProjection),width,height,rainPresentation_,surfaces_.get(),&temporalView,weatherParticles_);
     }
     effectFrame.renderer = &renderer;
     effectFrame.viewProjection = glm::value_ptr(viewProjection);

@@ -6,6 +6,7 @@
 #include "game/environment/WeatherAcoustics.h"
 #include <nlohmann/json.hpp>
 #include <fstream>
+#include "game/environment/StormAudio.h"
 
 namespace cyberpunk::environment {
 // One host-owned ambience layer, retained across field/battle/indoor transitions.
@@ -45,5 +46,6 @@ private:
     bool requested_=false, attempted_=false, active_=false;
     bool localEnabled_=true;
     bool cp2077_=false;
+    std::unique_ptr<StormAudio> stormAudio_;
 };
 } // namespace cyberpunk::environment

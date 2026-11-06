@@ -1,18 +1,22 @@
 #pragma once
-#include "engine/render/WorldEnvironmentLighting.h"
+#include "game/environment/WorldEnvironmentSnapshot.h"
 #include "engine/render/WorldWind.h"
+#include "engine/render/WeatherTimeline.h"
 #include "game/environment/RainPresets.h"
 #include <cstdint>
 #include <string_view>
 
 namespace cyberpunk::environment {
-enum class WeatherPreset { Clear, Cloudy, Overcast, Cycle };
+class StormSimulation;
+enum class WeatherPreset { Clear, Cloudy, Overcast, Sandstorm, Cycle };
 class WorldEnvironment {
 public:
     WorldEnvironment();
     void configure(std::string_view preset, double hour = -1, double cycleSeconds = 120);
     void reset();
     void advance(double acceptedSeconds, bool activePlay);
+    void setWeatherObserver(std::array<float,3> position,bool indoors,unsigned quality);
+
     void scrub(double hours);
     void toggleCycle() { cycling_ = !cycling_; enabled_ = true; }
     void configureWeather(std::string_view preset, std::uint32_t seed = 417,
@@ -30,6 +34,8 @@ public:
     bool rainTransitioning() const { return rainTransitionElapsed_<rainTransitionSeconds_; }
     RainPresentation rainSnapshot(double remainderSeconds=0,bool activePlay=false) const;
     double weatherCoverage() const;
+    double sandstormWeight() const;
+    const engine::render::WeatherTimeline& sandstormEffect() const {return sandstormEffect_;}
     double rainIntensity() const;
     double precipitationSeconds() const { return precipitationSeconds_; }
     double surfaceWetness() const { return surfaceWetness_; }
@@ -44,11 +50,17 @@ public:
     void setWind(std::array<float,2> velocity) { wind_.setVelocity(velocity); }
     void configureWind(engine::render::WorldWindSettings settings) { wind_.reset(settings); initialWind_=settings; }
     void transitionWind(engine::render::WorldWindSettings settings,double seconds=12) { wind_.transition(settings,seconds); }
-    engine::render::WorldEnvironmentLighting snapshot(double remainderSeconds = 0, bool activePlay = false) const;
+    WorldEnvironmentSnapshot snapshot(double remainderSeconds = 0, bool activePlay = false) const;
     double hour() const { return hour_; }
     bool enabled() const { return enabled_; }
     bool cycling() const { return cycling_; }
 private:
+    void advanceState(double,bool,bool);
+    std::shared_ptr<StormSimulation> storm_;
+    double weatherStepRemainder_=0;
+    std::array<float,3> weatherObserver_{};
+    bool observerIndoors_=false;
+    unsigned particleQuality_=1;
     double rainWeight(double offset=0) const;
     double weatherWeight(double offset=0) const;
     double weatherCoverageAt(double offset) const;
@@ -72,6 +84,8 @@ private:
     std::uint32_t weatherSeed_ = 417;
     double weatherCycleSeconds_ = 180, weatherCyclePosition_ = 0;
     double transitionFrom_ = 0, transitionTo_ = 0;
+    double sandstormFrom_=0,sandstormTo_=0;
+    engine::render::WeatherTimeline sandstormEffect_{{16.3441257,5,7}};
     double weatherRainFrom_ = 0, weatherRainTo_ = 0;
     double transitionSeconds_ = 0, transitionElapsed_ = 0;
     bool weatherCycling_ = false;

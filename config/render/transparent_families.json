@@ -20,5 +20,24 @@
       "direct_dual_source": ".phlosion/materials/rain/world_dual_source.frag.spv",
       "direct_vertex": ".phlosion/materials/rain/world.vert.spv"
     }
+  },
+  {
+    "id": "weather-dust",
+    "modes": [
+      237
+    ],
+    "d3d12": {
+      "declarations": ".phlosion/materials/dust/d3d12_declarations.hlsl",
+      "evaluation": ".phlosion/materials/dust/d3d12_evaluation.hlsl"
+    },
+    "d3d12_vertex": {
+      "declarations": ".phlosion/materials/dust/d3d12_vertex_declarations.hlsl",
+      "evaluation": ".phlosion/materials/dust/d3d12_vertex_evaluation.hlsl"
+    },
+    "vulkan": {
+      "direct": ".phlosion/materials/dust/world.frag.spv",
+      "direct_dual_source": ".phlosion/materials/dust/world_dual_source.frag.spv",
+      "direct_vertex": ".phlosion/materials/dust/world.vert.spv"
+    }
   }
 ]

@@ -11,8 +11,8 @@
 namespace cyberpunk::battle::presentation {
 using namespace engine;
 
-// ABI 21 adds borrowed audio metadata from already prewarmed move definitions.
-inline constexpr std::uint32_t battleVfxPluginAbi = 21;
+// ABI 22 includes the engine dry-weather environment snapshot.
+inline constexpr std::uint32_t battleVfxPluginAbi = 22;
 
 struct BattleEnvironmentColor {
     bool active = false;
