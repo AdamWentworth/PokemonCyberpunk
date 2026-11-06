@@ -1,3 +1,4 @@
+#include "game/battle/BattleHpTiming.h"
 #include "game/battle/BattleSession.h"
 
 #include <algorithm>
@@ -539,14 +540,26 @@ void BattleSession::step() {
         lastMoveHit_ = false;
         announce(action);
     }
-    if (actionTick_ == executionTick) execute(action);
-    if (cue && cue->behavior == MoveBehavior::Heal && actionTick_ == cue->healTick && pendingHeal_ > 0) {
-        auto& user = party_[action.actor];
-        const int restored = std::min(pendingHeal_, user.maxHp - user.hp);
-        user.hp += restored;
-        pendingHeal_ = 0;
-        resultMessage_ = user.name + " regained health!";
-        log(user.name + " USED " + user.moves[action.move].name + " - HEALED " + std::to_string(restored));
+    if (actionTick_ == executionTick ||
+        (cue && cue->behavior == MoveBehavior::Heal && actionTick_ == cue->healTick)) {
+        const std::array<int, 4> previousHp{party_[0].hp, party_[1].hp, party_[2].hp, party_[3].hp};
+        if (actionTick_ == executionTick) execute(action);
+        if (cue && cue->behavior == MoveBehavior::Heal && actionTick_ == cue->healTick && pendingHeal_ > 0) {
+            auto& user = party_[action.actor];
+            const int restored = std::min(pendingHeal_, user.maxHp - user.hp);
+            user.hp += restored;
+            pendingHeal_ = 0;
+            resultMessage_ = user.name + " regained health!";
+            log(user.name + " USED " + user.moves[action.move].name + " - HEALED " + std::to_string(restored));
+        }
+        for (std::size_t i = 0; i < party_.size(); ++i) {
+            if (party_[i].hp != previousHp[i]) {
+                const int hpFinished = actionTick_ +
+                    hpChangeTicks(previousHp[i], party_[i].hp, party_[i].maxHp) + 1;
+                if (hpFinished > completionTick)
+                    minimumActionCompletionTick_ = std::max(minimumActionCompletionTick_, hpFinished);
+            }
+        }
     }
     if (lastMoveHit_ && lastMoveEffectiveness_ != 1.0f) {
         const int faintHold = party_[action.target].hp == 0 ? faintMessageTicks : 0;

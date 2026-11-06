@@ -1,6 +1,5 @@
 #include "game/battle/presentation/BattleDisplay.h"
 #include "game/battle/presentation/BattleAssets.h"
-#include "game/battle/MovePresentation.h"
 #include <cmath>
 #include <filesystem>
 #include <stdexcept>
@@ -45,25 +44,23 @@ void BattleDisplay::prepare(const BattleConstructionInputs& inputs, const nlohma
         require(fs::is_regular_file(path), "Missing Colosseum battle portrait: " + path.string());
     }
 }
-void BattleDisplay::captureHealing(const BattleRulesView& before, const BattleRulesView& after,
+void BattleDisplay::captureHpChanges(const BattleRulesView& before, const BattleRulesView& after,
                                    int rulesTick) {
-    // A short move can hand off during this step. HP belongs to the executed action.
-    const auto* reaction = before.move;
-    for (std::size_t i = 0; i < healing_.size(); ++i) {
+    for (std::size_t i = 0; i < hp_.size(); ++i) {
         const int oldHp = before.document["party"][i]["hp"].get<int>();
         const int newHp = after.document["party"][i]["hp"].get<int>();
-        if (newHp > oldHp && reaction && reaction->behavior == battle::MoveBehavior::Heal)
-            healing_[i].begin(oldHp, newHp, rulesTick / 60.0);
-        else if (newHp != oldHp)
-            healing_[i] = {};
+        if (newHp != oldHp)
+            hp_[i].begin(oldHp, newHp, after.document["party"][i]["max_hp"].get<int>(),
+                         rulesTick);
     }
 }
 nlohmann::json BattleDisplay::snapshot(nlohmann::json rules, double seconds) const {
-    for (std::size_t i = 0; i < healing_.size(); ++i) {
+    for (std::size_t i = 0; i < hp_.size(); ++i) {
         auto& member = rules["party"][i];
-        const double hp = healing_[i].sample(member["hp"].get<int>(), seconds);
+        const double hp = hp_[i].sample(member["hp"].get<int>(), seconds);
         member["display_hp"] = hp;
-        member["hp"] = static_cast<int>(std::floor(hp + 1e-7));
+        // The source counter never displays zero while the gauge is still positive.
+        member["hp"] = hp > 0.0 ? std::max(1, static_cast<int>(std::floor(hp + 1e-7))) : 0;
     }
     return rules;
 }

@@ -508,7 +508,7 @@ void BattlePresentation::advanceRules(int tick, int width, int height) {
             stopMovePhase(*before.move, 0);
             stopMovePhase(*before.move, 1);
         }
-        display_.captureHealing(before, actionFrame, rulesTick_);
+        display_.captureHpChanges(before, actionFrame, rulesTick_);
         animation_->captureReactions(before, actionFrame, rulesTick_);
         cameraDirector_.advance(actionFrame, rulesTick_, cameraScene(actionFrame));
         frameCamera(rulesTick_, static_cast<float>(width) / height);

@@ -7,29 +7,43 @@ using namespace cyberpunk::battle::presentation;
 void check(bool value) { if (!value) throw std::runtime_error("Presentation contract failed"); }
 
 int main() try {
-    HealingDisplay heal;
-    check(heal.sample(400, 2.0) == 400);
-    heal.begin(400, 899, 3.0);
-    check(heal.sample(899, 3.0) == 400);
-    check(heal.sample(899, 3.5) == 649.5);
-    check(heal.sample(899, 4.0) == 899);
-    check(heal.sample(899, 8.0) == 899);
-    check(heal.sample(200, 3.5) == 200); // subsequent damage wins
-    heal.begin(899, 999, 3.5);
-    check(heal.sample(999, 3.5) == 649.5); // no jump on interrupted healing
-    heal = {};
-    check(heal.sample(400, 3.5) == 400);
-    for (int rate : {15, 60, 240}) {
-        HealingDisplay ramp;
-        ramp.begin(400, 899, 3.0);
-        double previous = 400;
-        for (int frame = 0; frame <= rate; ++frame) {
-            const double hp = ramp.sample(899, 3.0 + double(frame) / rate);
-            check(hp >= previous && hp <= 899);
-            previous = hp;
+    // GC6E01 menuFightStatusStartAnimHP integer-percent durations, including
+    // minimum-one and truncation boundaries. Expected values are source vectors.
+    struct HpCase { int before, after, maximum, ticks; };
+    for (auto v : {HpCase{92,69,92,25}, {78,0,78,100}, {400,899,999,49},
+                   {50,70,92,21}, {999,998,999,1}, {1,0,999,1},
+                   {100,99,100,1}, {100,100,100,1}, {0,92,92,100},
+                   {1000,990,1000,1}, {1000,980,1000,2}}) {
+        check(cyberpunk::battle::hpChangeTicks(v.before,v.after,v.maximum)==v.ticks);
+        HpDisplay ramp;
+        ramp.begin(v.before,v.after,v.maximum,180);
+        check(ramp.sample(v.after,3.0)==v.before);
+        check(std::abs(ramp.sample(v.after,3.0+v.ticks/120.0)-(v.before+v.after)/2.0)<1e-7);
+        check(ramp.sample(v.after,4.7)==v.after);
+        for (int rate : {15,60,240}) {
+            double previous = v.before;
+            for (int frame=0;frame<=rate*2;++frame) {
+                const double time=3.0+double(frame)/rate;
+                const double hp=ramp.sample(v.after,time);
+                check(v.after>=v.before ? hp>=previous : hp<=previous);
+                check(hp==ramp.sample(v.after,time)); // drawing twice cannot advance state
+                previous=hp;
+            }
+            check(previous==v.after);
         }
-        check(previous == 899);
     }
+    check(cyberpunk::battle::hpChangeTicks(1,0,0)==0);
+    check(cyberpunk::battle::hpChangeTicks(-1,0,100)==0);
+    check(cyberpunk::battle::hpChangeTicks(100,101,100)==0);
+    HpDisplay ramp;
+    ramp.begin(92,0,92,180);
+    check(ramp.sample(0,3.0+50.0/60.0)==46);
+    check(ramp.sample(12,3.5)==12); // a different rules state cannot inherit old HP
+    check(ramp.sample(0,2.0)==92);
+    ramp.begin(0,92,92,240); // source restart uses the previous target
+    check(ramp.sample(92,4.0)==0);
+    ramp={};
+    check(ramp.sample(92,4.0)==92);
     auto raw = [](double seconds) -> PairedCameraFollow::Point {
         return {static_cast<float>(seconds), static_cast<float>(std::sin(seconds * 18.0)), 0};
     };
@@ -59,7 +73,7 @@ int main() try {
         follow.reset();
         check(follow.sample({4, 5, 6}, 0, 0) == PairedCameraFollow::Point({4, 5, 6}));
     }
-    std::cout << "Healing display and damped paired camera contracts passed\n";
+    std::cout << "Source HP display and damped paired camera contracts passed\n";
     return 0;
 } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

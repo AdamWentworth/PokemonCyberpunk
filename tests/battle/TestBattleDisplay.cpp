@@ -1,4 +1,5 @@
 #include "game/battle/presentation/BattleDisplay.h"
+#include <cmath>
 #include <iostream>
 #include <stdexcept>
 
@@ -8,38 +9,39 @@ using Json = nlohmann::json;
 
 int main() try {
     BattleDisplay display;
-    Json before = {{"current_action", {{"vfx_cue", "moonlight"}}},
-        {"party", Json::array({{{"hp", 400}}, {{"hp", 400}}, {{"hp", 400}}, {{"hp", 400}}})}};
-    auto after = before;
-    after["party"][0]["hp"] = 899;
-    // The step can hand off to a damage action; the executed heal still owns HP.
-    after["current_action"]["vfx_cue"] = "bite";
-    display.captureHealing(before, after, 180);
-    CHECK(display.snapshot(after, 3)["party"][0]["display_hp"] == 400);
-    auto halfway = display.snapshot(after, 3.5);
-    CHECK(halfway["party"][0]["display_hp"] == 649.5);
-    CHECK(halfway["party"][0]["hp"] == 649);
-    CHECK(after["party"][0]["hp"] == 899);
-    CHECK(display.snapshot(after, 4)["party"][0]["hp"] == 899);
-    auto next = after;
-    next["current_action"]["vfx_cue"] = "morning-sun";
-    auto healed = next;
-    healed["party"][0]["hp"] = 999;
-    display.captureHealing(next, healed, 210);
-    CHECK(display.snapshot(healed, 3.5)["party"][0]["display_hp"] == 649.5);
-    CHECK(display.snapshot(healed, 4.5)["party"][0]["hp"] == 999);
-    auto damaged = healed;
-    damaged["party"][0]["hp"] = 200;
-    display.captureHealing(healed, damaged, 211);
-    CHECK(display.snapshot(damaged, 3.6)["party"][0]["hp"] == 200);
-    // Non-healing gains appear immediately, including Potion's separate policy.
-    damaged["current_action"]["vfx_cue"] = "bite";
-    auto gain = damaged;
-    gain["party"][0]["hp"] = 250;
-    display.captureHealing(damaged, gain, 212);
-    CHECK(display.snapshot(gain, 3.6)["party"][0]["hp"] == 250);
+    Json before = {{"current_action", {{"vfx_cue", "swift"}}},
+        {"party", Json::array({{{"hp",70},{"max_hp",100}}, {{"hp",80},{"max_hp",100}},
+                              {{"hp",10},{"max_hp",100}}, {{"hp",90},{"max_hp",100}}})}};
+    auto after=before;
+    after["party"][0]["hp"]=20;
+    after["party"][1]["hp"]=0;
+    after["party"][2]["hp"]=60;
+    after["current_action"]["vfx_cue"]="bite";
+    display.captureHpChanges(before,after,180);
+    auto start=display.snapshot(after,3);
+    CHECK(start["party"][0]["display_hp"]==70);
+    CHECK(start["party"][1]["display_hp"]==80);
+    CHECK(start["party"][2]["display_hp"]==10);
+    auto middle=display.snapshot(after,3+25.0/60.0);
+    CHECK(std::abs(middle["party"][0]["display_hp"].get<double>()-45)<1e-8);
+    CHECK(std::abs(middle["party"][1]["display_hp"].get<double>()-55)<1e-8);
+    CHECK(std::abs(middle["party"][2]["display_hp"].get<double>()-35)<1e-8);
+    CHECK(middle["party"][3]["hp"]==90);
+    CHECK(after["party"][0]["hp"]==20 && after["party"][1]["hp"]==0);
+    // Repeated unchanged capture must not restart any of the four gauges.
+    display.captureHpChanges(after,after,210);
+    CHECK(display.snapshot(after,3+50.0/60.0)["party"][0]["hp"]==20);
+    CHECK(display.snapshot(after,3+79.75/60.0)["party"][1]["hp"]==1);
+    CHECK(display.snapshot(after,3+80.0/60.0)["party"][1]["hp"]==0);
+    auto restored=after;
+    restored["party"][0]["hp"]=40; // Potion and move healing share the HP display.
+    display.captureHpChanges(after,restored,300);
+    CHECK(display.snapshot(restored,5)["party"][0]["hp"]==20);
+    CHECK(display.snapshot(restored,5+10.0/60.0)["party"][0]["hp"]==30);
+    CHECK(display.snapshot(restored,6)["party"][0]["hp"]==40);
     display.reset();
-    CHECK(display.snapshot(after, 3)["party"][0]["hp"] == 899);
-    std::cout << "PASS executed-action healing, interruption, damage override, copy and reset\n";
+    CHECK(display.snapshot(after,3)["party"][0]["hp"]==20);
+    CHECK(display.snapshot(after,3)["party"][1]["hp"]==0);
+    std::cout << "PASS damage, healing, group HP, zero boundary, redraw, unchanged capture and reset\n";
     return 0;
 } catch (const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

@@ -11,14 +11,14 @@ struct BattleConstructionInputs;
 class BattleDisplay {
   public:
     void prepare(const BattleConstructionInputs& inputs, const nlohmann::json& rules);
-    void captureHealing(const BattleRulesView& before, const BattleRulesView& after, int rulesTick);
+    void captureHpChanges(const BattleRulesView& before, const BattleRulesView& after, int rulesTick);
     nlohmann::json snapshot(nlohmann::json rules, double seconds) const;
-    void reset() noexcept { healing_ = {}; }
+    void reset() noexcept { hp_ = {}; }
     BattleUiAssets& uiAssets() const noexcept { return ui_; }
     const BattleHudPaths& paths() const noexcept { return ui_.paths; }
 
   private:
-    std::array<HealingDisplay, 4> healing_{};
+    std::array<HpDisplay, 4> hp_{};
     mutable BattleUiAssets ui_;
 };
 } // namespace cyberpunk::battle::presentation

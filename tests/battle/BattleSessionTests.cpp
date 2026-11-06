@@ -77,8 +77,13 @@ void firstTurn() {
     battle.step();
     check(state(battle)["party"][2]["hp"] == 52, "Actions should advance on fixed ticks");
     for (int tick = 1; tick < 24; ++tick) battle.step();
+    check(state(battle)["party"][2]["hp"] == 34 &&
+          state(battle)["action_index"] == 0, "Damage applies once before its HP animation");
+    for (int tick=24; tick<58; ++tick) battle.step();
+    check(state(battle)["action_index"] == 0, "The 34-update HP change is still busy at its endpoint");
+    battle.step();
     check(state(battle)["current_action"]["actor"] == 1,
-          "The next queued action must become current after execution");
+          "The next queued action follows the HP completion update");
     battle.step();
     check(state(battle)["message"] == "Espeon USED Swift ON Poochyena" &&
           state(battle)["action_delay"] == 1,
@@ -459,7 +464,7 @@ void biteRetargetsLivingOpponent() {
     BattleSession battle(rules);
     chooseMove(battle, 0, 0); // Umbreon targets Zigzagoon.
     chooseMove(battle, 1, 0); // Faster Espeon's Swift knocks it out first.
-    for (int tick = 0; tick < 25; ++tick) battle.step();
+    for (int tick = 0; tick < 126; ++tick) battle.step();
     const auto current = state(battle);
     check(current["party"][2]["hp"] == 0 &&
           current["current_action"]["actor"] == 0 &&
@@ -498,7 +503,7 @@ void lethalBiteFinishesBeforeVictory() {
     BattleSession battle(rules);
     chooseMove(battle, 0, 0); // Bite will hit the last surviving opponent.
     chooseMove(battle, 1, 1); // Espeon removes Poochyena first.
-    for (int tick = 0; tick < 24 + bite::damageVfxTick; ++tick) battle.step();
+    for (int tick = 0; tick < 125 + bite::damageVfxTick; ++tick) battle.step();
     const auto hit = state(battle);
     check(hit["party"][2]["hp"] == 0 && hit["party"][3]["hp"] == 0 &&
           hit["screen"] == "resolving" &&
@@ -510,6 +515,49 @@ void lethalBiteFinishesBeforeVictory() {
     check(state(battle)["screen"] == "result" &&
           state(battle)["outcome"] == "victory",
           "Victory must follow the completed lethal Bite sequence");
+}
+void hpCompletionBoundaries() {
+    for (int initialHp : {100, 1}) {
+        auto rules=config();
+        rules["pokemon"][0]["speed"]=999;
+        rules["pokemon"][0]["attack"]=999;
+        rules["pokemon"][0]["moves"][0]["name"]="HP wait fixture";
+        rules["pokemon"][2]["max_hp"]=100;
+        rules["pokemon"][2]["hp"]=initialHp;
+        rules["pokemon"][2]["defense"]=1;
+        BattleSession battle(rules);
+        chooseMove(battle,0,0);
+        chooseMove(battle,1,1);
+        for (int tick=0; tick<24; ++tick) battle.step();
+        const auto hit=state(battle);
+        check(hit["party"][2]["hp"]==0 && hit["action_index"]==0,
+              "A short lethal action must own its newly started HP change");
+        // A full bar takes 100 menu updates; one percent takes one.
+        for (int tick=0; tick<initialHp; ++tick) battle.step();
+        check(state(battle)["action_index"]==0 && state(battle)["party"]==hit["party"] &&
+              state(battle)["history"]==hit["history"],
+              "Endpoint remains busy without duplicating damage, PP or history");
+        battle.step();
+        check(state(battle)["action_index"]==1, "Next update releases the HP wait");
+        battle.reset();
+        check(state(battle)["minimum_action_completion_tick"]==0,
+              "Reset must clear the HP completion wait");
+    }
+    auto rules=config();
+    rules["pokemon"][0]["hp"]=50;
+    BattleSession potion(rules);
+    potion.select(2); // Open Items before queueing the Potion.
+    potion.queuePotion(0);
+    potion.select(3);
+    for (int tick=0;tick<24;++tick) potion.step();
+    const auto healed=state(potion);
+    check(healed["party"][0]["hp"]==70 && healed["potion_count"]==1,
+          "Potion applies its healing and stock cost once");
+    for (int tick=0;tick<21;++tick) potion.step();
+    check(state(potion)["action_index"]==0 && state(potion)["party"]==healed["party"],
+          "Potion waits for the source 21-update HP change");
+    potion.step();
+    check(state(potion)["action_index"]==1, "Potion releases after its HP endpoint");
 }
 void defeat() {
     auto rules = config();
@@ -530,7 +578,7 @@ void defeat() {
 } // namespace
 
 int main() {
-    try { commandLayout(); firstTurn(); utilityCommands(); biteCue(); confusionCue();
+    try { hpCompletionBoundaries(); commandLayout(); firstTurn(); utilityCommands(); biteCue(); confusionCue();
           lethalConfusionKeepsItsTarget(); reactionCompletionHold();
           biteNarrationTransition(); opponentBiteUsesSharedCue(); sharedMoveCues(); sharedMoveMissAndImmunity();
           effectivenessNarration();
