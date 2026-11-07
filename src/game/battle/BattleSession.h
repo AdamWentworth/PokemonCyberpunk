@@ -31,6 +31,16 @@ struct Pokemon {
     std::optional<FaintPresentation> faintPresentation;
 };
 
+struct DamageRecipient {
+    int target=-1;
+    DamageFailure failure=DamageFailure::None;
+    float effectiveness=1.0f;
+};
+struct DamageOutcome {
+    std::vector<DamageRecipient> recipients;
+    nlohmann::json defenseEvents=nlohmann::json::array();
+};
+
 enum class ActionKind { Move, Potion, Call };
 struct Action {
     ActionKind kind = ActionKind::Move;
@@ -38,6 +48,7 @@ struct Action {
     std::vector<int> targets{};
     std::optional<MovePresentation> presentation{};
     CallCommand call = CallCommand::None;
+    std::optional<DamageOutcome> damageOutcome{};
 };
 
 class BattleSession {
@@ -60,7 +71,8 @@ private:
     int availablePotions() const;
     void queue(Action action);
     void startResolution();
-    void announce(const Action& action);
+    void announce(Action& action);
+    void prepareDamageOutcome(Action& action);
     void execute(const Action& action);
     void finishResolution();
     void log(std::string message);
@@ -72,7 +84,8 @@ private:
     bool sideDefeated(int side) const;
     float effectiveness(const Move& move, const Pokemon& target) const;
     int damage(const Pokemon& attacker, const Pokemon& target, const Move& move) const;
-    bool moveHits(const Move& move, const Pokemon& user, int recipient, int roll);
+    bool moveHits(const Move& move, const Pokemon& user, int recipient, int roll,
+                  nlohmann::json& events) const;
     static float offense(const Pokemon& pokemon, const Move& move);
     static float defense(const Pokemon& pokemon, const Move& move);
     nlohmann::json options() const;

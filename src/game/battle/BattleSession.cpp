@@ -359,7 +359,7 @@ void BattleSession::startResolution() {
     lastMoveHit_ = false;
 }
 
-void BattleSession::announce(const Action& action) {
+void BattleSession::announce(Action& action) {
     defenseEvents_=nlohmann::json::array();
     lastMoveHit_ = false;
     lastMoveEffectiveness_ = 1.0f;
@@ -372,6 +372,7 @@ void BattleSession::announce(const Action& action) {
     narration_.clear();
     resultMessage_.clear();
     faintedRecipients_.clear(); faintMessageStart_=-1;
+    prepareDamageOutcome(action);
     if (action.kind == ActionKind::Move) {
         const auto& moveName = action.move == -2 ? "Struggle" :
                                party_[action.actor].moves[action.move].name;
@@ -412,7 +413,8 @@ float BattleSession::defense(const Pokemon& p,const Move& move) {
     return move.category=="special" ? float(p.specialDefense) :
         std::max(1.0f,std::floor(p.defense*stageMultiplier(p.defenseStage)));
 }
-bool BattleSession::moveHits(const Move& move,const Pokemon& user,int slot,int roll) {
+bool BattleSession::moveHits(const Move& move,const Pokemon& user,int slot,int roll,
+                             nlohmann::json& events) const {
     const auto& recipient=party_[slot];
     const float ordinary=std::min(100.0f,move.accuracy*accuracyStageMultiplier(user.accuracyStage));
     const float dodge=defenseCommands_[slot]==CallCommand::Dodge ?
@@ -420,11 +422,38 @@ bool BattleSession::moveHits(const Move& move,const Pokemon& user,int slot,int r
     const float chance=callHitChance(ordinary,dodge,move.alwaysHits);
     const bool hit=roll<chance;
     if(!hit && roll<ordinary && dodge>0)
-        defenseEvents_.push_back({{"target",slot},{"kind","dodge"},
+        events.push_back({{"target",slot},{"kind","dodge"},
             {"chance",dodge},{"ordinary_hit_chance",ordinary},{"final_hit_chance",chance},
             {"message",recipient.name+" dodged!"}});
     return hit;
 }
+void BattleSession::prepareDamageOutcome(Action& action) {
+    action.damageOutcome.reset();
+    if(action.kind!=ActionKind::Move || party_[action.actor].hp<=0 || action.targets.empty()) return;
+    const auto* cue=presentation(action);
+    if(cue && cue->behavior!=MoveBehavior::Damage && cue->behavior!=MoveBehavior::Spread) return;
+    const Move struggle{"Struggle","normal","physical",50,100,1,1,0};
+    const auto& user=party_[action.actor];
+    const auto& move=action.move==-2?struggle:user.moves[action.move];
+    if(move.pp<=0) return;
+    DamageOutcome outcome;
+    randomState_=randomState_*1664525u+1013904223u;
+    const int roll=static_cast<int>((randomState_>>16)%100u);
+    bool anyHit=false,allImmune=true;
+    for(int slot:action.targets) {
+        const bool hit=moveHits(move,user,slot,roll,outcome.defenseEvents);
+        const float multiplier=effectiveness(move,party_[slot]);
+        const auto failure=!hit?DamageFailure::Miss:multiplier==0?DamageFailure::Immune:DamageFailure::None;
+        outcome.recipients.push_back({slot,failure,multiplier});
+        anyHit|=failure==DamageFailure::None;
+        allImmune&=failure==DamageFailure::Immune;
+    }
+    action.damageOutcome=std::move(outcome);
+    if(!anyHit && cue)
+        action.presentation=resolveDamageFailure(*cue,
+            allImmune?DamageFailure::Immune:DamageFailure::Miss,callSequenceTicks_);
+}
+
 int BattleSession::damage(const Pokemon& attacker, const Pokemon& target, const Move& move) const {
     const float offense = BattleSession::offense(attacker,move);
     const float defense = BattleSession::defense(target,move);
@@ -527,7 +556,7 @@ void BattleSession::execute(const Action& action) {
             if (recipient.hp <= 0) continue;
             randomState_ = randomState_ * 1664525u + 1013904223u;
             const int roll = static_cast<int>((randomState_ >> 16) % 100u);
-            if (!moveHits(move,user,slot,roll)) {
+            if (!moveHits(move,user,slot,roll,defenseEvents_)) {
                 const bool dodged=!defenseEvents_.empty() && defenseEvents_.back()["target"]==slot;
                 log(user.name + " USED " + move.name + " ON " + recipient.name + (dodged?" - DODGED":" - MISSED"));
                 continue;
@@ -554,19 +583,26 @@ void BattleSession::execute(const Action& action) {
     const float boost = helpingHand_[action.actor] ? 1.5f : 1.0f;
     helpingHand_[action.actor] = false;
     if (targetIndex < 0) { fail(); return; }
-    randomState_ = randomState_ * 1664525u + 1013904223u;
-    const int roll = static_cast<int>((randomState_ >> 16) % 100u);
-    lastMoveEffectiveness_ = effectiveness(move, target);
+    require(action.damageOutcome.has_value(),"Damage outcome must be prepared at action start");
+    defenseEvents_=action.damageOutcome->defenseEvents;
     const float spread = behavior == MoveBehavior::Spread && action.targets.size() > 1 ? .5f : 1.0f;
     int totalDealt = 0;
-    for (const int slot : action.targets) {
-        auto& recipient = party_[slot];
-        if (!moveHits(move,user,slot,roll)) {
-            const bool dodged=!defenseEvents_.empty() && defenseEvents_.back()["target"]==slot;
-            resultMessage_=dodged ? recipient.name+" dodged!" : user.name+"'s attack missed!";
-            log(user.name+" USED "+move.name+" ON "+recipient.name+(dodged?" - DODGED":" - MISSED"));
+    for (const auto& outcome : action.damageOutcome->recipients) {
+        const int slot=outcome.target;
+        auto& recipient=party_[slot];
+        if(outcome.failure!=DamageFailure::None) {
+            const bool immune=outcome.failure==DamageFailure::Immune;
+            const bool dodged=std::any_of(defenseEvents_.begin(),defenseEvents_.end(),
+                [slot](const auto& event){return event["target"]==slot && event["kind"]=="dodge";});
+            if(!resultMessage_.empty()) resultMessage_+=" ";
+            resultMessage_+=immune?"It doesn't affect "+recipient.name+"...":
+                dodged?recipient.name+" dodged!":user.name+"'s attack missed!";
+            if(immune && !lastMoveHit_) lastMoveEffectiveness_=0.0f;
+            log(user.name+" USED "+move.name+" ON "+recipient.name+
+                (immune?" - NO EFFECT":dodged?" - DODGED":" - MISSED"));
             continue;
         }
+        if(!lastMoveHit_) lastMoveEffectiveness_=outcome.effectiveness;
         float shield = 1.0f;
         if (move.category == "physical" && reflectTurns_[slot / 2] > 0) {
             const int first = slot / 2 * 2;
@@ -619,6 +655,7 @@ int BattleSession::effectiveTarget(const Action& action) const {
 void BattleSession::resolveTargets(Action& action) {
     action.targets.clear();
     action.presentation.reset();
+    action.damageOutcome.reset();
     const auto* cue=presentation(action);
     const auto behavior=cue?cue->behavior:MoveBehavior::Damage;
     if (behavior==MoveBehavior::SideBarrier || behavior==MoveBehavior::Spread || lowersOpponentStat(behavior)) {
@@ -912,6 +949,15 @@ nlohmann::json BattleSession::state() const {
             {"move", action.kind == ActionKind::Move
                 ? (action.move == -2 ? "Struggle" : party_[action.actor].moves[action.move].name)
                 : ""}, {"vfx_cue", cue ? std::string(cue->id) : ""}};
+        if(action.damageOutcome) {
+            auto outcomes=nlohmann::json::array();
+            for(const auto& outcome:action.damageOutcome->recipients)
+                outcomes.push_back({{"target",outcome.target},{"result",
+                    outcome.failure==DamageFailure::None?"hit":
+                    outcome.failure==DamageFailure::Immune?"immune":"miss"},
+                    {"effectiveness",outcome.effectiveness}});
+            currentAction["damage_outcomes"]=std::move(outcomes);
+        }
         if(action.kind==ActionKind::Call) currentAction["call_command"]=callCommandName(action.call);
         if (cue && cue->sequenceStartTick > 0) currentAction["sequence"] = moveSequenceJson(*cue);
         const bool support=cue && cue->behavior!=MoveBehavior::Damage && cue->behavior!=MoveBehavior::Spread;

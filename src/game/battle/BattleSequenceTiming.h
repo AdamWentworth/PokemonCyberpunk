@@ -333,6 +333,21 @@ inline MovePresentation resolveSupportFailure(MovePresentation move, SupportFail
 
 // One schedule crosses the rules/presentation boundary. All consumers use it;
 // no camera, VFX or animation owner independently derives species-specific ticks.
+// wsCmd09 selects recipient idle 0x57 before any success sequence on a miss.
+inline MovePresentation resolveDamageFailure(MovePresentation move, DamageFailure failure, int idleTicks) {
+    requireSequence(failure!=DamageFailure::None && idleTicks>0,"Invalid damage failure");
+    const int origin=move.sequenceStartTick>0?move.sequenceStartTick:move.damageTick;
+    move.damageFailure=failure;
+    move.sequenceStartTick=move.animationTick=move.attackTick=move.damageTick=origin;
+    move.recipientStartTick=move.recoilTick=move.resultTick=origin;
+    move.completionTick=move.animationEndTick=origin+idleTicks;
+    move.motion=AttackMotion::Idle;
+    move.packages={};
+    move.healTick=move.environmentStartTick=move.targetCameraTick=0;
+    move.waitForEffectCompletion=false;
+    return move;
+}
+
 inline nlohmann::json moveSequenceJson(const MovePresentation& move) {
     return {{"sequence_start", move.sequenceStartTick}, {"animation", move.animationTick},
         {"animation_end", move.animationEndTick}, {"attack", move.attackTick},
@@ -341,14 +356,21 @@ inline nlohmann::json moveSequenceJson(const MovePresentation& move) {
         {"heal",move.healTick},{"result",move.resultTick},{"camera_cut",move.targetCameraTick},
         {"recipient_start",move.recipientStartTick},
         {"motion",static_cast<int>(move.motion)},{"wait_effects",move.waitForEffectCompletion},
-        {"support_failure",static_cast<int>(move.failure)}};
+        {"support_failure",static_cast<int>(move.failure)},
+        {"damage_failure",static_cast<int>(move.damageFailure)}};
 }
 inline void readMoveSequence(MovePresentation& move, const nlohmann::json& data) {
     const int failure=data.value("support_failure",0);
     requireSequence(failure>=0 && failure<=static_cast<int>(SupportFailure::StatAtMinimum),
                     "Invalid support failure branch");
     move.failure=static_cast<SupportFailure>(failure);
-    if(move.failure!=SupportFailure::None) move.packages={};
+    const int damageFailure=data.value("damage_failure",0);
+    requireSequence(damageFailure>=0 && damageFailure<=static_cast<int>(DamageFailure::Immune),
+                    "Invalid damage failure branch");
+    move.damageFailure=static_cast<DamageFailure>(damageFailure);
+    requireSequence(move.failure==SupportFailure::None || move.damageFailure==DamageFailure::None,
+                    "Conflicting failure branches");
+    if(!move.playsSuccessSequence()) move.packages={};
     move.sequenceStartTick = data.at("sequence_start");
     move.animationTick = data.at("animation");
     move.animationEndTick = data.at("animation_end");

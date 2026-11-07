@@ -18,6 +18,13 @@ struct BattleRulesView {
     int turn = -1, actionIndex = -1, actionTick = 0;
     int actor = -1, target = -1;
     std::vector<int> targets;
+    std::vector<int> impactTargets() const {
+        if(!action.contains("damage_outcomes")) return targets;
+        std::vector<int> result;
+        for(const auto& outcome:action.at("damage_outcomes"))
+            if(outcome.at("result")=="hit") result.push_back(outcome.at("target"));
+        return result;
+    }
     bool hasAction = false, moveAction = false, hit = false, succeeded = false;
     std::string cue;
     std::optional<MovePresentation> move;

@@ -379,7 +379,7 @@ const BattleCameraDirector::MoveCameraPhase* BattleCameraDirector::moveCameraPha
 void BattleCameraDirector::advance(const BattleRulesView& rules, int tick, const BattleCameraScene& scene) {
     if (!scene.authored || rules.screen != BattleScreen::Resolving ||
         !rules.hasAction) return;
-    if (!rules.moveAction || (rules.move && rules.move->failure!=battle::SupportFailure::None)) return;
+    if (!rules.moveAction || (rules.move && !rules.move->playsSuccessSequence())) return;
     const std::string cueName = rules.cue;
     const auto found = moveCameraSequences_.find(cueName);
     if (found == moveCameraSequences_.end()) return;
@@ -514,10 +514,12 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                 const int target = requestedTarget >= 0 && requestedTarget < 4 ? requestedTarget : actor;
                 const int delay = rules.actionTick;
                 const bool failed=rules.move && rules.move->failure!=battle::SupportFailure::None;
+                const bool damageFailed=rules.move && rules.move->damageFailure!=battle::DamageFailure::None;
+                const bool atFailure=damageFailed && delay>=rules.move->recipientStartTick;
                 const bool utility=rules.utilityEffect && !rules.utilityEffect->recipients.empty() &&
                     delay>=rules.utilityEffect->startTick;
                 const auto& recipients=utility?rules.utilityEffect->recipients:rules.targets;
-                const bool move = rules.moveAction && !failed;
+                const bool move = rules.moveAction && !failed && !damageFailed;
                 const bool missed=move && rules.move &&
                     (rules.move->behavior==battle::MoveBehavior::Damage ||
                      rules.move->behavior==battle::MoveBehavior::Spread) &&
@@ -576,7 +578,7 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                         }
                     }
                 }
-                if (bite && actor == 0 && target == 2 && scene.authored &&
+                if (!damageFailed && bite && actor == 0 && target == 2 && scene.authored &&
                     delay < battle::bite::attackerCameraTick) {
                     cameraSubject_ = actor;
                     phase_ = "attack";
@@ -587,7 +589,7 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                     cameraPose_.position+=scene.origin;cameraPose_.lookTarget+=scene.origin;
                     return;
                 }
-                if (confusion && actor == 1 && target == 2 && scene.authored &&
+                if (!damageFailed && confusion && actor == 1 && target == 2 && scene.authored &&
                     !confusionCameraSamples_.empty() &&
                     delay < moveCameraSequences_.at("confusion")[0].startTick) {
                     cameraSubject_ = actor;
@@ -599,13 +601,15 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                     cameraPose_.position+=scene.origin;cameraPose_.lookTarget+=scene.origin;
                     return;
                 }
-                const bool impact = utility || (move && delay >=
+                const bool impact = utility || atFailure || (move && delay >=
                     (presentation ? scene.attackCut(actor, *presentation, presentation->cameraCutTick()) : 24));
                 const bool targetEffect = move && delay >=
                     (presentation ? presentation->attackTick : 12);
                 int subject = utility?recipients.front():presentation ? (impact ? target : actor) :
                     (targetEffect ? target : actor);
-                const std::string phase = utility?"utility":missed?"miss":failed ? "failure" : impact ? "impact" :
+                const std::string phase = utility?"utility":atFailure?
+                    (rules.move->damageFailure==battle::DamageFailure::Immune?"immune":"miss"):
+                    missed?"miss":failed ? "failure" : impact ? "impact" :
                                           targetEffect ? "effect" : "attack";
                 auto activeTargets = subjectTargets(subject);
                 const bool group = (utility || (presentation && impact &&
@@ -664,7 +668,7 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                 if (!cameraRigActive_ || cameraSubject_ != subject ||
                     ((presentation || utility) && phase_ != phase) ||
                     (phase_ != "attack" && phase_ != "failure" &&
-                    phase_ != "effect" && phase_ != "impact" && phase_ != "utility" && phase_ != "miss")) {
+                    phase_ != "effect" && phase_ != "impact" && phase_ != "utility" && phase_ != "miss" && phase_ != "immune")) {
                     cameraSubject_ = subject;
                     cameraMotion_ = 0;
                     cameraIdleTimer_.reset();

@@ -370,8 +370,10 @@ void narrationContracts() {
             check(initial["message_lines"][0]=="USED ON - MISSED used");
             check(initial["message_end"]==cue.sequenceStartTick);
             until(b,actor,cue.sequenceStartTick-1);check(b.state()["message_visible"]);
-            b.step();check(b.state()["message_lines"].empty());
-            until(b,actor,cue.damageTick-1);check(b.state()["message_lines"].empty());
+            if(cue.damageTick>cue.sequenceStartTick) {
+                b.step();check(b.state()["message_lines"].empty());
+                until(b,actor,cue.damageTick-1);check(b.state()["message_lines"].empty());
+            }
             b.step();const auto hit=b.state();
             if(std::string(outcome)=="neutral") {
                 check(hit["last_move_hit"] && hit["message_lines"].empty());
@@ -493,7 +495,57 @@ void damagingCallerContracts() {
         check(state["party"][slot]["status_requested"]);
 }
 
+
+void earlyDamageFailureContracts() {
+    for(int actor=0;actor<4;++actor) for(bool immune:{false,true}) {
+        auto c=quiet();c["pokemon"][actor]["moves"][0]=definition(immune?"Confusion":"Bite");
+        c["pokemon"][actor]["speed"]=999;
+        if(immune) for(int slot=0;slot<4;++slot)c["pokemon"][slot]["type"]="dark";
+        else c["pokemon"][actor]["moves"][0]["accuracy"]=1;
+        BattleSession b(c);commands(b);
+        const auto cue=resolved(b,actor);
+        check(cue.damageFailure==(immune?DamageFailure::Immune:DamageFailure::Miss));
+        check(cue.damageTick==72 && cue.recipientStartTick==72 && cue.completionTick==144);
+        check(cue.motion==AttackMotion::Idle && !cue.packages[0] && !cue.packages[1]);
+        check(!cue.environmentStartTick && !cue.waitForEffectCompletion);
+        const auto outcome=b.state()["current_action"]["damage_outcomes"];
+        check(outcome.size()==1 && outcome[0]["result"]==(immune?"immune":"miss"));
+        const int pp=b.state()["party"][actor]["moves"][0]["pp"];
+        until(b,actor,71);
+        check(b.state()["current_action"]["damage_outcomes"]==outcome);
+        check(b.state()["party"][actor]["moves"][0]["pp"]==pp);
+        b.step();const auto state=b.state();
+        check(state["party"][actor]["moves"][0]["pp"]==pp-1);
+        check(!state["last_move_hit"] && !state["last_move_succeeded"]);
+        for(const auto& member:state["party"])check(member["hp"]==400);
+        const auto message=state["result_message"].get<std::string>();
+        check(message.find(immune?"doesn't affect":"missed")!=std::string::npos);
+        check(state["message_start"]==72 && state["message_end"]==136);
+        for(int i=0;i<10;++i)check(b.state()==state);
+        until(b,actor,143);b.step();
+        check(b.state()["current_action"]["actor"]!=actor && b.state()["action_delay"]==0);
+        b.reset();check(b.state()["current_action"].is_null());
+    }
+    // Deliberate simultaneous group policy: only successful recipients get impacts.
+    auto c=quiet();c["pokemon"][0]["moves"][0]=definition("Swift");
+    c["pokemon"][0]["moves"][0]["type"]="psychic";c["pokemon"][0]["speed"]=999;
+    c["pokemon"][2]["type"]="dark";c["pokemon"][3]["type"]="normal";
+    BattleSession mixed(c);commands(mixed);const auto cue=resolved(mixed,0);
+    check(cue.damageFailure==DamageFailure::None && cue.playsSuccessSequence());
+    auto a=mixed.state()["current_action"];
+    check(a["damage_outcomes"][0]["result"]=="immune" && a["damage_outcomes"][1]["result"]=="hit");
+    until(mixed,0,cue.damageTick-1);
+    check(mixed.state()["party"][2]["hp"]==400 && mixed.state()["party"][3]["hp"]==400);
+    mixed.step();auto result=mixed.state();
+    check(result["party"][2]["hp"]==400 && result["party"][3]["hp"]<400);
+    check(result["last_move_hit"] && result["last_move_effectiveness"]==1.0f);
+    // Outcome preparation cannot run from queueing or rendering a snapshot.
+    BattleSession queued(c);queued.select(0);queued.select(0);
+    check(queued.state()["screen"]=="command" && queued.state()["current_action"].is_null());
+}
+
 int main() try {
+    earlyDamageFailureContracts();
     damagingCallerContracts();
     supportCallerContracts();
     supportFailureContracts();

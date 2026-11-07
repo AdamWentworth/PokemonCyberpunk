@@ -585,13 +585,13 @@ void BattlePresentation::advanceRules(int tick, int width, int height) {
 
 void BattlePresentation::dispatchMovePresentation(const BattleRulesView& actionFrame,
     const battle::MovePresentation& presentation, int width, int height) {
-    if(presentation.failure!=battle::SupportFailure::None) return;
+    if(!presentation.playsSuccessSequence()) return;
     const int delay = actionFrame.actionTick;
     const int attackTick = presentation.attackTick;
     const int damageTick = presentation.damageTick;
     if (delay==presentation.recoilTick && actionFrame.hit &&
         !presentation.packages[0] && !presentation.packages[1]) {
-        for (int slot : actionFrame.targets) {
+        for (int slot : actionFrame.impactTargets()) {
             const auto position=assets_->authoredCast()?assets_->actors()[slot].position:slots[slot].position;
             const float impactHeight=assets_->authoredCast()?assets_->actors()[slot].focusHeight:.9f;
             vfxPlugin_.spawnImpact(position.x,position.y+impactHeight,position.z);
@@ -604,7 +604,7 @@ void BattlePresentation::dispatchMovePresentation(const BattleRulesView& actionF
             delay != (phase == 0 ? attackTick : damageTick) ||
             (phase == 1 && !actionFrame.succeeded)) continue;
         const auto recipients = phase == 0 ?
-            std::vector<int>{actionFrame.actor} : actionFrame.targets;
+            std::vector<int>{actionFrame.actor} : actionFrame.impactTargets();
         for (const auto& recipient : recipients) {
             const int slot = recipient;
             const BattleMoveEffectScene scene{*assets_, actionFrame, cameraPose_,
