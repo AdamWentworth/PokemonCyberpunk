@@ -570,6 +570,7 @@ void BattlePresentation::advanceRules(int tick, int width, int height) {
 
 void BattlePresentation::dispatchMovePresentation(const BattleRulesView& actionFrame,
     const battle::MovePresentation& presentation, int width, int height) {
+    if(presentation.failure!=battle::SupportFailure::None) return;
     const int delay = actionFrame.actionTick;
     const int attackTick = presentation.attackTick;
     const int damageTick = presentation.damageTick;

@@ -177,6 +177,24 @@ int main(int argc, char** argv) try {
         CHECK(evidence(camera)["camera_subject"]==(tick<117?0:2));
     }
     CHECK(evidence(camera)["move_camera_phases"][1]["start_delay"]==117);
+    // Failure bypasses registered success cameras, even with stale hit state.
+    for(const char* name:{"moonlight","helping-hand","reflect","growl","tail-whip"}) {
+        camera.reset();
+        auto failed=*cyberpunk::battle::findMovePresentation(name);
+        failed.sequenceStartTick=72;
+        failed=cyberpunk::battle::resolveSupportFailure(failed,cyberpunk::battle::SupportFailure::FullHp,72);
+        rules["current_action"]={{"kind","move"},{"actor",0},{"target",2},{"targets",{2,3}},
+            {"vfx_cue",name},{"sequence",cyberpunk::battle::moveSequenceJson(failed)}};
+        for(int tick=0;tick<failed.completionTick;++tick) {
+            rules["action_delay"]=tick;
+            camera.advance(rules,tick,scene);camera.frame(rules,tick,16.0f/9,0,scene);
+            CHECK(camera.phase()=="failure");
+            CHECK(evidence(camera)["camera_subject"]==0);
+            CHECK(evidence(camera)["move_camera_phases"].empty());
+            CHECK(evidence(camera)["camera_group"].empty());
+            CHECK(!camera.effectPose(rules,0,scene.actors[0].position,16.0f/9));
+        }
+    }
     const auto before=evidence(camera);
     auto broken=document.at("move_camera_sequences"); broken.erase("bite");
     rejects([&]{camera.configure(broken,measured);});

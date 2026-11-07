@@ -62,6 +62,72 @@ void finish(BattleSession& b) {
     for (int t = 0; t < 10000 && b.state()["screen"] == "resolving"; ++t) b.step();
     check(b.state()["screen"] == "command");
 }
+void supportFailureContracts() {
+    for(int actor=0;actor<4;++actor) for(const char* name:{"Moonlight","Morning Sun","Helping Hand"}) {
+        auto c=quiet();
+        c["pokemon"][actor]["moves"][0]=definition(name);c["pokemon"][actor]["speed"]=999;
+        const bool heal=std::string_view(name)!="Helping Hand";
+        if(heal)c["pokemon"][actor]["hp"]=999;
+        else c["pokemon"][actor^1]["hp"]=0;
+        BattleSession b(c);commands(b);
+        const auto cue=resolved(b,actor);
+        check(cue.failure==(heal?SupportFailure::FullHp:SupportFailure::NoAlly));
+        check(cue.damageTick==72 && cue.resultTick==(heal?104:72));
+        check(cue.completionTick==(heal?176:144));
+        check(cue.motion==AttackMotion::Idle && !cue.packages[0] && !cue.packages[1]);
+        check(!cue.waitForEffectCompletion && cue.environmentStartTick==0 && cue.healTick==0);
+        until(b,actor,71);
+        const int pp=b.state()["party"][actor]["moves"][0]["pp"];
+        b.step();check(b.state()["party"][actor]["moves"][0]["pp"]==pp-1);
+        check(!b.state()["last_move_succeeded"].get<bool>() && b.state()["pending_heal"]==0);
+        until(b,actor,cue.resultTick);
+        check(b.state()["message_end"]==cue.resultTick+64);
+        check(b.state()["result_message"]==(heal?
+            c["pokemon"][actor]["name"].get<std::string>()+"'s HP is full!":"But it failed!"));
+        const auto observed=b.state();for(int i=0;i<10;++i)check(b.state()==observed);
+        until(b,actor,cue.completionTick-1);b.step();
+        check(b.state()["current_action"]["actor"]!=actor && b.state()["action_delay"]==0);
+        b.reset();check(b.state()["current_action"].is_null() && b.state()["pending_heal"]==0);
+    }
+    // Queued choices are re-evaluated at their own turn, after the ally acted.
+    auto c=quiet();c["pokemon"][0]["moves"][0]=definition("Helping Hand");
+    c["pokemon"][0]["moves"][0]["priority"]=0;c["pokemon"][1]["speed"]=999;
+    BattleSession late(c);late.select(0);late.select(0);late.select(3);late.select(2);
+    check(resolved(late,0).failure==SupportFailure::NoAlly);
+    until(late,0,72);check(late.state()["result_message"]=="But it failed!");
+    // Same-turn Reflect: only the first caster may start the barrier resource.
+    c=quiet();
+    for(int i:{0,1})c["pokemon"][i]["moves"][0]=definition("Reflect");
+    BattleSession barrier(c);commands(barrier);check(resolved(barrier,0).failure==SupportFailure::None);
+    const auto second=resolved(barrier,1);check(second.failure==SupportFailure::BarrierActive);
+    check(second.completionTick==144);until(barrier,1,72);
+    check(barrier.state()["result_message"]=="But it failed!");
+    // Partial capped groups keep the successful caller; fully capped groups
+    // use the 32 + 64 caller and do not wait for a suppressed Growl/Tail Whip.
+    for(const char* name:{"Growl","Tail Whip"}) {
+        auto input=quiet();input["pokemon"][2]["moves"][0]=definition(name);
+        input["pokemon"][2]["moves"][0]["accuracy"]=30;input["pokemon"][2]["speed"]=999;
+        input["pokemon"][2]["moves"][0]["pp"]=99;
+        const char* stat=std::string_view(name)=="Growl"?"attack_stage":"defense_stage";
+        BattleSession b(input);bool partial=false,all=false;
+        for(int turn=0;turn<60 && !all;++turn) {
+            commands(b);const auto cue=resolved(b,2);const auto before=b.state();
+            const bool a=before["party"][0][stat]==-6,other=before["party"][1][stat]==-6;
+            if(a!=other){partial=true;check(cue.failure==SupportFailure::None);}
+            if(a && other) {
+                all=true;check(cue.failure==SupportFailure::StatAtMinimum);
+                check(cue.resultTick==104 && cue.completionTick==168 && cue.damageTick==72);
+                until(b,2,72);check(!b.state()["last_move_succeeded"].get<bool>());
+                check(b.state()["party"][0][stat]==-6 && b.state()["party"][1][stat]==-6);
+                until(b,2,104);check(b.state()["message_kind"]=="result");
+                until(b,2,167);b.step();check(b.state()["current_action"]["actor"]!=2);
+            }
+            finish(b);
+        }
+        check(partial && all);
+    }
+}
+
 void focusContracts() {
     check(std::abs(accuracyStageMultiplier(1)-4.0f/3.0f)<1e-5f);
     check(accuracyStageMultiplier(6)==3 && accuracyStageMultiplier(20)==3);
@@ -387,6 +453,7 @@ void supportCallerContracts() {
 
 int main() try {
     supportCallerContracts();
+    supportFailureContracts();
     focusContracts(); callDefenseContracts(); faintSourceContracts();
     narrationContracts();
     const auto config = shipped();
@@ -586,7 +653,7 @@ int main() try {
         finish(b);
         // Stages persist, cap at -6, and failed uses still spend one PP.
         for (int turn = 2; turn <= 7; ++turn) {
-            commands(b); until(b,2,cue->damageTick);
+            commands(b); until(b,2,resolved(b,2).damageTick);
             for (int target : {0,1}) check(b.state()["party"][target][stage] == -std::min(turn,6));
             check(b.state()["last_move_succeeded"] == (turn <= 6));
             check(b.state()["party"][2]["moves"][0]["pp"] == definition(name)["pp"].get<int>()-turn);
@@ -648,7 +715,9 @@ int main() try {
     c["pokemon"][0]["hp"] = 999; c["pokemon"][0]["speed"] = 999;
     BattleSession full(c); commands(full); until(full,0,72);
     check(full.state()["last_move_succeeded"] == false);
-    check(full.state()["result_message"] == "But it failed!");
+    check(!full.state()["message_visible"].get<bool>());
+    until(full,0,104);
+    check(full.state()["result_message"] == "Umbreon's HP is full!");
     check(full.state()["party"][0]["moves"][0]["pp"] == 4);
     // Resetting during the opening cannot carry a queued heal into a new battle.
     c = quiet(); c["pokemon"][0]["moves"][0] = definition("Moonlight");

@@ -9,6 +9,7 @@
 namespace cyberpunk::battle {
 
 enum class AttackMotion { Physical, Special, Idle };
+enum class SupportFailure { None, FullHp, NoAlly, BarrierActive, StatAtMinimum };
 enum class MoveBehavior { Damage, Heal, AllyBoost, SideBarrier, Spread, LowerAttack, LowerDefense };
 
 constexpr bool lowersOpponentStat(MoveBehavior behavior) {
@@ -44,6 +45,7 @@ struct MovePresentation {
     int animationEndTick = 0;
     bool waitForEffectCompletion = false;
     int resultTick = 0;
+    SupportFailure failure = SupportFailure::None;
 
     constexpr int cameraCutTick() const {
         return targetCameraTick > 0 ? targetCameraTick : damageTick;

@@ -379,7 +379,7 @@ const BattleCameraDirector::MoveCameraPhase* BattleCameraDirector::moveCameraPha
 void BattleCameraDirector::advance(const BattleRulesView& rules, int tick, const BattleCameraScene& scene) {
     if (!scene.authored || rules.screen != BattleScreen::Resolving ||
         !rules.hasAction) return;
-    if (!rules.moveAction) return;
+    if (!rules.moveAction || (rules.move && rules.move->failure!=battle::SupportFailure::None)) return;
     const std::string cueName = rules.cue;
     const auto found = moveCameraSequences_.find(cueName);
     if (found == moveCameraSequences_.end()) return;
@@ -513,7 +513,8 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                 const int requestedTarget = rules.target;
                 const int target = requestedTarget >= 0 && requestedTarget < 4 ? requestedTarget : actor;
                 const int delay = rules.actionTick;
-                const bool move = rules.moveAction;
+                const bool failed=rules.move && rules.move->failure!=battle::SupportFailure::None;
+                const bool move = rules.moveAction && !failed;
                 const auto& presentation = rules.move;
                 const bool bite = rules.cue == "bite";
                 const bool confusion = rules.cue == "confusion";
@@ -597,7 +598,7 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                     (presentation ? presentation->attackTick : 12);
                 int subject = presentation ? (impact ? target : actor) :
                     (targetEffect ? target : actor);
-                const std::string phase = impact ? "impact" :
+                const std::string phase = failed ? "failure" : impact ? "impact" :
                                           targetEffect ? "effect" : "attack";
                 auto activeTargets = subjectTargets(subject);
                 const bool group = presentation && impact &&
@@ -655,7 +656,7 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                 }
                 if (!cameraRigActive_ || cameraSubject_ != subject ||
                     (presentation && phase_ != phase) ||
-                    (phase_ != "attack" &&
+                    (phase_ != "attack" && phase_ != "failure" &&
                     phase_ != "effect" && phase_ != "impact")) {
                     cameraSubject_ = subject;
                     cameraMotion_ = 0;

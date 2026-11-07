@@ -307,6 +307,29 @@ inline MovePresentation resolveMoveSequence(const MovePresentation& base, const 
     return result;
 }
 
+// GC6E01 support callers branch before wsCmd09. Full HP uses a 32-tick
+// delay then resource 0x57; capped stats wait 32 then show the result without
+// a move resource. Generic failure/active Reflect use the same 0x57 idle.
+// See docs/colosseum/SOURCE_SUPPORT_FAILURES.md.
+inline MovePresentation resolveSupportFailure(MovePresentation move, SupportFailure failure, int idleTicks) {
+    requireSequence(failure!=SupportFailure::None && idleTicks>0,"Invalid support failure");
+    const int origin=move.sequenceStartTick>0?move.sequenceStartTick:move.damageTick;
+    move.failure=failure;
+    move.sequenceStartTick=origin;
+    move.damageTick=move.attackTick=move.recoilTick=origin;
+    move.resultTick=origin+((failure==SupportFailure::FullHp ||
+        failure==SupportFailure::StatAtMinimum)?32:0);
+    move.animationTick=move.resultTick;
+    move.completionTick=move.resultTick+std::max(64,
+        failure==SupportFailure::StatAtMinimum?0:idleTicks);
+    move.animationEndTick=move.completionTick;
+    move.motion=AttackMotion::Idle;
+    move.packages={};
+    move.healTick=move.environmentStartTick=move.targetCameraTick=0;
+    move.waitForEffectCompletion=false;
+    return move;
+}
+
 // One schedule crosses the rules/presentation boundary. All consumers use it;
 // no camera, VFX or animation owner independently derives species-specific ticks.
 inline nlohmann::json moveSequenceJson(const MovePresentation& move) {
@@ -315,9 +338,15 @@ inline nlohmann::json moveSequenceJson(const MovePresentation& move) {
         {"damage", move.damageTick}, {"recoil", move.recoilTick},
         {"completion", move.completionTick}, {"environment", move.environmentStartTick},
         {"heal",move.healTick},{"result",move.resultTick},{"camera_cut",move.targetCameraTick},
-        {"motion",static_cast<int>(move.motion)},{"wait_effects",move.waitForEffectCompletion}};
+        {"motion",static_cast<int>(move.motion)},{"wait_effects",move.waitForEffectCompletion},
+        {"support_failure",static_cast<int>(move.failure)}};
 }
 inline void readMoveSequence(MovePresentation& move, const nlohmann::json& data) {
+    const int failure=data.value("support_failure",0);
+    requireSequence(failure>=0 && failure<=static_cast<int>(SupportFailure::StatAtMinimum),
+                    "Invalid support failure branch");
+    move.failure=static_cast<SupportFailure>(failure);
+    if(move.failure!=SupportFailure::None) move.packages={};
     move.sequenceStartTick = data.at("sequence_start");
     move.animationTick = data.at("animation");
     move.animationEndTick = data.at("animation_end");

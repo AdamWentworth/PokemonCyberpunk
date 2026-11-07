@@ -470,7 +470,11 @@ void BattleSession::execute(const Action& action) {
     };
     if (behavior == MoveBehavior::Heal) {
         const int restored = std::min(user.maxHp - user.hp, std::max(1, user.maxHp / 2));
-        if (restored == 0) { fail(); return; }
+        if (restored == 0) {
+            resultMessage_=user.name+"'s HP is full!";
+            log(user.name+" USED "+move.name+" - HP IS FULL");
+            return;
+        }
         pendingHeal_ = restored;
         lastMoveSucceeded_ = true;
         return;
@@ -612,12 +616,12 @@ void BattleSession::resolveTargets(Action& action) {
     }
     if (!cue) return;
     const auto program=sequencePrograms_.find(std::string(cue->id));
-    if (program==sequencePrograms_.end()) return; // Legacy synthetic rules fixtures only.
+    if (program==sequencePrograms_.end()) action.presentation=*cue; // Legacy synthetic fixtures.
     const auto& actor=party_[action.actor].sequenceMarkers;
-    require(actor.has_value(),"Prepared move sequence requires actor markers");
-    // Failed support actions still play their caster phase with no live recipient.
+    require(program==sequencePrograms_.end() || actor.has_value(),"Prepared move sequence requires actor markers");
     const auto recipients=action.targets.empty()?std::vector<int>{action.actor}:action.targets;
     for (const int slot : recipients) {
+        if(program==sequencePrograms_.end()) break;
         const auto& target=party_[slot].sequenceMarkers;
         require(target.has_value(),"Prepared move sequence requires recipient markers");
         const auto resolved=resolveMoveSequence(*cue,program->second,*actor,*target);
@@ -629,6 +633,20 @@ void BattleSession::resolveTargets(Action& action) {
             action.presentation->animationEndTick=std::max(action.presentation->animationEndTick,resolved.animationEndTick);
         }
     }
+    const auto& user=party_[action.actor];
+    if(user.hp<=0) return;
+    SupportFailure failure=SupportFailure::None;
+    if(behavior==MoveBehavior::Heal && user.hp==user.maxHp) failure=SupportFailure::FullHp;
+    else if(behavior==MoveBehavior::AllyBoost && (action.target<0 ||
+        acted_[action.target] || helpingHand_[action.target])) failure=SupportFailure::NoAlly;
+    else if(behavior==MoveBehavior::SideBarrier && reflectTurns_[action.actor/2]>0)
+        failure=SupportFailure::BarrierActive;
+    else if(lowersOpponentStat(behavior) && !action.targets.empty() &&
+        std::all_of(action.targets.begin(),action.targets.end(),[&](int slot) {
+            return (behavior==MoveBehavior::LowerAttack?party_[slot].attackStage:party_[slot].defenseStage)==-6;
+        })) failure=SupportFailure::StatAtMinimum;
+    if(failure!=SupportFailure::None)
+        action.presentation=resolveSupportFailure(*action.presentation,failure,callSequenceTicks_);
 }
 
 void BattleSession::deferActionCompletion(int minimumActionTick) {
@@ -693,7 +711,8 @@ void BattleSession::step() {
     }
     if (!resultMessage_.empty()) {
         const bool support=cue && cue->behavior!=MoveBehavior::Damage && cue->behavior!=MoveBehavior::Spread;
-        int resultStart=support && lastMoveSucceeded_?std::max(executionTick,cue->resultTick):executionTick;
+        int resultStart=support && (lastMoveSucceeded_ || cue->failure!=SupportFailure::None)?
+            std::max(executionTick,cue->resultTick):executionTick;
         // Stat-result scripts wait for the attack to finish, including live resources.
         if (cue && lowersOpponentStat(cue->behavior) && lastMoveSucceeded_)
             resultStart=std::max(resultStart,minimumActionCompletionTick_);
@@ -873,6 +892,12 @@ nlohmann::json BattleSession::state() const {
             } else {
                 const int origin=cue->sequenceStartTick>0?cue->sequenceStartTick:cue->damageTick;
                 if(actionTick_<origin) requested[action.actor]=true;
+                else if(cue->failure!=SupportFailure::None) {
+                    if(actionTick_>=cue->resultTick) {
+                        if(cue->failure==SupportFailure::FullHp) requested[action.actor]=true;
+                        else for(int target:action.targets) requested[target]=true;
+                    }
+                }
                 else if(cue->behavior==MoveBehavior::Heal) requested[action.actor]=true;
                 else if(actionTick_>=(lowersOpponentStat(cue->behavior)?cue->resultTick:cue->damageTick))
                     for(int target:action.targets) requested[target]=true;
