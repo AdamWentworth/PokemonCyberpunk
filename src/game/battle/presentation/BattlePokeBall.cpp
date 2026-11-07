@@ -98,7 +98,10 @@ vfxlibrary::Effect BattlePokeBall::replace(vfxlibrary::Effect effect,std::size_t
         if(surface) {
             const auto markers=landmarks(mesh);
             const auto local=glm::inverse(sourceFrame(mesh.vertices,mesh.uvs))*
-                placement(mesh.vertices,markers,false);
+                placement(mesh.vertices,markers,false) *
+                // Captured atlas registers its button on +X; the SV prop uses +Z.
+                glm::mat4(glm::vec4(0,0,-1,0),glm::vec4(0,1,0,0),
+                          glm::vec4(1,0,0,0),glm::vec4(0,0,0,1));
             // Held-ball submissions change topology as native culling changes.
             // Resolve landmarks from each frame's UVs, never stale vertex indices.
             for(std::size_t i=0;i<mesh.vertexFrames.size();++i)if(!mesh.vertexFrames[i].empty())

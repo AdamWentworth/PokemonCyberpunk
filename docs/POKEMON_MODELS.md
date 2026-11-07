@@ -73,7 +73,12 @@ GLB is published under `runtime/assets/models/SV_PokeBall` and restored by the
 same depot restoration command above. `PokemonSwitchAssetResearch` owns
 `tools/assets/export_sv_pokeball.py` and the source/provenance documentation.
 `BattlePokeBall` registers the closed model to the captured ball center, radius,
-spin and visibility, including the held-ball topology changes. The release flash,
+spin and visibility, including the held-ball topology changes. The SV button
+axis is +Z; the captured atlas registration uses +X. The adapter rotates between
+those bases once when registering each track, for held balls and all four
+send-outs. It does not mirror the model or change trajectories. The arrival
+contract checks the sampled button direction throughout each flight and requires
+it to face the opening camera during all four release windows. The release flash,
 particles, audio and camera remain the original packages. This is a standard PBR
 material adaptation, not a claim of retail SV lighting. The original rigid
 Colosseum prop has no hinged opening motion in these captures.

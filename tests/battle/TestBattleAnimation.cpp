@@ -35,7 +35,7 @@ void targets(BattleAnimation& animation, const BattleAssets& assets,
 }
 
 int main(int argc, char** argv) try {
-    CHECK(argc == 4 || argc == 5);
+    CHECK(argc>=4 && argc<=7);
     CHECK(SDL_Init(SDL_INIT_EVENTS) == 0);
     const fs::path project=fs::absolute(argv[1]), output=fs::absolute(argv[2]);
     fs::create_directories(output);
@@ -252,15 +252,38 @@ int main(int argc, char** argv) try {
         arrival.idleSeconds(0,clock.presentationTick+0.25));
     CHECK(clock.rulesTick==0 && clock.actionTick==0);
 
-    if (argc==5) {
+    if (argc>=5) {
         BattleConstructionInputs nativeInputs;
         nativeInputs.fieldPath=inputs.fieldPath; nativeInputs.wesPath=inputs.wesPath;
         nativeInputs.castScene=(project/"config/scenes/outskirt_battle_preview.json").string();
-        nativeInputs.castRoot="D:/ProjectData/Games/PokemonCyberpunk/BattlePreview";
-        nativeInputs.pokemonRoot=project.string(); nativeInputs.modelPlugin=argv[4];
+        nativeInputs.castRoot=argc>=6 ? argv[5] : "D:/ProjectData/Games/PokemonCyberpunk/BattlePreview";
+        nativeInputs.pokemonRoot=argc>=7 ? argv[6] : project.string(); nativeInputs.modelPlugin=argv[4];
         BattlePluginResources nativePlugins; BattleCameraDirector nativeCamera;
         BattleAssets nativeAssets(nativeInputs,nativePlugins,nativeCamera);
         BattleAnimation native(nativeAssets);
+        // Exercise the real four clips/provider, including their different
+        // durations, instead of only the ten-second synthetic fixture.
+        const int expectedFaintTicks[]{280,248,326,100};
+        for (int index=0;index<4;++index) {
+            native.reset();
+            const auto prior=rules("tackle",index<2?2:0,index);
+            auto ko=prior;ko["party"][index]["hp"]=0;
+            native.captureReactions(prior,ko,100);
+            const int end=expectedFaintTicks[index];
+            near(nativeAssets.actors()[index].faintDuration,end/60.f);
+            for (int age : {0,1,end-1,end,end+12,end+36,end+60,end+210}) {
+                clock={100+age,100+age,100+age,1000,0,true};
+                const auto motion=native.motion(index,ko,clock,nullptr,false);
+                CHECK(motion.animation==&nativeAssets.actors()[index].faintAnimation);
+                CHECK(motion.reacting==(age<end));
+                near(motion.time,std::min(age/60.f,nativeAssets.actors()[index].faintDuration));
+                CHECK(native.faintRecallTick(index,ko,100+age)==std::max(-1,age-end));
+                CHECK(native.hidden(index,ko,motion,clock)==(age>=end+60));
+                const auto point=native.sampleAnimatedPart(index,ko,clock,nullptr,false,nativePlugins.model());
+                CHECK(point && std::isfinite(point->y));
+            }
+        }
+        native.reset();
         auto state=rules();
         for (const char* cue : {"bite","confusion","quick-attack"}) {
             state["current_action"]["vfx_cue"]=cue;

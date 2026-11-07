@@ -1,5 +1,6 @@
 #include "game/battle/presentation/BattleArrival.h"
 #include "game/battle/presentation/BattleRecall.h"
+#include <algorithm>
 #include <iostream>
 #include <fstream>
 #include <stdexcept>
@@ -103,6 +104,8 @@ int main(int argc,char** argv) {
                 const glm::vec3 offset(group==0 ? -3.5f : 3.5f,0,0);
                 const auto center=glm::vec3(positions[0][3])+offset;
                 const auto towardCamera=glm::normalize(arrival.camera(tick,16.f/9).position-center);
+                check(glm::dot(glm::normalize(glm::vec3(positions[0][2])),towardCamera)>0,
+                    "Poke Ball button faces away from its opening camera");
                 int cores=0;
                 for(const auto& card:original.sampleCardStream(time).cards) {
                     if(original.cardStyles.at(card.style).texture.filename()!="ingredient-03.png")continue;
@@ -116,7 +119,7 @@ int main(int argc,char** argv) {
             }
             for(int ms=0;ms<original.durationMs;ms+=17) {
                 std::size_t visible=0;
-                std::vector<glm::vec3> centers;
+                std::vector<glm::vec3> centers, fronts;
                 for(const auto& mesh:original.meshes) {
                     if(!(mesh.id.ends_with("/optional-poke-ball") || mesh.id=="trainer/trainer-04/ef44789f/0"))continue;
                     const auto sample=original.sampleMesh(mesh,ms,false);
@@ -127,6 +130,15 @@ int main(int argc,char** argv) {
                             const glm::vec3 p(v[0],v[1],v[2]);low=glm::min(low,p);high=glm::max(high,p);
                         }
                         centers.push_back((low+high)*.5f);
+                        // Native atlas button pole. Compare the actual SV model's
+                        // +Z button axis with the sampled original surface.
+                        const auto uv=std::find_if(sample.uvs.begin(),sample.uvs.end(),[](auto uv) {
+                            return std::abs(uv[0]-.013089f)<1e-5f &&
+                                   std::abs(uv[1]-.733724f)<1e-5f;
+                        });
+                        check(uv!=sample.uvs.end(),"Missing captured button landmark");
+                        const auto& v=sample.vertices[std::distance(sample.uvs.begin(),uv)];
+                        fronts.push_back(glm::normalize(glm::vec3(v[0],v[1],v[2])-centers.back()));
                     }
                 }
                 const auto placements=balls.placements(group,ms);
@@ -164,6 +176,9 @@ int main(int argc,char** argv) {
                 if(group<2)for(std::size_t i=0;i<placements.size();++i)
                     check(glm::length(glm::vec3(placements[i][3])-centers[i])<2e-6f,
                         "Replacement deviated from the captured flight path");
+                if(group<2)for(std::size_t i=0;i<placements.size();++i)
+                    check(glm::dot(glm::normalize(glm::vec3(placements[i]*glm::vec4(0,0,1,0))),fronts[i])>.999f,
+                        "SV button is not facing the captured ball's front");
                 for(const auto& transform:placements) {
                     const float radius=glm::length(glm::vec3(transform[0]));
                     check(std::abs(radius-(group==2 ? .045f : .03375f))<1e-5f,"Ball size changed during its captured motion");
