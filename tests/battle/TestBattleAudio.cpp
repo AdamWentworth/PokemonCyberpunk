@@ -135,6 +135,19 @@ int main(int argc, char** argv) try {
         recall.faintAudioAt(0,-1,&plan,audio.mixer(),false);
         CHECK(audio.activeVoices()==1); // Reset cannot stop a reused voice ID.
     }
+    {
+        BattleAudio audio({},false);audio.prepare();
+        const auto cry=(package/"tone.wav").string();
+        audio.preloadCry(cry);audio.preloadCry(cry);
+        fs::remove(cry); // A cry cannot decode from disk on the faint frame.
+        audio.playCry(cry);audio.playCry(cry);
+        CHECK(audio.activeVoices()==2 && audio.criesPlayed()==2);
+        audio.stopMove("bite",0);CHECK(audio.activeVoices()==2);
+        audio.pumpBattle();audio.capturePeak();CHECK(audio.lastPeak()>0);
+        audio.resetMixer();CHECK(audio.activeVoices()==0 && audio.criesPlayed()==0);
+        audio.playCry(cry);CHECK(audio.criesPlayed()==1);
+        audio.stopOutput();CHECK(audio.activeVoices()==0);
+    }
     CHECK(SDL_setenv("SDL_AUDIODRIVER", "phlosion-invalid-driver", 1) == 0);
     {
         BattleAudio audio({}, true); audio.prepare();

@@ -98,6 +98,7 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
     { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-battle-weather-audio"); acoustics_=std::make_unique<cyberpunk::environment::WeatherAcoustics>(*rain_,true); }
     animation_ = std::make_unique<BattleAnimation>(*assets_);
     audio_.prepare();
+    for (const auto& actor:assets_->actors()) audio_.preloadCry(actor.cryFile);
     const auto rulesPath = inputs.rulesPlugin;
     const auto rulesConfig = inputs.rulesConfig;
     require(static_cast<bool>(rulesPath) == static_cast<bool>(rulesConfig),
@@ -543,7 +544,12 @@ void BattlePresentation::advanceRules(int tick, int width, int height) {
         animation_->captureReactions(before, actionFrame, rulesTick_);
         cameraDirector_.advance(actionFrame, rulesTick_, cameraScene(actionFrame));
         frameCamera(rulesTick_, static_cast<float>(width) / height);
+
         if (presentation) dispatchMovePresentation(actionFrame, *presentation, width, height);
+        if (actionFrame.screen==BattleScreen::Resolving &&
+            actionFrame.actionTick==afterDocument.value("faint_message_start",-1))
+            for (const int slot:afterDocument.at("fainted_recipients"))
+                audio_.playCry(assets_->actors().at(static_cast<std::size_t>(slot)).cryFile);
         if (recall_) {
             std::array<int,4> played{-1,-1,-1,-1};
             for (std::size_t i = 0; i < played.size(); ++i) {
@@ -1485,7 +1491,11 @@ nlohmann::json BattlePresentation::environmentState() const {
 }
 
 nlohmann::json BattlePresentation::displayedRulesState() const {
-    return display_.snapshot(rulesState(), rulesTick_ / 60.0 + cameraPresentationRemainderSeconds_);
+    auto displayed=display_.snapshot(rulesState(), rulesTick_ / 60.0 + cameraPresentationRemainderSeconds_);
+    const BattleRulesView view(displayed);
+    for (std::size_t i=0;i<4;++i)
+        displayed["party"][i]["status_visible"]=animation_->statusVisible(i,view,rulesTick_);
+    return displayed;
 }
 
 void BattlePresentation::drawOverlay(IRenderBackend& renderer, int width, int height) const {
@@ -1632,6 +1642,7 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
                            {"gesture_clip", encounter.gestureClip},
                            {"health", encounter.health},
                            {"audio_voices", audio_.activeVoices()},
+                           {"cries_played", audio_.criesPlayed()},
                            {"audio_output_requested", audio_.outputRequested()},
                            {"audio_device_ready", audio_.deviceReady()},
                            {"audio_queued_frames", audio_.queuedFrames()},
@@ -1677,9 +1688,11 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
         status["gesture_clip"] = 0;
         status["health"] = nlohmann::json::array();
         result["displayed_hp"] = nlohmann::json::array();
+        result["status_visible"] = nlohmann::json::array();
         const auto displayed = displayedRulesState();
         for (const auto& member : displayed["party"]) {
             result["displayed_hp"].push_back(member["display_hp"]);
+            result["status_visible"].push_back(member["status_visible"]);
             status["health"].push_back(member["display_hp"].get<float>() /
                                         member["max_hp"].get<int>());
         }

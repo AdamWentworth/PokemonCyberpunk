@@ -105,6 +105,13 @@
       "release": "cp2077-sandstorm-v1/2026-11-06-badlands-wind",
       "manifest_sha256": "65eadb61b3f48682cdd965965491e5b0aa0ce5f7c931c31e6ef84885e028b0a8",
       "target": ".phlosion/sandstorm/v1"
+    },
+    {
+      "id": "colosseum-cries-v1",
+      "owner": "game",
+      "release": "colosseum-cries-v1/2026-11-07",
+      "manifest_sha256": "59f8664368581ad310bc98df977b436e1f987475a75c3e9f684cb44752369338",
+      "target": ".phlosion/battle-cries/v1"
     }
   ]
 }

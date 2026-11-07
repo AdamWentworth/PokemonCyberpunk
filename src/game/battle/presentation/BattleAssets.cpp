@@ -215,6 +215,14 @@ BattleAssets::BattleAssets(const BattleConstructionInputs& inputs,
                     actor.moveAnimations.emplace(id, std::move(animation));
                 }
             }
+
+            if (authored.contains("cry_file")) {
+                const fs::path relative(authored.at("cry_file").get<std::string>());
+                require(index<4 && pokemonRoot && !relative.empty() && !relative.is_absolute() &&
+                    std::find(relative.begin(),relative.end(),fs::path(".."))==relative.end(),
+                    "Pokemon cry must be relative to the prepared project root");
+                actor.cryFile=(fs::path(*pokemonRoot)/relative).string();
+            }
             actor.faintAnimation = authored.value("faint_animation", std::string{});
             require((index < 4u) == !actor.physicalAnimation.empty() &&
                     (index < 4u) == !actor.specialAnimation.empty() &&

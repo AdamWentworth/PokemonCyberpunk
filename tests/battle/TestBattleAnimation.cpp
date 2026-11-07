@@ -50,7 +50,7 @@ int main(int argc, char** argv) try {
     scene["confusion_camera"]="camera.json";
     for (std::size_t i=0;i<6;++i) {
         auto& actor=scene["actors"][i];
-        for (const char* key : {"native_object","native_sha256","native_stats","move_animations","confusion_damage_camera_root"}) actor.erase(key);
+        for (const char* key : {"cry_file","native_object","native_sha256","native_stats","move_animations","confusion_damage_camera_root"}) actor.erase(key);
         actor["model"]="model.gltf"; actor["idle_animation"]="idle";
         if (i<4) {
             for (const char* name : {"physical","special","damage","faint"}) actor[std::string(name)+"_animation"]=name;
@@ -271,6 +271,10 @@ int main(int argc, char** argv) try {
         ko["action_delay"]=1000;
         CHECK(animation.actionAnimationPending(ko,100+p.complete-2));
         CHECK(!animation.actionAnimationPending(ko,100+p.complete-1));
+        CHECK(animation.statusVisible(index,ko,100+p.complete-1));
+        CHECK(!animation.statusVisible(index,ko,100+p.complete));
+        CHECK(!animation.statusVisible(index,ko,100+p.complete+120));
+        CHECK(animation.statusVisible((index+1)%4,ko,100+p.complete));
         for(int age:{0,p.recallStart-1,p.recallStart,p.hide-1,p.hide,p.complete}) {
             clock={100+age,100+age,100+age,1000,0,true};
             const auto selected=animation.motion(index,ko,clock,nullptr,false);

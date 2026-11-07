@@ -71,6 +71,7 @@ public:
         std::string nativeSha256;
         nlohmann::json nativeStats;
         std::string displayName;
+        std::string cryFile;
         glm::vec3 position{0.0f};
         glm::vec3 modelOffset{0.0f};
         float yawRadians = 0.0f;

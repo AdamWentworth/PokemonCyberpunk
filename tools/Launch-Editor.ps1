@@ -61,6 +61,8 @@ if ($Renderer -eq 'auto' -and $Probe) { $Renderer = @(& (Join-Path $PSScriptRoot
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
 & py -3.13 (Join-Path $PSScriptRoot 'asset_packages.py') ensure --id scene-shaders-v1
 if ($LASTEXITCODE -ne 0) { throw 'Prepared scene shaders are missing or changed.' }
+& py -3.13 (Join-Path $PSScriptRoot 'asset_packages.py') ensure --id colosseum-cries-v1
+if ($LASTEXITCODE -ne 0) { throw 'Prepared Pokemon cries are missing or changed.' }
 & py -3.13 (Join-Path $PSScriptRoot 'asset_packages.py') ensure --id cp2077-sandstorm-v1
 if ($LASTEXITCODE -ne 0) { throw 'Prepared sandstorm content is missing or changed.' }
 if ($DepotRoot -and -not (Test-Path -LiteralPath (Join-Path $DepotRoot 'publication-colosseum-runtime-v1.json') -PathType Leaf)) {

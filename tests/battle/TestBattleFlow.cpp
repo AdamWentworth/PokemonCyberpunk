@@ -103,16 +103,26 @@ int main(int argc,char** argv) try {
     auto scene=read(project/"config/scenes/outskirt_battle_preview.json");
     write(out/"camera.json",read(project/"config/scenes/outskirt_confusion_camera.json"));scene["confusion_camera"]="camera.json";
     for(std::size_t i=0;i<6;++i){auto& actor=scene["actors"][i];
-        for(const char* key:{"native_object","native_sha256","native_stats","move_animations","confusion_damage_camera_root"})actor.erase(key);
+        for(const char* key:{"cry_file","native_object","native_sha256","native_stats","move_animations","confusion_damage_camera_root"})actor.erase(key);
         actor["model"]="model.gltf";actor["idle_animation"]="idle";
         if(i<4){for(const char* name:{"physical","special","damage","faint"})actor[std::string(name)+"_animation"]=name;
             actor["attack_camera_end_seconds"]={{"physical",1}};}
         else if(i==4)actor["gesture_animation"]="gesture";
+        if(i<4) actor["cry_file"]="cry.wav";
     }write(out/"scene.json",scene);
+    {
+        std::ofstream wav(out/"cry.wav",std::ios::binary);
+        auto put=[&](unsigned v,int n){for(int i=0;i<n;++i)wav.put(static_cast<char>(v>>(8*i)));};
+        wav.write("RIFF",4);put(2436,4);wav.write("WAVEfmt ",8);
+        put(16,4);put(1,2);put(1,2);put(48000,4);put(96000,4);
+        put(2,2);put(16,2);wav.write("data",4);put(2400,4);
+        for(int i=0;i<1200;++i)put(4096,2);
+    }
     {std::ofstream f(out/"hud.fixture");f<<"path-validation fixture";}
     for(const char* name:{"umbreon.png","espeon.png","zigzagoon.png","poochyena.png"}){std::ofstream f(out/name);f<<"portrait-path fixture";}
     BattleConstructionInputs input;
     input.fieldPath=(out/"model.gltf").string();input.wesPath=input.fieldPath;input.castScene=(out/"scene.json").string();input.castRoot=out.string();
+    input.pokemonRoot=out.string();
     input.rulesPlugin=argv[3];input.vfxPlugin=argv[4];input.vfxLibraryRoot=argv[5];input.automation="1";input.skipArrival="1";
     input.portraitRoot=out.string();input.battleFontAtlas=input.portraitFrameAtlas=input.statusDetailAtlas=input.commandFrameAtlas=
         input.commandFontAtlas=input.moveFontAtlas=input.messageFontAtlas=input.moveTypeAtlas=(out/"hud.fixture").string();
@@ -148,8 +158,8 @@ int main(int argc,char** argv) try {
             if (move=="bite") {
                 // Independently qualified PKX/WZX: Umbreon marker100, Zigzagoon130;
                 // model starts18 earlier, phase stop control5 later.
-                CHECK(cue.attackTick==(attacker==0?138:168));
-                CHECK(cue.damageTick==(attacker==0?161:191));
+                CHECK(cue.attackTick==(attacker==0?154:184));
+                CHECK(cue.damageTick==(attacker==0?177:207));
             }
             bool verifiedHandoff=false, verifiedRecipients=false, verifiedFaint=false, verifiedRecall=false;
             const bool knockout=name=="bite-faint" || name=="confusion-faint";
@@ -162,14 +172,14 @@ int main(int argc,char** argv) try {
                     if (!verifiedHandoff) {
                         // Source owner/control waits remain binding; live portable effects
                         // can extend resource-driven completion, never explicit stops.
-                        if (name=="bite") CHECK(tick==541);
-                        if (name=="confusion") CHECK(tick==561);
+                        if (name=="bite") CHECK(tick==557);
+                        if (name=="confusion") CHECK(tick==579);
                         if (knockout) {
                             CHECK(verifiedFaint && verifiedRecall);
                             CHECK(!state["actors"][2]["visible"].get<bool>());
                             CHECK(!state["actors"][2]["faint_recall_active"].get<bool>());
                         }
-                        if (name=="confusion-miss") CHECK(tick==561);
+                        if (name=="confusion-miss") CHECK(tick==579);
                         if (move=="reflect" || move=="tail-whip")
                             CHECK(tick>cue.completionTick);
                     }
@@ -205,11 +215,25 @@ int main(int argc,char** argv) try {
                         verifiedRecall=true;
                     }
                 }
+                if (knockout) {
+                    const int faintStart=current.value("faint_message_start",-1);
+                    if(current["action_index"]==0) {
+                        const bool cried=faintStart>=0 && current["action_delay"].get<int>()>=faintStart;
+                        CHECK(state["encounter"]["cries_played"]==(cried?1:0));
+                    } else CHECK(state["encounter"]["cries_played"]==1);
+                    const auto& actor=state["actors"][2];
+                    if(actor.contains("faint_recall_tick")) {
+                        const auto& plan=current["party"][2]["faint_presentation"];
+                        const int duration=plan["complete"].get<int>()-plan["recall_start"].get<int>();
+                        CHECK(state["status_visible"][2]==(actor["faint_recall_tick"].get<double>()<duration));
+                    }
+                }
                 previous=current;
                 if(tick==180){const auto spawns=occurrences(events,"spawn"),steps=occurrences(events,"step");
                     battle.draw(backend,tick,832,468,false,1.0/240.0);
                     auto paused=battle.state(tick,{0,0,832,468});CHECK(paused["rules"]==state["rules"]);
                     CHECK(paused["move_camera_random"]==state["move_camera_random"]);
+                    CHECK(paused["encounter"]["cries_played"]==state["encounter"]["cries_played"]);
                     CHECK(occurrences(events,"spawn")==spawns && occurrences(events,"step")==steps);
                     record({"fractional",tick});states<<paused.dump()<<'\n';
                 }

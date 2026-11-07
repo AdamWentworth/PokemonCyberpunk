@@ -72,6 +72,9 @@ public:
         const BattleRulesView& after, int rulesTick);
     double faintRecallTick(std::size_t index, const BattleRulesView&, double rulesTick) const;
     int faintRecallDuration(std::size_t index) const;
+    bool statusVisible(std::size_t index, const BattleRulesView& rules, double rulesTick) const {
+        return faintRecallTick(index,rules,rulesTick)<faintRecallDuration(index);
+    }
     float faintScale(std::size_t index, const BattleRulesView&, double rulesTick) const;
     bool actionAnimationPending(const BattleRulesView& rules, int rulesTick) const;
     const auto& reactions() const noexcept { return reactions_; }

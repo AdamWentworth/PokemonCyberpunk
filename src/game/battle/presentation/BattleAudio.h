@@ -21,13 +21,16 @@ class BattleAudio {
     void stopMove(const char* id, int phase);
     void tickMoves();
     void playImpact(const glm::vec3& position);
+    void preloadCry(const std::string& file);
+    void playCry(const std::string& file);
+    std::size_t criesPlayed() const noexcept { return criesPlayed_; }
     void setListener(const glm::vec3& position, const glm::vec3& right);
     void pumpBattle();
     void pumpOpening();
     void capturePeak() { lastPeak_ = output_.lastPeak(); }
     void stopOutput() { output_.stopAll(); moveVoices_.clear(); }
     void clearScheduled() { scheduled_.clear(); }
-    void resetMixer() { mixer_.reset(); moveVoices_.clear(); }
+    void resetMixer() { mixer_.reset(); moveVoices_.clear(); criesPlayed_=0; }
     void clearPeak() { lastPeak_ = 0.0f; }
     // Arrival owns its packages; its synchronous cue calls borrow this mixer.
     engine::audio::AudioMixer& mixer() noexcept { return mixer_; }
@@ -53,6 +56,8 @@ class BattleAudio {
     std::unordered_map<std::string, std::array<std::vector<vfx::portable::AudioCue>, 2>> moves_;
     std::unordered_map<std::string, std::array<bool, 2>> loaded_;
     std::vector<ScheduledCue> scheduled_;
+    std::unordered_map<std::string,std::shared_ptr<const engine::audio::AudioClip>> cries_;
+    std::size_t criesPlayed_=0;
     struct MoveVoice {
         std::string move;
         int phase;

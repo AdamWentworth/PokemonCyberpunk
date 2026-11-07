@@ -448,6 +448,7 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
     sprites.reserve(48);
     for (int i = 0; i < 4; ++i) {
         if (opening && !opening->visible[static_cast<std::size_t>(i)]) continue;
+        if (!opening && !party[i].value("status_visible",true)) continue;
         const auto origin = layout.statusOrigin(i);
         const auto bar = layout.status(i);
         const auto portrait = layout.portrait(i);
@@ -615,6 +616,7 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
     quads.reserve(16000);
     for (int i = 0; i < 4; ++i) {
         if (opening && !opening->visible[static_cast<std::size_t>(i)]) continue;
+        if (!opening && !party[i].value("status_visible",true)) continue;
         const auto origin = layout.statusOrigin(i);
         const float t = layout.statusScale;
         const auto& p = party[i];

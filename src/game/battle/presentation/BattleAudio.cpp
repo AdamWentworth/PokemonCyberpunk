@@ -99,6 +99,19 @@ void BattleAudio::tickMoves() {
     }
     std::erase_if(scheduled_, [](const ScheduledCue& cue) { return cue.ticks < 0; });
 }
+void BattleAudio::preloadCry(const std::string& file) {
+    if (!file.empty() && !cries_.contains(file)) cries_.emplace(file,vfx::portable::loadPcmWav(file));
+}
+void BattleAudio::playCry(const std::string& file) {
+    if (file.empty()) return; // Public stand-in fixtures need no private sound.
+    // wsCmd56 uses the species sound with its bank's default pitch and center pan.
+    engine::audio::AudioPlayOptions options;
+    options.bus=engine::audio::AudioBus::Sfx;
+    engine::audio::AudioVoiceId voice=0;
+    std::string error;
+    require(mixer_.play(cries_.at(file),options,voice,&error),error);
+    ++criesPlayed_;
+}
 void BattleAudio::playImpact(const glm::vec3& position) {
     engine::audio::AudioVoiceId voice = 0;
     engine::audio::AudioPlayOptions options;

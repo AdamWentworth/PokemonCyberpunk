@@ -48,7 +48,9 @@ MovePresentation resolved(BattleSession& b,int actor) {
     for(int t=0;t<10000;++t) {
         const auto state=b.state();const auto& action=state["current_action"];
         if(action.is_object() && action["actor"]==actor) {
-            auto cue=*findMovePresentation(action["vfx_cue"].get<std::string>());
+            const auto* found=findMovePresentation(action["vfx_cue"].get<std::string>());
+            if(!found)throw std::runtime_error("Resolved unregistered cue "+action.dump());
+            auto cue=*found;
             readMoveSequence(cue,action["sequence"]);
             return cue;
         }
@@ -184,15 +186,24 @@ int main() try {
     faintSourceContracts();
     narrationContracts();
     const auto config = shipped();
+    for (int bad=0;bad<3;++bad) {
+        auto c=quiet();
+        if(bad==0)c.erase("announcement_sequence");
+        if(bad==1)c["sequence_programs"]["bite"]["start_tick"]=56;
+        if(bad==2)c["announcement_sequence"]["entries"][0].erase("stop_after");
+        bool rejected=false;
+        try {BattleSession invalid(c);commands(invalid);} catch(const std::exception&){rejected=true;}
+        check(rejected);
+    }
     // Original 60 Hz PKX/WZX boundaries, independent of display name or cast side.
     for (int actor=0; actor<4; ++actor) {
-        const int attacks[]{138,168,168,134}, damages[]{161,191,191,157};
-        const int completions[]{541,571,389,355};
+        const int attacks[]{154,184,184,150}, damages[]{177,207,207,173};
+        const int completions[]{557,587,405,371};
         auto c=quiet(); c["pokemon"][actor]["moves"][0]=definition("Bite");
         c["pokemon"][actor]["speed"]=999; c["pokemon"][actor]["name"]="Renamed";
         BattleSession b(c); commands(b);
         auto first=b.state(); const auto sequence=first["current_action"]["sequence"];
-        check(sequence["sequence_start"]==56 && sequence["animation"]==56);
+        check(sequence["sequence_start"]==72 && sequence["animation"]==72);
         check(sequence["attack"]==attacks[actor] && sequence["damage"]==damages[actor]);
         check(sequence["animation_end"]==damages[actor]);
         check(sequence["recoil"]==damages[actor]+23 && sequence["completion"]==completions[actor]);
@@ -205,8 +216,8 @@ int main() try {
         b.reset(); commands(b); check(b.state()["current_action"]["sequence"]==sequence);
     }
     for (int actor=0;actor<4;++actor) {
-        const int animations[]{54,54,54,82}, attacks[]{58,98,98,54};
-        const int damages[]{159,199,199,155}, completions[]{561,601,419,375};
+        const int animations[]{72,72,72,100}, attacks[]{76,116,116,72};
+        const int damages[]{177,217,217,173}, completions[]{579,619,437,393};
         auto c=quiet(); c["pokemon"][actor]["moves"][0]=definition("Confusion");
         c["pokemon"][actor]["speed"]=999;
         BattleSession b(c); commands(b);
@@ -222,16 +233,16 @@ int main() try {
     // Independently traced WZX stops + original PKX rows. Group waits include
     // the slowest recipient. Idle resource rows use pinned portable lifetimes.
     for(const auto& e: std::array{
-        Expected{"Quick Attack",{32,32,32,32},{137,167,167,133},{495,525,343,309}},
-        Expected{"Tackle",{32,32,32,32},{135,165,165,131},{493,523,341,307}},
-        Expected{"Headbutt",{32,32,32,32},{137,167,167,133},{495,525,343,309}},
-        Expected{"Swift",{74,114,114,42},{164,204,204,132},{536,576,516,444}},
-        Expected{"Helping Hand",{122,162,162,90},{245,285,285,213},{426,466,466,394}},
-        Expected{"Growl",{122,162,162,90},{192,232,232,160},{222,262,262,190}},
-        Expected{"Tail Whip",{64,64,64,64},{154,154,154,154},{238,244,238,238}},
-        Expected{"Reflect",{64,64,64,64},{64,64,64,64},{285,285,285,285}},
-        Expected{"Moonlight",{64,64,64,64},{64,64,64,64},{394,394,394,394}},
-        Expected{"Morning Sun",{64,64,64,64},{64,64,64,64},{385,442,385,385}}
+        Expected{"Quick Attack",{72,72,72,72},{177,207,207,173},{535,565,383,349}},
+        Expected{"Tackle",{72,72,72,72},{175,205,205,171},{533,563,381,347}},
+        Expected{"Headbutt",{72,72,72,72},{177,207,207,173},{535,565,383,349}},
+        Expected{"Swift",{114,154,154,82},{204,244,244,172},{576,616,556,484}},
+        Expected{"Helping Hand",{162,202,202,130},{285,325,325,253},{466,506,506,434}},
+        Expected{"Growl",{162,202,202,130},{232,272,272,200},{262,302,302,230}},
+        Expected{"Tail Whip",{72,72,72,72},{162,162,162,162},{246,252,246,246}},
+        Expected{"Reflect",{72,72,72,72},{72,72,72,72},{293,293,293,293}},
+        Expected{"Moonlight",{72,72,72,72},{72,72,72,72},{402,402,402,402}},
+        Expected{"Morning Sun",{72,72,72,72},{72,72,72,72},{393,450,393,393}}
     })for(int actor=0;actor<4;++actor) {
         auto c=quiet();c["pokemon"][actor]["moves"][0]=definition(e.name);
         c["pokemon"][actor]["speed"]=999;BattleSession b(c);commands(b);
@@ -255,7 +266,7 @@ int main() try {
             if(b.state()["screen"]=="target")b.select(0);
         }
         const auto seq=b.state()["current_action"]["sequence"];
-        const int contact[]{137,167,167,133};
+        const int contact[]{177,207,207,173};
         check(b.state()["current_action"]["vfx_cue"]=="struggle");
         check(seq["damage"]==contact[actor]);until(b,actor,contact[actor]);
         check(b.state()["last_move_hit"]==true && b.state()["party"][actor]["hp"].get<int>()<hp);
@@ -285,14 +296,14 @@ int main() try {
         c["pokemon"][0]["speed"]=999;
         c["sequence_programs"]["tackle"]=c["sequence_programs"]["bite"];
         BattleSession b(c); commands(b);
-        check(b.state()["current_action"]["sequence"]["attack"]==138);
+        check(b.state()["current_action"]["sequence"]["attack"]==154);
     }
     {
         // Species metadata follows the party record, not the actor slot.
         auto c=quiet(); std::swap(c["pokemon"][0]["sequence_markers"],c["pokemon"][1]["sequence_markers"]);
         c["pokemon"][0]["moves"][0]=definition("Confusion"); c["pokemon"][0]["speed"]=999;
         BattleSession b(c); commands(b);
-        check(b.state()["current_action"]["sequence"]["attack"]==98);
+        check(b.state()["current_action"]["sequence"]["attack"]==116);
     }
     check(config["pokemon"][0]["moves"][1]["name"] == "Moonlight");
     check(config["pokemon"][1]["moves"][3]["name"] == "Swift");
@@ -431,7 +442,7 @@ int main() try {
     // Full-HP healing fails, spends PP, and never spawns a success phase.
     auto c = quiet(); c["pokemon"][0]["moves"][0] = definition("Moonlight");
     c["pokemon"][0]["hp"] = 999; c["pokemon"][0]["speed"] = 999;
-    BattleSession full(c); commands(full); until(full,0,64);
+    BattleSession full(c); commands(full); until(full,0,72);
     check(full.state()["last_move_succeeded"] == false);
     check(full.state()["result_message"] == "But it failed!");
     check(full.state()["party"][0]["moves"][0]["pp"] == 4);
@@ -451,11 +462,12 @@ int main() try {
     c["pokemon"][0]["moves"][0]["id"] = "moonlight";
     c["pokemon"][0]["moves"][0]["name"] = "Lunar Restore";
     BattleSession renamed(c); commands(renamed);
-    until(renamed,0,findMovePresentation("moonlight")->healTick);
+    until(renamed,0,resolved(renamed,0).healTick);
+    check(!renamed.state()["history"].empty());
     check(renamed.state()["history"].back().get<std::string>().find("Lunar Restore - HEALED 499") != std::string::npos);
     c = quiet(); c["pokemon"][0]["moves"][0] = definition("Reflect");
     c["pokemon"][0]["speed"] = 999; c["pokemon"][1]["hp"] = 0;
-    BattleSession soloBarrier(c); commands(soloBarrier); until(soloBarrier,0,64);
+    BattleSession soloBarrier(c); commands(soloBarrier); until(soloBarrier,0,72);
     check(soloBarrier.state()["current_action"]["targets"] == json::array({0}));
     c = quiet(); c["pokemon"][0]["moves"][0] = definition("Helping Hand");
     c["pokemon"][1]["hp"] = 0;
@@ -465,7 +477,7 @@ int main() try {
     c = quiet(); c["pokemon"][0]["hp"] = 0;
     c["pokemon"][1]["moves"][0] = definition("Moonlight");
     BattleSession surviving(c); check(surviving.state()["actor"] == 1);
-    commands(surviving); until(surviving,1,64);
+    commands(surviving); until(surviving,1,72);
     check(surviving.state()["last_move_succeeded"] == true);
     c = quiet(); c["pokemon"][0]["moves"][0] = definition("Helping Hand");
     c["pokemon"][1]["speed"] = 999;
@@ -495,16 +507,16 @@ int main() try {
     c = quiet(); c["pokemon"][0]["moves"][0] = definition("Reflect");
     BattleSession barrier(c); commands(barrier); finish(barrier);
     check(barrier.state()["reflect_turns"][0] == 4);
-    commands(barrier); until(barrier,0,64);
+    commands(barrier); until(barrier,0,72);
     check(barrier.state()["last_move_succeeded"] == false); finish(barrier);
     for (int expected : {2,1,0}) { commands(barrier,true); finish(barrier); check(barrier.state()["reflect_turns"][0] == expected); }
-    commands(barrier); until(barrier,0,64); check(barrier.state()["last_move_succeeded"] == true);
+    commands(barrier); until(barrier,0,72); check(barrier.state()["last_move_succeeded"] == true);
     // Swift bypasses accuracy, and a lone living target gets full damage.
     auto swiftDamage = [](bool single) {
         auto c = quiet(); c["pokemon"][1]["moves"][0] = definition("Swift");
         c["pokemon"][1]["moves"][0]["accuracy"] = 1;
         if (single) c["pokemon"][3]["hp"] = 0;
-        BattleSession b(c); commands(b); until(b,1,223);
+        BattleSession b(c); commands(b); until(b,1,resolved(b,1).damageTick);
         check(b.state()["last_move_hit"] == true);
         return 400 - b.state()["party"][2]["hp"].get<int>();
     };
