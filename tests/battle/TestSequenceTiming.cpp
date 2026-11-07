@@ -1,3 +1,4 @@
+#include "game/battle/presentation/BattleFaintVisuals.h"
 #include "game/battle/BattleSequenceTiming.h"
 #include <fstream>
 #include <iostream>
@@ -11,6 +12,24 @@ int main(int argc,char** argv) try {
     if (argc==2) {
         // External qualification feeds expected results from unmodified original C.
         std::ifstream file(argv[1]); const auto cases=json::parse(file);
+        if(cases.is_object() && cases.contains("faint_visuals")) {
+            cyberpunk::battle::presentation::BattleFaintVisuals visuals(cases.at("faint_visuals"));
+            const FaintPresentation plan{230,287,307,306,500,{230,306}};
+            unsigned count=0;
+            for(const auto& filter:cases.at("filters")) {
+                const int target=filter.at("target");
+                for(const auto& row:filter.at("rows")) {
+                    const double age=row.at(0).get<int>()+(target==0?0:230);
+                    const auto state=visuals.at(age,&plan);
+                    const auto& actual=target==0?state.screen:target==1?state.floor:state.actor;
+                    for(std::size_t c=0;c<4;++c)
+                        check(std::abs(actual[c]-row.at(c+1).get<float>()*(target!=0 && c<3?2.f:1.f)/255.f)<1e-6f);
+                    ++count;
+                }
+            }
+            std::cout<<count<<" original-C faint color samples passed\\n";
+            return 0;
+        }
         for (const auto& c : cases) {
             if (c.at("command")=="query") {
                 check(sequenceQuery(c.at("kind"),c.at("phase"),c.at("type"),

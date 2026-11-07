@@ -145,6 +145,14 @@ int main(int argc, char** argv) try {
         for(int ms:{0,1233})manifest["audio"].push_back(
             {{"encoding","pcm-wav"},{"file","tone.wav"},{"startMs",ms}});
         {std::ofstream f(directory/"recall.vfx.json");f<<manifest.dump();}
+        nlohmann::json visual={{"schema","colosseum-faint-visuals-v1"},
+            {"visual","effects/colosseum/pokemon-recall/poke-ball/recall.vfx.json"},
+            {"attachment",{{"part",0},{"components","position-rotation"},{"sample","recall-start"},{"scale","effect"}}},
+            {"filters",nlohmann::json::array()}};
+        for(int target=0;target<3;++target)visual["filters"].push_back({
+            {"target",target},{"origin",target==0?"contact":"recall"},
+            {"keys",nlohmann::json::array({{{"ticks",1},{"start",{128,128,128,0}},{"end",{128,128,128,0}}}})}});
+        {std::ofstream f(directory/"faint.json");f<<visual.dump();}
         BattleRecall recall(root);BattleAudio audio({},false);audio.prepare();
         const cyberpunk::battle::FaintPresentation plan{230,287,307,306,337,{230,306}};
         audio.playImpact({}); // Unrelated voice must survive recall teardown.

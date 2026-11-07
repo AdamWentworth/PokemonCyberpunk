@@ -70,7 +70,9 @@ public:
         const engine::render::ModelRenderPluginApi& model) const;
     void captureReactions(const BattleRulesView& before,
         const BattleRulesView& after, int rulesTick);
+    double faintAge(std::size_t index,const BattleRulesView&,double rulesTick) const;
     double faintRecallTick(std::size_t index, const BattleRulesView&, double rulesTick) const;
+    glm::mat4 faintAttachment(std::size_t index,const engine::render::ModelRenderPluginApi&) const;
     int faintRecallDuration(std::size_t index) const;
     bool statusVisible(std::size_t index, const BattleRulesView& rules, double rulesTick) const {
         return faintRecallTick(index,rules,rulesTick)<faintRecallDuration(index);
@@ -78,7 +80,7 @@ public:
     float faintScale(std::size_t index, const BattleRulesView&, double rulesTick) const;
     bool actionAnimationPending(const BattleRulesView& rules, int rulesTick) const;
     const auto& reactions() const noexcept { return reactions_; }
-    void reset() noexcept { reactions_ = {}; }
+    void reset() noexcept { reactions_ = {}; faintAttachments_={}; }
     void swapPlayerPoses() { std::swap(castPoses_[0], castPoses_[1]); }
 
     const engine::render::gltf::scene::GltfScenePose& sampleCastPose(std::size_t index,
@@ -101,6 +103,8 @@ public:
 private:
     const BattleAssets& assets_;
     std::array<Reaction, 4> reactions_{};
+    struct FaintAttachment { int start=-1; glm::mat4 transform{1}; };
+    mutable std::array<FaintAttachment,4> faintAttachments_{};
     std::array<engine::render::gltf::scene::GltfScenePose, 6> castPoses_{};
     std::array<engine::render::gltf::scene::GltfScenePose, 4> trailPoses_{};
     std::array<engine::render::gltf::scene::GltfScenePose, 4> standInPoses_{};

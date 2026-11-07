@@ -3,11 +3,14 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <fstream>
 
 namespace cyberpunk::battle::presentation {
 BattleRecall::BattleRecall(const std::filesystem::path& library)
     : effect_(library / "effects/colosseum/pokemon-recall/poke-ball/recall.vfx.json"),
-      audio_(vfx::portable::loadAudio(effect_.effect())) {}
+      audio_(vfx::portable::loadAudio(effect_.effect())),
+      faintVisuals_(nlohmann::json::parse(std::ifstream(library /
+          "effects/colosseum/pokemon-recall/poke-ball/faint.json"))) {}
 
 float BattleRecall::scale(double tick) {
     // The native IN package supplies the particles; the game owns model shrink.
@@ -47,4 +50,12 @@ void BattleRecall::render(IRenderBackend& renderer, double tick, glm::vec3 posit
     effect_.render(renderer, static_cast<std::int64_t>(std::llround(tick * 1000.0 / 60.0)),
         glm::translate(glm::mat4(1), position), camera.right, camera.up, vp, width, height);
 }
+void BattleRecall::renderFaint(IRenderBackend& renderer,double tick,const glm::mat4& attachment,
+    const battle::FaintPresentation& plan,const engine::camera::BattleCameraPose& camera,
+    const float* vp,int width,int height) const {
+    if(tick<0 || tick>=plan.complete-plan.recallStart)return;
+    effect_.render(renderer,static_cast<std::int64_t>(std::llround(tick*1000.0/60.0)),
+        attachment,camera.right,camera.up,vp,width,height);
+}
+
 }

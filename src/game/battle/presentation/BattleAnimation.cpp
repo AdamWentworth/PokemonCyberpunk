@@ -203,15 +203,63 @@ void BattleAnimation::captureReactions(const BattleRulesView& before,
         }
 }
 
-double BattleAnimation::faintRecallTick(std::size_t index, const BattleRulesView& rules,
-    double rulesTick) const {
-    if (index >= reactions_.size()) return -1;
-    const auto& reaction = reactions_[index];
-    if (!reaction.knockout || reaction.startRulesTick < 0 ||
-        rules.document.at("party")[index].at("hp").get<int>() != 0) return -1;
-    const int faintTicks = reaction.faint ? reaction.faint->recallStart :
-        static_cast<int>(std::ceil(assets_.actors()[index].faintDuration * 60.0f));
-    return std::max(-1.0, rulesTick - reaction.startRulesTick - faintTicks);
+double BattleAnimation::faintAge(std::size_t index,const BattleRulesView& rules,double rulesTick) const {
+    if(index>=reactions_.size() || !rules.document.is_object())return -1;
+    const auto& reaction=reactions_[index];
+    if(!reaction.knockout || reaction.startRulesTick<0 ||
+        rules.document.at("party")[index].at("hp").get<int>()!=0)return -1;
+    return rulesTick-reaction.startRulesTick;
+}
+double BattleAnimation::faintRecallTick(std::size_t index,const BattleRulesView& rules,double rulesTick) const {
+    const double age=faintAge(index,rules,rulesTick);
+    if(age<0)return -1;
+    const auto& reaction=reactions_[index];
+    const int faintTicks=reaction.faint?reaction.faint->recallStart:
+        static_cast<int>(std::ceil(assets_.actors()[index].faintDuration*60.0f));
+    return std::max(-1.0,age-faintTicks);
+}
+glm::mat4 BattleAnimation::faintAttachment(std::size_t index,const render::ModelRenderPluginApi& modelApi) const {
+    const auto& actor=assets_.actors().at(index);
+    const auto& reaction=reactions_.at(index);
+    auto& cached=faintAttachments_.at(index);
+    if(cached.start==reaction.startRulesTick && cached.start>=0)return cached.transform;
+    glm::mat4 transform=glm::translate(glm::mat4(1),actor.position);
+    if(reaction.faint && !actor.faintRecallNodeName.empty()) {
+        const float time=reaction.faint->recallStart/60.f;
+        if(!actor.nativeObject.empty()) {
+            render::ModelNodePoseRequest request;
+            request.assetId=actor.slot.c_str();request.phloPath=actor.nativeObject.c_str();
+            request.animation=actor.faintAnimation.c_str();request.animationTime=time;request.looping=false;
+            request.nodeName=actor.faintRecallNodeName.c_str();
+            std::copy_n(glm::value_ptr(actor.position),3,request.position);
+            request.yawRadians=actor.yawRadians;request.scale=actor.scale;
+            request.groundPlaneEnabled=true;request.groundClearance=.0025f;
+            render::ModelNodePoseResult result;
+            require(modelApi.sampleNodePose && modelApi.sampleNodePose(modelApi.context,&request,&result),
+                "Could not sample faint attachment");
+            transform=glm::make_mat4(result.worldTransform);
+        } else {
+            const auto& model=assets_.models()[index];
+            const auto node=std::find(model->nodeNames.begin(),model->nodeNames.end(),actor.faintRecallNodeName);
+            require(node!=model->nodeNames.end(),"Missing faint attachment node: "+actor.faintRecallNodeName+" for "+actor.slot);
+            GltfScenePose pose;std::string error;
+            require(sampleGltfScenePose(model,time,actor.faintClip,pose,&error),error);
+            Motion faint{&actor.faintAnimation,actor.faintClip,time,true};
+            const auto offset=modelOffset(index,faint,pose);
+            transform=glm::translate(glm::mat4(1),actor.position) *
+                glm::rotate(glm::mat4(1),actor.yawRadians,glm::vec3(0,1,0)) *
+                glm::scale(glm::mat4(1),glm::vec3(actor.scale)) *
+                glm::translate(glm::mat4(1),offset) * pose.global[std::size_t(node-model->nodeNames.begin())];
+        }
+        // DOWNIN attachment type 4 inherits position/rotation, not the owner's shrink.
+        for(int c=0;c<3;++c) {
+            const float length=glm::length(glm::vec3(transform[c]));
+            require(std::isfinite(length) && length>1e-6f,"Degenerate faint attachment");
+            transform[c]/=length;
+        }
+    }
+    cached={reaction.startRulesTick,transform};
+    return transform;
 }
 
 int BattleAnimation::faintRecallDuration(std::size_t index) const {

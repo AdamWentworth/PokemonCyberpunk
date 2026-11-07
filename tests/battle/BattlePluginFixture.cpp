@@ -60,7 +60,11 @@ EXPORT_PLUGIN bool phlosionModelRenderPluginCreate(std::uint32_t abi,
     *api = {modelRenderPluginAbi, sizeof(*api), context,
         [](void*, const ModelRenderFrame*) noexcept { return true; },
         [](void*) noexcept { return "fixture"; }, destroy,
-        [](void*, const ModelNodePoseRequest*, ModelNodePoseResult*) noexcept { return true; },
+        [](void*, const ModelNodePoseRequest* request, ModelNodePoseResult* result) noexcept {
+            for(int i=0;i<16;++i)result->worldTransform[i]=(i%5==0)?1.f:0.f;
+            for(int i=0;i<3;++i)result->worldPosition[i]=result->worldTransform[12+i]=request->position[i];
+            return true;
+        },
         [](void*) noexcept { return true; },
         [](void*,const ModelRenderFrame*,std::uint64_t* id) noexcept { *id=1;return true; },
         [](void*,std::uint64_t,const ModelRenderFrame*) noexcept { return true; },

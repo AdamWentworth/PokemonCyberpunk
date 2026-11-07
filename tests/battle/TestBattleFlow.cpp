@@ -104,6 +104,7 @@ int main(int argc,char** argv) try {
     write(out/"camera.json",read(project/"config/scenes/outskirt_confusion_camera.json"));scene["confusion_camera"]="camera.json";
     for(std::size_t i=0;i<6;++i){auto& actor=scene["actors"][i];
         for(const char* key:{"cry_file","native_object","native_sha256","native_stats","move_animations","confusion_damage_camera_root"})actor.erase(key);
+        actor["faint_recall_node_name"]="mesh";
         actor["model"]="model.gltf";actor["idle_animation"]="idle";
         if(i<4){for(const char* name:{"physical","special","damage","faint"})actor[std::string(name)+"_animation"]=name;
             actor["attack_camera_end_seconds"]={{"physical",1}};}

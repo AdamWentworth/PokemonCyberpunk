@@ -86,6 +86,7 @@ public:
         glm::vec3 cameraBoundExtent{0.0f};
         std::unordered_map<int, BattleWazaNativeTemplate> cameraTemplates;
         std::string cameraTargetNodeName;
+        std::string faintRecallNodeName;
         std::string cameraBoundsProvenance = "native";
         bool cameraSourceFovKeys = false;
         glm::vec3 cameraTargetOffset{0.0f};

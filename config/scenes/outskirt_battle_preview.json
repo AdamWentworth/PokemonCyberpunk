@@ -50,6 +50,7 @@
     {
       "slot": "ally-left",
       "display_name": "Umbreon",
+      "faint_recall_node_name": "origin",
       "cry_file": ".phlosion/battle-cries/v1/umbreon.wav",
       "source_game": "scarlet-violet",
       "native_object": "content/phlosion/objects/0197_Umbreon_SV_Colosseum-bbb286753681702e/0197_Umbreon_SV_Colosseum.phlo",
@@ -90,6 +91,7 @@
     {
       "slot": "ally-right",
       "display_name": "Espeon",
+      "faint_recall_node_name": "origin",
       "cry_file": ".phlosion/battle-cries/v1/espeon.wav",
       "source_game": "scarlet-violet",
       "native_object": "content/phlosion/objects/0196_Espeon_SV_Colosseum-6f1aae869e29a83b/0196_Espeon_SV_Colosseum.phlo",
@@ -125,6 +127,7 @@
     {
       "slot": "opponent-left",
       "display_name": "Zigzagoon",
+      "faint_recall_node_name": "Bone_00_Origin",
       "cry_file": ".phlosion/battle-cries/v1/zigzagoon.wav",
       "source_game": "colosseum-temporary-no-sv-model",
       "model": "zigzagoon/output/zigzagoon_engine.glb",
@@ -155,6 +158,7 @@
     {
       "slot": "opponent-right",
       "display_name": "Poochyena",
+      "faint_recall_node_name": "origin",
       "cry_file": ".phlosion/battle-cries/v1/poochyena.wav",
       "source_game": "scarlet-violet",
       "native_object": "content/phlosion/objects/0261_Poochyena_SV-5c867f275719b47d/0261_Poochyena_SV.phlo",

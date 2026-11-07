@@ -40,6 +40,30 @@ int main(int argc,char** argv) {
             "effects/colosseum/pokemon-recall/poke-ball/recall.vfx.json");
         check(!recall.sample(600,glm::mat4(1),{1,0,0},{0,1,0}).empty(),"Recall lost its native geometry");
         check(recall.sample(2100,glm::mat4(1),{1,0,0},{0,1,0}).empty(),"Recall geometry outlived the clear tail");
+        {
+            const auto product=nlohmann::json::parse(std::ifstream(std::filesystem::path(argv[2])/
+                "effects/colosseum/pokemon-recall/poke-ball/faint.json"));
+            cyberpunk::battle::presentation::BattleFaintVisuals visuals(product);
+            const cyberpunk::battle::FaintPresentation plan{230,287,307,306,337,{230,306}};
+            auto near=[](float a,float b){return std::abs(a-b)<1e-6f;};
+            check(visuals.at(-1,&plan).screen[3]==0 && visuals.at(0,&plan).screen[3]==1,
+                "Faint transition must begin at contact");
+            check(near(visuals.at(20,&plan).screen[3],127.f/255) &&
+                visuals.at(40,&plan).screen[3]==0,"Source filter byte interpolation changed");
+            check(visuals.at(229,&plan).actor[0]==1 &&
+                near(visuals.at(230,&plan).actor[0],256.f/255),"Recall tint started early");
+            check(near(visuals.at(250,&plan).floor[0],116.f/255) &&
+                near(visuals.at(294,&plan).floor[0],116.f/255),"Floor filter hold changed");
+            check(near(visuals.at(290,&plan).actor[0],74.f/255) &&
+                near(visuals.at(336,&plan).actor[0],74.f/255),
+                "Held faint filter must use source midpoint, not a fade to black");
+            check(visuals.at(337,&plan).actor[0]==1 && visuals.at(337,&plan).floor[0]==1 &&
+                visuals.at(0,nullptr).screen[3]==0,"Faint filters survived teardown");
+            auto bad=product;bad["filters"][2]["target"]=1;bool rejected=false;
+            try{cyberpunk::battle::presentation::BattleFaintVisuals invalid(bad);}
+            catch(const std::exception&){rejected=true;}
+            check(rejected,"Duplicate faint filter accepted");
+        }
         check(arrival.flightTick(1)-arrival.flightTick(0)==196,"Player balls lost native 98-frame spacing");
         check(arrival.flightTick(3)-arrival.flightTick(2)==196,"Opponent balls lost native spacing");
         for(std::size_t i=0;i<4;++i) {

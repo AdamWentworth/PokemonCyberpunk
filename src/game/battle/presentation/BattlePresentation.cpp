@@ -833,6 +833,16 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         }
         return 1.0f;
     };
+    std::array<FaintVisualState,4> faintVisuals{};
+    std::array<float,4> floorTint{1,1,1,1};
+    if(recall_ && usesRules() && !prewarming && !arriving() && !departing())
+        for(std::size_t i=0;i<4;++i) {
+            const auto& plan=animation_->reactions()[i].faint;
+            faintVisuals[i]=recall_->faintVisual(animation_->faintAge(i,rulesFrame,
+                rulesTick_+presentationRemainderSeconds*60.0),plan?&*plan:nullptr);
+            // Shared scene filter: simultaneous KOs must not darken it repeatedly.
+            for(std::size_t c=0;c<4;++c)floorTint[c]=std::min(floorTint[c],faintVisuals[i].floor[c]);
+        }
     const auto clock = animationClock(rulesFrame, hostTick, tick, presentationRemainderSeconds);
     std::array<BattleAnimation::Motion, 6> castMotions{};
     if (assets_->authoredCast())
@@ -984,6 +994,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
                 const auto position=animation_->actorPosition(index,trail);
                 std::copy_n(glm::value_ptr(position),3,frame.position);
                 frame.yawRadians=actor.yawRadians;frame.scale=actor.scale*arrivalScale(index);
+                if(index<4)std::copy_n(faintVisuals[index].actor.data(),4,frame.tint);
                 std::copy_n(baseOptions.cameraPosition.data(),3,frame.cameraPosition);
                 std::copy_n(baseOptions.cameraTarget.data(),3,frame.cameraTarget);
                 std::copy_n(glm::value_ptr(cameraPose_.up),3,frame.cameraUp);
@@ -1055,7 +1066,11 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     const bool hasStatic=casters!=render::WorldShadowCasters::Dynamic;
     const bool drawGhosts=!shadowPass && !reflection && !localFace;
     std::vector<GltfSceneViewRequest> requests;
-    if(hasStatic)requests.push_back({collectedField,options});
+    if(hasStatic) {
+        auto fieldOptions=options;
+        if(!shadowPass && !probeCapture)fieldOptions.tint=floorTint;
+        requests.push_back({collectedField,fieldOptions});
+    }
     if(casters!=render::WorldShadowCasters::Static) {
         auto actorOptions=options;
         actorOptions.temporalMaterial=render::WorldTemporalMaterial::Character;
@@ -1066,6 +1081,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         for(auto index:visibleCast) {
             std::copy_n(glm::value_ptr(placements[index]),16,actorOptions.instanceTransform.begin());
             actorOptions.motionObject=16+index;
+            actorOptions.tint=index<4?faintVisuals[index].actor:std::array<float,4>{1,1,1,1};
             requests.push_back({collectedActors[index],actorOptions});
             if(drawGhosts)for(const auto& ghost:collectedGhosts[index]) {
                 auto ghostOptions=actorOptions;ghostOptions.instanceTransform=ghost.placement;
@@ -1471,8 +1487,12 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             animation_->faintRecallTick(i, rulesFrame, rulesTick_ + presentationRemainderSeconds * 60.0);
         const bool ordinary=departing() && i<2 && rulesFrame.document["party"][i]["hp"].get<int>()>0;
         if(!ordinary && recallTick>=animation_->faintRecallDuration(i)) continue;
-        recall_->render(renderer, recallTick, assets_->actors()[i].position,
-            cameraPose_, glm::value_ptr(viewProjection), width, height);
+        const auto& plan=animation_->reactions()[i].faint;
+        if(!ordinary && plan && recallTick>=0)
+            recall_->renderFaint(renderer,recallTick,animation_->faintAttachment(i,plugins_.model()),
+                *plan,cameraPose_,glm::value_ptr(viewProjection),width,height);
+        else recall_->render(renderer,recallTick,assets_->actors()[i].position,
+            cameraPose_,glm::value_ptr(viewProjection),width,height);
     }
     menus_.drawWorld(renderer, width, height);
     if(motionCapture) {
@@ -1536,6 +1556,20 @@ nlohmann::json BattlePresentation::displayedRulesState() const {
 }
 
 void BattlePresentation::drawOverlay(IRenderBackend& renderer, int width, int height) const {
+    // Source screen filter is presentation, underneath the battle HUD.
+    if(recall_ && usesRules() && !arriving() && !departing()) {
+        const auto document=rulesState();const BattleRulesView view(document);
+        float alpha=0;
+        for(std::size_t i=0;i<4;++i) {
+            const auto& plan=animation_->reactions()[i].faint;
+            alpha=std::max(alpha,recall_->faintVisual(animation_->faintAge(i,view,rulesTick_+
+                cameraPresentationRemainderSeconds_*60),plan?&*plan:nullptr).screen[3]);
+        }
+        if(alpha>0) {
+            const IRenderBackend::DebugQuad fade{0,0,static_cast<float>(width),static_cast<float>(height),0,0,0,alpha};
+            renderer.drawDebugQuads(&fade,1,width,height);
+        }
+    }
     if (captureWithoutOverlay_) return;
     if(departing()) return;
     if (arriving()) {
@@ -1633,6 +1667,13 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
                 const auto clock = animationClock(rulesView, tick, tick);
                 const double faintRecall = animation_->faintRecallTick(index, rulesView, rulesTick_);
                 entry["faint_recall_tick"] = faintRecall;
+                if(recall_ && index<4) {
+                    const auto& plan=animation_->reactions()[index].faint;
+                    const auto visual=recall_->faintVisual(animation_->faintAge(index,rulesView,rulesTick_),
+                        plan?&*plan:nullptr);
+                    entry["faint_actor_tint"]=visual.actor;entry["faint_floor_tint"]=visual.floor;
+                    entry["faint_screen_alpha"]=visual.screen[3];
+                }
                 entry["faint_recall_active"] = faintRecall >= 0 && faintRecall < animation_->faintRecallDuration(index);
                 if (faintRecall >= 0) entry["arrival_scale"] = animation_->faintScale(index,rulesView,rulesTick_);
                 if(index<animation_->reactions().size() && animation_->reactions()[index].faint)

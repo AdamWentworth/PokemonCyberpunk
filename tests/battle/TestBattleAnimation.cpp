@@ -51,6 +51,7 @@ int main(int argc, char** argv) try {
     for (std::size_t i=0;i<6;++i) {
         auto& actor=scene["actors"][i];
         for (const char* key : {"cry_file","native_object","native_sha256","native_stats","move_animations","confusion_damage_camera_root"}) actor.erase(key);
+        actor["faint_recall_node_name"]="mesh";
         actor["model"]="model.gltf"; actor["idle_animation"]="idle";
         if (i<4) {
             for (const char* name : {"physical","special","damage","faint"}) actor[std::string(name)+"_animation"]=name;
@@ -328,6 +329,10 @@ int main(int argc, char** argv) try {
             ko["party"][index]["faint_presentation"]=schedule;
             const int recallStart=schedule["recall_start"], hide=schedule["hide"], complete=schedule["complete"];
             native.captureReactions(prior,ko,100);
+            const auto attachment=native.faintAttachment(index,nativePlugins.model());
+            CHECK(attachment==native.faintAttachment(index,nativePlugins.model()));
+            for(int c=0;c<3;++c)near(glm::length(glm::vec3(attachment[c])),1.f);
+            CHECK(glm::distance(glm::vec3(attachment[3]),nativeAssets.actors()[index].position)<3.f);
             const int end=expectedFaintTicks[index];
             near(nativeAssets.actors()[index].faintDuration,end/60.f);
             for (int age : {0,1,recallStart-1,recallStart,hide-1,hide,end-1,end,complete}) {
@@ -338,6 +343,8 @@ int main(int argc, char** argv) try {
                 near(motion.time,std::min(age/60.f,nativeAssets.actors()[index].faintDuration));
                 CHECK(native.faintRecallTick(index,ko,100+age)==std::max(-1,age-recallStart));
                 CHECK(native.hidden(index,ko,motion,clock)==(age>=hide));
+                CHECK(native.faintAttachment(index,nativePlugins.model())==attachment);
+                near(static_cast<float>(native.faintAge(index,ko,100+age)),static_cast<float>(age));
                 const auto point=native.sampleAnimatedPart(index,ko,clock,nullptr,false,nativePlugins.model());
                 CHECK(point && std::isfinite(point->y));
             }

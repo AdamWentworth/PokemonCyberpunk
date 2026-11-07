@@ -171,6 +171,7 @@ BattleAssets::BattleAssets(const BattleConstructionInputs& inputs,
                         "Invalid source camera model inputs for " + actor.slot);
             }
             actor.cameraSourceFovKeys = authored.value("camera_source_fov_keys", false);
+            actor.faintRecallNodeName=authored.value("faint_recall_node_name",std::string{});
             if (const auto target = authored.find("camera_target_offset");
                 target != authored.end()) {
                 require(target->is_array() && target->size() == 3,
