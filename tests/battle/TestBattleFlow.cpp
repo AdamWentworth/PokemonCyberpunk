@@ -225,7 +225,8 @@ int main(int argc,char** argv) try {
                     if(actor.contains("faint_recall_tick")) {
                         const auto& plan=current["party"][2]["faint_presentation"];
                         const int duration=plan["complete"].get<int>()-plan["recall_start"].get<int>();
-                        CHECK(state["status_visible"][2]==(actor["faint_recall_tick"].get<double>()<duration));
+                        CHECK(state["status_visible"][2]==(current["party"][2].value("status_requested",true) &&
+                            actor["faint_recall_tick"].get<double>()<duration));
                     }
                 }
                 previous=current;

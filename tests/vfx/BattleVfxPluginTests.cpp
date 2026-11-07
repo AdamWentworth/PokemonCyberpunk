@@ -294,15 +294,16 @@ int main() try {
         const auto root=engine::env::get("PHLOSION_VFX_LIBRARY_ROOT");
         const auto effect=vfxlibrary::load(std::filesystem::path(*root)/"effects/colosseum"/id/"status.vfx.json");
         const bool recovery=std::string_view(id)=="item-recovery";
-        require(effect.durationMs==(recovery?2167:867));
+        const bool accuracy=std::string_view(id)=="stat-up-gray";
+        require(effect.durationMs==(recovery?2167:accuracy?1134:867));
         std::size_t count=0;
-        for(int tick=0;tick<(recovery?65:26);++tick) {
+        for(int tick=0;tick<(recovery?65:accuracy?34:26);++tick) {
             const int ms=(tick*1000+29)/30;
             const auto cards=effect.sampleCardStream(ms);
             count+=cards.cards.size();
             require(cards.cards.size()==effect.sampleCardStream(ms+effect.durationMs,true).cards.size());
         }
-        require(count==(recovery?32326u:3504u));
+        require(count==(recovery?32326u:accuracy?17412u:3504u));
         require(effect.sampleCardStream(-1).cards.empty() && effect.sampleCardStream(effect.durationMs).cards.empty());
         require(api.stopMove(api.context,id,0));
         require(api.activeMoveCount(api.context,id,0)==0);

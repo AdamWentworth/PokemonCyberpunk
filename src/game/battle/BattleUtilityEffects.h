@@ -5,7 +5,7 @@
 namespace cyberpunk::battle {
 // These are shared recipient resources, not moves or actor animations.
 inline constexpr std::array utilityEffectIds{
-    "stat-down-red", "stat-down-green", "item-recovery"
+    "stat-down-red", "stat-down-green", "item-recovery", "stat-up-gray"
 };
 inline std::optional<std::array<const char*,2>> battleEffectPackages(std::string_view id) {
     if (const auto* move=findMovePresentation(id); move && move->id==id)

@@ -98,6 +98,7 @@ private:
     std::string resultMessage_;
     std::vector<int> faintedRecipients_;
     std::vector<int> changedStatRecipients_;
+    std::array<bool,4> changedHpRecipients_{};
     std::string utilityEffect_;
     int utilityEffectStart_ = -1;
     std::vector<int> utilityRecipients_;

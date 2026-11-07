@@ -36,6 +36,8 @@ struct MovePresentation {
     // Lunges cut to the recipient before the attacker begins recovering.
     // Zero retains the normal impact cut; this belongs to the move, not a cast slot.
     int targetCameraTick = 0;
+    // Source caller opens the recipient sequence before its first visual entry.
+    int recipientStartTick = 0;
     float attackPlaybackRate = 1.0f;
     // Independently activated environment track; zero means no authored cue.
     int environmentStartTick = 0;
@@ -48,7 +50,7 @@ struct MovePresentation {
     SupportFailure failure = SupportFailure::None;
 
     constexpr int cameraCutTick() const {
-        return targetCameraTick > 0 ? targetCameraTick : damageTick;
+        return targetCameraTick > 0 ? targetCameraTick : recipientStartTick > 0 ? recipientStartTick : damageTick;
     }
 };
 

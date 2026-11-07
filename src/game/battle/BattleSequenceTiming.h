@@ -272,6 +272,7 @@ inline MovePresentation resolveMoveSequence(const MovePresentation& base, const 
         requireSequence(release.has_value(),"Chained attack needs a resource-completion provider");
         recipientOrigin=sequenceTick(std::int64_t(origin)+*release);
     }
+    result.recipientStartTick=hasRecipient?recipientOrigin:0;
     if (hasRecipient) {
         result.damageTick=sequenceTick(std::int64_t(recipientOrigin)+
             sequenceEffectStart(recipient,program.recipientEffectEntry));
@@ -325,7 +326,7 @@ inline MovePresentation resolveSupportFailure(MovePresentation move, SupportFail
     move.animationEndTick=move.completionTick;
     move.motion=AttackMotion::Idle;
     move.packages={};
-    move.healTick=move.environmentStartTick=move.targetCameraTick=0;
+    move.healTick=move.environmentStartTick=move.targetCameraTick=move.recipientStartTick=0;
     move.waitForEffectCompletion=false;
     return move;
 }
@@ -338,6 +339,7 @@ inline nlohmann::json moveSequenceJson(const MovePresentation& move) {
         {"damage", move.damageTick}, {"recoil", move.recoilTick},
         {"completion", move.completionTick}, {"environment", move.environmentStartTick},
         {"heal",move.healTick},{"result",move.resultTick},{"camera_cut",move.targetCameraTick},
+        {"recipient_start",move.recipientStartTick},
         {"motion",static_cast<int>(move.motion)},{"wait_effects",move.waitForEffectCompletion},
         {"support_failure",static_cast<int>(move.failure)}};
 }
@@ -358,6 +360,7 @@ inline void readMoveSequence(MovePresentation& move, const nlohmann::json& data)
     move.healTick=data.value("heal",move.healTick);
     move.resultTick=data.value("result",move.damageTick);
     move.targetCameraTick=data.value("camera_cut",move.targetCameraTick);
+    move.recipientStartTick=data.value("recipient_start",0);
     const int motion=data.value("motion",static_cast<int>(move.motion));
     requireSequence(motion>=0 && motion<=2,"Invalid sequence motion");
     move.motion=static_cast<AttackMotion>(motion);
@@ -365,7 +368,9 @@ inline void readMoveSequence(MovePresentation& move, const nlohmann::json& data)
     move.waitForEffectCompletion=data.value("wait_effects",false);
     requireSequence(move.resultTick>=move.damageTick && move.resultTick<=move.completionTick &&
         move.healTick>=0 && move.healTick<=move.completionTick &&
-        move.targetCameraTick>=0 && (!move.targetCameraTick || move.targetCameraTick<move.damageTick),
+        move.targetCameraTick>=0 && (!move.targetCameraTick || move.targetCameraTick<move.damageTick) &&
+        (move.recipientStartTick==0 || (move.recipientStartTick>=move.sequenceStartTick &&
+            move.recipientStartTick<=move.damageTick)),
         "Invalid sequence effect event");
     if (move.sequenceStartTick <= 0 || move.animationTick < move.sequenceStartTick ||
         move.attackTick < move.sequenceStartTick || move.damageTick < move.attackTick ||

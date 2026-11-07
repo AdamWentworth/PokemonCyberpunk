@@ -45,6 +45,23 @@ int main(int argc,char** argv) try {
     check(rejected);
     program.entries={next};program.entries[0].parentAnchor=1;
     check(linkSequence(program,owner).entryStart(2)==190);
+
+    // The source caller switches owner/camera at phase start, independently
+    // of a recipient entry's delayed first visible frame.
+    MoveSequenceProgram move;move.startTick=72;
+    move.attack.phase=1;move.attack.kind=0;
+    SequenceEntry stop;stop.id=1;stop.type=1;stop.stopAfter=5;stop.markers.fill(0);
+    move.attack.entries={stop};move.attackEffectEntry=1;
+    move.recipient.phase=2;move.recipient.kind=0;
+    SequenceEntry visual;visual.id=2;visual.type=3;visual.parentId=0;visual.parentAnchor=1;visual.markers.fill(0);
+    move.recipient.entries={visual};move.recipientEffectEntry=2;move.resourceTicks={0,80};
+    auto resolved=resolveMoveSequence(*findMovePresentation("bite"),move,owner,owner);
+    check(resolved.recipientStartTick==77 && resolved.damageTick==267 && resolved.cameraCutTick()==77);
+    auto roundTrip=*findMovePresentation("bite");readMoveSequence(roundTrip,moveSequenceJson(resolved));
+    check(roundTrip.recipientStartTick==77 && roundTrip.cameraCutTick()==77);
+    auto invalid=moveSequenceJson(resolved);invalid["recipient_start"]=268;
+    rejected=false;try {readMoveSequence(roundTrip,invalid);}catch(const std::exception&){rejected=true;}
+    check(rejected);
     std::cout << "Shared sequence linking, pre-roll, stop and missing-input contracts passed\n";
     return 0;
 } catch (const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

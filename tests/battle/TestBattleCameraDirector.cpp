@@ -177,6 +177,29 @@ int main(int argc, char** argv) try {
         CHECK(evidence(camera)["camera_subject"]==(tick<117?0:2));
     }
     CHECK(evidence(camera)["move_camera_phases"][1]["start_delay"]==117);
+
+    camera.reset();
+    auto phased=*cyberpunk::battle::findMovePresentation("bite");
+    phased.sequenceStartTick=72;phased.environmentStartTick=72;phased.animationTick=72;phased.attackTick=72;
+    phased.animationEndTick=150;phased.recipientStartTick=150;
+    phased.damageTick=173;phased.recoilTick=173;phased.resultTick=173;phased.completionTick=550;
+    rules["current_action"]={{"kind","move"},{"actor",0},{"target",2},{"targets",{2}},
+        {"vfx_cue","bite"},{"sequence",cyberpunk::battle::moveSequenceJson(phased)}};
+    rules["action_index"]=4;
+    for(int tick:{149,150,172}) {
+        rules["action_delay"]=tick;camera.advance(rules,tick,scene);
+        camera.frame(rules,tick,16.0f/9,0,scene);
+        CHECK(evidence(camera)["camera_subject"]==(tick<150?0:2));
+    }
+    CHECK(evidence(camera)["move_camera_phases"][1]["start_delay"]==150);
+    rules["last_move_hit"]=false;
+    for(int tick:{173,174,175}) {
+        rules["action_delay"]=tick;camera.advance(rules,tick,scene);
+        camera.frame(rules,tick,16.0f/9,0,scene);
+        CHECK(camera.phase()=="miss" && evidence(camera)["camera_subject"]==2);
+        CHECK(!camera.effectPose(rules,1,scene.actors[2].position,16.0f/9));
+    }
+    rules["last_move_hit"]=true;
     // Failure bypasses registered success cameras, even with stale hit state.
     for(const char* name:{"moonlight","helping-hand","reflect","growl","tail-whip"}) {
         camera.reset();
@@ -195,7 +218,7 @@ int main(int argc, char** argv) try {
             CHECK(!camera.effectPose(rules,0,scene.actors[0].position,16.0f/9));
         }
     }
-    for(const char* id:{"stat-down-red","stat-down-green","item-recovery"}) {
+    for(const char* id:{"stat-down-red","stat-down-green","item-recovery","stat-up-gray"}) {
         for(const auto recipients:{Json::array({1}),Json::array({2,3})}) {
             camera.reset();
             rules["current_action"]={{"kind","move"},{"actor",0},{"target",2},{"targets",{2,3}},{"vfx_cue","growl"}};

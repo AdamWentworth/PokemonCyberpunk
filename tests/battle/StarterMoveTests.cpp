@@ -147,10 +147,15 @@ void focusContracts() {
         check(result["current_action"]["call_command"]=="focus");
         check(result["party"][0]["defense_command"]=="none" && result["defense_events"].empty());
         check(result["last_move_succeeded"]==(turn<=6));
+        if(turn<=6) {
+            check(result["utility_effect"]==json({{"id","stat-up-gray"},{"start_tick",136},{"targets",{0}}}));
+            for(int read=0;read<5;++read)check(b.state()==result);
+        } else check(result["utility_effect"].is_null());
         check(result["message_lines"]==json::array({turn<=6 ?
             "Umbreon's accuracy rose!" : "Umbreon's accuracy won't go higher!"}));
         finish(b);
         check(b.state()["turn"]==turn+1 && b.state()["party"][0]["moves"]==pp);
+        check(b.state()["utility_effect"].is_null());
         check(b.state()["party"][0]["accuracy_stage"]==std::min(6,turn));
         check(b.state()["party"][2]["accuracy_stage"]==0);
     }
@@ -454,7 +459,42 @@ void supportCallerContracts() {
     check(rejected);
 }
 
+
+void damagingCallerContracts() {
+    for(const char* name:{"Bite","Confusion","Quick Attack","Swift","Tackle"}) for(int actor=0;actor<4;++actor) {
+        auto c=quiet();c["pokemon"][actor]["moves"][0]=definition(name);
+        c["pokemon"][actor]["speed"]=999;
+        BattleSession b(c);commands(b);const auto cue=resolved(b,actor);
+        const int recipient=cue.recipientStartTick;
+        check(recipient>=cue.sequenceStartTick && recipient<=cue.damageTick);
+        until(b,actor,recipient-1);
+        for(int slot=0;slot<4;++slot)check(b.state()["party"][slot]["status_requested"]==(slot==actor));
+        b.step();const auto state=b.state();
+        const auto targets=state["current_action"]["targets"].get<std::vector<int>>();
+        for(int slot=0;slot<4;++slot)
+            check(state["party"][slot]["status_requested"]==
+                (std::find(targets.begin(),targets.end(),slot)!=targets.end()));
+        for(int i=0;i<8;++i)check(b.state()==state);
+        until(b,actor,cue.damageTick);
+        for(int target:targets)check(b.state()["party"][target]["status_requested"]);
+        finish(b);
+        for(const auto& party:b.state()["party"])check(!party.contains("status_requested"));
+        b.reset();check(b.state()["utility_effect"].is_null());
+    }
+    // HP writes, rather than a move-name exception, request the recoil gauge.
+    auto c=quiet();c["pokemon"][0]["moves"][0]=definition("Tackle");
+    c["pokemon"][0]["moves"][0]["current_pp"]=0;c["pokemon"][0]["speed"]=999;
+    BattleSession recoil(c);recoil.select(0);recoil.select(1);recoil.select(0);
+    commands(recoil);const auto cue=resolved(recoil,0);
+    until(recoil,0,cue.damageTick);const auto state=recoil.state();
+    check(state["current_action"]["move"]=="Struggle" && state["party"][0]["hp"]<400);
+    check(state["party"][0]["status_requested"]);
+    for(int slot:state["current_action"]["targets"].get<std::vector<int>>())
+        check(state["party"][slot]["status_requested"]);
+}
+
 int main() try {
+    damagingCallerContracts();
     supportCallerContracts();
     supportFailureContracts();
     focusContracts(); callDefenseContracts(); faintSourceContracts();

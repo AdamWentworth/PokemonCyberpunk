@@ -179,6 +179,7 @@ void BattleSession::reset() {
     reflectTurns_ = {};
     lastMoveSucceeded_ = false;
     changedStatRecipients_.clear();
+    changedHpRecipients_={};
     utilityEffect_.clear();
     utilityEffectStart_=-1;
     utilityRecipients_.clear();
@@ -364,6 +365,7 @@ void BattleSession::announce(const Action& action) {
     lastMoveEffectiveness_ = 1.0f;
     lastMoveSucceeded_ = false;
     changedStatRecipients_.clear();
+    changedHpRecipients_={};
     utilityEffect_.clear();
     utilityEffectStart_=-1;
     utilityRecipients_.clear();
@@ -444,7 +446,12 @@ void BattleSession::execute(const Action& action) {
     if (action.kind == ActionKind::Call) {
         if(action.call==CallCommand::Focus) {
             lastMoveSucceeded_=user.accuracyStage<6;
-            if(lastMoveSucceeded_) ++user.accuracyStage;
+            if(lastMoveSucceeded_) {
+                ++user.accuracyStage;
+                utilityEffect_="stat-up-gray";
+                utilityEffectStart_=actionTick_;
+                utilityRecipients_={action.actor};
+            }
             resultMessage_=user.name+(lastMoveSucceeded_ ? "'s accuracy rose!" : "'s accuracy won't go higher!");
             log("WES CALLED "+user.name+(lastMoveSucceeded_ ? " - ACCURACY ROSE" : " - ACCURACY AT MAXIMUM"));
             return;
@@ -708,6 +715,7 @@ void BattleSession::step() {
                         contact+party_[i].faintPresentation->complete);
             }
             if (party_[i].hp != previousHp[i]) {
+                changedHpRecipients_[i]=true;
                 const int hpFinished = actionTick_ +
                     hpChangeTicks(previousHp[i], party_[i].hp, party_[i].maxHp) + 1;
                 if (hpFinished > completionTick)
@@ -751,6 +759,7 @@ void BattleSession::step() {
     utilityEffectStart_=-1;
     utilityRecipients_.clear();
     changedStatRecipients_.clear();
+    changedHpRecipients_={};
     if (sideDefeated(1) || sideDefeated(0)) {
         outcome_ = sideDefeated(1) ? "victory" : "defeat";
         defenseCommands_={};
@@ -906,12 +915,22 @@ nlohmann::json BattleSession::state() const {
         if(action.kind==ActionKind::Call) currentAction["call_command"]=callCommandName(action.call);
         if (cue && cue->sequenceStartTick > 0) currentAction["sequence"] = moveSequenceJson(*cue);
         const bool support=cue && cue->behavior!=MoveBehavior::Damage && cue->behavior!=MoveBehavior::Spread;
-        if (action.kind!=ActionKind::Move || support) {
+        {
             std::array<bool,4> requested{};
             if (action.kind==ActionKind::Call) {
                 if(actionTick_>=callerAnnouncementTicks) requested[action.actor]=true;
             } else if(action.kind==ActionKind::Potion) {
                 if(action.target>=0) requested[action.target]=true;
+            } else if(!support) {
+                // fightOutPokemonWazaEffect opens the active phase's status panel.
+                // The attack waits and closes before the recipient sequence starts.
+                const int recipient=cue?(cue->recipientStartTick>0?
+                    cue->recipientStartTick:cue->damageTick):24;
+                if(actionTick_<recipient) requested[action.actor]=true;
+                else for(int slot:action.targets) requested[slot]=true;
+                // Any additional HP change (including self-damage) opens its gauge.
+                for(int slot=0;slot<4;++slot)
+                    requested[slot]=requested[slot] || changedHpRecipients_[slot];
             } else {
                 const int origin=cue->sequenceStartTick>0?cue->sequenceStartTick:cue->damageTick;
                 if(actionTick_<origin) requested[action.actor]=true;
