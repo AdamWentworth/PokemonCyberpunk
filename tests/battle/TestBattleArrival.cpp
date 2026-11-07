@@ -53,12 +53,20 @@ int main(int argc,char** argv) {
         const auto firstDraw=opening.at("transition").at("updateTicks").at(opening.at("transition").at("holdUpdates").get<int>()-1).get<int>();
         for(const auto& entry:opening.at("cameraCuts")) {
             const int cut=entry.get<int>();
-            if(cut==0)continue;
+            if(cut==0 || static_cast<std::size_t>(cut)>=opening.value("cameraEnd",opening.at("camera").size()))continue;
             check(arrival.cameraShot(firstDraw+cut-0.01)!=arrival.cameraShot(firstDraw+cut),
                 "Authored opening cut did not change motion history");
             check(arrival.cameraShot(firstDraw+cut)==arrival.cameraShot(firstDraw+cut+.5),
                 "Opening interpolation spuriously changed motion history");
         }
+        check(arrival.duration()==firstDraw+1334,"Opening includes the next camera routine fragment");
+        const auto lastCamera=opening.at("camera").at(1333);
+        const auto handoff=arrival.camera(arrival.duration()-.01,16.f/9);
+        check(glm::length(handoff.position-glm::vec3(lastCamera[0].get<float>(),
+            lastCamera[1].get<float>(),lastCamera[2].get<float>())*.1f)<1e-5f,
+            "Opening camera left the final send-out shot before handoff");
+        for(std::size_t i=0;i<4;++i)
+            check(arrival.scale(i,arrival.duration()-1)==1,"Camera handoff clipped a send-out");
         const auto pose=arrival.camera(arrival.flightTick(0)+51,16.f/9);
         check(glm::length(pose.position-glm::vec3(-1.1480194f,.8995311f,-.5114346f))<1e-5f,"Umbreon emergence camera differs from live RAM");
         check(std::abs(pose.verticalFovDegrees-43.1517677f)<1e-5f,"Measured emergence FOV changed");

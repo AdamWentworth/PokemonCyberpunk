@@ -182,10 +182,12 @@ void BattleAnimation::captureReactions(const BattleRulesView& before,
                           before.targets.end(), index) !=
                           before.targets.end();
             const bool fainted = after.document["party"][index]["hp"].get<int>() == 0;
-            const int recoilDelay = moveTarget && !fainted ?
-                reactionPresentation->recoilTick - reactionPresentation->damageTick : 0;
+            // The recipient effect can lead the actual hit (jaws closing, etc.).
+            // Both outcomes start at contact; KO replaces recoil, not its cue.
+            const int impactDelay = moveTarget ?
+                std::max(0,reactionPresentation->recoilTick - reactionPresentation->damageTick) : 0;
             auto& reaction = reactions_[index];
-            reaction = {rulesTick + recoilDelay,
+            reaction = {rulesTick + impactDelay,
                 moveTarget && !fainted ? reactionPresentation->recoilRate : 1.0f,
                 moveTarget && !fainted && reactionPresentation->unscaledRecoilRoot,
                 before.turn, before.actionIndex, fainted};
@@ -369,6 +371,9 @@ bool BattleAnimation::hidden(std::size_t index, const BattleRulesView& rules,
     const Motion& motion, const BattleAnimationClock& clock) const {
     if (!clock.rulesEnabled || index >= reactions_.size() ||
         rules.document["party"][index]["hp"].get<int>() != 0 || motion.reacting) return false;
+    const auto& reaction=reactions_[index];
+    if(reaction.knockout && reaction.startRulesTick>=0 &&
+        clock.rulesTick<reaction.startRulesTick)return false;
     const double recallTick = faintRecallTick(index, rules,
         clock.rulesTick + clock.presentationRemainderSeconds * 60.0);
     return recallTick < 0 || BattleRecall::scale(recallTick) <= 0.0f;

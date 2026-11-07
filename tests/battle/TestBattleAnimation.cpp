@@ -137,34 +137,41 @@ int main(int argc, char** argv) try {
     CHECK(!animation.motion(0,after,clock,nullptr,false).reacting);
     animation.reset(); after=before; after["action_delay"]=198; after["party"][0]["hp"]=0;
     animation.captureReactions(before,after,100);
-    CHECK(animation.reactions()[0].startRulesTick==100);
+    for(int tick : {100,120,155}) {
+        clock.rulesTick=tick;clock.presentationRemainderSeconds=0;
+        const auto waitingForHit=animation.motion(0,after,clock,nullptr,false);
+        CHECK(waitingForHit.animation!=&assets.actors()[0].faintAnimation);
+        CHECK(waitingForHit.animation!=&assets.actors()[0].damageAnimation);
+        CHECK(!animation.hidden(0,after,waitingForHit,clock));
+    }
+    CHECK(animation.reactions()[0].startRulesTick==156);
     CHECK(animation.reactions()[0].knockout && !animation.reactions()[0].unscaledRootTravel);
     near(animation.reactions()[0].playbackRate,1);
     waiting=after; waiting["action_delay"]=1000;
-    CHECK(animation.actionAnimationPending(waiting,908));
-    CHECK(!animation.actionAnimationPending(waiting,909)); // 10s faint + 210-tick recall.
-    for (int tick : {100,101,155,156,699}) {
+    CHECK(animation.actionAnimationPending(waiting,964));
+    CHECK(!animation.actionAnimationPending(waiting,965)); // 10s faint + 210-tick recall.
+    for (int tick : {156,157,211,212,755}) {
         clock.rulesTick=tick;
         auto faint=animation.motion(0,after,clock,nullptr,false);
         CHECK(faint.animation==&assets.actors()[0].faintAnimation && faint.reacting);
         CHECK(!animation.hidden(0,after,faint,clock));
-        near(faint.time,(tick-100)/60.0f);
+        near(faint.time,(tick-156)/60.0f);
         CHECK(animation.faintRecallTick(0,after,tick)==-1);
     }
-    clock.rulesTick=700;
+    clock.rulesTick=756;
     auto held=animation.motion(0,after,clock,nullptr,false);
     CHECK(held.animation==&assets.actors()[0].faintAnimation && !held.reacting);
     near(held.time,assets.actors()[0].faintDuration);
-    CHECK(animation.faintRecallTick(0,after,700)==0 && !animation.hidden(0,after,held,clock));
-    near(BattleRecall::scale(animation.faintRecallTick(0,after,736)),.5f);
-    clock.rulesTick=759;
+    CHECK(animation.faintRecallTick(0,after,756)==0 && !animation.hidden(0,after,held,clock));
+    near(BattleRecall::scale(animation.faintRecallTick(0,after,792)),.5f);
+    clock.rulesTick=815;
     CHECK(!animation.hidden(0,after,held,clock));
-    clock.rulesTick=760;
+    clock.rulesTick=816;
     CHECK(animation.hidden(0,after,animation.motion(0,after,clock,nullptr,false),clock));
     CHECK(animation.faintRecallTick(4,after,800)==-1); // Trainers never recall.
     // Revival/replacement and reset must not inherit the previous KO.
     auto revived=after; revived["party"][0]["hp"]=50;
-    animation.captureReactions(after,revived,761);
+    animation.captureReactions(after,revived,817);
     CHECK(animation.faintRecallTick(0,revived,800)==-1);
     CHECK(!animation.reactions()[0].knockout);
     CHECK(!animation.hidden(0,revived,animation.motion(0,revived,clock,nullptr,false),clock));
@@ -178,12 +185,12 @@ int main(int argc, char** argv) try {
     spreadAfter["party"][0]["hp"]=0; spreadAfter["party"][1]["hp"]=70;
     spreadAfter["party"][2]["hp"]=0; spreadAfter["party"][3]["hp"]=40;
     animation.captureReactions(spreadBefore,spreadAfter,100);
-    clock={100,100,100,100,0,true};
+    clock={115,115,115,115,0,true};
     for (std::size_t i : {0u,2u}) {
         const auto selected=animation.motion(i,spreadAfter,clock,nullptr,false);
         CHECK(selected.animation==&assets.actors()[i].faintAnimation && !selected.attacking);
-        CHECK(animation.reactions()[i].startRulesTick==100);
-        CHECK(animation.faintRecallTick(i,spreadAfter,736)==36);
+        CHECK(animation.reactions()[i].startRulesTick==115);
+        CHECK(animation.faintRecallTick(i,spreadAfter,751)==36);
     }
     for (std::size_t i : {1u,3u}) {
         CHECK(!animation.reactions()[i].knockout);

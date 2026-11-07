@@ -26,6 +26,13 @@ BattleArrival::BattleArrival(const std::filesystem::path& evidence,
         throw std::runtime_error("Unsupported battle opening evidence");
     camera_ = data.at("camera").get<decltype(camera_)>();
     cameraCuts_ = data.at("cameraCuts").get<decltype(cameraCuts_)>();
+    const auto cameraEnd=data.value("cameraEnd",camera_.size());
+    if(cameraEnd==0 || cameraEnd>camera_.size())
+        throw std::runtime_error("Invalid battle opening camera endpoint");
+    // Raw capture includes the beginning of the following routine. Its owner
+    // starts that routine at handoff; playing the fragment here adds a stray cut.
+    camera_.resize(cameraEnd);
+    std::erase_if(cameraCuts_,[&](int cut){return cut>=static_cast<int>(cameraEnd);});
     transition_ = data.at("transition");
     const auto updates = transition_.at("updateTicks").get<std::vector<int>>();
     const int hold = transition_.at("holdUpdates").get<int>();

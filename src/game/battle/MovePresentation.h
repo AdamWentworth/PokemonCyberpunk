@@ -204,7 +204,9 @@ inline constexpr std::array movePresentations{
         .animationTick = 32,
         .attackTick = 64,
         .damageTick = 223,
-        .recoilTick = 223,
+        // The recipient package begins with an empty lead-in, then an incoming
+        // star at 200 ms. Contact/burst starts at 234 ms, not package creation.
+        .recoilTick = 238,
         .completionTick = 364,
         .recoilRate = 1.0f,
         .unscaledRecoilRoot = false,

@@ -241,6 +241,18 @@ int main() try {
             frame.presentationRemainderSeconds = 0;
             require(api.render(api.context, &frame));
             require(renderer.vertices.empty() == (move.id == "quick-attack" && phase == 0));
+            if (move.id == "morning-sun") {
+                // The first captured mesh is the broad camera-facing glow.
+                // Its finite outer boundary must vanish in a dark scene.
+                require(renderer.vertices.size() >= 13);
+                bool centerVisible = false;
+                for (std::size_t i = 0; i < 13; ++i) {
+                    const auto& v = renderer.vertices[i];
+                    if (i == 2 || i == 7 || i == 9) centerVisible |= v.a > 0;
+                    else require(v.a == 0);
+                }
+                require(centerVisible);
+            }
             if (cyberpunk::battle::lowersOpponentStat(move.behavior) || move.id == "tackle") {
                 const auto original = renderer.vertices;
                 frame.casterMoveId = move.id.data();

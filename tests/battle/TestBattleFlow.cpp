@@ -172,7 +172,11 @@ int main(int argc,char** argv) try {
                 }
                 if (knockout && current["party"][2]["hp"].get<int>()==0) {
                     const auto& actor=state["actors"][2];
-                    if (current["action_index"]==0 && current["action_delay"]==cue->damageTick) {
+                    if (current["action_index"]==0 && current["action_delay"].get<int>()<cue->recoilTick) {
+                        CHECK(actor["animation"]!="faint");
+                        CHECK(actor["visible"].get<bool>());
+                    }
+                    if (current["action_index"]==0 && current["action_delay"]==cue->recoilTick) {
                         CHECK(actor["animation"]=="faint" && actor["damage_reaction"].get<bool>());
                         CHECK(actor["animation_time"].get<double>()==0);
                         CHECK(state["camera_mode"]=="knockout");

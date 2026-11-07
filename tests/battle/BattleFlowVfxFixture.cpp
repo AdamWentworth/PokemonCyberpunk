@@ -24,7 +24,10 @@ bool stop(void* p,const char* id,int phase) noexcept {
 }
 std::size_t count(void* p,const char* id,int phase) noexcept {return static_cast<Context*>(p)->active[id][phase];}
 bool step(void*,float dt) noexcept {record({"step",dt});return true;}
-bool renderFrame(void*,const BattleVfxFrame*) noexcept {record({"render"});return true;}
+bool renderFrame(void*,const BattleVfxFrame*) noexcept {
+    record({"render"});
+    return std::getenv("CYBERPUNK_FLOW_FAIL_RENDER")==nullptr;
+}
 bool environmentColor(void*,const char*,int,double,bool,BattleEnvironmentColor* out) noexcept {*out={};return true;}
 void stopAll(void* p) noexcept {static_cast<Context*>(p)->active.clear();record({"stop-all"});}
 std::size_t total(void* p) noexcept {

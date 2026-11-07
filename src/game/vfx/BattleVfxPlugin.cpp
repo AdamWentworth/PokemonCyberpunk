@@ -323,8 +323,26 @@ private:
         if (effect) return true;
         const auto root = engine::env::get("PHLOSION_VFX_LIBRARY_ROOT");
         if (!root || root->empty()) return false;
-        effect = std::make_shared<vfx::portable::PortableEffect>(
+        auto source = vfxlibrary::load(
             std::filesystem::path(*root) / "effects/colosseum" / id / move->packages[phase]);
+        // The captured broad glow has a nonzero texture border, visible as a
+        // rectangle against our dark environments. Feather only this glow;
+        // preserve the repeating shafts and the reference package on disk.
+        if (move->id == "morning-sun") {
+            for (auto& mesh : source.meshes) {
+                if (mesh.id != "morning-sun-native-mesh-0") continue;
+                const auto feather = [&](auto& colors) {
+                    for (std::size_t i = 0; i < colors.size(); ++i) {
+                        const auto uv = mesh.uvs.at(i);
+                        if (uv[0] <= 0 || uv[0] >= 1 || uv[1] <= 0 || uv[1] >= 1)
+                            colors[i][3] = 0;
+                    }
+                };
+                feather(mesh.vertexColors);
+                for (auto& colors : mesh.vertexColorFrames) feather(colors);
+            }
+        }
+        effect = std::make_shared<vfx::portable::PortableEffect>(std::move(source));
         return true;
     }
 
@@ -387,7 +405,14 @@ bool render(void* context, const cyberpunk::battle::presentation::BattleVfxFrame
         for (float component : frame->casterPosition)
             if (!std::isfinite(component)) return false;
     try { static_cast<BattleVfxAdapter*>(context)->render(*frame); return true; }
-    catch (...) { return false; }
+    catch (const std::exception& error) {
+        std::cerr << "[BattleVfx] Render failed: " << error.what() << '\n';
+        return false;
+    }
+    catch (...) {
+        std::cerr << "[BattleVfx] Render failed: unknown exception\n";
+        return false;
+    }
 }
 
 void stopAll(void* context) noexcept {
