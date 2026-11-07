@@ -381,52 +381,14 @@ IRenderBackend::DebugSprite targetCursorSprite(const std::string& atlas,
 }
 
 std::vector<std::string> battleMessageLines(const nlohmann::json& state) {
+    if (state.contains("message_lines")) return state.at("message_lines").get<std::vector<std::string>>();
     if (!state.value("message_visible", true)) return {};
     const auto effectiveness = state.value("effectiveness_message", std::string{});
     if (!effectiveness.empty()) return {effectiveness};
     const auto resultMessage = state.value("result_message", std::string{});
     if (!resultMessage.empty()) return {resultMessage};
+    // Old saved review fixtures can supply plain text; never infer gameplay from log strings.
     const std::string message = state.at("message").get<std::string>();
-    const auto used = message.find(" USED ");
-    if (used != std::string::npos) {
-        const auto moveStart = used + 6;
-        // Move names may contain spaces, so stop only at the result separator.
-        const auto result = message.find(" ON ", moveStart);
-        const auto missed = message.find(" - MISSED", moveStart);
-        const auto end = result != std::string::npos ? result : missed;
-        if (end != std::string::npos) {
-            if (missed != std::string::npos && state.value("action_delay", 0) >= 12)
-                return {upperAscii(message.substr(0,used)) + "'s attack missed!"};
-            if (message.find(" - NO EFFECT") != std::string::npos &&
-                state.value("action_delay", 0) >= 12)
-                return {"It doesn't affect " +
-                        upperAscii(message.substr(result + 4,
-                            message.find(" - ",result) - result - 4)) + "..."};
-            if (message.find(" FAINTED") != std::string::npos &&
-                state.value("action_delay", 0) >= 12) {
-                const auto fainted = message.find(" FAINTED");
-                const auto nameStart = message.rfind(" - ", fainted);
-                if (nameStart != std::string::npos)
-                    return {upperAscii(message.substr(nameStart + 3, fainted-nameStart-3)) +
-                            " fainted!"};
-            }
-            // Fight message 0x768D inserts msgctrlCR (control 0) after "used".
-            return {upperAscii(message.substr(0,used)) + " used",
-                    upperAscii(message.substr(moveStart,end-moveStart)) + "!"};
-        }
-    }
-    auto possessive = message.find("'s ");
-    if (possessive == std::string::npos) possessive = message.find("'S ");
-    const auto finalSpace = message.rfind(' ');
-    if (possessive != std::string::npos && finalSpace != std::string::npos &&
-        finalSpace > possessive + 3) {
-        const auto ending = message.substr(finalSpace + 1);
-        if (ending == "fell!" || ending == "rose!")
-            return {upperAscii(message.substr(0,possessive)) + "'s",
-                    upperAscii(message.substr(possessive + 3,
-                                              finalSpace - possessive - 3)),
-                    ending};
-    }
     std::vector<std::string> lines;
     std::size_t start = 0;
     do {

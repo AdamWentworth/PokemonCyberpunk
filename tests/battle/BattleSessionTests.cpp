@@ -559,7 +559,15 @@ void hpCompletionBoundaries() {
     check(state(potion)["action_index"]==0 && state(potion)["party"]==healed["party"],
           "Potion waits for the source 21-update HP change");
     potion.step();
-    check(state(potion)["action_index"]==1, "Potion releases after its HP endpoint");
+    check(state(potion)["action_index"]==0 && state(potion)["party"]==healed["party"] &&
+          state(potion)["message_kind"]=="result",
+          "Potion HP endpoint must not close its still-active result window");
+    for (int tick=46;tick<87;++tick) potion.step();
+    check(state(potion)["message_visible"], "Potion result lasts through tick 87");
+    potion.step();
+    check(state(potion)["action_index"]==1 && state(potion)["action_delay"]==0 &&
+          state(potion)["message_kind"]=="announcement",
+          "Potion releases at result close and announces the next actor without stale text");
 }
 void defeat() {
     auto rules = config();

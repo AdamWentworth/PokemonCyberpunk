@@ -108,8 +108,81 @@ void faintSourceContracts() {
     invalid=c;invalid["faint_sequence"]["scale_end"]=0;reject(invalid);
     invalid=c;invalid["faint_sequence"]["message_ticks"]=90;reject(invalid);
 }
+void narrationContracts() {
+    // Source caller contract: no open means no wait; a result closes on tick 64.
+    BattleNarration n;
+    n.open(NarrationKind::Result,"",12,64); check(n.completionTick()==0);
+    n.open(NarrationKind::Result,"result",12,64);
+    n.open(NarrationKind::Faint,"faint",20,64);
+    check(n.active(11)==nullptr && n.active(12)->text=="result");
+    check(n.active(75)->text=="result" && n.active(76)->text=="faint");
+    check(n.active(139)->text=="faint" && n.active(140)==nullptr);
+    n.clear(); check(n.active(12)==nullptr && n.completionTick()==0);
+    for (int actor=0;actor<4;++actor) {
+        for (const char* outcome : {"neutral","miss","immune","resisted","super"}) {
+            auto c=quiet();
+            const bool psychic=std::string(outcome)=="immune" || std::string(outcome)=="resisted";
+            c["pokemon"][actor]["moves"][0]=definition(psychic?"Confusion":"Bite");
+            c["pokemon"][actor]["speed"]=999;
+            // Reserved-looking words in names must never be parsed as log syntax.
+            c["pokemon"][actor]["name"]="USED ON - MISSED";
+            const int target=actor<2?2:1;
+            c["pokemon"][target]["type"]=std::string(outcome)=="super" || std::string(outcome)=="resisted" ?
+                "psychic" : std::string(outcome)=="immune" ? "dark" : "normal";
+            if(std::string(outcome)=="miss") c["pokemon"][actor]["moves"][0]["accuracy"]=1;
+            BattleSession b(c);commands(b);const auto cue=resolved(b,actor);
+            const auto initial=b.state();
+            check(initial["message_kind"]=="announcement");
+            check(initial["message_lines"][0]=="USED ON - MISSED used");
+            check(initial["message_end"]==cue.sequenceStartTick);
+            until(b,actor,cue.sequenceStartTick-1);check(b.state()["message_visible"]);
+            b.step();check(b.state()["message_lines"].empty());
+            until(b,actor,cue.damageTick-1);check(b.state()["message_lines"].empty());
+            b.step();const auto hit=b.state();
+            if(std::string(outcome)=="neutral") {
+                check(hit["last_move_hit"] && hit["message_lines"].empty());
+            } else {
+                check(hit["message_end"]==cue.damageTick+64);
+                check(hit["message_visible"]);
+                const std::string expected=std::string(outcome)=="miss" ? "USED ON - MISSED's attack missed!" :
+                    std::string(outcome)=="immune" ? "It doesn't affect "+c["pokemon"][target]["name"].get<std::string>()+"..." :
+                    std::string(outcome)=="resisted" ? "It's not very effective..." : "It's super effective!";
+                check(hit["message_lines"]==json::array({expected}));
+                for(int read=0;read<10;++read)check(b.state()==hit);
+                until(b,actor,cue.damageTick+63);check(b.state()["message_visible"]);
+                b.step();
+                if(b.state()["current_action"]["actor"]==actor) check(b.state()["message_lines"].empty());
+            }
+            b.abort();check(b.state()["message_lines"]==json::array({"BATTLE ENDED"}));
+            b.reset();check(b.state()["message_kind"]=="none");
+        }
+    }
+    // A long effect must not keep a support/failure message open indefinitely.
+    for(const char* move:{"Reflect","Moonlight","Helping Hand","Growl","Tail Whip"}) {
+        auto c=quiet(); c["pokemon"][0]["moves"][0]=definition(move);c["pokemon"][0]["speed"]=999;
+        BattleSession b(c);commands(b);const auto cue=resolved(b,0);
+        const int event=cue.behavior==MoveBehavior::Heal?cue.healTick:cue.damageTick;
+        until(b,0,event);check(b.state()["message_kind"]=="result");
+        until(b,0,event+63);check(b.state()["message_visible"]);
+        b.step();
+        if(b.state()["current_action"]["actor"]==0)check(b.state()["message_lines"].empty());
+    }
+    // Short item/call actions wait for their explicit outcome, then immediately announce the next actor.
+    for(bool potion:{false,true}) {
+        auto c=quiet();c["pokemon"][0]["speed"]=999;
+        BattleSession b(c);
+        if(potion) { b.select(2); b.queuePotion(0); } else b.select(3);
+        commands(b);until(b,0,24);
+        check(b.state()["message_kind"]=="result" && b.state()["message_end"]==88);
+        until(b,0,87); b.step();
+        check(b.state()["current_action"]["actor"]!=0 && b.state()["action_delay"]==0);
+        check(b.state()["message_kind"]=="announcement");
+        check(b.state()["result_message"]=="");
+    }
+}
 int main() try {
     faintSourceContracts();
+    narrationContracts();
     const auto config = shipped();
     // Original 60 Hz PKX/WZX boundaries, independent of display name or cast side.
     for (int actor=0; actor<4; ++actor) {

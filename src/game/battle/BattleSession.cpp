@@ -15,6 +15,10 @@ int stat(const nlohmann::json& item, const char* name) {
     require(value > 0 && value <= 999, "Invalid battle stat");
     return value;
 }
+std::string messageName(std::string text) {
+    for (char& c : text) if (c >= 'a' && c <= 'z') c -= 'a' - 'A';
+    return text;
+}
 float stageMultiplier(int stage) {
     return stage >= 0 ? (2.0f + stage) / 2.0f : 2.0f / (2.0f - stage);
 }
@@ -159,6 +163,7 @@ void BattleSession::reset() {
     acted_ = {};
     reflectTurns_ = {};
     lastMoveSucceeded_ = false;
+    narration_.clear();
     resultMessage_.clear();
     faintedRecipients_.clear(); faintMessageStart_=-1;
     randomState_ = 0x4d595df4u;
@@ -328,8 +333,10 @@ void BattleSession::startResolution() {
 }
 
 void BattleSession::announce(const Action& action) {
+    lastMoveHit_ = false;
     lastMoveEffectiveness_ = 1.0f;
     lastMoveSucceeded_ = false;
+    narration_.clear();
     resultMessage_.clear();
     faintedRecipients_.clear(); faintMessageStart_=-1;
     if (action.kind == ActionKind::Move) {
@@ -337,10 +344,19 @@ void BattleSession::announce(const Action& action) {
                                party_[action.actor].moves[action.move].name;
         message_ = party_[action.actor].name + " USED " + moveName +
                    " ON " + party_[action.target >= 0 ? action.target : action.actor].name;
+        const auto* cue = presentation(action);
+        // wsCmd02 closes at announcement-sequence completion, before move playback.
+        // Prepared start_tick is still an adapter; see SOURCE_NARRATION_LIFECYCLE.md.
+        const int end = cue ? (cue->sequenceStartTick > 0 ? cue->sequenceStartTick : cue->damageTick) : 24;
+        if (party_[action.actor].hp > 0)
+            narration_.open(NarrationKind::Announcement, message_, 0, end,
+                {messageName(party_[action.actor].name) + " used", messageName(moveName) + "!"});
     } else if (action.kind == ActionKind::Potion) {
         message_ = "Wes used a POTION!";
+        narration_.open(NarrationKind::Announcement, message_, 0, 24);
     } else {
         message_ = "Wes called " + party_[action.actor].name + "!";
+        narration_.open(NarrationKind::Announcement, message_, 0, 24);
     }
 }
 
@@ -375,21 +391,23 @@ void BattleSession::execute(const Action& action) {
     auto& target = party_[targetIndex >= 0 ? targetIndex : action.actor];
     if (action.kind == ActionKind::Call) {
         user.accuracyStage = std::min(3, user.accuracyStage + 1);
+        resultMessage_ = user.name + "'s accuracy rose!";
         log("WES CALLED " + user.name + " - ACCURACY ROSE");
         return;
     }
     if (action.kind == ActionKind::Potion) {
-        if (potionCount_ == 0) { log("NO POTIONS REMAIN"); return; }
+        if (potionCount_ == 0) { resultMessage_ = "No Potions remain!"; log("NO POTIONS REMAIN"); return; }
         --potionCount_;
         const int restored = std::min(20, target.maxHp - target.hp);
         target.hp += restored;
+        resultMessage_ = target.name + " regained health!";
         log("POTION HEALED " + target.name + " BY " + std::to_string(restored));
         return;
     }
     Move struggle{"Struggle", "normal", "physical", 50, 100, 1, 1, 0};
     Move& move = action.move == -2 ? struggle : user.moves[action.move];
     if (action.move != -2) {
-        if (move.pp <= 0) { log(move.name + " HAS NO PP"); return; }
+        if (move.pp <= 0) { resultMessage_ = "There is no PP left for " + move.name + "!"; log(move.name + " HAS NO PP"); return; }
         --move.pp;
     }
     const auto* cue = findMovePresentation(move.id);
@@ -463,6 +481,7 @@ void BattleSession::execute(const Action& action) {
     const int roll = static_cast<int>((randomState_ >> 16) % 100u);
     const int chance = std::min(100, move.accuracy + user.accuracyStage * 10);
     if (behavior != MoveBehavior::Spread && roll >= chance) {
+        resultMessage_ = user.name + "'s attack missed!";
         log(user.name + " USED " + move.name + " - MISSED");
         return;
     }
@@ -489,6 +508,8 @@ void BattleSession::execute(const Action& action) {
         if (recipient.hp == 0) result += " - " + recipient.name + " FAINTED";
         log(std::move(result));
     }
+    if (!lastMoveHit_ && lastMoveEffectiveness_ == 0.0f)
+        resultMessage_ = "It doesn't affect " + target.name + "...";
     lastMoveSucceeded_ = lastMoveHit_;
     if (action.move == -2) user.hp = std::max(0, user.hp - std::max(1, totalDealt / 4));
 }
@@ -562,10 +583,6 @@ void BattleSession::step() {
     const int executionTick = cue ? cue->damageTick : 24;
     int completionTick = cue ? cue->completionTick : 24;
     ++actionTick_;
-    if (actionTick_ == 1) {
-        lastMoveHit_ = false;
-        announce(action);
-    }
     if (actionTick_ == executionTick ||
         (cue && cue->behavior == MoveBehavior::Heal && actionTick_ == cue->healTick)) {
         const std::array<int, 4> previousHp{party_[0].hp, party_[1].hp, party_[2].hp, party_[3].hp};
@@ -578,14 +595,20 @@ void BattleSession::step() {
             resultMessage_ = user.name + " regained health!";
             log(user.name + " USED " + user.moves[action.move].name + " - HEALED " + std::to_string(restored));
         }
+        if (!resultMessage_.empty()) {
+            narration_.open(NarrationKind::Result, std::move(resultMessage_), actionTick_, resultMessageTicks);
+            resultMessage_.clear();
+        } else if (actionTick_ == executionTick && lastMoveHit_ && lastMoveEffectiveness_ != 1.0f) {
+            narration_.open(NarrationKind::Effectiveness, lastMoveEffectiveness_ > 1.0f ?
+                "It's super effective!" : "It's not very effective...", actionTick_, resultMessageTicks);
+        }
         for (std::size_t i = 0; i < party_.size(); ++i) {
             if (previousHp[i]>0 && party_[i].hp==0) {
                 faintedRecipients_.push_back(static_cast<int>(i));
                 const bool target=std::find(action.targets.begin(),action.targets.end(),
                     static_cast<int>(i))!=action.targets.end();
                 const int contact=target && cue ? std::max(executionTick,cue->recoilTick) : executionTick;
-                faintMessageStart_=std::max(faintMessageStart_,std::max(contact,
-                    executionTick+(lastMoveHit_ && lastMoveEffectiveness_!=1.0f ? effectivenessMessageTicks:0)));
+                faintMessageStart_=std::max(faintMessageStart_,std::max(contact,narration_.completionTick()));
                 if(party_[i].faintPresentation)
                     minimumActionCompletionTick_=std::max(minimumActionCompletionTick_,
                         contact+party_[i].faintPresentation->complete);
@@ -597,11 +620,16 @@ void BattleSession::step() {
                     minimumActionCompletionTick_ = std::max(minimumActionCompletionTick_, hpFinished);
             }
         }
+        if (faintMessageStart_ >= 0 && !faintedRecipients_.empty()) {
+            std::string text;
+            for (const int slot : faintedRecipients_) {
+                if (!text.empty()) text += " and ";
+                text += party_[slot].name;
+            }
+            narration_.open(NarrationKind::Faint, text + " fainted!", faintMessageStart_, faintMessageTicks);
+        }
     }
-    if (lastMoveHit_ && lastMoveEffectiveness_ != 1.0f) {
-        completionTick = std::max(completionTick,executionTick + effectivenessMessageTicks);
-    }
-    if(faintMessageStart_>=0) completionTick=std::max(completionTick,faintMessageStart_+faintMessageTicks);
+    completionTick = std::max(completionTick,narration_.completionTick());
     if (actionTick_ < std::max(completionTick, minimumActionCompletionTick_)) return;
     actionTick_ = 0;
     minimumActionCompletionTick_ = 0;
@@ -613,7 +641,7 @@ void BattleSession::step() {
         message_ = outcome_ == "victory" ? "WES WON THE BATTLE" : "WES LOST THE BATTLE";
         cursor_ = 0;
     } else if (actionIndex_ >= static_cast<int>(order_.size())) finishResolution();
-    else resolveTargets(order_[actionIndex_]);
+    else { resolveTargets(order_[actionIndex_]); announce(order_[actionIndex_]); }
 }
 
 void BattleSession::finishResolution() {
@@ -652,6 +680,7 @@ int BattleSession::nextPlayer(int after) const {
 bool BattleSession::sideDefeated(int side) const { return firstLiving(side) < 0; }
 
 void BattleSession::abort() {
+    narration_.clear();
     pendingHeal_ = 0;
     outcome_ = "aborted";
     complete_ = true;
@@ -733,38 +762,12 @@ nlohmann::json BattleSession::state() const {
         screen_ == BattleScreen::Result ? (outcome_ == "victory" ? "VICTORY" : "BATTLE OVER") :
         "TURN RESOLVING";
     nlohmann::json currentAction;
-    std::string effectivenessMessage;
-    bool messageVisible = true;
-    std::string faintMessage;
+    const auto* window = screen_ == BattleScreen::Resolving ? narration_.active(actionTick_) : nullptr;
+    const auto lines = screen_ == BattleScreen::Resolving ?
+        (window ? window->lines : std::vector<std::string>{}) : narrationLines(message_);
     if (screen_ == BattleScreen::Resolving && actionIndex_ < static_cast<int>(order_.size())) {
         const auto& action = order_[actionIndex_];
         const auto* cue = presentation(action);
-        const int executionTick = cue ? cue->damageTick : 24;
-        if (lastMoveHit_ && lastMoveEffectiveness_ != 1.0f && actionTick_ >= executionTick) {
-            if (actionTick_ < executionTick + effectivenessMessageTicks) {
-                // Retail fight bank 0x7637 / 0x7636. A knockout follows this result.
-                if (lastMoveEffectiveness_ > 1.0f)
-                    effectivenessMessage = "It's super effective!";
-                else if (lastMoveEffectiveness_ > 0.0f)
-                    effectivenessMessage = "It's not very effective...";
-            } else {
-                // wsCmd12 closes the result window even when the effect is still busy.
-                // Keep the history text, but do not redisplay the old move announcement.
-                messageVisible = party_[action.target].hp == 0;
-            }
-        }
-        if(faintMessageStart_>=0 && actionTick_<faintMessageStart_ && effectivenessMessage.empty())
-            messageVisible=false;
-        if(faintMessageStart_>=0 && actionTick_>=faintMessageStart_) {
-            messageVisible=actionTick_<faintMessageStart_+faintMessageTicks;
-            if(messageVisible) {
-                for(const int slot:faintedRecipients_) {
-                    if(!faintMessage.empty()) faintMessage+=" and ";
-                    faintMessage+=party_[slot].name;
-                }
-                faintMessage+=" fainted!";
-            }
-        }
         currentAction = {{"actor", action.actor}, {"target", action.target}, {"targets", action.targets},
             {"kind", action.kind == ActionKind::Move ? "move" :
                 action.kind == ActionKind::Potion ? "potion" : "call"},
@@ -776,19 +779,21 @@ nlohmann::json BattleSession::state() const {
     return {{"schema", "pokemon-cyberpunk-battle-state-v1"}, {"screen", battleScreenName(screen_)},
         {"outcome", outcome_}, {"complete", complete_}, {"turn", turn_},
         {"actor", actor_}, {"cursor", cursor_}, {"title", title},
-        {"message", message_}, {"message_visible", messageVisible}, {"options", options()}, {"party", std::move(members)},
+        {"message", message_}, {"message_visible", !lines.empty()}, {"message_lines", lines},
+        {"message_kind", window ? narrationKindName(window->kind) : "none"},
+        {"message_start", window ? window->begin : -1}, {"message_end", window ? window->end : -1}, {"options", options()}, {"party", std::move(members)},
         {"history", history_}, {"potion_count", potionCount_}, {"available_potions", availablePotions()},
         {"action_index", actionIndex_}, {"action_delay", actionTick_},
         {"minimum_action_completion_tick", minimumActionCompletionTick_},
         {"pending_heal", pendingHeal_},
         {"current_action", std::move(currentAction)}, {"last_move_hit", lastMoveHit_},
         {"last_move_succeeded", lastMoveSucceeded_},
-        {"result_message", screen_ == BattleScreen::Resolving && actionTick_ > 0 ?
-            (!faintMessage.empty()?faintMessage:resultMessage_) : ""},
+        {"result_message", window && (window->kind == NarrationKind::Result || window->kind == NarrationKind::Faint) ?
+            window->text : ""},
         {"faint_message_start",faintMessageStart_},{"fainted_recipients",faintedRecipients_},
         {"helping_hand", helpingHand_}, {"reflect_turns", reflectTurns_},
         {"last_move_effectiveness", lastMoveEffectiveness_},
-        {"effectiveness_message", effectivenessMessage}};
+        {"effectiveness_message", window && window->kind == NarrationKind::Effectiveness ? window->text : ""}};
 }
 
 } // namespace cyberpunk::battle

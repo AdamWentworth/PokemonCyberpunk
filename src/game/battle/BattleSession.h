@@ -1,6 +1,7 @@
 #pragma once
 
 #include "game/battle/BattleFaintTiming.h"
+#include "game/battle/BattleNarration.h"
 #include "game/battle/BattleScreen.h"
 
 #include <nlohmann/json.hpp>
@@ -85,6 +86,7 @@ private:
     int pendingHeal_ = 0;
     bool lastMoveHit_ = false;
     bool lastMoveSucceeded_ = false;
+    BattleNarration narration_;
     std::string resultMessage_;
     std::vector<int> faintedRecipients_;
     int faintMessageStart_ = -1;
@@ -94,7 +96,7 @@ private:
     float lastMoveEffectiveness_ = 1.0f;
     // GC6E01 normal result script: wsCmd0F, wsCmd12(0x40), default 100% speed.
     // See docs/colosseum/SOURCE_RESULT_MESSAGE_WAIT.md; one tick is 1/60 second.
-    static constexpr int effectivenessMessageTicks = 64;
+    static constexpr int resultMessageTicks = 64;
     // GC6E01 faint scripts 0x803786f4/703/712: message then wsCmd12(0x40).
     static constexpr int faintMessageTicks = 64;
     bool complete_ = false;

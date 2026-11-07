@@ -153,6 +153,16 @@ void messageWindow(const fs::path& temp) {
         UiBackend reopened; drawBattleRulesOverlay(reopened,state,width,360,ui);
         CHECK(reopened.quads == visible.quads && reopened.sprites == visible.sprites);
         state.erase("message_visible"); // Older snapshots keep their existing visible message.
+        state["message_lines"] = Json::array(); // Authoritative closed window beats stale log/results.
+        UiBackend explicitClosed; drawBattleRulesOverlay(explicitClosed,state,width,360,ui);
+        CHECK(explicitClosed.quads == closed.quads && explicitClosed.sprites == closed.sprites);
+        state["message_lines"] = Json::array({"It's super effective!"});
+        state["message"] = "unrelated log containing USED and FAINTED";
+        state["action_delay"] = 0;
+        UiBackend explicitOpen; drawBattleRulesOverlay(explicitOpen,state,width,360,ui);
+        CHECK(explicitOpen.quads == visible.quads && explicitOpen.sprites == visible.sprites);
+        state.erase("message_lines");
+
     }
 }
 
