@@ -514,13 +514,16 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                 const int target = requestedTarget >= 0 && requestedTarget < 4 ? requestedTarget : actor;
                 const int delay = rules.actionTick;
                 const bool failed=rules.move && rules.move->failure!=battle::SupportFailure::None;
+                const bool utility=rules.utilityEffect && !rules.utilityEffect->recipients.empty() &&
+                    delay>=rules.utilityEffect->startTick;
+                const auto& recipients=utility?rules.utilityEffect->recipients:rules.targets;
                 const bool move = rules.moveAction && !failed;
                 const auto& presentation = rules.move;
                 const bool bite = rules.cue == "bite";
                 const bool confusion = rules.cue == "confusion";
                 const auto foundCamera = moveCameraSequences_.find(
                     rules.cue);
-                if (move && presentation && scene.authored && foundCamera != moveCameraSequences_.end()) {
+                if (!utility && move && presentation && scene.authored && foundCamera != moveCameraSequences_.end()) {
                     const auto& cues = foundCamera->second;
                     const int cut = cues.size() == 2 ? scene.attackCut(
                         actor, *presentation, sequenceCameraTick(*presentation, cues[1])) : sequenceCameraTick(*presentation, cues[0]);
@@ -592,22 +595,22 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                     cameraPose_.position+=scene.origin;cameraPose_.lookTarget+=scene.origin;
                     return;
                 }
-                const bool impact = move && delay >=
-                    (presentation ? scene.attackCut(actor, *presentation, presentation->cameraCutTick()) : 24);
+                const bool impact = utility || (move && delay >=
+                    (presentation ? scene.attackCut(actor, *presentation, presentation->cameraCutTick()) : 24));
                 const bool targetEffect = move && delay >=
                     (presentation ? presentation->attackTick : 12);
-                int subject = presentation ? (impact ? target : actor) :
+                int subject = utility?recipients.front():presentation ? (impact ? target : actor) :
                     (targetEffect ? target : actor);
-                const std::string phase = failed ? "failure" : impact ? "impact" :
+                const std::string phase = utility?"utility":failed ? "failure" : impact ? "impact" :
                                           targetEffect ? "effect" : "attack";
                 auto activeTargets = subjectTargets(subject);
-                const bool group = presentation && impact &&
+                const bool group = (utility || (presentation && impact &&
                     (presentation->behavior == battle::MoveBehavior::Spread ||
-                     presentation->behavior == battle::MoveBehavior::SideBarrier) &&
-                    rules.targets.size() > 1;
+                     presentation->behavior == battle::MoveBehavior::SideBarrier))) &&
+                    recipients.size() > 1;
                 if (group) {
                     float radius = 1.0f;
-                    for (const auto& recipient : rules.targets) {
+                    for (const auto& recipient : recipients) {
                         const int slot = recipient;
                         cameraGroupSubjects_.push_back(slot);
                         if (scene.authored) radius = std::max(radius,
@@ -623,7 +626,7 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                     // mean of the two posed centers, regardless of actor size.
                     cameraGroupMean_ = (cameraGroupTargets_[0].position + cameraGroupTargets_[1].position) * .5f;
                     cameraGroupFocus_ = cameraGroupMean_;
-                    if (presentation->behavior == battle::MoveBehavior::Spread) {
+                    if (presentation && presentation->behavior == battle::MoveBehavior::Spread) {
                         const int turn = rules.turn;
                         const int actionIndex = rules.actionIndex;
                         if (turn != cameraGroupTurn_ || actionIndex != cameraGroupAction_) {
@@ -655,9 +658,9 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                     return;
                 }
                 if (!cameraRigActive_ || cameraSubject_ != subject ||
-                    (presentation && phase_ != phase) ||
+                    ((presentation || utility) && phase_ != phase) ||
                     (phase_ != "attack" && phase_ != "failure" &&
-                    phase_ != "effect" && phase_ != "impact")) {
+                    phase_ != "effect" && phase_ != "impact" && phase_ != "utility")) {
                     cameraSubject_ = subject;
                     cameraMotion_ = 0;
                     cameraIdleTimer_.reset();
@@ -685,7 +688,7 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                         actionShot.marginFraction = .08f;
                         actionShot.focusOffset = {0.0f, 0.0f, 0.0f};
                     }
-                    if (presentation && !bite && !confusion) {
+                    if ((presentation || utility) && !bite && !confusion) {
                         actionShot.minDistance = 5.0f;
                         actionShot.maxDistance = 16.0f;
                         actionShot.focusOffset = {0.0f, .4f, 0.0f};

@@ -17,6 +17,7 @@
 #include "game/environment/OutskirtReflections.h"
 #include "game/battle/QuickAttackTrail.h"
 #include "game/battle/presentation/BattlePresentation.h"
+#include "game/battle/BattleUtilityEffects.h"
 #include "game/battle/presentation/BattlePerformance.h"
 #include "engine/render/IWorldDepthControl.h"
 #include "game/battle/MovePresentation.h"
@@ -108,6 +109,10 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
         const auto initialRules = rulesState();
         display_.prepare(inputs, initialRules);
         BattlePerformance moveTrace("load-moves");
+        for(const auto* id:battle::utilityEffectIds) {
+            require(vfxPlugin_.prewarmMove(id),"Could not prewarm shared recipient effect");
+            audio_.preloadMove(id,0,vfxPlugin_.moveAudio(id,0));
+        }
         // Prewarm only moves participating in this encounter. Shared IDs cache
         // repeated users, including the opponent, without render-time loading.
         for (const auto& member : initialRules.at("party"))
@@ -519,10 +524,13 @@ void BattlePresentation::advanceRules(int tick, int width, int height) {
         if (!consumeMenuIntent(width, height)) break;
         const auto beforeDocument = rulesState();
         const BattleRulesView before(beforeDocument);
+        const auto& utility=before.utilityEffect;
+        const bool utilityPending=utility &&
+            vfxPlugin_.activeMoveCount(utility->id.c_str(),0)>0;
         const bool effectPending=before.move && before.move->waitForEffectCompletion &&
             (vfxPlugin_.activeMoveCount(before.move->id.data(),0)>0 ||
              vfxPlugin_.activeMoveCount(before.move->id.data(),1)>0);
-        if (effectPending || animation_->actionAnimationPending(before, rulesTick_)) {
+        if (utilityPending || effectPending || animation_->actionAnimationPending(before, rulesTick_)) {
             plugins_.rules().deferActionCompletion(plugins_.rules().context, before.actionTick + 2);
             const char* issue = plugins_.rules().lastError(plugins_.rules().context);
             require(!issue || !*issue, std::string("Battle animation wait failed: ") +
@@ -540,12 +548,19 @@ void BattlePresentation::advanceRules(int tick, int width, int height) {
             stopMovePhase(*before.move, 0);
             stopMovePhase(*before.move, 1);
         }
+        if (utility && (!actionFrame.hasAction ||
+            before.turn!=actionFrame.turn || before.actionIndex!=actionFrame.actionIndex)) {
+            const auto& id=utility->id;
+            vfxPlugin_.stopMove(id.c_str(),0);
+            audio_.stopMove(id.c_str(),0);
+        }
         display_.captureHpChanges(before, actionFrame, rulesTick_);
         animation_->captureReactions(before, actionFrame, rulesTick_);
         cameraDirector_.advance(actionFrame, rulesTick_, cameraScene(actionFrame));
         frameCamera(rulesTick_, static_cast<float>(width) / height);
 
         if (presentation) dispatchMovePresentation(actionFrame, *presentation, width, height);
+        dispatchUtilityEffect(actionFrame);
         if (actionFrame.screen==BattleScreen::Resolving &&
             actionFrame.actionTick==afterDocument.value("faint_message_start",-1))
             for (const int slot:afterDocument.at("fainted_recipients"))
@@ -612,6 +627,25 @@ void BattlePresentation::dispatchMovePresentation(const BattleRulesView& actionF
                 audio_.startMove(presentation.id.data(), phase,
                     binding.audioPosition);
         }
+    }
+}
+
+void BattlePresentation::dispatchUtilityEffect(const BattleRulesView& rules) {
+    const auto& effect=rules.utilityEffect;
+    if(rules.screen!=BattleScreen::Resolving || !effect ||
+        rules.actionTick!=effect->startTick) return;
+    const auto& id=effect->id;
+    const auto& recipients=effect->recipients;
+    for(const int slot:recipients) {
+        require(slot>=0 && slot<4,"Invalid utility effect recipient");
+        const auto& actor=assets_->actors()[slot];
+        const auto position=assets_->authoredCast()?actor.position:slots[slot].position;
+        const float height=assets_->authoredCast()?actor.focusHeight:.8f;
+        // Shared resources use a fixed recipient root; camera changes cannot drag them.
+        const float yaw=assets_->authoredCast()?actor.yawRadians:0.0f;
+        require(vfxPlugin_.spawnMove(id.c_str(),0,position.x,position.y+height,
+            position.z,yaw,.5f),"Shared recipient VFX could not start");
+        if(slot==recipients.front()) audio_.startMove(id.c_str(),0,position);
     }
 }
 
@@ -1667,6 +1701,9 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
         result["camera_mode"] = freeCamera_.active() ? "free" : knockoutCamera_ ? "knockout" : cameraDirector_.phase();
         cameraDirector_.writeState(result);
         result["move_effects"] = nlohmann::json::object();
+        result["utility_effects"]=nlohmann::json::object();
+        for(const auto* id:battle::utilityEffectIds)
+            result["utility_effects"][id]=vfxPlugin_.activeMoveCount(id,0);
         for (const auto& move : battle::movePresentations)
             result["move_effects"][std::string(move.id)] = {
                 vfxPlugin_.activeMoveCount(move.id.data(), 0),

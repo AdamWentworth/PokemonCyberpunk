@@ -602,6 +602,8 @@ void callerStages() {
     check(potion.state()["party"][1]["hp"]==30 && potion.state()["potion_count"]==c["potion_count"],"Potion must not heal or consume early");
     potion.step();s=potion.state();
     check(s["party"][1]["hp"]==50 && s["message_start"]==64 && s["message_end"]==128,"Potion healing follows announcement close");
+    check(s["utility_effect"]==json({{"id","item-recovery"},{"start_tick",64},{"targets",json::array({1})}}),
+          "Recovery resource must start on Potion's recipient exactly with source HP query");
 }
 
 void callMenu() {

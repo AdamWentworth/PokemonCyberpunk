@@ -5,6 +5,7 @@
 #include "game/battle/presentation/BattleVfxPlugin.h"
 #include "game/battle/MovePresentation.h"
 #include "game/battle/MoveEnvironment.h"
+#include "game/battle/BattleUtilityEffects.h"
 
 #include <cstdint>
 #include <chrono>
@@ -281,6 +282,33 @@ int main() try {
             require(api.activeMoveCount(api.context, move.id.data(), phase) == 0);
             api.stopAll(api.context);
         }
+    }
+    for(const auto* id:cyberpunk::battle::utilityEffectIds) {
+        api.stopAll(api.context);
+        require(api.prewarmMove(api.context,id));
+        require(!api.spawnMove(api.context,id,1,0,0,0,0,1));
+        require(api.spawnMove(api.context,id,0,0,1,0,0,.5f));
+        require(api.spawnMove(api.context,id,0,3,1,0,0,.5f));
+        require(api.activeMoveCount(api.context,id,0)==2);
+        require(api.step(api.context,.2f));
+        const auto root=engine::env::get("PHLOSION_VFX_LIBRARY_ROOT");
+        const auto effect=vfxlibrary::load(std::filesystem::path(*root)/"effects/colosseum"/id/"status.vfx.json");
+        const bool recovery=std::string_view(id)=="item-recovery";
+        require(effect.durationMs==(recovery?2167:867));
+        std::size_t count=0;
+        for(int tick=0;tick<(recovery?65:26);++tick) {
+            const int ms=(tick*1000+29)/30;
+            const auto cards=effect.sampleCardStream(ms);
+            count+=cards.cards.size();
+            require(cards.cards.size()==effect.sampleCardStream(ms+effect.durationMs,true).cards.size());
+        }
+        require(count==(recovery?32326u:3504u));
+        require(effect.sampleCardStream(-1).cards.empty() && effect.sampleCardStream(effect.durationMs).cards.empty());
+        require(api.stopMove(api.context,id,0));
+        require(api.activeMoveCount(api.context,id,0)==0);
+        require(api.spawnMove(api.context,id,0,0,0,0,0,1));
+        for(int i=0;i<180;++i)require(api.step(api.context,1.f/60));
+        require(api.activeMoveCount(api.context,id,0)==0);
     }
     api.destroy(api.context);
     return 0;

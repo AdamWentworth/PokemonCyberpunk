@@ -163,7 +163,7 @@ int main(int argc,char** argv) try {
             }
             bool verifiedHandoff=false, verifiedRecipients=false, verifiedFaint=false, verifiedRecall=false;
             const bool knockout=name=="bite-faint" || name=="confusion-faint";
-            const int lastTick=knockout?800:700;
+            const int lastTick=knockout?800:900;
             for(int tick=0;tick<=lastTick;++tick){record({"frame",tick});battle.draw(backend,tick,832,468,false);
                 const auto state=battle.state(tick,{0,0,832,468});states<<state.dump()<<'\n';
                 const auto& current=state["rules"];
@@ -239,6 +239,15 @@ int main(int argc,char** argv) try {
                 }
             }
             CHECK(verifiedHandoff && verifiedRecipients);
+            if(move=="growl" || move=="tail-whip") {
+                std::ifstream f(events);int utilities=0;
+                const std::string id=move=="growl"?"stat-down-red":"stat-down-green";
+                for(std::string line;std::getline(f,line);) {
+                    const auto event=Json::parse(line);
+                    if(event[0]=="spawn" && event[1]==id) ++utilities;
+                }
+                CHECK(utilities==2);
+            }
             CHECK((occurrences(events,"spawn")==0)==(name=="tackle-miss"));
             battle.reset();CHECK(battle.state(0,{0,0,832,468})["encounter"]["audio_voices"]==0);
             CHECK(battle.state(0,{0,0,832,468})["encounter"]["audio_peak"]==0);

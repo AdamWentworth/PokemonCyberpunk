@@ -1,5 +1,6 @@
 #include "game/battle/presentation/BattleVfxPlugin.h"
 #include "game/battle/MovePresentation.h"
+#include "game/battle/BattleUtilityEffects.h"
 
 
 #include "engine/core/Environment.h"
@@ -146,8 +147,8 @@ public:
     bool spawnPortable(const char* id, int phase, float x, float y, float z,
                        float yawRadians, float scale) {
         if (!id || phase < 0 || phase >= 2) return false;
-        const auto* move = cyberpunk::battle::findMovePresentation(id);
-        if (!move || move->id != id) return false;
+        const auto packages=cyberpunk::battle::battleEffectPackages(id);
+        if (!packages) return false;
         if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
             !std::isfinite(yawRadians) || !std::isfinite(scale) || scale <= 0.0f)
             return false;
@@ -183,8 +184,8 @@ public:
 
     bool stopPortable(const char* id, int phase) {
         if (!id || phase < 0 || phase >= 2) return false;
-        const auto* move = cyberpunk::battle::findMovePresentation(id);
-        if (!move || move->id != id) return false;
+        const auto packages=cyberpunk::battle::battleEffectPackages(id);
+        if (!packages) return false;
         for (const auto& state : portableStates_)
             if (state->moveId == id && state->phase == phase && state->active && !host_.stop(state->id))
                 return false;
@@ -281,10 +282,10 @@ public:
 
     bool prewarmMove(const char* id) {
         if (!id) return false;
-        const auto* move = cyberpunk::battle::findMovePresentation(id);
-        if (!move || move->id != id) return false;
+        const auto packages=cyberpunk::battle::battleEffectPackages(id);
+        if (!packages) return false;
         for (int phase = 0; phase < 2; ++phase)
-            if (move->packages[phase] && !loadMoveEffect(id, phase)) return false;
+            if ((*packages)[phase] && !loadMoveEffect(id, phase)) return false;
         return true;
     }
 
@@ -317,18 +318,18 @@ public:
 
 private:
     bool loadMoveEffect(const char* id, int phase) {
-        const auto* move = cyberpunk::battle::findMovePresentation(id);
-        if (!move || move->id != id || !move->packages[phase]) return false;
+        const auto packages=cyberpunk::battle::battleEffectPackages(id);
+        if (!packages || !(*packages)[phase]) return false;
         auto& effect = effects_[id][static_cast<std::size_t>(phase)];
         if (effect) return true;
         const auto root = engine::env::get("PHLOSION_VFX_LIBRARY_ROOT");
         if (!root || root->empty()) return false;
         auto source = vfxlibrary::load(
-            std::filesystem::path(*root) / "effects/colosseum" / id / move->packages[phase]);
+            std::filesystem::path(*root) / "effects/colosseum" / id / (*packages)[phase]);
         // The captured broad glow has a nonzero texture border, visible as a
         // rectangle against our dark environments. Feather only this glow;
         // preserve the repeating shafts and the reference package on disk.
-        if (move->id == "morning-sun") {
+        if (std::string_view(id) == "morning-sun") {
             for (auto& mesh : source.meshes) {
                 if (mesh.id != "morning-sun-native-mesh-0") continue;
                 const auto feather = [&](auto& colors) {

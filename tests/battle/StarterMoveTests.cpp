@@ -427,6 +427,9 @@ void supportCallerContracts() {
             result["message_end"]==expected+64);
         if(cue.behavior==MoveBehavior::Heal) check(cue.healTick==expected && result["party"][0]["hp"]==899);
         if(lowersOpponentStat(cue.behavior)) {
+            check(result["utility_effect"]["id"]==(cue.behavior==MoveBehavior::LowerAttack?"stat-down-red":"stat-down-green"));
+            check(result["utility_effect"]["start_tick"]==expected);
+            check(result["utility_effect"]["targets"]==json::array({2,3}));
             check(!result["party"][0]["status_requested"] && result["party"][2]["status_requested"] &&
                   result["party"][3]["status_requested"]);
         }
@@ -674,6 +677,14 @@ int main() try {
         BattleSession partial(c); commands(partial); until(partial,2,cue->damageTick);
         check(partial.state()["last_move_succeeded"].get<bool>());
         check(partial.state()["party"][0][stage] != partial.state()["party"][1][stage]);
+        until(partial,2,cue->resultTick);
+        const auto recipients=partial.state()["utility_effect"]["targets"].get<std::vector<int>>();
+        check(recipients.size()==1 && partial.state()["party"][recipients[0]][stage]==-1);
+        // A miss may complete at the original result boundary; inspect while its
+        // action still owns the snapshot instead of seeking past the handoff.
+        check(missed.state()["utility_effect"].is_null());
+        finish(missed);check(missed.state()["utility_effect"].is_null());
+        partial.reset();check(partial.state()["utility_effect"].is_null());
     }
     // Status stages change subsequent physical damage, never special damage.
     auto afterStat = [](const char* status, bool useStatus, bool special) {

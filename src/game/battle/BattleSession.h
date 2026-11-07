@@ -97,6 +97,10 @@ private:
     BattleNarration narration_;
     std::string resultMessage_;
     std::vector<int> faintedRecipients_;
+    std::vector<int> changedStatRecipients_;
+    std::string utilityEffect_;
+    int utilityEffectStart_ = -1;
+    std::vector<int> utilityRecipients_;
     int faintMessageStart_ = -1;
     std::array<bool, 4> helpingHand_{};
     std::array<bool, 4> acted_{};

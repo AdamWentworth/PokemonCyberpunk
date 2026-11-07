@@ -1,5 +1,6 @@
 #include "game/battle/presentation/BattleAudio.h"
 #include "game/battle/MovePresentation.h"
+#include "game/battle/BattleUtilityEffects.h"
 #include <algorithm>
 #include "vfxlibrary/Effect.h"
 #include <cmath>
@@ -31,22 +32,22 @@ void BattleAudio::prepare() {
 }
 void BattleAudio::preloadMove(const char* id, int phase) {
     require(phase == 0 || phase == 1, "Invalid move audio phase");
-    const auto* move = battle::findMovePresentation(id);
-    require(move && move->packages[phase], "Missing move audio package");
+    const auto packages = battle::battleEffectPackages(id);
+    require(packages && (*packages)[phase], "Missing battle effect audio package");
     auto& loaded = loaded_[id];
     auto& audio = moves_[id];
     if (!loaded[static_cast<std::size_t>(phase)]) {
         const auto& root = libraryRoot_;
         require(root && !root->empty(), "Move audio needs PHLOSION_VFX_LIBRARY_ROOT");
         audio[static_cast<std::size_t>(phase)] = vfx::portable::loadAudio(
-            std::filesystem::path(*root) / "effects/colosseum" / id / move->packages[phase]);
+            std::filesystem::path(*root) / "effects/colosseum" / id / (*packages)[phase]);
         loaded[static_cast<std::size_t>(phase)] = true;
     }
 }
 void BattleAudio::preloadMove(const char* id,int phase,const std::vector<BattleMoveAudioCue>& cues) {
     require(phase==0||phase==1,"Invalid move audio phase");
-    const auto* move=battle::findMovePresentation(id);
-    require(move&&move->packages[phase],"Missing move audio package");
+    const auto packages=battle::battleEffectPackages(id);
+    require(packages&&(*packages)[phase],"Missing battle effect audio package");
     if(loaded_[id][static_cast<std::size_t>(phase)])return;
     vfxlibrary::Effect definition;
     for(const auto& cue:cues){

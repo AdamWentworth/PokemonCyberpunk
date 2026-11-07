@@ -178,6 +178,10 @@ void BattleSession::reset() {
     acted_ = {};
     reflectTurns_ = {};
     lastMoveSucceeded_ = false;
+    changedStatRecipients_.clear();
+    utilityEffect_.clear();
+    utilityEffectStart_=-1;
+    utilityRecipients_.clear();
     narration_.clear();
     resultMessage_.clear();
     faintedRecipients_.clear(); faintMessageStart_=-1;
@@ -359,6 +363,10 @@ void BattleSession::announce(const Action& action) {
     lastMoveHit_ = false;
     lastMoveEffectiveness_ = 1.0f;
     lastMoveSucceeded_ = false;
+    changedStatRecipients_.clear();
+    utilityEffect_.clear();
+    utilityEffectStart_=-1;
+    utilityRecipients_.clear();
     narration_.clear();
     resultMessage_.clear();
     faintedRecipients_.clear(); faintMessageStart_=-1;
@@ -452,6 +460,11 @@ void BattleSession::execute(const Action& action) {
         --potionCount_;
         const int restored = std::min(20, target.maxHp - target.hp);
         target.hp += restored;
+        if (restored>0) {
+            utilityEffect_="item-recovery";
+            utilityEffectStart_=actionTick_;
+            utilityRecipients_={targetIndex};
+        }
         resultMessage_ = target.name + " regained health!";
         log("POTION HEALED " + target.name + " BY " + std::to_string(restored));
         return;
@@ -522,6 +535,7 @@ void BattleSession::execute(const Action& action) {
             changed.push_back(slot);
             log(recipient.name + "'s " + statName + " fell!");
         }
+        changedStatRecipients_=changed;
         lastMoveSucceeded_ = !changed.empty();
         if (changed.size() == 2) resultMessage_ = "Both opponents' " + statName + " fell!";
         else if (changed.size() == 1)
@@ -717,6 +731,11 @@ void BattleSession::step() {
         if (cue && lowersOpponentStat(cue->behavior) && lastMoveSucceeded_)
             resultStart=std::max(resultStart,minimumActionCompletionTick_);
         if(actionTick_>=resultStart) {
+            if(cue && lowersOpponentStat(cue->behavior) && lastMoveSucceeded_) {
+                utilityEffect_=cue->behavior==MoveBehavior::LowerAttack?"stat-down-red":"stat-down-green";
+                utilityEffectStart_=actionTick_;
+                utilityRecipients_=changedStatRecipients_;
+            }
             narration_.open(NarrationKind::Result, std::move(resultMessage_), actionTick_,
                 action.kind==ActionKind::Call?callSequenceTicks_:resultMessageTicks);
             resultMessage_.clear();
@@ -728,6 +747,10 @@ void BattleSession::step() {
     minimumActionCompletionTick_ = 0;
     pendingHeal_ = 0;
     ++actionIndex_;
+    utilityEffect_.clear();
+    utilityEffectStart_=-1;
+    utilityRecipients_.clear();
+    changedStatRecipients_.clear();
     if (sideDefeated(1) || sideDefeated(0)) {
         outcome_ = sideDefeated(1) ? "victory" : "defeat";
         defenseCommands_={};
@@ -928,6 +951,8 @@ nlohmann::json BattleSession::state() const {
         {"pending_heal", pendingHeal_},
         {"current_action", std::move(currentAction)}, {"last_move_hit", lastMoveHit_},
         {"last_move_succeeded", lastMoveSucceeded_},
+        {"utility_effect", utilityEffect_.empty()?nlohmann::json(nullptr):
+            nlohmann::json{{"id",utilityEffect_},{"start_tick",utilityEffectStart_},{"targets",utilityRecipients_}}},
         {"result_message", window && (window->kind == NarrationKind::Result || window->kind == NarrationKind::Faint) ?
             window->text : ""},
         {"faint_message_start",faintMessageStart_},{"fainted_recipients",faintedRecipients_},

@@ -6,6 +6,11 @@
 
 namespace cyberpunk::battle::presentation {
 // Borrows one immutable snapshot. Consume synchronously; obtain a new view after mutations.
+struct UtilityEffectRequest {
+    std::string id;
+    int startTick=0;
+    std::vector<int> recipients;
+};
 struct BattleRulesView {
     const nlohmann::json &document;
     const nlohmann::json &action;
@@ -16,6 +21,7 @@ struct BattleRulesView {
     bool hasAction = false, moveAction = false, hit = false, succeeded = false;
     std::string cue;
     std::optional<MovePresentation> move;
+    std::optional<UtilityEffectRequest> utilityEffect;
 
     BattleRulesView(const nlohmann::json &snapshot)
         : document(snapshot),
@@ -35,6 +41,9 @@ struct BattleRulesView {
         target = action.value("target", -1);
         if (action.contains("targets"))
             targets = action.at("targets").get<std::vector<int>>();
+        if(const auto effect=snapshot.find("utility_effect"); effect!=snapshot.end() && effect->is_object())
+            utilityEffect=UtilityEffectRequest{effect->at("id").get<std::string>(),
+                effect->at("start_tick").get<int>(),effect->at("targets").get<std::vector<int>>()};
         moveAction = action.value("kind", "") == "move";
         cue = action.value("vfx_cue", "");
         if (const auto* base = findMovePresentation(cue)) {

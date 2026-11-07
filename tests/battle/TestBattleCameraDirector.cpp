@@ -195,6 +195,19 @@ int main(int argc, char** argv) try {
             CHECK(!camera.effectPose(rules,0,scene.actors[0].position,16.0f/9));
         }
     }
+    for(const char* id:{"stat-down-red","stat-down-green","item-recovery"}) {
+        for(const auto recipients:{Json::array({1}),Json::array({2,3})}) {
+            camera.reset();
+            rules["current_action"]={{"kind","move"},{"actor",0},{"target",2},{"targets",{2,3}},{"vfx_cue","growl"}};
+            rules["action_delay"]=300;
+            rules["utility_effect"]={{"id",id},{"start_tick",300},{"targets",recipients}};
+            camera.advance(rules,300,scene);camera.frame(rules,300,16.0f/9,0,scene);
+            CHECK(camera.phase()=="utility");
+            CHECK(evidence(camera)["camera_group"].size()==(recipients.size()==2?2:0));
+            if(recipients.size()==1)CHECK(evidence(camera)["camera_subject"]==recipients[0]);
+        }
+    }
+    rules.erase("utility_effect");
     const auto before=evidence(camera);
     auto broken=document.at("move_camera_sequences"); broken.erase("bite");
     rejects([&]{camera.configure(broken,measured);});
