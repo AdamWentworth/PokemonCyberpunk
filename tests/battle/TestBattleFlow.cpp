@@ -152,7 +152,7 @@ int main(int argc,char** argv) try {
             }
             bool verifiedHandoff=false, verifiedRecipients=false, verifiedFaint=false, verifiedRecall=false;
             const bool knockout=name=="bite-faint" || name=="confusion-faint";
-            const int lastTick=knockout?800:550;
+            const int lastTick=knockout?800:700;
             for(int tick=0;tick<=lastTick;++tick){record({"frame",tick});battle.draw(backend,tick,832,468,false);
                 const auto state=battle.state(tick,{0,0,832,468});states<<state.dump()<<'\n';
                 const auto& current=state["rules"];
@@ -162,13 +162,13 @@ int main(int argc,char** argv) try {
                         // Public four-second clips: completion is the first finished
                         // animation boundary, with no extra estimated-deadline tick.
                         if (name=="bite") CHECK(tick==541);
-                        if (name=="confusion") CHECK(tick==446);
+                        if (name=="confusion") CHECK(tick==561);
                         if (knockout) {
                             CHECK(verifiedFaint && verifiedRecall);
                             CHECK(!state["actors"][2]["visible"].get<bool>());
                             CHECK(!state["actors"][2]["faint_recall_active"].get<bool>());
                         }
-                        if (name=="confusion-miss") CHECK(tick==430);
+                        if (name=="confusion-miss") CHECK(tick==561);
                     }
                     verifiedHandoff=true;
                 }

@@ -73,6 +73,7 @@ void BattleSession::setPlayerState(const nlohmann::json& field) {
 }
 
 void BattleSession::reset() {
+    sequencePrograms_ = readMoveSequencePrograms(config_);
     for (int index = 0; index < 4; ++index) {
         const auto& source = config_.at("pokemon").at(index);
         Pokemon p;
@@ -524,8 +525,15 @@ void BattleSession::resolveTargets(Action& action) {
     } else action.target = effectiveTarget(action);
     if (action.target >= 0) {
         action.targets.push_back(action.target);
-        if (cue) action.presentation = resolveMoveSequence(*cue,
-            party_[action.actor].sequenceMarkers, party_[action.target].sequenceMarkers);
+        if (cue) {
+            const auto program=sequencePrograms_.find(std::string(cue->id));
+            if (program!=sequencePrograms_.end()) {
+                const auto& actor=party_[action.actor].sequenceMarkers;
+                const auto& target=party_[action.target].sequenceMarkers;
+                require(actor && target, "Prepared move sequence requires owner markers");
+                action.presentation=resolveMoveSequence(*cue,program->second,*actor,*target);
+            }
+        }
     }
 }
 

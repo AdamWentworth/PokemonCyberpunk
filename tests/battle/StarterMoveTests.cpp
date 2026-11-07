@@ -50,7 +50,6 @@ void finish(BattleSession& b) {
 int main() try {
     const auto config = shipped();
     // Original 60 Hz PKX/WZX boundaries, independent of display name or cast side.
-    // Confusion remains on its separately qualified portable clock.
     for (int actor=0; actor<4; ++actor) {
         const int attacks[]{138,168,168,134}, damages[]{161,191,191,157};
         const int completions[]{541,571,389,355};
@@ -70,19 +69,47 @@ int main() try {
         check(b.state()["action_index"]==1);
         b.reset(); commands(b); check(b.state()["current_action"]["sequence"]==sequence);
     }
-    for (int bad=0;bad<4;++bad) {
-        auto c=quiet();
-        c["pokemon"][0]["sequence_markers"]["physical"]=
-            bad==0?json::array({0,72,100}):bad==1?json::array({0,100,72,160}):
-            bad==2?json::array({0,72,100,999999}):json::array({-1,72,100,160});
+    for (int actor=0;actor<4;++actor) {
+        const int animations[]{54,54,54,82}, attacks[]{58,98,98,54};
+        const int damages[]{159,199,199,155}, completions[]{561,601,419,375};
+        auto c=quiet(); c["pokemon"][actor]["moves"][0]=definition("Confusion");
+        c["pokemon"][actor]["speed"]=999;
+        BattleSession b(c); commands(b);
+        const auto sequence=b.state()["current_action"]["sequence"];
+        check(sequence["animation"]==animations[actor] && sequence["attack"]==attacks[actor]);
+        check(sequence["damage"]==damages[actor] && sequence["animation_end"]==damages[actor]);
+        check(sequence["recoil"]==damages[actor]+56 && sequence["completion"]==completions[actor]);
+        check(sequence["environment"]==0);
+        until(b,actor,completions[actor]-1); b.step();
+        check(b.state()["action_index"]==1);
+    }
+    for (int bad=0;bad<5;++bad) {
+        auto c=quiet(); c["pokemon"][0]["moves"][0]=definition("Bite");
+        c["pokemon"][0]["speed"]=999;
+        if (bad==0) c["pokemon"][0]["sequence_markers"]=json::object();
+        if (bad==1) c["pokemon"][0]["sequence_markers"][2]=json::array({0,72,100,999999});
+        if (bad==2) c["pokemon"][0]["sequence_markers"][2][2]=nullptr;
+        if (bad==3) c["pokemon"][0].erase("sequence_markers");
+        if (bad==4) c["sequence_programs"]["bite"]["attack"]["entries"][1].erase("stop_after");
         bool rejected=false;
-        try { BattleSession invalid(c); } catch(const std::exception&) { rejected=true; }
+        try { BattleSession invalid(c); commands(invalid); }
+        catch(const std::exception&) { rejected=true; }
         check(rejected);
     }
     {
-        auto c=quiet(); c["pokemon"][0]["moves"][0]=definition("Confusion");
-        c["pokemon"][0]["speed"]=999; BattleSession b(c); commands(b);
-        check(!b.state()["current_action"].contains("sequence"));
+        // Same records work under another registered move ID: no Bite name branch.
+        auto c=quiet(); c["pokemon"][0]["moves"][0]=definition("Tackle");
+        c["pokemon"][0]["speed"]=999;
+        c["sequence_programs"]["tackle"]=c["sequence_programs"]["bite"];
+        BattleSession b(c); commands(b);
+        check(b.state()["current_action"]["sequence"]["attack"]==138);
+    }
+    {
+        // Species metadata follows the party record, not the actor slot.
+        auto c=quiet(); std::swap(c["pokemon"][0]["sequence_markers"],c["pokemon"][1]["sequence_markers"]);
+        c["pokemon"][0]["moves"][0]=definition("Confusion"); c["pokemon"][0]["speed"]=999;
+        BattleSession b(c); commands(b);
+        check(b.state()["current_action"]["sequence"]["attack"]==98);
     }
     check(config["pokemon"][0]["moves"][1]["name"] == "Moonlight");
     check(config["pokemon"][1]["moves"][3]["name"] == "Swift");

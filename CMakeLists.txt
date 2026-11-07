@@ -514,6 +514,10 @@ if(BUILD_TESTING)
     target_compile_definitions(CyberpunkStarterMoveTests PRIVATE
         CYBERPUNK_STARTER_CONFIG="${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_willie_battle_rules.json")
     add_test(NAME CyberpunkStarterMoves COMMAND CyberpunkStarterMoveTests)
+    add_executable(CyberpunkSequenceTimingTests tests/battle/TestSequenceTiming.cpp)
+    target_link_libraries(CyberpunkSequenceTimingTests PRIVATE nlohmann_json::nlohmann_json)
+    target_include_directories(CyberpunkSequenceTimingTests PRIVATE "${CYBERPUNK_GAME_ROOT}")
+    add_test(NAME CyberpunkSequenceTiming COMMAND CyberpunkSequenceTimingTests)
     add_executable(CyberpunkBattleVfxTests
         src/game/vfx/BattleVfxPlugin.cpp tests/vfx/BattleVfxPluginTests.cpp)
     target_include_directories(CyberpunkBattleVfxTests PRIVATE

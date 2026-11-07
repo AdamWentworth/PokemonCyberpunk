@@ -70,6 +70,7 @@ private:
     nlohmann::json options() const;
 
     nlohmann::json config_;
+    std::map<std::string,MoveSequenceProgram> sequencePrograms_;
     std::array<Pokemon, 4> party_{};
     std::array<Action, 2> planned_{};
     std::vector<Action> order_;

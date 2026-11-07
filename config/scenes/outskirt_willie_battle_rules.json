@@ -1,11 +1,86 @@
 {
   "schema": "pokemon-cyberpunk-battle-rules-v1",
   "potion_count": 2,
+  "sequence_programs": {
+    "bite": {
+      "start_tick": 56,
+      "attack_effect_entry": 3,
+      "recipient_effect_entry": 1,
+      "contact_offset": 23,
+      "environment": true,
+      "attack": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 2,
+        "phase": 1,
+        "ticks_per_second": 60,
+        "input_sha256": "0cb9912dcbe7c4626d63789a34cfe1a36e869a0878454b8cde878434814216f7",
+        "entries": [
+          {"id": 1, "type": 4, "parent_id": 0, "own_anchor": 0, "parent_anchor": 0, "markers": [0, null]},
+          {"id": 2, "type": 1, "parent_id": 0, "own_anchor": 0, "parent_anchor": 2, "markers": [0], "stop_after": 5},
+          {"id": 3, "type": 2, "parent_id": 0, "own_anchor": 1, "parent_anchor": 2, "markers": [0, 18]},
+          {"id": 4, "type": 5, "parent_id": 3, "own_anchor": 0, "parent_anchor": 0, "markers": [0]}
+        ]
+      },
+      "recipient": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 8,
+        "phase": 2,
+        "ticks_per_second": 60,
+        "input_sha256": "4ed0fd1739bb6fcb2caac0c49e4a53db1e0d39680cfd1495653e146a8aacd9ed",
+        "entries": [
+          {"id": 1, "type": 2, "parent_id": 0, "own_anchor": 1, "parent_anchor": 0, "markers": [0, 22, null]},
+          {"id": 2, "type": 3, "parent_id": 1, "own_anchor": 0, "parent_anchor": 0, "markers": [0, 53]},
+          {"id": 3, "type": 4, "parent_id": 1, "own_anchor": 0, "parent_anchor": 0, "markers": [0, 162]},
+          {"id": 4, "type": 5, "parent_id": 0, "own_anchor": 0, "parent_anchor": 0, "markers": [0]}
+        ]
+      }
+    },
+    "confusion": {
+      "start_tick": 54,
+      "attack_effect_entry": 2,
+      "recipient_effect_entry": 5,
+      "contact_offset": 56,
+      "environment": false,
+      "attack": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 1,
+        "phase": 1,
+        "ticks_per_second": 60,
+        "input_sha256": "c4c0c0c2a678a891ed71b92aa2212977a1e24adb985bc6a5c155fe2184b9f8bb",
+        "entries": [
+          {"id": 1, "type": 1, "parent_id": 0, "own_anchor": 0, "parent_anchor": 1, "markers": [0], "stop_after": 15},
+          {"id": 2, "type": 3, "parent_id": 0, "own_anchor": 1, "parent_anchor": 1, "markers": [0, 86]},
+          {"id": 3, "type": 4, "parent_id": 2, "own_anchor": 0, "parent_anchor": 0, "markers": [0, null]},
+          {"id": 4, "type": 4, "parent_id": 2, "own_anchor": 0, "parent_anchor": 0, "markers": [0, 90]},
+          {"id": 5, "type": 5, "parent_id": 4, "own_anchor": 0, "parent_anchor": 0, "markers": [0]}
+        ]
+      },
+      "recipient": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 8,
+        "phase": 2,
+        "ticks_per_second": 60,
+        "input_sha256": "a1a0a4114c68a1b4c92d7952fb8bed60503b041f8eee85f033ef32f64d696d04",
+        "entries": [
+          {"id": 1, "type": 3, "parent_id": 0, "own_anchor": 0, "parent_anchor": 0, "markers": [0]},
+          {"id": 2, "type": 3, "parent_id": 0, "own_anchor": 0, "parent_anchor": 0, "markers": [0, 32, 48]},
+          {"id": 3, "type": 3, "parent_id": 0, "own_anchor": 1, "parent_anchor": 0, "markers": [0, 32, 60]},
+          {"id": 4, "type": 5, "parent_id": 3, "own_anchor": 0, "parent_anchor": 0, "markers": [0]},
+          {"id": 5, "type": 3, "parent_id": 0, "own_anchor": 1, "parent_anchor": 0, "markers": [0, 44, 48]},
+          {"id": 6, "type": 4, "parent_id": 5, "own_anchor": 0, "parent_anchor": 0, "markers": [0, null]},
+          {"id": 7, "type": 4, "parent_id": 5, "own_anchor": 0, "parent_anchor": 0, "markers": [0, 100]},
+          {"id": 8, "type": 5, "parent_id": 7, "own_anchor": 0, "parent_anchor": 0, "markers": [0]},
+          {"id": 9, "type": 3, "parent_id": 0, "own_anchor": 0, "parent_anchor": 0, "markers": [0]},
+          {"id": 10, "type": 5, "parent_id": 9, "own_anchor": 0, "parent_anchor": 0, "markers": [0]}
+        ]
+      }
+    }
+  },
   "pokemon": [
     {"name": "Umbreon", "portrait": "umbreon.png", "side": "player", "type": "dark", "gender": "male", "level": 26,
       "max_hp": 92, "exp_percent": 70, "attack": 55, "defense": 65, "special_attack": 43,
       "special_defense": 67, "speed": 50,
-      "sequence_markers": {"physical": [0, 72, 100, 160], "damage": [0, 170, 298]},
+      "sequence_markers": [[0, 118], [0, 90, 240, 298], [0, 72, 100, 160], [0, 72, 100, 160], [0, 72, 100, 160], [0, 72, 100, 160], [0, 0, 0, 118], [0, 72, 100, 160], [0, 170, 298], [0, 170, 298, 224, 280], [0, 224, 280], [0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0]],
       "moves": [
         {"name": "Bite", "type": "dark", "category": "physical", "power": 60, "accuracy": 100, "pp": 25, "priority": 0},
         {"name": "Moonlight", "type": "normal", "category": "status", "power": 0, "accuracy": 100, "pp": 5, "priority": 0},
@@ -15,7 +90,7 @@
     {"name": "Espeon", "portrait": "espeon.png", "side": "player", "type": "psychic", "gender": "male", "level": 26,
       "max_hp": 78, "exp_percent": 40, "attack": 43, "defense": 45, "special_attack": 70,
       "special_defense": 62, "speed": 67,
-      "sequence_markers": {"physical": [0, 100, 130, 250], "damage": [0, 100, 176]},
+      "sequence_markers": [[0, 180], [0, 130, 210, 250], [0, 100, 130, 250], [0, 100, 130, 250], [0, 100, 130, 250], [0, 130, 210, 250], [0, 0, 0, 180], [0, 100, 130, 250], [0, 100, 176], [0, 100, 176, 210, 248], [0, 210, 248], [0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0]],
       "moves": [
         {"name": "Confusion", "type": "psychic", "category": "special", "power": 50, "accuracy": 100, "pp": 25, "priority": 0},
         {"name": "Reflect", "type": "psychic", "category": "status", "power": 0, "accuracy": 100, "pp": 20, "priority": 0},
@@ -25,7 +100,7 @@
     {"name": "Zigzagoon", "portrait": "zigzagoon.png", "side": "opponent", "type": "normal", "gender": "male", "level": 17,
       "max_hp": 52, "attack": 37, "defense": 33, "special_attack": 25,
       "special_defense": 31, "speed": 45,
-      "sequence_markers": {"physical": [0, 62, 130, 240], "damage": [0, 190, 358]},
+      "sequence_markers": [[0, 98], [0, 130, 244, 366], [0, 62, 130, 240], [0, 62, 130, 240], [0, 62, 130, 240], [0, 62, 130, 240], [0, 130, 244, 366], [0, 62, 130, 240], [0, 190, 358], [0, 190, 358, 542, 686], [0, 184, 328], [0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0]],
       "moves": [
         {"name": "Headbutt", "type": "normal", "category": "physical", "power": 70, "accuracy": 100, "pp": 15, "priority": 0},
         {"name": "Tackle", "type": "normal", "category": "physical", "power": 40, "accuracy": 100, "pp": 35, "priority": 0},
@@ -35,7 +110,7 @@
     {"name": "Poochyena", "portrait": "poochyena.png", "side": "opponent", "type": "dark", "gender": "female", "level": 17,
       "max_hp": 55, "attack": 40, "defense": 34, "special_attack": 25,
       "special_defense": 30, "speed": 42,
-      "sequence_markers": {"physical": [0, 52, 96, 156], "damage": [0, 130, 166]},
+      "sequence_markers": [[0, 118], [0, 58, 172, 218], [0, 52, 96, 156], [0, 52, 96, 156], [0, 52, 96, 156], [0, 52, 96, 156], [0, 58, 172, 218], [0, 52, 96, 156], [0, 130, 166], [0, 130, 166, 124, 164], [0, 124, 164], [0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0]],
       "moves": [
         {"name": "Bite", "type": "dark", "category": "physical", "power": 60, "accuracy": 100, "pp": 25, "priority": 0},
         {"name": "Tackle", "type": "normal", "category": "physical", "power": 40, "accuracy": 100, "pp": 35, "priority": 0}
