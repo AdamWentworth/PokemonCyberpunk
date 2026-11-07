@@ -103,19 +103,19 @@ void firstTurn() {
 void utilityCommands() {
     auto injured = config(); injured["pokemon"][0]["hp"] = 50;
     BattleSession battle(injured);
-    battle.select(3); // Call Umbreon.
+    battle.select(3); battle.select(0); // Call Umbreon: Dodge.
     battle.select(2); // Item for Espeon.
     battle.select(0); // Potion.
     battle.select(0); // Umbreon.
     resolve(battle);
     const auto after = state(battle);
-    check(after["party"][0]["accuracy_stage"] == 1, "Call must affect accuracy");
+    check(after["party"][0]["accuracy_stage"] == 0, "Defense commands must not add an accuracy boost");
     check(after["potion_count"] == 1, "Potion stock must be consumed");
     check(after["history"].size() == 4, "Utility actions must take a turn");
     battle.select(2); // Item for Umbreon.
     battle.select(0); // Remaining Potion.
     battle.select(1); // Heal the damaged Espeon.
-    battle.select(3); // Espeon uses Call.
+    battle.select(3); battle.select(1); // Espeon uses Block.
     resolve(battle);
     const auto second = state(battle);
     bool healed = false;
@@ -550,7 +550,7 @@ void hpCompletionBoundaries() {
     BattleSession potion(rules);
     potion.select(2); // Open Items before queueing the Potion.
     potion.queuePotion(0);
-    potion.select(3);
+    potion.select(3); potion.select(0);
     for (int tick=0;tick<64;++tick) potion.step();
     const auto healed=state(potion);
     check(healed["party"][0]["hp"]==70 && healed["potion_count"]==1,
@@ -572,35 +572,68 @@ void hpCompletionBoundaries() {
 
 void callerStages() {
     auto c=config(); c["pokemon"][0]["speed"]=999;
-    BattleSession call(c); call.select(3); call.select(3);
+    BattleSession call(c); call.select(3); call.select(0); call.select(3); call.select(0);
     auto s=call.state();
     check(s["current_action"]["caller"]["effect"]==136,"Call must wait for the trainer's 72-tick sequence");
     for(int i=0;i<4;++i) check(!s["party"][i]["status_requested"],"Call announcement has no Pokemon status request");
     for(int tick=0;tick<63;++tick)call.step();
     check(call.state()["message_start"]==0,"Call announcement must last 64 ticks");
     call.step(); s=call.state();
-    check(s["message_lines"][0]=="UMBREON!" && s["message_start"]==64 && s["message_end"]==136,
+    check(s["message_lines"][0]=="UMBREON, DODGE!" && s["message_start"]==64 && s["message_end"]==136,
         "Call must show the shouted name during the trainer sequence");
     check(s["party"][0]["status_requested"] && !s["party"][1]["status_requested"],"Call opens only the called actor");
     for(int tick=64;tick<135;++tick)call.step();
-    check(call.state()["party"][0]["accuracy_stage"]==0,"Call gameplay cannot run before the response");
+    check(call.state()["party"][0]["defense_command"]=="none","Call gameplay cannot run before the response");
     call.step(); s=call.state();
     check(s["message_kind"]=="result" && s["message_start"]==136 && s["message_end"]==208 &&
-        s["party"][0]["accuracy_stage"]==1,"Call response owns the effect and source sequence wait");
+        s["party"][0]["accuracy_stage"]==0 && s["party"][0]["defense_command"]=="dodge",
+        "Call response owns the defense effect and source sequence wait");
     for(int tick=136;tick<207;++tick)call.step();
     check(call.state()["action_index"]==0 && call.state()["history"]==s["history"],"Call must not repeat while waiting");
     call.step(); check(call.state()["action_index"]==1 && call.state()["action_delay"]==0,"Call releases only after its response");
-    call.abort();check(!call.state()["party"][0].contains("status_requested"),"Abort clears caller HUD ownership");
+    call.abort();check(call.state()["party"][0]["defense_command"]=="none" && !call.state()["party"][0].contains("status_requested"),"Abort clears caller HUD ownership");
     call.reset();check(call.state()["message_kind"]=="none","Reset clears queued Call narration");
 
     c["pokemon"][1]["hp"]=30;
-    BattleSession potion(c);potion.select(2);potion.queuePotion(1);potion.select(3);
+    BattleSession potion(c);potion.select(2);potion.queuePotion(1);potion.select(3); potion.select(0);
     s=potion.state();
     check(!s["party"][0]["status_requested"] && s["party"][1]["status_requested"],"Potion panel belongs to recipient, not command actor");
     for(int tick=0;tick<63;++tick)potion.step();
     check(potion.state()["party"][1]["hp"]==30 && potion.state()["potion_count"]==c["potion_count"],"Potion must not heal or consume early");
     potion.step();s=potion.state();
     check(s["party"][1]["hp"]==50 && s["message_start"]==64 && s["message_end"]==128,"Potion healing follows announcement close");
+}
+
+void callMenu() {
+    BattleSession b(config()); const auto initial=b.state();
+    b.select(3); auto s=b.state();
+    check(s["screen"]=="call" && s["actor"]==0 && s["turn"]==1 && s["history"].empty(),
+          "Opening Call must not queue an action");
+    check(s["party"]==initial["party"] && s["potion_count"]==initial["potion_count"],
+          "Opening Call must not spend PP or items");
+    check(s["options"].size()==4 && s["options"][0]["label"]=="DODGE" &&
+          s["options"][1]["label"]=="BLOCK" && s["options"][2]["label"]=="CALM DOWN" &&
+          !s["options"][2]["enabled"].get<bool>(), "Call choices need explicit unavailable calming");
+    b.navigate(2); b.confirm();
+    check(b.state()["screen"]=="call" && b.state()["actor"]==0 &&
+          b.state()["call_help_lines"][2]=="Unavailable for this party.",
+          "Calming cannot consume a non-Shadow Pokemon's action");
+    b.navigate(1); b.confirm();
+    check(b.state()["screen"]=="command" && b.state()["party"]==initial["party"],
+          "Back must leave Call without a cost");
+    b.select(3); check(b.back() && b.state()["screen"]=="command", "Cancel must close Call");
+    b.select(3); b.navigate(1); b.confirm();
+    check(b.state()["actor"]==1 && b.state()["screen"]=="command", "Block queues only its own actor");
+    b.select(3); b.select(0);
+    check(b.state()["screen"]=="resolving", "Both defensive commands must start the turn");
+    resolve(b);
+    const auto after=b.state();
+    for(int slot=0;slot<2;++slot) {
+        check(after["party"][slot]["moves"]==initial["party"][slot]["moves"], "Call consumes no move PP");
+        check(after["party"][slot]["defense_command"]=="none", "Defense ends with the turn");
+    }
+    check(after["turn"]==2 && after["history"].size()==4, "Defense uses one action in the shared turn");
+
 }
 
 void defeat() {
@@ -622,7 +655,7 @@ void defeat() {
 } // namespace
 
 int main() {
-    try { callerStages(); hpCompletionBoundaries(); commandLayout(); firstTurn(); utilityCommands(); biteCue(); confusionCue();
+    try { callMenu(); callerStages(); hpCompletionBoundaries(); commandLayout(); firstTurn(); utilityCommands(); biteCue(); confusionCue();
           lethalConfusionKeepsItsTarget(); reactionCompletionHold();
           biteNarrationTransition(); opponentBiteUsesSharedCue(); sharedMoveCues(); sharedMoveMissAndImmunity();
           effectivenessNarration();

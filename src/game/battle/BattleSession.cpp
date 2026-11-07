@@ -77,6 +77,8 @@ void BattleSession::setPlayerState(const nlohmann::json& field) {
 }
 
 void BattleSession::reset() {
+    defenseCommands_={};
+    defenseEvents_=nlohmann::json::array();
     callSequenceTicks_=72;
     require(config_.contains("call_sequence") || !config_.value("require_sequence_programs",false),
             "Required Call sequence is missing");
@@ -132,6 +134,7 @@ void BattleSession::reset() {
             if (const auto* cue = findMovePresentation(move.id)) move.id = cue->id;
             move.power = entry.at("power").get<int>();
             move.accuracy = stat(entry, "accuracy");
+            move.alwaysHits = entry.value("always_hits", false);
             move.maxPp = stat(entry, "pp");
             move.pp = entry.value("current_pp", move.maxPp);
             require(move.pp >= 0 && move.pp <= move.maxPp, "Invalid initial PP");
@@ -183,6 +186,7 @@ void BattleSession::reset() {
     message_ = "CHOOSE " + party_[actor_].name + "'S ACTION";
     if (sideDefeated(0) || sideDefeated(1)) {
         outcome_ = sideDefeated(0) ? "defeat" : "victory";
+        defenseCommands_={};
         screen_ = BattleScreen::Result;
         message_ = outcome_ == "victory" ? "WES WON THE BATTLE" : "WES LOST THE BATTLE";
     }
@@ -191,7 +195,7 @@ void BattleSession::reset() {
 void BattleSession::navigate(int delta) {
     const auto list = options();
     if (list.empty()) return;
-    if ((screen_ == BattleScreen::Command || screen_ == BattleScreen::Move) && cursor_ < 4 &&
+    if ((screen_ == BattleScreen::Command || screen_ == BattleScreen::Move || screen_ == BattleScreen::Call) && cursor_ < 4 &&
         (delta == -1 || delta == 1 || delta == -2 || delta == 2)) {
         const int next = cursor_ ^ (std::abs(delta) == 2 ? 2 : 1);
         if (next < static_cast<int>(list.size()) && next < 4) cursor_ = next;
@@ -208,7 +212,7 @@ void BattleSession::navigate(int delta) {
 void BattleSession::confirm() { select(cursor_); }
 
 bool BattleSession::back() {
-    if (screen_ == BattleScreen::Move || screen_ == BattleScreen::Item || screen_ == BattleScreen::Pokemon) {
+    if (screen_ == BattleScreen::Move || screen_ == BattleScreen::Item || screen_ == BattleScreen::Pokemon || screen_ == BattleScreen::Call) {
         screen_ = BattleScreen::Command;
     } else if (screen_ == BattleScreen::Target) {
         screen_ = targetKind_ == ActionKind::Potion ? BattleScreen::Item : BattleScreen::Move;
@@ -233,8 +237,15 @@ void BattleSession::select(int index) {
         if (index == 0) screen_ = BattleScreen::Move;
         else if (index == 1) screen_ = BattleScreen::Pokemon;
         else if (index == 2) screen_ = BattleScreen::Item;
-        else queue({ActionKind::Call, actor_, actor_, -1, 5});
+        else screen_ = BattleScreen::Call;
         cursor_ = 0;
+    } else if (screen_ == BattleScreen::Call) {
+        if (index==3) { back(); return; }
+        if (index>1) return;
+        Action action{ActionKind::Call,actor_,actor_,-1,0};
+        action.call=index==0?CallCommand::Dodge:CallCommand::Block;
+        action.priority=callPriority(action.call);
+        queue(action);
     } else if (screen_ == BattleScreen::Move) {
         const bool struggle = std::none_of(party_[actor_].moves.begin(),
             party_[actor_].moves.end(), [](const Move& move) { return move.pp > 0; });
@@ -345,6 +356,7 @@ void BattleSession::startResolution() {
 }
 
 void BattleSession::announce(const Action& action) {
+    defenseEvents_=nlohmann::json::array();
     lastMoveHit_ = false;
     lastMoveEffectiveness_ = 1.0f;
     lastMoveSucceeded_ = false;
@@ -370,7 +382,7 @@ void BattleSession::announce(const Action& action) {
     } else {
         message_ = "Wes called " + party_[action.actor].name + "!";
         narration_.open(NarrationKind::Announcement, message_, 0, callerAnnouncementTicks);
-        narration_.open(NarrationKind::Announcement, messageName(party_[action.actor].name)+"!",
+        narration_.open(NarrationKind::Announcement, messageName(party_[action.actor].name)+", "+messageName(callCommandName(action.call))+"!",
             callerAnnouncementTicks, callSequenceTicks_);
     }
 }
@@ -383,12 +395,30 @@ float BattleSession::effectiveness(const Move& move, const Pokemon& target) cons
     return 1.0f;
 }
 
+float BattleSession::offense(const Pokemon& p,const Move& move) {
+    return move.category=="special" ? float(p.specialAttack) :
+        std::max(1.0f,std::floor(p.attack*stageMultiplier(p.attackStage)));
+}
+float BattleSession::defense(const Pokemon& p,const Move& move) {
+    return move.category=="special" ? float(p.specialDefense) :
+        std::max(1.0f,std::floor(p.defense*stageMultiplier(p.defenseStage)));
+}
+bool BattleSession::moveHits(const Move& move,const Pokemon& user,int slot,int roll) {
+    const auto& recipient=party_[slot];
+    const float ordinary=static_cast<float>(std::min(100,move.accuracy+user.accuracyStage*10));
+    const float dodge=defenseCommands_[slot]==CallCommand::Dodge ?
+        callDodgeChance(recipient.speed,user.speed) : 0;
+    const float chance=callHitChance(ordinary,dodge,move.alwaysHits);
+    const bool hit=roll<chance;
+    if(!hit && roll<ordinary && dodge>0)
+        defenseEvents_.push_back({{"target",slot},{"kind","dodge"},
+            {"chance",dodge},{"ordinary_hit_chance",ordinary},{"final_hit_chance",chance},
+            {"message",recipient.name+" dodged!"}});
+    return hit;
+}
 int BattleSession::damage(const Pokemon& attacker, const Pokemon& target, const Move& move) const {
-    const bool special = move.category == "special";
-    const float offense = special ? static_cast<float>(attacker.specialAttack) :
-        std::max(1.0f, std::floor(attacker.attack * stageMultiplier(attacker.attackStage)));
-    const float defense = special ? static_cast<float>(target.specialDefense) :
-        std::max(1.0f, std::floor(target.defense * stageMultiplier(target.defenseStage)));
+    const float offense = BattleSession::offense(attacker,move);
+    const float defense = BattleSession::defense(target,move);
     const float base = ((2.0f * attacker.level / 5.0f + 2.0f) * move.power *
         offense / defense / 50.0f + 2.0f);
     const float multiplier = (attacker.type == move.type ? 1.5f : 1.0f) *
@@ -405,9 +435,10 @@ void BattleSession::execute(const Action& action) {
     const int targetIndex = action.target;
     auto& target = party_[targetIndex >= 0 ? targetIndex : action.actor];
     if (action.kind == ActionKind::Call) {
-        user.accuracyStage = std::min(3, user.accuracyStage + 1);
-        resultMessage_ = user.name + "'s accuracy rose!";
-        log("WES CALLED " + user.name + " - ACCURACY ROSE");
+        defenseCommands_[action.actor]=action.call;
+        lastMoveSucceeded_=true;
+        resultMessage_=user.name+" is ready to "+callCommandName(action.call)+"!";
+        log("WES CALLED "+user.name+" - "+messageName(callCommandName(action.call)));
         return;
     }
     if (action.kind == ActionKind::Potion) {
@@ -466,9 +497,9 @@ void BattleSession::execute(const Action& action) {
             if (recipient.hp <= 0) continue;
             randomState_ = randomState_ * 1664525u + 1013904223u;
             const int roll = static_cast<int>((randomState_ >> 16) % 100u);
-            const int chance = std::min(100, move.accuracy + user.accuracyStage * 10);
-            if (roll >= chance) {
-                log(user.name + " USED " + move.name + " ON " + recipient.name + " - MISSED");
+            if (!moveHits(move,user,slot,roll)) {
+                const bool dodged=!defenseEvents_.empty() && defenseEvents_.back()["target"]==slot;
+                log(user.name + " USED " + move.name + " ON " + recipient.name + (dodged?" - DODGED":" - MISSED"));
                 continue;
             }
             int& stage = attack ? recipient.attackStage : recipient.defenseStage;
@@ -494,25 +525,34 @@ void BattleSession::execute(const Action& action) {
     if (targetIndex < 0) { fail(); return; }
     randomState_ = randomState_ * 1664525u + 1013904223u;
     const int roll = static_cast<int>((randomState_ >> 16) % 100u);
-    const int chance = std::min(100, move.accuracy + user.accuracyStage * 10);
-    if (behavior != MoveBehavior::Spread && roll >= chance) {
-        resultMessage_ = user.name + "'s attack missed!";
-        log(user.name + " USED " + move.name + " - MISSED");
-        return;
-    }
     lastMoveEffectiveness_ = effectiveness(move, target);
     const float spread = behavior == MoveBehavior::Spread && action.targets.size() > 1 ? .5f : 1.0f;
     int totalDealt = 0;
     for (const int slot : action.targets) {
         auto& recipient = party_[slot];
+        if (!moveHits(move,user,slot,roll)) {
+            const bool dodged=!defenseEvents_.empty() && defenseEvents_.back()["target"]==slot;
+            resultMessage_=dodged ? recipient.name+" dodged!" : user.name+"'s attack missed!";
+            log(user.name+" USED "+move.name+" ON "+recipient.name+(dodged?" - DODGED":" - MISSED"));
+            continue;
+        }
         float shield = 1.0f;
         if (move.category == "physical" && reflectTurns_[slot / 2] > 0) {
             const int first = slot / 2 * 2;
             shield = party_[first].hp > 0 && party_[first + 1].hp > 0 ? 2.0f / 3.0f : .5f;
         }
         const int baseDamage = damage(user, recipient, move);
-        const int modified = baseDamage == 0 ? 0 :
-            std::max(1, static_cast<int>(std::floor(baseDamage * boost * spread * shield)));
+        const float reduction=defenseCommands_[slot]==CallCommand::Block ?
+            callBlockReduction(defense(recipient,move),offense(user,move)) : 0;
+        const int unblocked=baseDamage==0 ? 0 :
+            std::max(1,static_cast<int>(std::floor(baseDamage*boost*spread*shield)));
+        const int modified=baseDamage==0 ? 0 :
+            std::max(1,static_cast<int>(std::floor(baseDamage*boost*spread*shield*(1.0f-reduction))));
+        if(modified<unblocked)
+            defenseEvents_.push_back({{"target",slot},{"kind","block"},{"reduction",reduction},
+                {"prevented_damage",unblocked-modified},{"damage_before_block",unblocked},
+                {"damage_after_block",modified},
+                {"message",recipient.name+" blocked "+std::to_string(unblocked-modified)+" damage."}});
         const int dealt = std::min(recipient.hp, modified);
         totalDealt += dealt;
         lastMoveHit_ |= dealt > 0;
@@ -520,13 +560,14 @@ void BattleSession::execute(const Action& action) {
         std::string result = user.name + " USED " + move.name + " ON " + recipient.name;
         if (dealt == 0) result += " - NO EFFECT";
         else result += " - " + std::to_string(dealt) + " DAMAGE";
+        if(modified<unblocked) result += " - BLOCKED "+std::to_string(unblocked-modified)+" DAMAGE";
         if (recipient.hp == 0) result += " - " + recipient.name + " FAINTED";
         log(std::move(result));
     }
-    if (!lastMoveHit_ && lastMoveEffectiveness_ == 0.0f)
+    if (resultMessage_.empty() && !lastMoveHit_ && lastMoveEffectiveness_ == 0.0f)
         resultMessage_ = "It doesn't affect " + target.name + "...";
     lastMoveSucceeded_ = lastMoveHit_;
-    if (action.move == -2) user.hp = std::max(0, user.hp - std::max(1, totalDealt / 4));
+    if (action.move == -2 && totalDealt>0) user.hp = std::max(0, user.hp - std::max(1, totalDealt / 4));
 }
 
 const MovePresentation* BattleSession::presentation(const Action& action) const {
@@ -664,6 +705,7 @@ void BattleSession::step() {
     ++actionIndex_;
     if (sideDefeated(1) || sideDefeated(0)) {
         outcome_ = sideDefeated(1) ? "victory" : "defeat";
+        defenseCommands_={};
         screen_ = BattleScreen::Result;
         message_ = outcome_ == "victory" ? "WES WON THE BATTLE" : "WES LOST THE BATTLE";
         cursor_ = 0;
@@ -672,6 +714,8 @@ void BattleSession::step() {
 }
 
 void BattleSession::finishResolution() {
+    defenseCommands_={};
+    defenseEvents_=nlohmann::json::array();
     helpingHand_ = {};
     acted_ = {};
     for (int& turns : reflectTurns_) if (turns > 0) --turns;
@@ -707,6 +751,8 @@ int BattleSession::nextPlayer(int after) const {
 bool BattleSession::sideDefeated(int side) const { return firstLiving(side) < 0; }
 
 void BattleSession::abort() {
+    defenseCommands_={};
+    defenseEvents_=nlohmann::json::array();
     narration_.clear();
     pendingHeal_ = 0;
     outcome_ = "aborted";
@@ -725,6 +771,11 @@ nlohmann::json BattleSession::options() const {
         list.push_back(option("POKEMON"));
         list.push_back(option("ITEM"));
         list.push_back(option("CALL"));
+    } else if (screen_ == BattleScreen::Call) {
+        list.push_back(option("DODGE"));
+        list.push_back(option("BLOCK"));
+        list.push_back(option("CALM DOWN",false));
+        list.push_back(option("BACK"));
     } else if (screen_ == BattleScreen::Move) {
         bool available = false;
         for (const auto& move : party_[actor_].moves) {
@@ -778,7 +829,10 @@ nlohmann::json BattleSession::state() const {
             {"moves", std::move(moves)}});
         if(p.faintPresentation) members.back()["faint_presentation"]=faintPresentationJson(*p.faintPresentation);
     }
-    const std::string title = screen_ == BattleScreen::Command ? party_[actor_].name + " - COMMAND" :
+    for(std::size_t i=0;i<party_.size();++i)
+        members[i]["defense_command"]=callCommandName(defenseCommands_[i]);
+    const std::string title = screen_ == BattleScreen::Call ? party_[actor_].name+" - CALL" :
+        screen_ == BattleScreen::Command ? party_[actor_].name + " - COMMAND" :
         screen_ == BattleScreen::Move ? party_[actor_].name + " - MOVE" :
         screen_ == BattleScreen::Target ? "CHOOSE TARGET" :
         screen_ == BattleScreen::Item ? "ITEMS" :
@@ -801,6 +855,7 @@ nlohmann::json BattleSession::state() const {
             {"move", action.kind == ActionKind::Move
                 ? (action.move == -2 ? "Struggle" : party_[action.actor].moves[action.move].name)
                 : ""}, {"vfx_cue", cue ? std::string(cue->id) : ""}};
+        if(action.kind==ActionKind::Call) currentAction["call_command"]=callCommandName(action.call);
         if (cue && cue->sequenceStartTick > 0) currentAction["sequence"] = moveSequenceJson(*cue);
         const bool support=cue && cue->behavior!=MoveBehavior::Damage && cue->behavior!=MoveBehavior::Spread;
         if (action.kind!=ActionKind::Move || support) {
@@ -828,6 +883,12 @@ nlohmann::json BattleSession::state() const {
         {"outcome", outcome_}, {"complete", complete_}, {"turn", turn_},
         {"actor", actor_}, {"cursor", cursor_}, {"title", title},
         {"message", message_}, {"message_visible", !lines.empty()}, {"message_lines", lines},
+        {"defense_events",defenseEvents_},
+        {"call_help_lines",screen_!=BattleScreen::Call?std::vector<std::string>{}:cursor_==0?
+            std::vector<std::string>{"Evade using relative Speed.","Acts in normal turn order.","Certain-hit moves still hit."}:cursor_==1?
+            std::vector<std::string>{"Brace early this turn.","Uses Defense or Sp. Def.","Reduces damage, up to 90%."}:cursor_==2?
+            std::vector<std::string>{"Calm an agitated","Shadow Pokemon.","Unavailable for this party."}:
+            std::vector<std::string>{"Return to battle commands.","Your turn is not spent."}},
         {"message_kind", window ? narrationKindName(window->kind) : "none"},
         {"message_start", window ? window->begin : -1}, {"message_end", window ? window->end : -1}, {"options", options()}, {"party", std::move(members)},
         {"history", history_}, {"potion_count", potionCount_}, {"available_potions", availablePotions()},

@@ -164,6 +164,24 @@ void messageWindow(const fs::path& temp) {
         state.erase("message_lines");
 
     }
+    state["screen"]="call";
+    state["options"]=Json::array({{{"label","DODGE"},{"enabled",true}},
+        {{"label","BLOCK"},{"enabled",true}},{{"label","CALM DOWN"},{"enabled",false}},
+        {{"label","BACK"},{"enabled",true}}});
+    state["call_help_lines"]=Json::array({"Use this turn to evade.","Hit chance x50%.","Certain-hit moves still hit."});
+    for(int width:{640,840}) {
+        for(int cursor=0;cursor<4;++cursor) {
+            state["cursor"]=cursor; UiBackend menu;
+            drawBattleRulesOverlay(menu,state,width,360,ui);
+            CHECK(menu.quads>0 && menu.sprites>0);
+        }
+        const float scale=360.0f/480.0f;
+        // Command HUD is left-anchored; hit boxes must match its 640x480 coordinates.
+        for(int i=0;i<4;++i)
+            CHECK(battleRulesOptionAt(state,int((i>=2?250:100)*scale),
+                int((i%2?406:378)*scale),width,360)==i);
+        CHECK(battleRulesOptionAt(state,width-1,0,width,360)==-1);
+    }
 }
 
 }

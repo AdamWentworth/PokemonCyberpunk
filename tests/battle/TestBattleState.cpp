@@ -85,6 +85,7 @@ int main(int argc, char **argv) try {
         select(0);
         back();
         back(); // Item and recipient round trip.
+        select(3); back(); // Call submenu, without queueing.
         while (current.state()["screen"] == "command") {
             select(0);
             select(0);
@@ -121,7 +122,7 @@ int main(int argc, char **argv) try {
     if (baseline.api.context)
         baseline.api.reset(baseline.api.context);
     CHECK(walk() == first);
-    CHECK(screens.size() == 8);
+    CHECK(screens.size() == 9);
     for (const auto &name : screens) {
         const auto screen = battleScreenFromName(name);
         CHECK(screen && name == battleScreenName(*screen));
@@ -162,7 +163,7 @@ int main(int argc, char **argv) try {
     for (const auto &sample : first)
         output << sample.dump() << '\n';
     CHECK(output.good());
-    std::cout << "Passed all eight screens, " << first.size()
+    std::cout << "Passed all nine screens, " << first.size()
               << " ordered states, reset determinism and snapshot handoff";
     if (baseline.api.context)
         std::cout << "; every state matches the captured P5 provider";

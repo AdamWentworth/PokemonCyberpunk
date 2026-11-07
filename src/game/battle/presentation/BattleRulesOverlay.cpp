@@ -138,7 +138,7 @@ struct Layout {
                 w*statusScale, h*statusScale};
     }
     Rect option(const std::string& screen, int index) const {
-        if (screen == "command" && index < 4)
+        if ((screen == "command" || screen == "call") && index < 4)
             return commandRect(index >= 2 ? 201.0f : 61.0f,
                                index % 2 ? 393.0f : 365.0f, 125.0f, 27.0f);
         if (screen == "move") {
@@ -528,7 +528,7 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
              std::max(t,messageWidth - t), panelHeight}, t);
     } else if (screen == "target" || screen == "resolving") {
         // No command panel while choosing a target or after closing a battle message.
-    } else if (screen == "command") {
+    } else if (screen == "command" || screen == "call") {
         constexpr std::array<Rect, 5> destinations{{
             {37,319,32,122}, {69,319,203,122}, {272,319,32,122},
             {304,353,8,88}, {312,353,32,88}}};
@@ -598,6 +598,23 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
         commandPanel(underlay, title, s);
         commandPanel(underlay, menu, s);
     }
+    if (!opening && screen=="call")
+        commandPanel(underlay,layout.commandRect(360,353,264,88),layout.statusScale);
+    std::string defenseStatus,defenseFeedback;
+    if(!opening && screen=="resolving") {
+        for(const auto& pokemon:party) {
+            const auto command=pokemon.value("defense_command",std::string("none"));
+            if(command=="none" || pokemon.at("hp").get<int>()<=0) continue;
+            if(!defenseStatus.empty()) defenseStatus+=" / ";
+            defenseStatus+=pokemon.at("name").get<std::string>()+": "+upperAscii(command);
+        }
+        for(const auto& event:state.value("defense_events",nlohmann::json::array())) {
+            if(!defenseFeedback.empty()) defenseFeedback+=" ";
+            defenseFeedback+=event.at("message").get<std::string>();
+        }
+        if(!defenseStatus.empty() || !defenseFeedback.empty())
+            commandPanel(underlay,layout.commandRect(37,286,566,55),layout.statusScale);
+    }
     if (!opening) partyBalls(underlay, layout.statusOrigin(0).x, 34*layout.statusScale,
                layout.statusScale);
     if (!opening) partyBalls(underlay, width - 114*layout.statusScale,
@@ -662,11 +679,11 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
                          fontScale, hpField, true);
         }
     }
-    const std::string heading = screen == "command" || screen == "move"
+    const std::string heading = screen == "command" || screen == "move" || screen == "call"
         ? party[state.at("actor").get<int>()].at("name").get<std::string>()
         : screen == "resolving" ? "BATTLE" : state.at("title").get<std::string>();
-    if (screen == "command" || screen == "move") {
-        const auto name = upperAscii(heading);
+    if (screen == "command" || screen == "move" || screen == "call") {
+        const auto name = upperAscii(heading + (screen=="call" ? " - CALL" : ""));
         const auto origin = layout.commandRect(62, 330, 0, 0); // C1/B4 item at y=332, text offset -2.
         const float preferred = (18.0f/7.0f)*layout.statusScale;
         textLabel(quads, commandFont, name, origin.x, origin.y, ink,
@@ -676,6 +693,23 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
         textLabel(quads, font, upperAscii(heading), title.x + 14*s, title.y + 11*s,
                   ink, fittedTextScale(font, upperAscii(heading), 2.2f*s,
                                        title.w - 27*s), 28);
+    }
+    if(!defenseStatus.empty() || !defenseFeedback.empty()) {
+        const auto origin=layout.commandRect(48,296,0,0);
+        for(const auto& [text,y]:std::array<std::pair<std::string,float>,2>{{
+            {defenseStatus,origin.y},{defenseFeedback,origin.y+20*layout.statusScale}}})
+            textLabel(quads,commandFont,text,origin.x,y,ink,
+                fittedTextScale(commandFont,text,1.8f*layout.statusScale,544*layout.statusScale),
+                static_cast<int>(text.size()));
+    }
+    if(!opening && screen=="call") {
+        const auto help=state.value("call_help_lines",std::vector<std::string>{});
+        for(std::size_t i=0;i<help.size();++i) {
+            const auto origin=layout.commandRect(371,364+20*static_cast<float>(i),0,0);
+            textLabel(quads,commandFont,help[i],origin.x,origin.y,ink,
+                fittedTextScale(commandFont,help[i],1.8f*layout.statusScale,242*layout.statusScale),
+                static_cast<int>(help[i].size()));
+        }
     }
     if (screen == "resolving" && !narration.empty()) {
         const float t = layout.statusScale;
@@ -690,7 +724,7 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
         const auto slot = layout.option(screen, i);
         const bool enabled = options[i].at("enabled").get<bool>();
         const bool active = i == state.at("cursor").get<int>();
-        if (active && screen != "command" && screen != "move")
+        if (active && screen != "command" && screen != "move" && screen != "call")
             textLabel(quads, font, ">>", slot.x, slot.y + 5*s,
                       selected, 1.8f*s, 2);
         std::string value = options[i].at("label").get<std::string>();
@@ -704,7 +738,7 @@ void drawBattleRulesOverlay(IRenderBackend& renderer, const nlohmann::json& stat
                 value = moves.at(i).at("name").get<std::string>();
         }
         const auto display = upperAscii(value);
-        if (screen == "command" || screen == "move") {
+        if (screen == "command" || screen == "move" || screen == "call") {
             const auto origin = layout.commandRect(i >= 2 ?
                                                     (screen == "move" ? 255.0f : 227.0f) : 87.0f,
                                                     i % 2 ? 401.0f : 373.0f,

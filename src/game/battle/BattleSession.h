@@ -1,6 +1,7 @@
 #pragma once
 
 #include "game/battle/BattleFaintTiming.h"
+#include "game/battle/BattleCall.h"
 #include "game/battle/BattleNarration.h"
 #include "game/battle/BattleScreen.h"
 
@@ -17,6 +18,7 @@ struct Move {
     std::string name, type, category;
     int power = 0, accuracy = 100, pp = 0, maxPp = 0, priority = 0;
     std::string id{};
+    bool alwaysHits = false;
 };
 
 struct Pokemon {
@@ -35,6 +37,7 @@ struct Action {
     int actor = -1, target = -1, move = -1, priority = 0;
     std::vector<int> targets{};
     std::optional<MovePresentation> presentation{};
+    CallCommand call = CallCommand::None;
 };
 
 class BattleSession {
@@ -69,6 +72,9 @@ private:
     bool sideDefeated(int side) const;
     float effectiveness(const Move& move, const Pokemon& target) const;
     int damage(const Pokemon& attacker, const Pokemon& target, const Move& move) const;
+    bool moveHits(const Move& move, const Pokemon& user, int recipient, int roll);
+    static float offense(const Pokemon& pokemon, const Move& move);
+    static float defense(const Pokemon& pokemon, const Move& move);
     nlohmann::json options() const;
 
     nlohmann::json config_;
@@ -94,6 +100,8 @@ private:
     int faintMessageStart_ = -1;
     std::array<bool, 4> helpingHand_{};
     std::array<bool, 4> acted_{};
+    std::array<CallCommand,4> defenseCommands_{};
+    nlohmann::json defenseEvents_ = nlohmann::json::array();
     std::array<int, 2> reflectTurns_{};
     float lastMoveEffectiveness_ = 1.0f;
     // GC6E01 normal result script: wsCmd0F, wsCmd12(0x40), default 100% speed.

@@ -29,7 +29,7 @@ json quiet() {
 }
 void commands(BattleSession& b, bool callFirst = false) {
     for (int n = 0; n < 2 && b.state()["screen"] == "command"; ++n) {
-        if (callFirst && b.state()["actor"] == 0) { b.select(3); continue; }
+        if (callFirst && b.state()["actor"] == 0) { b.select(3); b.select(0); continue; }
         b.select(0); b.select(0);
         if (b.state()["screen"] == "target") b.select(0);
     }
@@ -61,6 +61,127 @@ MovePresentation resolved(BattleSession& b,int actor) {
 void finish(BattleSession& b) {
     for (int t = 0; t < 10000 && b.state()["screen"] == "resolving"; ++t) b.step();
     check(b.state()["screen"] == "command");
+}
+void callDefenseContracts() {
+    for(const auto& [speed,expected]:std::array<std::pair<int,float>,9>{{
+        {50,0},{100,0},{110,.15f},{125,.25f},{150,.4f},{200,.6f},{250,.75f},{400,.9f},{9999,.9f}}})
+        check(std::abs(callDodgeChance(speed,100)-expected)<1e-5f);
+    float previous=0;
+    for(int speed=1;speed<=1000;++speed) {
+        const float value=callDodgeChance(speed,100);
+        check(value>=previous && value<=.9f); previous=value;
+    }
+    check(std::abs(callHitChance(70,.3f,false)-49)<1e-5f);
+    check(callHitChance(1,.9f,true)==100);
+    check(std::abs(callBlockReduction(100,100)-.5f)<1e-5f);
+    check(std::abs(callBlockReduction(1,999)-.2f)<1e-5f);
+    check(std::abs(callBlockReduction(9999,1)-.9f)<1e-5f);
+    check(callBlockReduction(300,100)>callBlockReduction(100,100));
+    check(callBlockReduction(100,300)<callBlockReduction(100,100));
+
+    auto setup=[](const char* move) {
+        auto c=quiet();
+        c["pokemon"][1]["hp"]=0; c["pokemon"][3]["hp"]=0;
+        c["pokemon"][0]["type"]="normal";c["pokemon"][2]["type"]="normal";
+        c["pokemon"][0]["speed"]=400;c["pokemon"][2]["speed"]=100;
+        c["pokemon"][2]["moves"][0]=definition(move);
+        c["pokemon"][2]["moves"][0]["priority"]=0;
+        return c;
+    };
+    auto observe=[](json c,int command) {
+        BattleSession b(c);const auto pp=b.state()["party"][0]["moves"];
+        if(command<0)commands(b);
+        else { b.select(3); b.select(command); }
+        const auto cue=resolved(b,2);until(b,2,cue.damageTick);
+        const auto hit=b.state();
+        if(command>=0) {
+            check(hit["party"][0]["moves"]==pp);
+            for(int read=0;read<5;++read)check(b.state()==hit);
+        }
+        finish(b);check(b.state()["party"][0]["defense_command"]=="none");
+        check(b.state()["party"][0]["accuracy_stage"]==0);
+        return hit;
+    };
+    auto c=setup("Tackle");c["pokemon"][2]["moves"][0]["accuracy"]=70;
+    auto s=observe(c,0);
+    check(s["party"][0]["hp"]==400 && s["defense_events"][0]["kind"]=="dodge");
+    check(s["message_lines"]==json::array({"Umbreon dodged!"}));
+    check(observe(c,-1)["party"][0]["hp"]<400);
+    c["pokemon"][2]["moves"][0]["priority"]=1;
+    s=observe(c,0);
+    check(s["party"][0]["hp"]<400 && s["party"][0]["defense_command"]=="none");
+    for(int speed:{50,100}) {
+        c=setup("Tackle");c["pokemon"][0]["speed"]=speed;s=observe(c,0);
+        check(s["party"][0]["hp"]<400 && s["defense_events"].empty());
+    }
+    c=setup("Tackle");c["pokemon"][2]["moves"][0]["accuracy"]=1;
+    s=observe(c,0);check(s["party"][0]["hp"]==400 && s["defense_events"].empty());
+    check(s["message_lines"]==json::array({"Zigzagoon's attack missed!"}));
+    c["pokemon"][2]["moves"][0]["always_hits"]=true;
+    s=observe(c,0);check(s["party"][0]["hp"]<400 && s["defense_events"].empty());
+    c=setup("Swift");c["pokemon"][2]["moves"][0]["accuracy"]=1;
+    s=observe(c,0);check(s["party"][0]["hp"]<400 && s["defense_events"].empty());
+
+    // Slow physical specialist: early Block works even against a fast priority attack,
+    // while its weak special axis remains vulnerable.
+    for(const char* move:{"Tackle","Swift"}) {
+        c=setup(move);c["pokemon"][0]["speed"]=1;c["pokemon"][2]["speed"]=999;
+        c["pokemon"][2]["moves"][0]["priority"]=1;
+        c["pokemon"][0]["defense"]=400;c["pokemon"][0]["special_defense"]=25;
+        c["pokemon"][2]["attack"]=100;c["pokemon"][2]["special_attack"]=100;
+        const auto ordinary=observe(c,-1);s=observe(c,1);
+        check(s["party"][0]["defense_command"]=="block");
+        const int full=400-ordinary["party"][0]["hp"].get<int>();
+        const int blocked=400-s["party"][0]["hp"].get<int>();
+        check(blocked>0 && blocked<full && s["defense_events"][0]["kind"]=="block");
+        const float expected=std::string(move)=="Tackle"?.8f:.2f;
+        check(std::abs(s["defense_events"][0]["reduction"].get<float>()-expected)<1e-5f);
+        check(s["defense_events"][0]["prevented_damage"]==full-blocked);
+    }
+    c=setup("Confusion");c["pokemon"][0]["type"]="dark";
+    s=observe(c,1);check(s["party"][0]["hp"]==400 && s["defense_events"].empty());
+    c=setup("Tackle");c["pokemon"][2]["moves"][0]["current_pp"]=0;
+    s=observe(c,0);
+    check(s["current_action"]["move"]=="Struggle" && s["party"][0]["hp"]==400 &&
+          s["party"][2]["hp"]==400); // Missed fallback moves must not inflict recoil.
+    c=setup("Tackle");c["pokemon"][0]["defense"]=999;
+    c["pokemon"][2]["attack"]=1;s=observe(c,1);
+    check(s["party"][0]["hp"]<400); // Block never turns non-immune damage into zero.
+    c=setup("Tackle");c["pokemon"][2]["attack"]=999;c["pokemon"][0]["hp"]=1;
+    BattleSession lethal(c);lethal.select(3);lethal.select(1);
+    for(int t=0;t<10000 && lethal.state()["screen"]=="resolving";++t)lethal.step();
+    check(lethal.state()["outcome"]=="defeat" && lethal.state()["party"][0]["defense_command"]=="none");
+
+    c=setup("Bite");const auto neutral=observe(c,1);
+    c["pokemon"][0]["type"]="psychic";const auto weak=observe(c,1);
+    check(weak["party"][0]["hp"]<neutral["party"][0]["hp"]);
+    check(weak["last_move_effectiveness"]==2.0f);
+
+    c=setup("Tackle");c["pokemon"][0]["defense"]=400;c["pokemon"][2]["attack"]=100;
+    c["pokemon"][3]["hp"]=400;
+    c["pokemon"][3]["moves"]=json::array({definition("Tail Whip")});
+    c["pokemon"][3]["moves"][0]["priority"]=5;
+    s=observe(c,1);
+    check(s["party"][0]["defense_stage"]==-1);
+    check(std::abs(s["defense_events"][0]["reduction"].get<float>()-266.0f/366.0f)<1e-5f);
+
+    c=setup("Tackle");const int ordinaryDamage=400-observe(c,-1)["party"][0]["hp"].get<int>();
+    c["pokemon"][0]["moves"][0]=definition("Reflect");
+    BattleSession reflection(c);commands(reflection);finish(reflection);
+    reflection.select(3);reflection.select(1);
+    until(reflection,2,resolved(reflection,2).damageTick);
+    const auto reflectHit=reflection.state();
+    check(reflectHit["defense_events"][0]["damage_before_block"]==std::max(1,ordinaryDamage/2));
+    check(reflectHit["defense_events"][0]["damage_after_block"].get<int>()<
+          reflectHit["defense_events"][0]["damage_before_block"].get<int>());
+
+    // Defenses don't carry into the next turn; opening/cancelling the menu doesn't activate them.
+    c=setup("Tackle");BattleSession b(c);
+    b.select(3);check(b.state()["party"][0]["defense_command"]=="none");b.back();
+    b.select(3);b.select(1);until(b,0,136);
+    check(b.state()["party"][0]["defense_command"]=="block");
+    b.abort();check(b.state()["party"][0]["defense_command"]=="none");
+    b.reset();check(b.state()["defense_events"].empty());
 }
 void faintSourceContracts() {
     const auto c=shipped();
@@ -173,7 +294,7 @@ void narrationContracts() {
     for(bool potion:{false,true}) {
         auto c=quiet();c["pokemon"][0]["speed"]=999;
         BattleSession b(c);
-        if(potion) { b.select(2); b.queuePotion(0); } else b.select(3);
+        if(potion) { b.select(2); b.queuePotion(0); } else { b.select(3); b.select(0); }
         commands(b);until(b,0,potion?64:136);
         check(b.state()["message_kind"]=="result" && b.state()["message_end"]==(potion?128:208));
         until(b,0,potion?127:207); b.step();
@@ -226,7 +347,7 @@ void supportCallerContracts() {
 
 int main() try {
     supportCallerContracts();
-    faintSourceContracts();
+    callDefenseContracts(); faintSourceContracts();
     narrationContracts();
     const auto config = shipped();
     for (int bad=0;bad<3;++bad) {
@@ -524,7 +645,8 @@ int main() try {
     check(surviving.state()["last_move_succeeded"] == true);
     c = quiet(); c["pokemon"][0]["moves"][0] = definition("Helping Hand");
     c["pokemon"][1]["speed"] = 999;
-    BattleSession lateHelp(c); lateHelp.select(0); lateHelp.select(0); lateHelp.select(3);
+    c["pokemon"][0]["moves"][0]["priority"]=0;
+    BattleSession lateHelp(c); lateHelp.select(0); lateHelp.select(0); lateHelp.select(3); lateHelp.select(1);
     until(lateHelp,0,resolved(lateHelp,0).damageTick); check(lateHelp.state()["last_move_succeeded"] == false);
     // Helping Hand affects the ally's damaging action once, then expires.
     auto damageWithHelp = [](bool help) {

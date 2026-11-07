@@ -114,6 +114,12 @@ int main(int argc, char** argv) try {
         CHECK(evidence(camera)==frames[tick]);
     }
     camera.reset();
+    rules["screen"]="call";
+    for (int tick=0; tick<=2000; ++tick) {
+        camera.frame(rules,tick,16.0f/9,0,scene);
+        CHECK(evidence(camera)==frames[tick]);
+    }
+    camera.reset();
     rules["screen"]="resolving";
     rules["current_action"]={{"kind","move"},{"actor",0},{"target",2},{"targets",{2}},{"vfx_cue","bite"}};
     std::string previousMotionShot;
@@ -159,7 +165,7 @@ int main(int argc, char** argv) try {
     camera.reset();
     auto quick=*cyberpunk::battle::findMovePresentation("quick-attack");
     quick.sequenceStartTick=32;quick.animationTick=32;quick.attackTick=32;
-    quick.animationEndTick=137;quick.damageTick=137;quick.recoilTick=137;
+    quick.animationEndTick=137;quick.damageTick=137;quick.recoilTick=137;quick.resultTick=137;
     quick.completionTick=495;quick.targetCameraTick=117;
     rules["current_action"]["vfx_cue"]="quick-attack";
     rules["current_action"]["targets"]={2};

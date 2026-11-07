@@ -5,7 +5,7 @@
 #include <string_view>
 
 namespace cyberpunk::battle {
-enum class BattleScreen { Command, Move, Target, Item, Pokemon, Inspect, Resolving, Result };
+enum class BattleScreen { Command, Move, Target, Item, Pokemon, Inspect, Resolving, Result, Call };
 
 constexpr const char *battleScreenName(BattleScreen screen) {
     switch (screen) {
@@ -13,6 +13,8 @@ constexpr const char *battleScreenName(BattleScreen screen) {
         return "command";
     case BattleScreen::Move:
         return "move";
+    case BattleScreen::Call:
+        return "call";
     case BattleScreen::Target:
         return "target";
     case BattleScreen::Item:
@@ -31,7 +33,7 @@ constexpr const char *battleScreenName(BattleScreen screen) {
 constexpr std::optional<BattleScreen> battleScreenFromName(std::string_view name) {
     for (const auto screen : {BattleScreen::Command, BattleScreen::Move, BattleScreen::Target,
                               BattleScreen::Item, BattleScreen::Pokemon, BattleScreen::Inspect,
-                              BattleScreen::Resolving, BattleScreen::Result})
+                              BattleScreen::Resolving, BattleScreen::Result, BattleScreen::Call})
         if (name == battleScreenName(screen))
             return screen;
     return std::nullopt;

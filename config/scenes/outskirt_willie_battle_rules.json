@@ -1198,7 +1198,8 @@
         {"name": "Confusion", "type": "psychic", "category": "special", "power": 50, "accuracy": 100, "pp": 25, "priority": 0},
         {"name": "Reflect", "type": "psychic", "category": "status", "power": 0, "accuracy": 100, "pp": 20, "priority": 0},
         {"name": "Morning Sun", "type": "normal", "category": "status", "power": 0, "accuracy": 100, "pp": 5, "priority": 0},
-        {"name": "Swift", "type": "normal", "category": "special", "power": 60, "accuracy": 100, "pp": 20, "priority": 0}
+        {"name": "Swift", "type": "normal", "category": "special", "power": 60, "accuracy": 100,
+          "always_hits": true, "pp": 20, "priority": 0}
       ]
     },
     {

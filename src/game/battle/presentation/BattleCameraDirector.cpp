@@ -730,7 +730,7 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                     glm::vec3(center.x, 0.0f, center.z));
                 phase_ = "floor";
             }
-            if (screen == BattleScreen::Command || screen == BattleScreen::Move || screen == BattleScreen::Target ||
+            if (screen == BattleScreen::Command || screen == BattleScreen::Move || screen == BattleScreen::Call || screen == BattleScreen::Target ||
                 screen == BattleScreen::Item || screen == BattleScreen::Pokemon || screen == BattleScreen::Inspect) {
                 if (phase_ == "floor") cameraIdleTimer_.advance(elapsedSeconds);
                 while (cameraIdleTimer_.consumeInterval()) {
