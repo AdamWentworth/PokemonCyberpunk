@@ -229,5 +229,47 @@
       "attack.vfx.json",
       "damage.vfx.json"
     ]
+  },
+  {
+    "behavior": "Damage",
+    "healTick": 0,
+    "targetCameraTick": 0,
+    "attackPlaybackRate": 1.0,
+    "environmentStartTick": 0,
+    "id": "headbutt",
+    "name": "Headbutt",
+    "motion": "Physical",
+    "animationTick": 32,
+    "attackTick": 32,
+    "damageTick": 96,
+    "recoilTick": 96,
+    "completionTick": 226,
+    "recoilRate": 1.0,
+    "unscaledRecoilRoot": false,
+    "packages": [
+      null,
+      "damage.vfx.json"
+    ]
+  },
+  {
+    "behavior": "Damage",
+    "healTick": 0,
+    "targetCameraTick": 0,
+    "attackPlaybackRate": 1.0,
+    "environmentStartTick": 0,
+    "id": "struggle",
+    "name": "Struggle",
+    "motion": "Physical",
+    "animationTick": 1,
+    "attackTick": 1,
+    "damageTick": 24,
+    "recoilTick": 24,
+    "completionTick": 24,
+    "recoilRate": 1.0,
+    "unscaledRecoilRoot": false,
+    "packages": [
+      null,
+      null
+    ]
   }
 ]

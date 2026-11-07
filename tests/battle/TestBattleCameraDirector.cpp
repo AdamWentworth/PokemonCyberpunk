@@ -156,6 +156,21 @@ int main(int argc, char** argv) try {
     CHECK(evidence(camera)["camera_group"].size()==2);
     CHECK(evidence(camera)["move_camera_phases"].empty());
     CHECK(!camera.effectPose(rules,1,scene.actors[2].position,16.0f/9));
+    camera.reset();
+    auto quick=*cyberpunk::battle::findMovePresentation("quick-attack");
+    quick.sequenceStartTick=32;quick.animationTick=32;quick.attackTick=32;
+    quick.animationEndTick=137;quick.damageTick=137;quick.recoilTick=137;
+    quick.completionTick=495;quick.targetCameraTick=117;
+    rules["current_action"]["vfx_cue"]="quick-attack";
+    rules["current_action"]["targets"]={2};
+    rules["current_action"]["sequence"]=cyberpunk::battle::moveSequenceJson(quick);
+    rules["action_index"]=3;
+    for(int tick:{116,117}) {
+        rules["action_delay"]=tick;camera.advance(rules,tick,scene);
+        camera.frame(rules,tick,16.0f/9,0,scene);
+        CHECK(evidence(camera)["camera_subject"]==(tick<117?0:2));
+    }
+    CHECK(evidence(camera)["move_camera_phases"][1]["start_delay"]==117);
     const auto before=evidence(camera);
     auto broken=document.at("move_camera_sequences"); broken.erase("bite");
     rejects([&]{camera.configure(broken,measured);});

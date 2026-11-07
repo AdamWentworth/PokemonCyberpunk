@@ -24,13 +24,13 @@ int main(int argc, char** argv) {
         const auto scene = Json::parse(std::ifstream(argv[1]));
         const auto fixtures = Json::parse(std::ifstream(argv[2]));
         const auto& profiles = scene.at("move_camera_sequences");
-        check(profiles.size() == 11, "All supported moves need camera profiles");
+        check(profiles.size() == 13, "All supported moves need camera profiles");
         for (const char* id : {"growl", "tail-whip"}) {
             const auto& status = profiles.at(id);
             check(status.size() == 1 && status[0].at("flags") == 0x848 &&
-                  status[0].at("template_index") == 1 && status[0].at("subject") == "actor" &&
-                  status[0].at("start_tick") == 32,
-                  "Caster-only status effect lost its special camera binding");
+                  status[0].at("template_index") == (std::string_view(id)=="growl"?1:0) && status[0].at("subject") == "actor" &&
+                  status[0].at("start_tick") == (std::string_view(id)=="growl"?32:64),
+                  "Caster-only status effect lost its owner camera binding");
         }
         // Tackle deliberately reuses the physical/damage policy; this is an
         // authored binding, separate from the eight source-survey bindings.
@@ -43,11 +43,12 @@ int main(int argc, char** argv) {
               "Tackle lost its physical-to-recipient camera binding");
         // Flags/template bindings are source-derived; ticks retain game pacing.
         struct Profile { const char* id; std::uint32_t first, last; int firstTemplate, lastTemplate; };
-        constexpr std::array<Profile, 8> expected{{
+        constexpr std::array<Profile, 10> expected{{
             {"bite", 0x201048, 0x200848, 2, 8}, {"confusion", 0x200848, 0x48, 1, 8},
             {"quick-attack", 0x848, 0x848, 2, 8}, {"swift", 0x78, 0x78, 1, 8},
             {"moonlight", 0x868, 0x868, 0, 0}, {"morning-sun", 0x200858, 0x200858, 0, 0},
-            {"helping-hand", 0x78, 0x78, 1, 0}, {"reflect", 0xA4A, 0xA4A, 0, 0}}};
+            {"helping-hand", 0x78, 0x78, 1, 0}, {"reflect", 0xA4A, 0xA4A, 0, 0},
+            {"headbutt",0x78,0x78,2,8},{"struggle",0x78,0x78,2,8}}};
         for (const auto& p : expected) {
             const auto& cues = profiles.at(p.id);
             check(cues.front().at("flags") == p.first && cues.back().at("flags") == p.last &&
@@ -98,7 +99,7 @@ int main(int argc, char** argv) {
                       "Native callback lens mismatch");
             }
         }
-        std::cout << "PASS eight source profiles, three authored bindings and eleven native fixtures\n";
+        std::cout << "PASS ten source profiles, three authored bindings and eleven native fixtures\n";
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

@@ -15,10 +15,39 @@
         "ticks_per_second": 60,
         "input_sha256": "0cb9912dcbe7c4626d63789a34cfe1a36e869a0878454b8cde878434814216f7",
         "entries": [
-          {"id": 1, "type": 4, "parent_id": 0, "own_anchor": 0, "parent_anchor": 0, "markers": [0, null]},
-          {"id": 2, "type": 1, "parent_id": 0, "own_anchor": 0, "parent_anchor": 2, "markers": [0], "stop_after": 5},
-          {"id": 3, "type": 2, "parent_id": 0, "own_anchor": 1, "parent_anchor": 2, "markers": [0, 18]},
-          {"id": 4, "type": 5, "parent_id": 3, "own_anchor": 0, "parent_anchor": 0, "markers": [0]}
+          {
+            "id": 1,
+            "type": 4,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, null]
+          },
+          {
+            "id": 2,
+            "type": 1,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 2,
+            "markers": [0],
+            "stop_after": 5
+          },
+          {
+            "id": 3,
+            "type": 2,
+            "parent_id": 0,
+            "own_anchor": 1,
+            "parent_anchor": 2,
+            "markers": [0, 18]
+          },
+          {
+            "id": 4,
+            "type": 5,
+            "parent_id": 3,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          }
         ]
       },
       "recipient": {
@@ -28,12 +57,45 @@
         "ticks_per_second": 60,
         "input_sha256": "4ed0fd1739bb6fcb2caac0c49e4a53db1e0d39680cfd1495653e146a8aacd9ed",
         "entries": [
-          {"id": 1, "type": 2, "parent_id": 0, "own_anchor": 1, "parent_anchor": 0, "markers": [0, 22, null]},
-          {"id": 2, "type": 3, "parent_id": 1, "own_anchor": 0, "parent_anchor": 0, "markers": [0, 53]},
-          {"id": 3, "type": 4, "parent_id": 1, "own_anchor": 0, "parent_anchor": 0, "markers": [0, 162]},
-          {"id": 4, "type": 5, "parent_id": 0, "own_anchor": 0, "parent_anchor": 0, "markers": [0]}
+          {
+            "id": 1,
+            "type": 2,
+            "parent_id": 0,
+            "own_anchor": 1,
+            "parent_anchor": 0,
+            "markers": [0, 22, null]
+          },
+          {
+            "id": 2,
+            "type": 3,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, 53]
+          },
+          {
+            "id": 3,
+            "type": 4,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, 162]
+          },
+          {
+            "id": 4,
+            "type": 5,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          }
         ]
-      }
+      },
+      "resource_ticks": [137, 101],
+      "resources": [
+        {"path": "bite/attack.vfx.json", "sha256": "7932a058c3366f613ff926297e394cc4f03dc6cc2ed67d3d32efda8007c3e70b", "duration_ms": 2283},
+        {"path": "bite/damage.vfx.json", "sha256": "c05173f7adae32c05f2c0fbd2dd21facec1e9abdcdc9aeeded9df3ea30a0e004", "duration_ms": 1674}
+      ]
     },
     "confusion": {
       "start_tick": 54,
@@ -48,11 +110,47 @@
         "ticks_per_second": 60,
         "input_sha256": "c4c0c0c2a678a891ed71b92aa2212977a1e24adb985bc6a5c155fe2184b9f8bb",
         "entries": [
-          {"id": 1, "type": 1, "parent_id": 0, "own_anchor": 0, "parent_anchor": 1, "markers": [0], "stop_after": 15},
-          {"id": 2, "type": 3, "parent_id": 0, "own_anchor": 1, "parent_anchor": 1, "markers": [0, 86]},
-          {"id": 3, "type": 4, "parent_id": 2, "own_anchor": 0, "parent_anchor": 0, "markers": [0, null]},
-          {"id": 4, "type": 4, "parent_id": 2, "own_anchor": 0, "parent_anchor": 0, "markers": [0, 90]},
-          {"id": 5, "type": 5, "parent_id": 4, "own_anchor": 0, "parent_anchor": 0, "markers": [0]}
+          {
+            "id": 1,
+            "type": 1,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 1,
+            "markers": [0],
+            "stop_after": 15
+          },
+          {
+            "id": 2,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 1,
+            "parent_anchor": 1,
+            "markers": [0, 86]
+          },
+          {
+            "id": 3,
+            "type": 4,
+            "parent_id": 2,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, null]
+          },
+          {
+            "id": 4,
+            "type": 4,
+            "parent_id": 2,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, 90]
+          },
+          {
+            "id": 5,
+            "type": 5,
+            "parent_id": 4,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          }
         ]
       },
       "recipient": {
@@ -62,58 +160,1090 @@
         "ticks_per_second": 60,
         "input_sha256": "a1a0a4114c68a1b4c92d7952fb8bed60503b041f8eee85f033ef32f64d696d04",
         "entries": [
-          {"id": 1, "type": 3, "parent_id": 0, "own_anchor": 0, "parent_anchor": 0, "markers": [0]},
-          {"id": 2, "type": 3, "parent_id": 0, "own_anchor": 0, "parent_anchor": 0, "markers": [0, 32, 48]},
-          {"id": 3, "type": 3, "parent_id": 0, "own_anchor": 1, "parent_anchor": 0, "markers": [0, 32, 60]},
-          {"id": 4, "type": 5, "parent_id": 3, "own_anchor": 0, "parent_anchor": 0, "markers": [0]},
-          {"id": 5, "type": 3, "parent_id": 0, "own_anchor": 1, "parent_anchor": 0, "markers": [0, 44, 48]},
-          {"id": 6, "type": 4, "parent_id": 5, "own_anchor": 0, "parent_anchor": 0, "markers": [0, null]},
-          {"id": 7, "type": 4, "parent_id": 5, "own_anchor": 0, "parent_anchor": 0, "markers": [0, 100]},
-          {"id": 8, "type": 5, "parent_id": 7, "own_anchor": 0, "parent_anchor": 0, "markers": [0]},
-          {"id": 9, "type": 3, "parent_id": 0, "own_anchor": 0, "parent_anchor": 0, "markers": [0]},
-          {"id": 10, "type": 5, "parent_id": 9, "own_anchor": 0, "parent_anchor": 0, "markers": [0]}
+          {
+            "id": 1,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 2,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, 32, 48]
+          },
+          {
+            "id": 3,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 1,
+            "parent_anchor": 0,
+            "markers": [0, 32, 60]
+          },
+          {
+            "id": 4,
+            "type": 5,
+            "parent_id": 3,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 5,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 1,
+            "parent_anchor": 0,
+            "markers": [0, 44, 48]
+          },
+          {
+            "id": 6,
+            "type": 4,
+            "parent_id": 5,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, null]
+          },
+          {
+            "id": 7,
+            "type": 4,
+            "parent_id": 5,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, 100]
+          },
+          {
+            "id": 8,
+            "type": 5,
+            "parent_id": 7,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 9,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 10,
+            "type": 5,
+            "parent_id": 9,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          }
         ]
-      }
+      },
+      "resource_ticks": [173, 188],
+      "resources": [
+        {"path": "confusion/attack-3d.vfx.json", "sha256": "f8c8bf98b54e02220bedefe45ac5179f016d1fb4f51c8069d1d282aacfeed3cb", "duration_ms": 2876},
+        {"path": "confusion/damage.vfx.json", "sha256": "b90226fa2953814968f97b0cc84e079f35e2a631f0350aa8007b4d9d7d782e58", "duration_ms": 3128}
+      ]
+    },
+    "quick-attack": {
+      "layout": "attack-recipient",
+      "start_tick": 32,
+      "attack_effect_entry": 0,
+      "recipient_effect_entry": 1,
+      "contact_offset": 0,
+      "impact_offset": 0,
+      "heal_offset": 0,
+      "camera_lead": 20,
+      "environment": false,
+      "attack": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 2,
+        "phase": 1,
+        "ticks_per_second": 60,
+        "input_sha256": "f84780e64a971d3279aef05703d2c0ca224d66a7b566ffdd8c22475f728bd581",
+        "entries": [
+          {
+            "id": 1,
+            "type": 1,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 2,
+            "markers": [0],
+            "stop_after": 5
+          },
+          {
+            "id": 2,
+            "type": 5,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 3,
+            "type": 4,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, 250]
+          },
+          {
+            "id": 4,
+            "type": 4,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, null]
+          },
+          {
+            "id": 5,
+            "type": 5,
+            "parent_id": 4,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          }
+        ]
+      },
+      "recipient": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 8,
+        "phase": 2,
+        "ticks_per_second": 60,
+        "input_sha256": "90ee202a665cefea755c567e136a53d6ad4ad2cba02420800f236375956ca8c7",
+        "entries": [
+          {
+            "id": 1,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 2,
+            "type": 5,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 3,
+            "type": 4,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, null]
+          }
+        ]
+      },
+      "resource_ticks": [130, 48],
+      "resources": [
+        {"path": "quick-attack/attack.vfx.json", "sha256": "540c47b62dc7ae8e3000c9b5cca9ab901bc121bb1a15ea0c31c9222e1e29faa1", "duration_ms": 2154},
+        {"path": "quick-attack/damage.vfx.json", "sha256": "d14fa9ba94f1f9180a8f4afc0e86b74828f53eb2a364cacc6bc7ca8a89e4e87c", "duration_ms": 788}
+      ]
+    },
+    "tackle": {
+      "layout": "attack-recipient",
+      "start_tick": 32,
+      "attack_effect_entry": 0,
+      "recipient_effect_entry": 1,
+      "contact_offset": 0,
+      "impact_offset": 0,
+      "heal_offset": 0,
+      "camera_lead": 0,
+      "environment": false,
+      "attack": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 2,
+        "phase": 1,
+        "ticks_per_second": 60,
+        "input_sha256": "5754c2ac8e4e3caef0bad6486d7cb6a06f91869daae4e2e336a969fb65318439",
+        "entries": [
+          {
+            "id": 1,
+            "type": 1,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 2,
+            "markers": [0],
+            "stop_after": 3
+          },
+          {
+            "id": 2,
+            "type": 5,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          }
+        ]
+      },
+      "recipient": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 8,
+        "phase": 2,
+        "ticks_per_second": 60,
+        "input_sha256": "c144e8784d610c38960b67b5dcb4c1776ff25ec0195df0e0b3c4b2ea06951f97",
+        "entries": [
+          {
+            "id": 1,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 2,
+            "type": 5,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          }
+        ]
+      },
+      "resource_ticks": [0, 130],
+      "resources": [
+        null,
+        {"path": "tackle/damage.vfx.json", "sha256": "e4d36e0e51e1bfbb893471b0872d11ff3c090999adabc9567b1ffcf8befe5154", "duration_ms": 2155}
+      ]
+    },
+    "headbutt": {
+      "layout": "attack-recipient",
+      "start_tick": 32,
+      "attack_effect_entry": 0,
+      "recipient_effect_entry": 1,
+      "contact_offset": 0,
+      "impact_offset": 0,
+      "heal_offset": 0,
+      "camera_lead": 0,
+      "environment": false,
+      "attack": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 2,
+        "phase": 1,
+        "ticks_per_second": 60,
+        "input_sha256": "ddbbbc64cdba9f20e85a66c87876f0b89c4ee9d7652e48960fff3a3acc376911",
+        "entries": [
+          {
+            "id": 1,
+            "type": 1,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 2,
+            "markers": [0],
+            "stop_after": 5
+          },
+          {
+            "id": 2,
+            "type": 5,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          }
+        ]
+      },
+      "recipient": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 8,
+        "phase": 2,
+        "ticks_per_second": 60,
+        "input_sha256": "383e2ba4d3facb41984b90eb411cfd1bb31d8dc10978c48870e03e6a16dbdfdc",
+        "entries": [
+          {
+            "id": 1,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 2,
+            "type": 5,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          }
+        ]
+      },
+      "resource_ticks": [0, 72],
+      "resources": [
+        null,
+        {"path": "headbutt/damage.vfx.json", "sha256": "e9c0353dd3e6506494c6651c4c84f4a1b366279ba7e4c8b8792052dbb1639003", "duration_ms": 1200}
+      ]
+    },
+    "struggle": {
+      "layout": "attack-recipient",
+      "start_tick": 32,
+      "attack_effect_entry": 0,
+      "recipient_effect_entry": 1,
+      "contact_offset": 0,
+      "impact_offset": 0,
+      "heal_offset": 0,
+      "camera_lead": 0,
+      "environment": false,
+      "attack": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 2,
+        "phase": 1,
+        "ticks_per_second": 60,
+        "input_sha256": "0ba4c65f82b1e0b7e52afc85f4ffec6abb4ba2315abb92bf9d257f517429b464",
+        "entries": [
+          {
+            "id": 1,
+            "type": 1,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 2,
+            "markers": [0],
+            "stop_after": 5
+          },
+          {
+            "id": 2,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 3,
+            "type": 5,
+            "parent_id": 2,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 4,
+            "type": 4,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, null]
+          }
+        ]
+      },
+      "recipient": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 8,
+        "phase": 2,
+        "ticks_per_second": 60,
+        "input_sha256": "adfdcb97a75e5ef68c443da8199b97379f31825bb4ab340ab15d0d5c5037d49a",
+        "entries": [
+          {
+            "id": 1,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 2,
+            "type": 5,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 3,
+            "type": 4,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, null]
+          }
+        ]
+      },
+      "resource_ticks": [0, 0],
+      "resources": [null, null]
+    },
+    "swift": {
+      "layout": "attack-recipient",
+      "start_tick": 32,
+      "attack_effect_entry": 2,
+      "recipient_effect_entry": 1,
+      "contact_offset": 15,
+      "impact_offset": 0,
+      "heal_offset": 0,
+      "camera_lead": 0,
+      "environment": false,
+      "attack": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 1,
+        "phase": 1,
+        "ticks_per_second": 60,
+        "input_sha256": "8a0013ffde43b9b9666997e8c314930d7cfc95ea6fa2e8199e2ce1b96b077616",
+        "entries": [
+          {
+            "id": 1,
+            "type": 4,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, null]
+          },
+          {
+            "id": 2,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 1,
+            "parent_anchor": 1,
+            "markers": [0, 48, 146]
+          },
+          {
+            "id": 3,
+            "type": 5,
+            "parent_id": 2,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 4,
+            "type": 3,
+            "parent_id": 2,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 5,
+            "type": 1,
+            "parent_id": 2,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0],
+            "stop_after": 90
+          }
+        ]
+      },
+      "recipient": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 8,
+        "phase": 2,
+        "ticks_per_second": 60,
+        "input_sha256": "03b8373d97e994fed795c634bcac2eb9916cccfcd9cf2ce8948a2e34ec4896a8",
+        "entries": [
+          {
+            "id": 1,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 1,
+            "parent_anchor": 0,
+            "markers": [0, 14, 120]
+          },
+          {
+            "id": 2,
+            "type": 4,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, null]
+          },
+          {
+            "id": 3,
+            "type": 5,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          }
+        ]
+      },
+      "resource_ticks": [159, 140],
+      "resources": [
+        {"path": "swift/attack.vfx.json", "sha256": "ff382e002dbe5a5ea359ab2d60f77b58b4f764d49d2c2259178dd3faff819014", "duration_ms": 2637},
+        {"path": "swift/damage.vfx.json", "sha256": "e30ca5ff8ff43fab7cc538caa6d663ed3eadb5deafba47dbd57888745d918fd6", "duration_ms": 2333}
+      ]
+    },
+    "helping-hand": {
+      "layout": "attack-recipient",
+      "start_tick": 32,
+      "attack_effect_entry": 1,
+      "recipient_effect_entry": 1,
+      "contact_offset": 0,
+      "impact_offset": 0,
+      "heal_offset": 0,
+      "camera_lead": 0,
+      "environment": false,
+      "attack": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 1,
+        "phase": 1,
+        "ticks_per_second": 60,
+        "input_sha256": "ee757390c9918e1fef6bdcddb822a9e28061dfc6d86924d15595374906b24fbc",
+        "entries": [
+          {
+            "id": 1,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 1,
+            "markers": [0]
+          },
+          {
+            "id": 2,
+            "type": 5,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 3,
+            "type": 4,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, null]
+          },
+          {
+            "id": 4,
+            "type": 1,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 1,
+            "markers": [0],
+            "stop_after": 123
+          }
+        ]
+      },
+      "recipient": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 0,
+        "phase": 3,
+        "ticks_per_second": 60,
+        "input_sha256": "4592960fba632153381e77330919c3e83937490360ad8292aeaca2835d101a6c",
+        "entries": [
+          {
+            "id": 1,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 2,
+            "type": 5,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 3,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 4,
+            "type": 4,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, null]
+          }
+        ]
+      },
+      "resource_ticks": [141, 181],
+      "resources": [
+        {"path": "helping-hand/attack.vfx.json", "sha256": "d27dd1847e5208d24125b88eeda39bb5f5f5e6ea8c073e64285690fd03759e06", "duration_ms": 2341},
+        {"path": "helping-hand/special.vfx.json", "sha256": "74f28c1550b4d6e8dc272a1b7848c32c05557139f983c68020971df41d60fb7b", "duration_ms": 3014}
+      ]
+    },
+    "growl": {
+      "layout": "attack-only",
+      "start_tick": 32,
+      "attack_effect_entry": 1,
+      "recipient_effect_entry": 0,
+      "contact_offset": 0,
+      "impact_offset": 70,
+      "heal_offset": 0,
+      "camera_lead": 0,
+      "environment": false,
+      "attack": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 1,
+        "phase": 1,
+        "ticks_per_second": 60,
+        "input_sha256": "85862ce50519fc694b179761e5038bab74f4bb2ce9c15b7102a0b0937ef8f82e",
+        "entries": [
+          {
+            "id": 1,
+            "type": 2,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 1,
+            "markers": [0, null]
+          },
+          {
+            "id": 2,
+            "type": 3,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 3,
+            "type": 5,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 4,
+            "type": 1,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 1,
+            "markers": [0],
+            "stop_after": 100
+          },
+          {
+            "id": 5,
+            "type": 4,
+            "parent_id": 0,
+            "own_anchor": 1,
+            "parent_anchor": 1,
+            "markers": [0, 40, 220]
+          }
+        ]
+      },
+      "resource_ticks": [114, 0],
+      "resources": [
+        {"path": "growl/attack.vfx.json", "sha256": "b07e74c927448797d6ff98c17efe262185996c5b04e5794e7ee9bf7b62d0b32f", "duration_ms": 1893},
+        null
+      ]
+    },
+    "tail-whip": {
+      "layout": "attack-only",
+      "start_tick": 64,
+      "attack_effect_entry": 1,
+      "recipient_effect_entry": 0,
+      "contact_offset": 0,
+      "impact_offset": 90,
+      "heal_offset": 0,
+      "camera_lead": 0,
+      "environment": false,
+      "attack": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 0,
+        "phase": 1,
+        "ticks_per_second": 60,
+        "input_sha256": "f3dabf6dfd082f2c10f333dcc1afed34f1ea54c454e850f04fe8429a0f6030dc",
+        "entries": [
+          {
+            "id": 1,
+            "type": 2,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, null]
+          },
+          {
+            "id": 2,
+            "type": 2,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, null]
+          },
+          {
+            "id": 3,
+            "type": 5,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          }
+        ]
+      },
+      "resource_ticks": [174, 0],
+      "resources": [
+        {"path": "tail-whip/attack.vfx.json", "sha256": "3aa1966a679fd5c5d7d10aef2b45703a12065b843ee1893f2ef1ddd4bb4447cd", "duration_ms": 2886},
+        null
+      ]
+    },
+    "reflect": {
+      "layout": "recipient-only",
+      "start_tick": 64,
+      "attack_effect_entry": 0,
+      "recipient_effect_entry": 1,
+      "contact_offset": 0,
+      "impact_offset": 0,
+      "heal_offset": 0,
+      "camera_lead": 0,
+      "environment": false,
+      "recipient": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 0,
+        "phase": 3,
+        "ticks_per_second": 60,
+        "input_sha256": "28b205cba86a2ce4b5e81f1a9224f0593ce033220773284f3efabcf885a570ac",
+        "entries": [
+          {
+            "id": 1,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 2,
+            "type": 5,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 3,
+            "type": 4,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, null]
+          },
+          {
+            "id": 4,
+            "type": 2,
+            "parent_id": 0,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, null]
+          }
+        ]
+      },
+      "resource_ticks": [0, 221],
+      "resources": [
+        null,
+        {"path": "reflect/special.vfx.json", "sha256": "6284605759d34d8cd5d5eb32a1c576f56fa0303dccd8942f83e47b481d6be8e1", "duration_ms": 3667}
+      ]
+    },
+    "moonlight": {
+      "layout": "recipient-only",
+      "start_tick": 64,
+      "attack_effect_entry": 0,
+      "recipient_effect_entry": 1,
+      "contact_offset": 0,
+      "impact_offset": 0,
+      "heal_offset": 114,
+      "camera_lead": 0,
+      "environment": false,
+      "recipient": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 0,
+        "phase": 3,
+        "ticks_per_second": 60,
+        "input_sha256": "fb28c8b8b80411a98fbe9c0bd70ecaf583dce7aa6b8bf3751718277ab259ce45",
+        "entries": [
+          {
+            "id": 1,
+            "type": 3,
+            "parent_id": 0,
+            "own_anchor": 1,
+            "parent_anchor": 0,
+            "markers": [0, 120, 285]
+          },
+          {
+            "id": 2,
+            "type": 5,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 3,
+            "type": 4,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, null]
+          },
+          {
+            "id": 4,
+            "type": 3,
+            "parent_id": 1,
+            "own_anchor": 1,
+            "parent_anchor": 1,
+            "markers": [0, 50, 156]
+          },
+          {
+            "id": 5,
+            "type": 3,
+            "parent_id": 4,
+            "own_anchor": 1,
+            "parent_anchor": 1,
+            "markers": [0, 50, 126]
+          },
+          {
+            "id": 6,
+            "type": 1,
+            "parent_id": 5,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0],
+            "stop_after": 260
+          }
+        ]
+      },
+      "resource_ticks": [0, 338],
+      "resources": [
+        null,
+        {"path": "moonlight/special.vfx.json", "sha256": "d29d90dcb509e3708418afa7f2f4dd6cd09051b9b54f9a6a382d7337558454a3", "duration_ms": 5622}
+      ]
+    },
+    "morning-sun": {
+      "layout": "recipient-only",
+      "start_tick": 64,
+      "attack_effect_entry": 0,
+      "recipient_effect_entry": 1,
+      "contact_offset": 0,
+      "impact_offset": 0,
+      "heal_offset": 200,
+      "camera_lead": 0,
+      "environment": false,
+      "recipient": {
+        "schema": "colosseum-sequence-program-v1",
+        "kind": 0,
+        "phase": 3,
+        "ticks_per_second": 60,
+        "input_sha256": "2124b83f033cc00cc4b16b6398310ca1f891e31362478b9c9ee5ecf5c3a545b0",
+        "entries": [
+          {
+            "id": 1,
+            "type": 2,
+            "parent_id": 0,
+            "own_anchor": 1,
+            "parent_anchor": 0,
+            "markers": [0, 198, 198]
+          },
+          {
+            "id": 2,
+            "type": 3,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 3,
+            "type": 3,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 1,
+            "markers": [0]
+          },
+          {
+            "id": 4,
+            "type": 5,
+            "parent_id": 3,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 5,
+            "type": 5,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0]
+          },
+          {
+            "id": 6,
+            "type": 4,
+            "parent_id": 1,
+            "own_anchor": 0,
+            "parent_anchor": 0,
+            "markers": [0, null]
+          }
+        ]
+      },
+      "resource_ticks": [0, 321],
+      "resources": [
+        null,
+        {"path": "morning-sun/special.vfx.json", "sha256": "1b4c08ad3eb4ea49e8522079d13f830665d65c8c1b2ef8a037ed85ec8b35391e", "duration_ms": 5335}
+      ]
     }
   },
   "pokemon": [
-    {"name": "Umbreon", "portrait": "umbreon.png", "side": "player", "type": "dark", "gender": "male", "level": 26,
-      "max_hp": 92, "exp_percent": 70, "attack": 55, "defense": 65, "special_attack": 43,
-      "special_defense": 67, "speed": 50,
-      "sequence_markers": [[0, 118], [0, 90, 240, 298], [0, 72, 100, 160], [0, 72, 100, 160], [0, 72, 100, 160], [0, 72, 100, 160], [0, 0, 0, 118], [0, 72, 100, 160], [0, 170, 298], [0, 170, 298, 224, 280], [0, 224, 280], [0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0]],
+    {
+      "name": "Umbreon",
+      "portrait": "umbreon.png",
+      "side": "player",
+      "type": "dark",
+      "gender": "male",
+      "level": 26,
+      "max_hp": 92,
+      "exp_percent": 70,
+      "attack": 55,
+      "defense": 65,
+      "special_attack": 43,
+      "special_defense": 67,
+      "speed": 50,
+      "sequence_markers": [
+        [0, 118],
+        [0, 90, 240, 298],
+        [0, 72, 100, 160],
+        [0, 72, 100, 160],
+        [0, 72, 100, 160],
+        [0, 72, 100, 160],
+        [0, 0, 0, 118],
+        [0, 72, 100, 160],
+        [0, 170, 298],
+        [0, 170, 298, 224, 280],
+        [0, 224, 280],
+        [0, 0],
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+        [0, 0]
+      ],
       "moves": [
         {"name": "Bite", "type": "dark", "category": "physical", "power": 60, "accuracy": 100, "pp": 25, "priority": 0},
         {"name": "Moonlight", "type": "normal", "category": "status", "power": 0, "accuracy": 100, "pp": 5, "priority": 0},
         {"name": "Helping Hand", "type": "normal", "category": "status", "power": 0, "accuracy": 100, "pp": 20, "priority": 5},
         {"name": "Quick Attack", "type": "normal", "category": "physical", "power": 40, "accuracy": 100, "pp": 30, "priority": 1}
-      ]},
-    {"name": "Espeon", "portrait": "espeon.png", "side": "player", "type": "psychic", "gender": "male", "level": 26,
-      "max_hp": 78, "exp_percent": 40, "attack": 43, "defense": 45, "special_attack": 70,
-      "special_defense": 62, "speed": 67,
-      "sequence_markers": [[0, 180], [0, 130, 210, 250], [0, 100, 130, 250], [0, 100, 130, 250], [0, 100, 130, 250], [0, 130, 210, 250], [0, 0, 0, 180], [0, 100, 130, 250], [0, 100, 176], [0, 100, 176, 210, 248], [0, 210, 248], [0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0]],
+      ]
+    },
+    {
+      "name": "Espeon",
+      "portrait": "espeon.png",
+      "side": "player",
+      "type": "psychic",
+      "gender": "male",
+      "level": 26,
+      "max_hp": 78,
+      "exp_percent": 40,
+      "attack": 43,
+      "defense": 45,
+      "special_attack": 70,
+      "special_defense": 62,
+      "speed": 67,
+      "sequence_markers": [
+        [0, 180],
+        [0, 130, 210, 250],
+        [0, 100, 130, 250],
+        [0, 100, 130, 250],
+        [0, 100, 130, 250],
+        [0, 130, 210, 250],
+        [0, 0, 0, 180],
+        [0, 100, 130, 250],
+        [0, 100, 176],
+        [0, 100, 176, 210, 248],
+        [0, 210, 248],
+        [0, 0],
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+        [0, 0]
+      ],
       "moves": [
         {"name": "Confusion", "type": "psychic", "category": "special", "power": 50, "accuracy": 100, "pp": 25, "priority": 0},
         {"name": "Reflect", "type": "psychic", "category": "status", "power": 0, "accuracy": 100, "pp": 20, "priority": 0},
         {"name": "Morning Sun", "type": "normal", "category": "status", "power": 0, "accuracy": 100, "pp": 5, "priority": 0},
         {"name": "Swift", "type": "normal", "category": "special", "power": 60, "accuracy": 100, "pp": 20, "priority": 0}
-      ]},
-    {"name": "Zigzagoon", "portrait": "zigzagoon.png", "side": "opponent", "type": "normal", "gender": "male", "level": 17,
-      "max_hp": 52, "attack": 37, "defense": 33, "special_attack": 25,
-      "special_defense": 31, "speed": 45,
-      "sequence_markers": [[0, 98], [0, 130, 244, 366], [0, 62, 130, 240], [0, 62, 130, 240], [0, 62, 130, 240], [0, 62, 130, 240], [0, 130, 244, 366], [0, 62, 130, 240], [0, 190, 358], [0, 190, 358, 542, 686], [0, 184, 328], [0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0]],
+      ]
+    },
+    {
+      "name": "Zigzagoon",
+      "portrait": "zigzagoon.png",
+      "side": "opponent",
+      "type": "normal",
+      "gender": "male",
+      "level": 17,
+      "max_hp": 52,
+      "attack": 37,
+      "defense": 33,
+      "special_attack": 25,
+      "special_defense": 31,
+      "speed": 45,
+      "sequence_markers": [
+        [0, 98],
+        [0, 130, 244, 366],
+        [0, 62, 130, 240],
+        [0, 62, 130, 240],
+        [0, 62, 130, 240],
+        [0, 62, 130, 240],
+        [0, 130, 244, 366],
+        [0, 62, 130, 240],
+        [0, 190, 358],
+        [0, 190, 358, 542, 686],
+        [0, 184, 328],
+        [0, 0],
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+        [0, 0]
+      ],
       "moves": [
         {"name": "Headbutt", "type": "normal", "category": "physical", "power": 70, "accuracy": 100, "pp": 15, "priority": 0},
         {"name": "Tackle", "type": "normal", "category": "physical", "power": 40, "accuracy": 100, "pp": 35, "priority": 0},
         {"name": "Growl", "type": "normal", "category": "status", "power": 0, "accuracy": 100, "pp": 40, "priority": 0},
         {"name": "Tail Whip", "type": "normal", "category": "status", "power": 0, "accuracy": 100, "pp": 30, "priority": 0}
-      ]},
-    {"name": "Poochyena", "portrait": "poochyena.png", "side": "opponent", "type": "dark", "gender": "female", "level": 17,
-      "max_hp": 55, "attack": 40, "defense": 34, "special_attack": 25,
-      "special_defense": 30, "speed": 42,
-      "sequence_markers": [[0, 118], [0, 58, 172, 218], [0, 52, 96, 156], [0, 52, 96, 156], [0, 52, 96, 156], [0, 52, 96, 156], [0, 58, 172, 218], [0, 52, 96, 156], [0, 130, 166], [0, 130, 166, 124, 164], [0, 124, 164], [0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0]],
+      ]
+    },
+    {
+      "name": "Poochyena",
+      "portrait": "poochyena.png",
+      "side": "opponent",
+      "type": "dark",
+      "gender": "female",
+      "level": 17,
+      "max_hp": 55,
+      "attack": 40,
+      "defense": 34,
+      "special_attack": 25,
+      "special_defense": 30,
+      "speed": 42,
+      "sequence_markers": [
+        [0, 118],
+        [0, 58, 172, 218],
+        [0, 52, 96, 156],
+        [0, 52, 96, 156],
+        [0, 52, 96, 156],
+        [0, 52, 96, 156],
+        [0, 58, 172, 218],
+        [0, 52, 96, 156],
+        [0, 130, 166],
+        [0, 130, 166, 124, 164],
+        [0, 124, 164],
+        [0, 0],
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+        [0, 0, 0, 0],
+        [0, 0]
+      ],
       "moves": [
         {"name": "Bite", "type": "dark", "category": "physical", "power": 60, "accuracy": 100, "pp": 25, "priority": 0},
         {"name": "Tackle", "type": "normal", "category": "physical", "power": 40, "accuracy": 100, "pp": 35, "priority": 0}
-      ]}
-  ]
+      ]
+    }
+  ],
+  "require_sequence_programs": true
 }

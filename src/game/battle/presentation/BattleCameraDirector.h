@@ -95,7 +95,7 @@ private:
     std::vector<std::array<float, 7>> confusionCameraSamples_;
     static int sequenceCameraTick(const MovePresentation& move, const MoveCameraCue& cue) {
         return move.sequenceStartTick > 0
-            ? (cue.recipient ? move.damageTick : move.sequenceStartTick) : cue.startTick;
+            ? (cue.recipient ? move.cameraCutTick() : move.sequenceStartTick) : cue.startTick;
     }
     std::unordered_map<std::string, std::vector<MoveCameraCue>> moveCameraSequences_;
     engine::camera::BattleCameraRig camera_;

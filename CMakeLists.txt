@@ -557,6 +557,10 @@ if (BUILD_TESTING)
     endforeach()
     find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
     if (Python3_Interpreter_FOUND)
+        add_test(NAME CyberpunkMoveSequencePackages
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_move_sequences.py"
+                "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_willie_battle_rules.json"
+                "${PHLOSION_VFX_LIBRARY_SOURCE_DIR}")
         if (WIN32)
             add_test(NAME CyberpunkPublishedEditorBuild
                 COMMAND "${Python3_EXECUTABLE}" -m unittest discover

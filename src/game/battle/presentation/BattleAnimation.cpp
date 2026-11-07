@@ -18,6 +18,8 @@ glm::vec3 forward(const BattleAssets::CastActor& actor) {
 }
 BattleAnimation::Attack BattleAnimation::attack(std::size_t index, const battle::MovePresentation& cue) const {
     const auto& actor = assets_.actors()[index];
+    if (cue.motion==battle::AttackMotion::Idle)
+        return {&actor.idleAnimation,assets_.idleClips()[index],0.0f,cue.animationTick,cue.animationTick};
     const bool physical = cue.motion == battle::AttackMotion::Physical;
     const float duration = physical ? actor.physicalDuration : actor.specialDuration;
     Attack result{physical ? &actor.physicalAnimation : &actor.specialAnimation,
@@ -222,8 +224,8 @@ bool BattleAnimation::actionAnimationPending(const BattleRulesView& rules, int r
         if (rules.move && rules.actor == static_cast<int>(index) &&
             rules.document.at("party")[index].at("hp").get<int>() > 0) {
             const auto selected = attack(index, *rules.move);
-            if (clock.actionTick < selected.startTick ||
-                motion(index, rules, clock, nullptr, false).attacking) return true;
+            if (rules.move->motion!=battle::AttackMotion::Idle && (clock.actionTick < selected.startTick ||
+                motion(index, rules, clock, nullptr, false).attacking)) return true;
         }
         const auto& reaction = reactions_[index];
         if (reaction.startRulesTick >= 0 && reaction.turn == rules.turn &&
@@ -334,15 +336,18 @@ BattleAnimation::Trail BattleAnimation::trail(const BattleRulesView& rules,
         result.actor = rules.actor;
         result.seconds = clock.actionTick * battleFixedDelta + clock.presentationRemainderSeconds;
     }
-    result.ghosts = battle::quickAttackTrail(result.seconds);
-    if (result.actor >= 0) result.attack = attack(result.actor, *battle::findMovePresentation("quick-attack"));
+    if (result.actor>=0 && rules.move) {
+        result.ghosts=battle::quickAttackTrail(result.seconds,*rules.move);
+        result.forward=battle::quickAttackTravel(result.seconds,*rules.move);
+        result.attack=attack(result.actor,*rules.move);
+    }
     return result;
 }
 
 glm::vec3 BattleAnimation::actorPosition(std::size_t index, const Trail& trail) const {
     const auto& actor = assets_.actors()[index];
     return actor.position + (static_cast<int>(index) == trail.actor && !trail.attack.usesRootMotion ?
-        forward(actor) * battle::quickAttackTravel(trail.seconds) : glm::vec3(0));
+        forward(actor) * trail.forward : glm::vec3(0));
 }
 
 glm::vec3 BattleAnimation::ghostPosition(std::size_t index, const Trail& trail, std::size_t ghost) const {

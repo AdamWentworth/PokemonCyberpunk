@@ -8,7 +8,7 @@
 
 namespace cyberpunk::battle {
 
-enum class AttackMotion { Physical, Special };
+enum class AttackMotion { Physical, Special, Idle };
 enum class MoveBehavior { Damage, Heal, AllyBoost, SideBarrier, Spread, LowerAttack, LowerDefense };
 
 constexpr bool lowersOpponentStat(MoveBehavior behavior) {
@@ -42,6 +42,7 @@ struct MovePresentation {
     // Nonzero for an action resolved from prepared owner sequence markers.
     int sequenceStartTick = 0;
     int animationEndTick = 0;
+    bool waitForEffectCompletion = false;
 
     constexpr int cameraCutTick() const {
         return targetCameraTick > 0 ? targetCameraTick : damageTick;
@@ -80,8 +81,8 @@ inline constexpr std::array movePresentations{
         .unscaledRecoilRoot = true,
         .packages = {"attack-3d.vfx.json", "damage.vfx.json"},
     },
-    // Standalone package durations are retained. Phase offsets below are game
-    // choreography on the 60 Hz simulation clock, not retail timing claims.
+    // These base clocks support isolated legacy previews/tests. Normal battles
+    // require prepared sequence programs and replace every phase/event time.
     // Recovery spark stream starts at 1884 ms / 3317 ms in the respective
     // recipient packages. Round up to the next 60 Hz simulation boundary.
     MovePresentation{
@@ -217,6 +218,19 @@ inline constexpr std::array movePresentations{
         .packages = {"attack.vfx.json", "damage.vfx.json"},
         .behavior = MoveBehavior::Spread,
     },
+    MovePresentation{
+        .id="headbutt", .name="Headbutt", .motion=AttackMotion::Physical,
+        .animationTick=32, .attackTick=32, .damageTick=96, .recoilTick=96,
+        .completionTick=226, .recoilRate=1.0f, .unscaledRecoilRoot=false,
+        .packages={nullptr,"damage.vfx.json"},
+    },
+    MovePresentation{
+        .id="struggle", .name="Struggle", .motion=AttackMotion::Physical,
+        .animationTick=1, .attackTick=1, .damageTick=24, .recoilTick=24,
+        .completionTick=24, .recoilRate=1.0f, .unscaledRecoilRoot=false,
+        .packages={nullptr,nullptr},
+    },
+
 };
 
 inline const MovePresentation* findMovePresentation(std::string_view idOrName) {

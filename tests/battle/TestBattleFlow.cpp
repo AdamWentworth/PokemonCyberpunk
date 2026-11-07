@@ -88,8 +88,8 @@ std::size_t occurrences(const fs::path& path,const char* kind){
     std::ifstream f(path);std::size_t n=0;for(std::string line;std::getline(f,line);)if(Json::parse(line)[0]==kind)++n;return n;
 }
 void select(BattlePresentation& battle,const std::string& move){
-    battle.menuConfirm();battle.menuConfirm();
-    if(move=="bite" || move=="confusion" || move=="quick-attack" || move=="tackle")battle.menuConfirm();
+    battle.menuConfirm();if(move=="struggle")battle.menuNavigate(1);battle.menuConfirm();
+    if(move=="bite" || move=="confusion" || move=="quick-attack" || move=="tackle" || move=="headbutt" || move=="struggle")battle.menuConfirm();
     battle.menuConfirm();battle.menuConfirm();battle.menuConfirm();
 }
 }
@@ -118,7 +118,7 @@ int main(int argc,char** argv) try {
         input.commandFontAtlas=input.moveFontAtlas=input.messageFontAtlas=input.moveTypeAtlas=(out/"hud.fixture").string();
     const auto shipped=read(project/"config/scenes/outskirt_willie_battle_rules.json");
     Backend backend;
-    for(const std::string name:{"bite","confusion","quick-attack","swift","moonlight","morning-sun","reflect","helping-hand","growl","tail-whip","tackle-miss","bite-faint","bite-miss","confusion-miss","confusion-faint","opponent-bite"}){
+    for(const std::string name:{"bite","confusion","quick-attack","swift","moonlight","morning-sun","reflect","helping-hand","growl","tail-whip","tackle-miss","bite-faint","bite-miss","confusion-miss","confusion-faint","opponent-bite","headbutt","struggle"}){
         const std::string move=name=="tackle-miss"?"tackle":
             name=="bite-faint" || name=="bite-miss" || name=="opponent-bite"?"bite":
             name=="confusion-miss" || name=="confusion-faint"?"confusion":name;
@@ -126,6 +126,7 @@ int main(int argc,char** argv) try {
         for(const auto& pokemon:shipped["pokemon"])for(const auto& m:pokemon["moves"])
             if(const auto* cue=cyberpunk::battle::findMovePresentation(m["name"].get<std::string>());cue && cue->id==move)selected=m;
         if(move=="tackle")selected={{"name","Tackle"},{"type","normal"},{"category","physical"},{"power",35},{"accuracy",1},{"pp",99},{"priority",0}};
+        if(move=="struggle")selected={{"name","Tackle"},{"type","normal"},{"category","physical"},{"power",35},{"accuracy",100},{"pp",99},{"current_pp",0},{"priority",0}};
         CHECK(!selected.is_null());
         if (name=="bite-miss" || name=="confusion-miss") selected["accuracy"]=1;
         for(auto& p:rules["pokemon"]){p["max_hp"]=999;p["hp"]=400;p["speed"]=1;
@@ -159,8 +160,8 @@ int main(int argc,char** argv) try {
                 if(previous["action_index"]!=current["action_index"] || previous["turn"]!=current["turn"]) {
                     CHECK(!state["encounter"]["vfx_active"].get<bool>());
                     if (!verifiedHandoff) {
-                        // Public four-second clips: completion is the first finished
-                        // animation boundary, with no extra estimated-deadline tick.
+                        // Source owner/control waits remain binding; live portable effects
+                        // can extend resource-driven completion, never explicit stops.
                         if (name=="bite") CHECK(tick==541);
                         if (name=="confusion") CHECK(tick==561);
                         if (knockout) {
@@ -169,6 +170,8 @@ int main(int argc,char** argv) try {
                             CHECK(!state["actors"][2]["faint_recall_active"].get<bool>());
                         }
                         if (name=="confusion-miss") CHECK(tick==561);
+                        if (move=="reflect" || move=="tail-whip")
+                            CHECK(tick>cue.completionTick);
                     }
                     verifiedHandoff=true;
                 }

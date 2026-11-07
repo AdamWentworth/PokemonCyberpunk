@@ -488,9 +488,11 @@ void BattleSession::execute(const Action& action) {
 }
 
 const MovePresentation* BattleSession::presentation(const Action& action) const {
-    if (action.kind != ActionKind::Move || action.move < 0 ||
-        party_[action.actor].hp <= 0) return nullptr;
+    if (action.kind != ActionKind::Move) return nullptr;
     if (action.presentation) return &*action.presentation;
+    if (party_[action.actor].hp<=0) return nullptr;
+    if (action.move==-2) return findMovePresentation("struggle");
+    if (action.move<0) return nullptr;
     return findMovePresentation(party_[action.actor].moves[action.move].id);
 }
 
@@ -503,36 +505,39 @@ int BattleSession::effectiveTarget(const Action& action) const {
 void BattleSession::resolveTargets(Action& action) {
     action.targets.clear();
     action.presentation.reset();
-    const auto* cue = presentation(action);
-    const auto behavior = cue ? cue->behavior : MoveBehavior::Damage;
-    if (behavior == MoveBehavior::SideBarrier) {
-        const int first = action.actor / 2 * 2;
-        for (int slot = first; slot < first + 2; ++slot)
-            if (party_[slot].hp > 0) action.targets.push_back(slot);
-        action.target = action.actor;
-        return;
-    } else if (behavior == MoveBehavior::Heal) {
-        action.target = action.actor;
-    } else if (behavior == MoveBehavior::AllyBoost) {
-        const int ally = action.actor ^ 1;
-        action.target = party_[ally].hp > 0 ? ally : -1;
-    } else if (behavior == MoveBehavior::Spread || lowersOpponentStat(behavior)) {
-        const int first = action.actor < 2 ? 2 : 0;
-        for (int slot = first; slot < first + 2; ++slot)
-            if (party_[slot].hp > 0) action.targets.push_back(slot);
-        action.target = action.targets.empty() ? -1 : action.targets.front();
-        return;
-    } else action.target = effectiveTarget(action);
-    if (action.target >= 0) {
-        action.targets.push_back(action.target);
-        if (cue) {
-            const auto program=sequencePrograms_.find(std::string(cue->id));
-            if (program!=sequencePrograms_.end()) {
-                const auto& actor=party_[action.actor].sequenceMarkers;
-                const auto& target=party_[action.target].sequenceMarkers;
-                require(actor && target, "Prepared move sequence requires owner markers");
-                action.presentation=resolveMoveSequence(*cue,program->second,*actor,*target);
-            }
+    const auto* cue=presentation(action);
+    const auto behavior=cue?cue->behavior:MoveBehavior::Damage;
+    if (behavior==MoveBehavior::SideBarrier || behavior==MoveBehavior::Spread || lowersOpponentStat(behavior)) {
+        const int first=behavior==MoveBehavior::SideBarrier?action.actor/2*2:(action.actor<2?2:0);
+        for (int slot=first;slot<first+2;++slot)
+            if (party_[slot].hp>0) action.targets.push_back(slot);
+        action.target=behavior==MoveBehavior::SideBarrier?action.actor:
+            action.targets.empty()?-1:action.targets.front();
+    } else {
+        if (behavior==MoveBehavior::Heal) action.target=action.actor;
+        else if (behavior==MoveBehavior::AllyBoost) {
+            const int ally=action.actor^1;
+            action.target=party_[ally].hp>0?ally:-1;
+        } else action.target=effectiveTarget(action);
+        if (action.target>=0) action.targets.push_back(action.target);
+    }
+    if (!cue) return;
+    const auto program=sequencePrograms_.find(std::string(cue->id));
+    if (program==sequencePrograms_.end()) return; // Legacy synthetic rules fixtures only.
+    const auto& actor=party_[action.actor].sequenceMarkers;
+    require(actor.has_value(),"Prepared move sequence requires actor markers");
+    // Failed support actions still play their caster phase with no live recipient.
+    const auto recipients=action.targets.empty()?std::vector<int>{action.actor}:action.targets;
+    for (const int slot : recipients) {
+        const auto& target=party_[slot].sequenceMarkers;
+        require(target.has_value(),"Prepared move sequence requires recipient markers");
+        const auto resolved=resolveMoveSequence(*cue,program->second,*actor,*target);
+        if (!action.presentation) action.presentation=resolved;
+        else {
+            require(action.presentation->damageTick==resolved.damageTick &&
+                    action.presentation->recoilTick==resolved.recoilTick,"Group contact clocks disagree");
+            action.presentation->completionTick=std::max(action.presentation->completionTick,resolved.completionTick);
+            action.presentation->animationEndTick=std::max(action.presentation->animationEndTick,resolved.animationEndTick);
         }
     }
 }

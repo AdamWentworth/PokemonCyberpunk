@@ -152,53 +152,112 @@ inline LinkedSequence linkSequence(const SequenceProgram& program, const BattleS
 
 // The source records are separate from portable-package clock conversions and
 // our announcement/group/KO choices. No move name participates in the resolver.
+enum class SequenceLayout { AttackRecipient, AttackOnly, RecipientOnly };
 struct MoveSequenceProgram {
     int startTick=0, attackEffectEntry=0, recipientEffectEntry=0, contactOffset=0;
+    int impactOffset=0, healOffset=0, cameraLead=0;
+    std::array<int,2> resourceTicks{};
     bool environment=false;
+    SequenceLayout layout=SequenceLayout::AttackRecipient;
     SequenceProgram attack, recipient;
 };
 inline std::map<std::string,MoveSequenceProgram> readMoveSequencePrograms(const nlohmann::json& config) {
     std::map<std::string,MoveSequenceProgram> result;
-    if (!config.contains("sequence_programs")) return result;
+    if (!config.contains("sequence_programs")) {
+        requireSequence(!config.value("require_sequence_programs",false),
+                        "Required move sequence registry is missing");
+        return result;
+    }
     requireSequence(config.at("sequence_programs").is_object(), "Invalid move sequence registry");
     for (const auto& [id,data] : config.at("sequence_programs").items()) {
         MoveSequenceProgram program;
         program.startTick=data.at("start_tick");
-        program.attackEffectEntry=data.at("attack_effect_entry");
-        program.recipientEffectEntry=data.at("recipient_effect_entry");
-        program.contactOffset=data.at("contact_offset");
+        program.attackEffectEntry=data.value("attack_effect_entry",0);
+        program.recipientEffectEntry=data.value("recipient_effect_entry",0);
+        program.contactOffset=data.value("contact_offset",0);
+        program.impactOffset=data.value("impact_offset",0);
+        program.healOffset=data.value("heal_offset",0);
+        program.cameraLead=data.value("camera_lead",0);
         program.environment=data.value("environment",false);
-        program.attack=readSequenceProgram(data.at("attack"));
-        program.recipient=readSequenceProgram(data.at("recipient"));
-        requireSequence(program.startTick>0 && program.startTick<=36000 &&
-            program.contactOffset>=0 && program.contactOffset<=36000 &&
-            program.attack.phase==1 && program.recipient.phase==2, "Invalid move sequence binding");
+        program.resourceTicks=data.value("resource_ticks",std::array<int,2>{});
+        const auto layout=data.value("layout",std::string("attack-recipient"));
+        requireSequence(layout=="attack-recipient" || layout=="attack-only" || layout=="recipient-only",
+                        "Invalid sequence layout");
+        program.layout=layout=="attack-only"?SequenceLayout::AttackOnly:
+            layout=="recipient-only"?SequenceLayout::RecipientOnly:SequenceLayout::AttackRecipient;
+        if (program.layout!=SequenceLayout::RecipientOnly) {
+            program.attack=readSequenceProgram(data.at("attack"));
+            requireSequence(program.attack.phase==1,"Invalid attack phase");
+        }
+        if (program.layout!=SequenceLayout::AttackOnly) {
+            program.recipient=readSequenceProgram(data.at("recipient"));
+            requireSequence(program.recipient.phase==2 || program.recipient.phase==3,"Invalid recipient phase");
+        }
+        requireSequence(program.startTick>0 && program.startTick<=36000,"Invalid sequence origin");
+        for (int tick : {program.contactOffset,program.impactOffset,program.healOffset,
+                         program.cameraLead,program.resourceTicks[0],program.resourceTicks[1]})
+            requireSequence(tick>=0 && tick<=36000,"Invalid sequence binding time");
         result.emplace(id,std::move(program));
     }
+    if (config.value("require_sequence_programs",false))
+        for (const auto& move : movePresentations)
+            requireSequence(result.contains(std::string(move.id)),"Registered move lacks a shared sequence program");
     return result;
+}
+inline int sequenceEffectStart(const LinkedSequence& linked, int entry) {
+    return entry==0?0:linked.entryStart(entry);
+}
+inline int sequenceCompletion(const LinkedSequence& linked, int resourceStart, int resourceTicks) {
+    // Explicit stop commands release held resources. Otherwise the owner wait
+    // and the prepared portable resource must both finish (wazaSequenceUpdate).
+    if (const auto stop=linked.stopTick()) return *stop;
+    return std::max(linked.queries[2],sequenceTick(std::int64_t(resourceStart)+resourceTicks));
 }
 inline MovePresentation resolveMoveSequence(const MovePresentation& base, const MoveSequenceProgram& program,
     const BattleSequenceMarkers& actor, const BattleSequenceMarkers& target) {
-    const auto attack=linkSequence(program.attack,actor);
-    const auto recipient=linkSequence(program.recipient,target);
-    const auto release=attack.stopTick();
-    // Automatic emitter/model completion needs a live resource provider. Never
-    // replace that missing input with a guessed timeout or another move's wait.
-    requireSequence(release.has_value(), "Attack sequence needs a resource-completion provider");
-    requireSequence(recipient.entryStart(program.recipientEffectEntry)==0,
-                    "Portable recipient package must start at its phase origin");
+    const bool hasAttack=program.layout!=SequenceLayout::RecipientOnly;
+    const bool hasRecipient=program.layout!=SequenceLayout::AttackOnly;
+    const auto attack=hasAttack?linkSequence(program.attack,actor):LinkedSequence{};
+    const auto recipient=hasRecipient?linkSequence(program.recipient,target):LinkedSequence{};
+    const auto& primary=hasAttack?attack:recipient;
     auto result=base;
     result.sequenceStartTick=program.startTick;
-    result.animationTick=sequenceTick(std::int64_t(program.startTick)+attack.queries[0]);
-    result.attackTick=sequenceTick(std::int64_t(program.startTick)+attack.entryStart(program.attackEffectEntry));
-    result.damageTick=sequenceTick(std::int64_t(program.startTick)+*release);
-    result.animationEndTick=result.damageTick;
+    result.animationTick=sequenceTick(std::int64_t(program.startTick)+primary.queries[0]);
+    result.motion=primary.kind==0?AttackMotion::Idle:base.motion;
+    result.attackPlaybackRate=1.0f;
+    result.attackTick=sequenceTick(std::int64_t(program.startTick)+
+        (hasAttack?sequenceEffectStart(attack,program.attackEffectEntry):0));
+    int recipientOrigin=program.startTick;
+    if (hasAttack && hasRecipient) {
+        // All currently chained source programs have a qualified explicit stop.
+        // A future resource-driven chained phase needs live completion input.
+        const auto release=attack.stopTick();
+        requireSequence(release.has_value(),"Chained attack needs a resource-completion provider");
+        recipientOrigin=sequenceTick(std::int64_t(program.startTick)+*release);
+    }
+    if (hasRecipient) {
+        result.damageTick=sequenceTick(std::int64_t(recipientOrigin)+
+            sequenceEffectStart(recipient,program.recipientEffectEntry));
+        result.completionTick=sequenceTick(std::int64_t(recipientOrigin)+
+            sequenceCompletion(recipient,result.damageTick-recipientOrigin,program.resourceTicks[1]));
+        result.waitForEffectCompletion=!recipient.stopTick();
+    } else {
+        result.damageTick=sequenceTick(std::int64_t(result.attackTick)+program.impactOffset);
+        result.completionTick=sequenceTick(std::int64_t(program.startTick)+
+            sequenceCompletion(attack,result.attackTick-program.startTick,program.resourceTicks[0]));
+        result.waitForEffectCompletion=!attack.stopTick();
+    }
+    result.animationEndTick=hasAttack && hasRecipient?recipientOrigin:result.completionTick;
     result.recoilTick=sequenceTick(std::int64_t(result.damageTick)+program.contactOffset);
-    result.completionTick=sequenceTick(std::int64_t(result.damageTick)+
-        recipient.stopTick().value_or(recipient.queries[2]));
-    result.environmentStartTick=program.environment ? program.startTick : 0;
+    result.healTick=base.behavior==MoveBehavior::Heal?
+        sequenceTick(std::int64_t(result.damageTick)+program.healOffset):0;
+    result.targetCameraTick=program.cameraLead?
+        std::max(result.attackTick+1,result.damageTick-program.cameraLead):0;
+    result.environmentStartTick=program.environment?program.startTick:0;
     requireSequence(result.animationEndTick>result.animationTick &&
-        result.damageTick>=result.attackTick && result.completionTick>=result.recoilTick,
+        result.damageTick>=result.attackTick && result.completionTick>=result.recoilTick &&
+        result.completionTick>=result.healTick &&
+        (!result.targetCameraTick || result.targetCameraTick<result.damageTick),
         "Incoherent portable move sequence binding");
     return result;
 }
@@ -209,7 +268,9 @@ inline nlohmann::json moveSequenceJson(const MovePresentation& move) {
     return {{"sequence_start", move.sequenceStartTick}, {"animation", move.animationTick},
         {"animation_end", move.animationEndTick}, {"attack", move.attackTick},
         {"damage", move.damageTick}, {"recoil", move.recoilTick},
-        {"completion", move.completionTick}, {"environment", move.environmentStartTick}};
+        {"completion", move.completionTick}, {"environment", move.environmentStartTick},
+        {"heal",move.healTick},{"camera_cut",move.targetCameraTick},
+        {"motion",static_cast<int>(move.motion)},{"wait_effects",move.waitForEffectCompletion}};
 }
 inline void readMoveSequence(MovePresentation& move, const nlohmann::json& data) {
     move.sequenceStartTick = data.at("sequence_start");
@@ -220,6 +281,16 @@ inline void readMoveSequence(MovePresentation& move, const nlohmann::json& data)
     move.recoilTick = data.at("recoil");
     move.completionTick = data.at("completion");
     move.environmentStartTick = data.at("environment");
+    move.healTick=data.value("heal",move.healTick);
+    move.targetCameraTick=data.value("camera_cut",move.targetCameraTick);
+    const int motion=data.value("motion",static_cast<int>(move.motion));
+    requireSequence(motion>=0 && motion<=2,"Invalid sequence motion");
+    move.motion=static_cast<AttackMotion>(motion);
+    move.attackPlaybackRate=1.0f;
+    move.waitForEffectCompletion=data.value("wait_effects",false);
+    requireSequence(move.healTick>=0 && move.healTick<=move.completionTick &&
+        move.targetCameraTick>=0 && (!move.targetCameraTick || move.targetCameraTick<move.damageTick),
+        "Invalid sequence effect event");
     if (move.sequenceStartTick <= 0 || move.animationTick < move.sequenceStartTick ||
         move.attackTick < move.sequenceStartTick || move.damageTick < move.attackTick ||
         move.animationEndTick <= move.animationTick || move.recoilTick < move.damageTick ||

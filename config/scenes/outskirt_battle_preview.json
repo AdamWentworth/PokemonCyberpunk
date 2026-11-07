@@ -4,11 +4,13 @@
   "confusion_camera": "outskirt_confusion_camera.json",
   "camera_profile_evidence": "docs/colosseum/CAMERA_GENERALIZATION.md",
   "move_camera_sequences": {
+    "headbutt": [{"start_tick": 32, "flags": 120, "template_index": 2, "subject": "actor"}, {"start_tick": 137, "flags": 120, "template_index": 8, "subject": "recipient", "requires_hit": true}],
+    "struggle": [{"start_tick": 32, "flags": 120, "template_index": 2, "subject": "actor"}, {"start_tick": 137, "flags": 120, "template_index": 8, "subject": "recipient", "requires_hit": true}],
     "growl": [
       {"start_tick": 32, "flags": 2120, "template_index": 1, "subject": "actor"}
     ],
     "tail-whip": [
-      {"start_tick": 32, "flags": 2120, "template_index": 1, "subject": "actor"}
+      {"start_tick": 64, "flags": 2120, "template_index": 0, "subject": "actor"}
     ],
     "tackle": [
       {"start_tick": 32, "flags": 2120, "template_index": 2, "subject": "actor"},

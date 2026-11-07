@@ -517,7 +517,10 @@ void BattlePresentation::advanceRules(int tick, int width, int height) {
         if (!consumeMenuIntent(width, height)) break;
         const auto beforeDocument = rulesState();
         const BattleRulesView before(beforeDocument);
-        if (animation_->actionAnimationPending(before, rulesTick_)) {
+        const bool effectPending=before.move && before.move->waitForEffectCompletion &&
+            (vfxPlugin_.activeMoveCount(before.move->id.data(),0)>0 ||
+             vfxPlugin_.activeMoveCount(before.move->id.data(),1)>0);
+        if (effectPending || animation_->actionAnimationPending(before, rulesTick_)) {
             plugins_.rules().deferActionCompletion(plugins_.rules().context, before.actionTick + 2);
             const char* issue = plugins_.rules().lastError(plugins_.rules().context);
             require(!issue || !*issue, std::string("Battle animation wait failed: ") +
@@ -564,6 +567,15 @@ void BattlePresentation::dispatchMovePresentation(const BattleRulesView& actionF
     const int delay = actionFrame.actionTick;
     const int attackTick = presentation.attackTick;
     const int damageTick = presentation.damageTick;
+    if (delay==presentation.recoilTick && actionFrame.hit &&
+        !presentation.packages[0] && !presentation.packages[1]) {
+        for (int slot : actionFrame.targets) {
+            const auto position=assets_->authoredCast()?assets_->actors()[slot].position:slots[slot].position;
+            const float height=assets_->authoredCast()?assets_->actors()[slot].focusHeight:.9f;
+            require(vfxPlugin_.spawnImpact(position.x,position.y+height,position.z),
+                    "Generic move impact could not start");
+        }
+    }
     if (delay == damageTick && presentation.packages[1])
         stopMovePhase(presentation, 0);
     for (int phase = 0; phase < 2; ++phase) {
@@ -1591,7 +1603,6 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
                               {"stand_in", "wes"}});
     }
     const auto& encounter = sequence_.state();
-    const auto& action = usesRules() ? rules.at("current_action") : rules;
     const bool cameraActive = cameraDirector_.active(rulesView, assets_->authoredCast());
     const auto environment = moveEnvironmentColor(rulesView, 0);
     nlohmann::json result = {{"motion_history",motionState()},{"tick", tick}, {"phase", cameraDirector_.phase()}, {"viewport", viewport},
@@ -1643,9 +1654,10 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
                 vfxPlugin_.activeMoveCount(move.id.data(), 0),
                 vfxPlugin_.activeMoveCount(move.id.data(), 1)};
         int afterimages = 0;
-        if (action.is_object() && action.value("vfx_cue", "") == "quick-attack")
+        const BattleRulesView currentView(rules);
+        if (currentView.move && currentView.cue=="quick-attack")
             for (const auto& ghost : battle::quickAttackTrail(
-                rules.at("action_delay").get<int>() * battleFixedDelta + cameraPresentationRemainderSeconds_))
+                rules.at("action_delay").get<int>() * battleFixedDelta + cameraPresentationRemainderSeconds_,*currentView.move))
                 if (ghost.alpha > 0) ++afterimages;
         result["actor_afterimages"] = afterimages;
         result["camera_presentation_remainder_seconds"] = cameraPresentationRemainderSeconds_;

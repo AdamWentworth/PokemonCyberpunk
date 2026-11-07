@@ -61,9 +61,9 @@ int main(int argc, char **argv) try {
                 (move.targetCameraTick > 0 ? move.targetCameraTick : move.damageTick))
             throw std::runtime_error("Move lookup/camera boundary changed");
     }
-    if (actual != expected || actual.size() != 11 || findMovePresentation("unknown"))
-        throw std::runtime_error("Move definitions differ from committed P5 values/defaults");
-    std::cout << "All eleven move definitions, defaults, packages and lookups match P5\n";
+    if (actual != expected || actual.size() != 13 || findMovePresentation("unknown"))
+        throw std::runtime_error("Move definitions differ from committed registered values/defaults");
+    std::cout << "All thirteen move definitions, defaults, packages and lookups match the registry\n";
     return 0;
 } catch (const std::exception &error) {
     std::cerr << error.what() << '\n';

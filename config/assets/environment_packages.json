@@ -88,8 +88,8 @@
     {
       "id": "scene-shaders-v1",
       "owner": "game",
-      "release": "scene-shaders-v1/2026-11-06-particle-footprint",
-      "manifest_sha256": "4ece5f070ad4463523dac24e9fd02599a4dd7919576521b46526c0e34db63c73",
+      "release": "scene-shaders-v1/2026-11-07-all-move-scheduling",
+      "manifest_sha256": "399535bd2124623e2a9f1304ed2d52d816c2bed7ec867d6fac5aca930022b9a6",
       "target": ".phlosion/shaders"
     },
     {

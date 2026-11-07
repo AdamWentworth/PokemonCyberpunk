@@ -50,6 +50,7 @@ public:
         int actor = -1;
         double seconds = 0.0;
         Attack attack;
+        float forward = 0;
         std::array<battle::TrailSample, 4> ghosts{};
     };
 

@@ -6,7 +6,7 @@
 
 using namespace cyberpunk::battle::presentation;
 namespace {
-struct Context { std::map<std::string,std::array<std::size_t,2>> active; };
+struct Context { std::map<std::string,std::array<std::size_t,2>> active; std::map<std::string,std::array<float,2>> remaining; };
 void record(const nlohmann::json& event) {
     const char* path=std::getenv("CYBERPUNK_FLOW_TRACE");
     if(!path || !*path)return;
@@ -16,6 +16,7 @@ void record(const nlohmann::json& event) {
 }
 bool spawn(void* p,const char* id,int phase,float x,float y,float z,float yaw,float scale) noexcept {
     ++static_cast<Context*>(p)->active[id][phase];
+    static_cast<Context*>(p)->remaining[id][phase]=4;
     record({"spawn",id,phase,x,y,z,yaw,scale}); return true;
 }
 bool warm(void*,const char* id) noexcept {record({"prewarm",id});return true;}
@@ -23,7 +24,12 @@ bool stop(void* p,const char* id,int phase) noexcept {
     static_cast<Context*>(p)->active[id][phase]=0;record({"stop",id,phase});return true;
 }
 std::size_t count(void* p,const char* id,int phase) noexcept {return static_cast<Context*>(p)->active[id][phase];}
-bool step(void*,float dt) noexcept {record({"step",dt});return true;}
+bool step(void* p,float dt) noexcept {
+    auto& c=*static_cast<Context*>(p);
+    for(auto& [id,times]:c.remaining)for(int phase=0;phase<2;++phase)
+        if((times[phase]-=dt)<=0)c.active[id][phase]=0;
+    record({"step",dt});return true;
+}
 bool renderFrame(void*,const BattleVfxFrame*) noexcept {
     record({"render"});
     return std::getenv("CYBERPUNK_FLOW_FAIL_RENDER")==nullptr;

@@ -235,7 +235,7 @@ int main() try {
             require(spawned == (move.packages[phase] != nullptr));
             if (!spawned) continue;
             require(api.activeMoveCount(api.context, move.id.data(), phase) == 1);
-            const int steps = move.id == "quick-attack" ? 18 : 60;
+            const int steps = (move.id == "quick-attack" || move.id == "headbutt") ? 18 : 60;
             for (int i = 0; i < steps; ++i) require(api.step(api.context, 1.0f/60));
             renderer.vertices.clear();
             frame.presentationRemainderSeconds = 0;
