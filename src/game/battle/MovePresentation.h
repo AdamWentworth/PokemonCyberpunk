@@ -43,6 +43,7 @@ struct MovePresentation {
     int sequenceStartTick = 0;
     int animationEndTick = 0;
     bool waitForEffectCompletion = false;
+    int resultTick = 0;
 
     constexpr int cameraCutTick() const {
         return targetCameraTick > 0 ? targetCameraTick : damageTick;

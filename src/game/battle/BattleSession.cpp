@@ -77,6 +77,18 @@ void BattleSession::setPlayerState(const nlohmann::json& field) {
 }
 
 void BattleSession::reset() {
+    callSequenceTicks_=72;
+    require(config_.contains("call_sequence") || !config_.value("require_sequence_programs",false),
+            "Required Call sequence is missing");
+    if (config_.contains("call_sequence")) {
+        const auto program=readSequenceProgram(config_.at("call_sequence"));
+        require(program.kind==0 && program.phase==4 && program.entries.size()==1 &&
+                program.entries[0].type==1 && program.entries[0].stopAfter.has_value(),
+                "Unsupported Call sequence");
+        SequenceMarkerRow row{}; row.fill(0);
+        callSequenceTicks_=*linkSequence(program,BattleSequenceMarkers{{row}}).stopTick();
+        require(callSequenceTicks_>0,"Empty Call sequence");
+    }
     sequencePrograms_ = readMoveSequencePrograms(config_);
     for (int index = 0; index < 4; ++index) {
         const auto& source = config_.at("pokemon").at(index);
@@ -346,17 +358,20 @@ void BattleSession::announce(const Action& action) {
                    " ON " + party_[action.target >= 0 ? action.target : action.actor].name;
         const auto* cue = presentation(action);
         // wsCmd02 closes at announcement-sequence completion, before move playback.
-        // Prepared start_tick is still an adapter; see SOURCE_NARRATION_LIFECYCLE.md.
+        // Production origin comes from the common 0x9e announcement record.
         const int end = cue ? (cue->sequenceStartTick > 0 ? cue->sequenceStartTick : cue->damageTick) : 24;
         if (party_[action.actor].hp > 0)
             narration_.open(NarrationKind::Announcement, message_, 0, end,
                 {messageName(party_[action.actor].name) + " used", messageName(moveName) + "!"});
     } else if (action.kind == ActionKind::Potion) {
         message_ = "Wes used a POTION!";
-        narration_.open(NarrationKind::Announcement, message_, 0, 24);
+        narration_.open(NarrationKind::Announcement, message_, 0, callerAnnouncementTicks,
+            {"WES", "used POTION!"});
     } else {
         message_ = "Wes called " + party_[action.actor].name + "!";
-        narration_.open(NarrationKind::Announcement, message_, 0, 24);
+        narration_.open(NarrationKind::Announcement, message_, 0, callerAnnouncementTicks);
+        narration_.open(NarrationKind::Announcement, messageName(party_[action.actor].name)+"!",
+            callerAnnouncementTicks, callSequenceTicks_);
     }
 }
 
@@ -580,8 +595,11 @@ void BattleSession::step() {
     if (screen_ != BattleScreen::Resolving) return;
     const auto& action = order_[actionIndex_];
     const auto* cue = presentation(action);
-    const int executionTick = cue ? cue->damageTick : 24;
-    int completionTick = cue ? cue->completionTick : 24;
+    const int executionTick = cue ? cue->damageTick :
+        action.kind==ActionKind::Call?callerAnnouncementTicks+callSequenceTicks_:
+        action.kind==ActionKind::Potion?callerAnnouncementTicks:24;
+    int completionTick = cue ? cue->completionTick :
+        action.kind==ActionKind::Call?executionTick+callSequenceTicks_:executionTick;
     ++actionTick_;
     if (actionTick_ == executionTick ||
         (cue && cue->behavior == MoveBehavior::Heal && actionTick_ == cue->healTick)) {
@@ -595,10 +613,7 @@ void BattleSession::step() {
             resultMessage_ = user.name + " regained health!";
             log(user.name + " USED " + user.moves[action.move].name + " - HEALED " + std::to_string(restored));
         }
-        if (!resultMessage_.empty()) {
-            narration_.open(NarrationKind::Result, std::move(resultMessage_), actionTick_, resultMessageTicks);
-            resultMessage_.clear();
-        } else if (actionTick_ == executionTick && lastMoveHit_ && lastMoveEffectiveness_ != 1.0f) {
+        if (resultMessage_.empty() && actionTick_ == executionTick && lastMoveHit_ && lastMoveEffectiveness_ != 1.0f) {
             narration_.open(NarrationKind::Effectiveness, lastMoveEffectiveness_ > 1.0f ?
                 "It's super effective!" : "It's not very effective...", actionTick_, resultMessageTicks);
         }
@@ -627,6 +642,18 @@ void BattleSession::step() {
                 text += party_[slot].name;
             }
             narration_.open(NarrationKind::Faint, text + " fainted!", faintMessageStart_, faintMessageTicks);
+        }
+    }
+    if (!resultMessage_.empty()) {
+        const bool support=cue && cue->behavior!=MoveBehavior::Damage && cue->behavior!=MoveBehavior::Spread;
+        int resultStart=support && lastMoveSucceeded_?std::max(executionTick,cue->resultTick):executionTick;
+        // Stat-result scripts wait for the attack to finish, including live resources.
+        if (cue && lowersOpponentStat(cue->behavior) && lastMoveSucceeded_)
+            resultStart=std::max(resultStart,minimumActionCompletionTick_);
+        if(actionTick_>=resultStart) {
+            narration_.open(NarrationKind::Result, std::move(resultMessage_), actionTick_,
+                action.kind==ActionKind::Call?callSequenceTicks_:resultMessageTicks);
+            resultMessage_.clear();
         }
     }
     completionTick = std::max(completionTick,narration_.completionTick());
@@ -775,6 +802,27 @@ nlohmann::json BattleSession::state() const {
                 ? (action.move == -2 ? "Struggle" : party_[action.actor].moves[action.move].name)
                 : ""}, {"vfx_cue", cue ? std::string(cue->id) : ""}};
         if (cue && cue->sequenceStartTick > 0) currentAction["sequence"] = moveSequenceJson(*cue);
+        const bool support=cue && cue->behavior!=MoveBehavior::Damage && cue->behavior!=MoveBehavior::Spread;
+        if (action.kind!=ActionKind::Move || support) {
+            std::array<bool,4> requested{};
+            if (action.kind==ActionKind::Call) {
+                if(actionTick_>=callerAnnouncementTicks) requested[action.actor]=true;
+            } else if(action.kind==ActionKind::Potion) {
+                if(action.target>=0) requested[action.target]=true;
+            } else {
+                const int origin=cue->sequenceStartTick>0?cue->sequenceStartTick:cue->damageTick;
+                if(actionTick_<origin) requested[action.actor]=true;
+                else if(cue->behavior==MoveBehavior::Heal) requested[action.actor]=true;
+                else if(actionTick_>=(lowersOpponentStat(cue->behavior)?cue->resultTick:cue->damageTick))
+                    for(int target:action.targets) requested[target]=true;
+            }
+            for(int i=0;i<4;++i) members[i]["status_requested"]=requested[i];
+        }
+        if(action.kind!=ActionKind::Move) {
+            const int effect=action.kind==ActionKind::Call?callerAnnouncementTicks+callSequenceTicks_:callerAnnouncementTicks;
+            currentAction["caller"]={{"announcement_end",callerAnnouncementTicks},
+                {"effect",effect},{"response_end",action.kind==ActionKind::Call?effect+callSequenceTicks_:effect+resultMessageTicks}};
+        }
     }
     return {{"schema", "pokemon-cyberpunk-battle-state-v1"}, {"screen", battleScreenName(screen_)},
         {"outcome", outcome_}, {"complete", complete_}, {"turn", turn_},

@@ -84,6 +84,8 @@ private:
     int potionCount_ = 0, actionIndex_ = 0, actionTick_ = 0;
     int minimumActionCompletionTick_ = 0;
     int pendingHeal_ = 0;
+    int callSequenceTicks_ = 72; // Legacy fixtures; production reads the 0x57 record.
+    static constexpr int callerAnnouncementTicks = 64;
     bool lastMoveHit_ = false;
     bool lastMoveSucceeded_ = false;
     BattleNarration narration_;

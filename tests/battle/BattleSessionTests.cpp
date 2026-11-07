@@ -551,7 +551,7 @@ void hpCompletionBoundaries() {
     potion.select(2); // Open Items before queueing the Potion.
     potion.queuePotion(0);
     potion.select(3);
-    for (int tick=0;tick<24;++tick) potion.step();
+    for (int tick=0;tick<64;++tick) potion.step();
     const auto healed=state(potion);
     check(healed["party"][0]["hp"]==70 && healed["potion_count"]==1,
           "Potion applies its healing and stock cost once");
@@ -562,13 +562,47 @@ void hpCompletionBoundaries() {
     check(state(potion)["action_index"]==0 && state(potion)["party"]==healed["party"] &&
           state(potion)["message_kind"]=="result",
           "Potion HP endpoint must not close its still-active result window");
-    for (int tick=46;tick<87;++tick) potion.step();
-    check(state(potion)["message_visible"], "Potion result lasts through tick 87");
+    for (int tick=86;tick<127;++tick) potion.step();
+    check(state(potion)["message_visible"], "Potion result lasts through tick 127");
     potion.step();
     check(state(potion)["action_index"]==1 && state(potion)["action_delay"]==0 &&
           state(potion)["message_kind"]=="announcement",
           "Potion releases at result close and announces the next actor without stale text");
 }
+
+void callerStages() {
+    auto c=config(); c["pokemon"][0]["speed"]=999;
+    BattleSession call(c); call.select(3); call.select(3);
+    auto s=call.state();
+    check(s["current_action"]["caller"]["effect"]==136,"Call must wait for the trainer's 72-tick sequence");
+    for(int i=0;i<4;++i) check(!s["party"][i]["status_requested"],"Call announcement has no Pokemon status request");
+    for(int tick=0;tick<63;++tick)call.step();
+    check(call.state()["message_start"]==0,"Call announcement must last 64 ticks");
+    call.step(); s=call.state();
+    check(s["message_lines"][0]=="UMBREON!" && s["message_start"]==64 && s["message_end"]==136,
+        "Call must show the shouted name during the trainer sequence");
+    check(s["party"][0]["status_requested"] && !s["party"][1]["status_requested"],"Call opens only the called actor");
+    for(int tick=64;tick<135;++tick)call.step();
+    check(call.state()["party"][0]["accuracy_stage"]==0,"Call gameplay cannot run before the response");
+    call.step(); s=call.state();
+    check(s["message_kind"]=="result" && s["message_start"]==136 && s["message_end"]==208 &&
+        s["party"][0]["accuracy_stage"]==1,"Call response owns the effect and source sequence wait");
+    for(int tick=136;tick<207;++tick)call.step();
+    check(call.state()["action_index"]==0 && call.state()["history"]==s["history"],"Call must not repeat while waiting");
+    call.step(); check(call.state()["action_index"]==1 && call.state()["action_delay"]==0,"Call releases only after its response");
+    call.abort();check(!call.state()["party"][0].contains("status_requested"),"Abort clears caller HUD ownership");
+    call.reset();check(call.state()["message_kind"]=="none","Reset clears queued Call narration");
+
+    c["pokemon"][1]["hp"]=30;
+    BattleSession potion(c);potion.select(2);potion.queuePotion(1);potion.select(3);
+    s=potion.state();
+    check(!s["party"][0]["status_requested"] && s["party"][1]["status_requested"],"Potion panel belongs to recipient, not command actor");
+    for(int tick=0;tick<63;++tick)potion.step();
+    check(potion.state()["party"][1]["hp"]==30 && potion.state()["potion_count"]==c["potion_count"],"Potion must not heal or consume early");
+    potion.step();s=potion.state();
+    check(s["party"][1]["hp"]==50 && s["message_start"]==64 && s["message_end"]==128,"Potion healing follows announcement close");
+}
+
 void defeat() {
     auto rules = config();
     for (int index = 0; index < 2; ++index) {
@@ -588,7 +622,7 @@ void defeat() {
 } // namespace
 
 int main() {
-    try { hpCompletionBoundaries(); commandLayout(); firstTurn(); utilityCommands(); biteCue(); confusionCue();
+    try { callerStages(); hpCompletionBoundaries(); commandLayout(); firstTurn(); utilityCommands(); biteCue(); confusionCue();
           lethalConfusionKeepsItsTarget(); reactionCompletionHold();
           biteNarrationTransition(); opponentBiteUsesSharedCue(); sharedMoveCues(); sharedMoveMissAndImmunity();
           effectivenessNarration();

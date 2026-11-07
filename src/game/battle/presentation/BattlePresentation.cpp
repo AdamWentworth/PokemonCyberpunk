@@ -1494,7 +1494,8 @@ nlohmann::json BattlePresentation::displayedRulesState() const {
     auto displayed=display_.snapshot(rulesState(), rulesTick_ / 60.0 + cameraPresentationRemainderSeconds_);
     const BattleRulesView view(displayed);
     for (std::size_t i=0;i<4;++i)
-        displayed["party"][i]["status_visible"]=animation_->statusVisible(i,view,rulesTick_);
+        displayed["party"][i]["status_visible"]=animation_->statusVisible(i,view,rulesTick_) &&
+            displayed["party"][i].value("status_requested",true);
     return displayed;
 }
 

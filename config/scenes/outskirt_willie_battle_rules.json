@@ -1,6 +1,26 @@
 {
   "schema": "pokemon-cyberpunk-battle-rules-v1",
   "potion_count": 2,
+  "call_sequence": {
+    "schema": "colosseum-sequence-program-v1",
+    "kind": 0,
+    "phase": 4,
+    "ticks_per_second": 60,
+    "input_sha256": "d809df550f411b366eec4b55dfed66f4868b9c9e5f6aa319e23b2ddc6f499456",
+    "entries": [
+      {
+        "id": 1,
+        "type": 1,
+        "parent_id": 0,
+        "own_anchor": 0,
+        "parent_anchor": 0,
+        "markers": [
+          0
+        ],
+        "stop_after": 72
+      }
+    ]
+  },
   "announcement_sequence": {
     "schema": "colosseum-sequence-program-v1",
     "kind": 0,
@@ -682,6 +702,7 @@
       ]
     },
     "helping-hand": {
+      "result_query": 0,
       "layout": "attack-recipient",
       "attack_effect_entry": 1,
       "recipient_effect_entry": 1,
@@ -780,6 +801,7 @@
       ]
     },
     "growl": {
+      "result_after_effect": true,
       "layout": "attack-only",
       "attack_effect_entry": 1,
       "recipient_effect_entry": 0,
@@ -845,6 +867,7 @@
       ]
     },
     "tail-whip": {
+      "result_after_effect": true,
       "layout": "attack-only",
       "attack_effect_entry": 1,
       "recipient_effect_entry": 0,
@@ -893,6 +916,7 @@
       ]
     },
     "reflect": {
+      "result_query": 7,
       "layout": "recipient-only",
       "attack_effect_entry": 0,
       "recipient_effect_entry": 1,
@@ -949,12 +973,13 @@
       ]
     },
     "moonlight": {
+      "result_query": 4,
       "layout": "recipient-only",
       "attack_effect_entry": 0,
       "recipient_effect_entry": 1,
       "contact_offset": 0,
       "impact_offset": 0,
-      "heal_offset": 114,
+      "heal_query": 4,
       "camera_lead": 0,
       "environment": false,
       "recipient": {
@@ -1022,12 +1047,13 @@
       ]
     },
     "morning-sun": {
+      "result_query": 4,
       "layout": "recipient-only",
       "attack_effect_entry": 0,
       "recipient_effect_entry": 1,
       "contact_offset": 0,
       "impact_offset": 0,
-      "heal_offset": 200,
+      "heal_query": 4,
       "camera_lead": 0,
       "environment": false,
       "recipient": {

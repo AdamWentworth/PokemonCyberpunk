@@ -163,7 +163,7 @@ void narrationContracts() {
     for(const char* move:{"Reflect","Moonlight","Helping Hand","Growl","Tail Whip"}) {
         auto c=quiet(); c["pokemon"][0]["moves"][0]=definition(move);c["pokemon"][0]["speed"]=999;
         BattleSession b(c);commands(b);const auto cue=resolved(b,0);
-        const int event=cue.behavior==MoveBehavior::Heal?cue.healTick:cue.damageTick;
+        const int event=cue.behavior==MoveBehavior::Heal?cue.healTick:cue.resultTick;
         until(b,0,event);check(b.state()["message_kind"]=="result");
         until(b,0,event+63);check(b.state()["message_visible"]);
         b.step();
@@ -174,15 +174,58 @@ void narrationContracts() {
         auto c=quiet();c["pokemon"][0]["speed"]=999;
         BattleSession b(c);
         if(potion) { b.select(2); b.queuePotion(0); } else b.select(3);
-        commands(b);until(b,0,24);
-        check(b.state()["message_kind"]=="result" && b.state()["message_end"]==88);
-        until(b,0,87); b.step();
+        commands(b);until(b,0,potion?64:136);
+        check(b.state()["message_kind"]=="result" && b.state()["message_end"]==(potion?128:208));
+        until(b,0,potion?127:207); b.step();
         check(b.state()["current_action"]["actor"]!=0 && b.state()["action_delay"]==0);
         check(b.state()["message_kind"]=="announcement");
         check(b.state()["result_message"]=="");
     }
 }
+
+void supportCallerContracts() {
+    // Independent GC6E01 caller operands + PKX/WZX links for Umbreon's owner row.
+    for (const auto& [name,expected] : std::array<std::pair<const char*,int>,6>{{
+        {"Helping Hand",285},{"Reflect",72},{"Moonlight",192},{"Morning Sun",270},
+        {"Growl",262},{"Tail Whip",246}}}) {
+        auto c=quiet();c["pokemon"][0]["moves"][0]=definition(name);c["pokemon"][0]["speed"]=999;
+        BattleSession b(c);commands(b);const auto cue=resolved(b,0);
+        check(cue.resultTick==expected);
+        auto start=b.state();
+        check(start["party"][0]["status_requested"] && !start["party"][1]["status_requested"] &&
+              !start["party"][2]["status_requested"] && !start["party"][3]["status_requested"]);
+        until(b,0,expected-1);check(b.state()["result_message"]=="");
+        b.step();auto result=b.state();
+        check(result["message_kind"]=="result" && result["message_start"]==expected &&
+            result["message_end"]==expected+64);
+        if(cue.behavior==MoveBehavior::Heal) check(cue.healTick==expected && result["party"][0]["hp"]==899);
+        if(lowersOpponentStat(cue.behavior)) {
+            check(!result["party"][0]["status_requested"] && result["party"][2]["status_requested"] &&
+                  result["party"][3]["status_requested"]);
+        }
+        if(cue.behavior==MoveBehavior::AllyBoost)
+            check(!result["party"][0]["status_requested"] && result["party"][1]["status_requested"]);
+        const auto history=result["history"];
+        until(b,0,expected+63);check(b.state()["history"]==history && b.state()["message_visible"]);
+        finish(b);
+        check(!b.state()["party"][0].contains("status_requested"));
+    }
+    auto held=quiet();held["pokemon"][0]["moves"][0]=definition("Tail Whip");held["pokemon"][0]["speed"]=999;
+    BattleSession pending(held);commands(pending);auto cue=resolved(pending,0);
+    pending.deferActionCompletion(cue.resultTick+20);
+    until(pending,0,cue.resultTick+19);check(pending.state()["result_message"]=="");
+    pending.step();check(pending.state()["message_start"]==cue.resultTick+20);
+    check(pending.state()["message_end"]==cue.resultTick+84);
+    auto c=quiet();c.erase("call_sequence");bool rejected=false;
+    try{BattleSession b(c);}catch(const std::exception&){rejected=true;}
+    check(rejected);
+    c=quiet();c["sequence_programs"]["moonlight"]["heal_offset"]=114;rejected=false;
+    try{BattleSession b(c);}catch(const std::exception&){rejected=true;}
+    check(rejected);
+}
+
 int main() try {
+    supportCallerContracts();
     faintSourceContracts();
     narrationContracts();
     const auto config = shipped();

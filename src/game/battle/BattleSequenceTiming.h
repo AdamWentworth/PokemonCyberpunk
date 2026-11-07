@@ -167,6 +167,8 @@ enum class SequenceLayout { AttackRecipient, AttackOnly, RecipientOnly };
 struct MoveSequenceProgram {
     int startTick=0, attackEffectEntry=0, recipientEffectEntry=0, contactOffset=0;
     int impactOffset=0, healOffset=0, cameraLead=0;
+    int resultQuery=-1, healQuery=-1;
+    bool resultAfterEffect=false;
     std::array<int,2> resourceTicks{};
     bool environment=false;
     SequenceLayout layout=SequenceLayout::AttackRecipient;
@@ -203,6 +205,13 @@ inline std::map<std::string,MoveSequenceProgram> readMoveSequencePrograms(const 
         program.contactOffset=data.value("contact_offset",0);
         program.impactOffset=data.value("impact_offset",0);
         program.healOffset=data.value("heal_offset",0);
+        program.resultQuery=data.value("result_query",-1);
+        program.healQuery=data.value("heal_query",-1);
+        program.resultAfterEffect=data.value("result_after_effect",false);
+        requireSequence(program.resultQuery>=-1 && program.resultQuery<8 &&
+            program.healQuery>=-1 && program.healQuery<8 &&
+            !(program.healQuery>=0 && data.contains("heal_offset")) &&
+            !(program.resultAfterEffect && program.resultQuery>=0),"Conflicting caller timing");
         program.cameraLead=data.value("camera_lead",0);
         program.environment=data.value("environment",false);
         program.resourceTicks=data.value("resource_ticks",std::array<int,2>{});
@@ -277,8 +286,16 @@ inline MovePresentation resolveMoveSequence(const MovePresentation& base, const 
     }
     result.animationEndTick=hasAttack && hasRecipient?recipientOrigin:result.completionTick;
     result.recoilTick=sequenceTick(std::int64_t(result.damageTick)+program.contactOffset);
+    const auto& resultSequence=hasRecipient?recipient:attack;
+    const int resultOrigin=hasRecipient?recipientOrigin:origin;
+    result.resultTick=program.resultAfterEffect?result.completionTick:
+        program.resultQuery>=0?sequenceTick(std::int64_t(resultOrigin)+resultSequence.queries[program.resultQuery]):
+        result.damageTick;
     result.healTick=base.behavior==MoveBehavior::Heal?
+        program.healQuery>=0?sequenceTick(std::int64_t(resultOrigin)+resultSequence.queries[program.healQuery]):
         sequenceTick(std::int64_t(result.damageTick)+program.healOffset):0;
+    requireSequence(result.resultTick>=result.damageTick && result.resultTick<=result.completionTick,
+                    "Result outside move sequence");
     result.targetCameraTick=program.cameraLead?
         std::max(result.attackTick+1,result.damageTick-program.cameraLead):0;
     result.environmentStartTick=program.environment?origin:0;
@@ -297,7 +314,7 @@ inline nlohmann::json moveSequenceJson(const MovePresentation& move) {
         {"animation_end", move.animationEndTick}, {"attack", move.attackTick},
         {"damage", move.damageTick}, {"recoil", move.recoilTick},
         {"completion", move.completionTick}, {"environment", move.environmentStartTick},
-        {"heal",move.healTick},{"camera_cut",move.targetCameraTick},
+        {"heal",move.healTick},{"result",move.resultTick},{"camera_cut",move.targetCameraTick},
         {"motion",static_cast<int>(move.motion)},{"wait_effects",move.waitForEffectCompletion}};
 }
 inline void readMoveSequence(MovePresentation& move, const nlohmann::json& data) {
@@ -310,13 +327,15 @@ inline void readMoveSequence(MovePresentation& move, const nlohmann::json& data)
     move.completionTick = data.at("completion");
     move.environmentStartTick = data.at("environment");
     move.healTick=data.value("heal",move.healTick);
+    move.resultTick=data.value("result",move.damageTick);
     move.targetCameraTick=data.value("camera_cut",move.targetCameraTick);
     const int motion=data.value("motion",static_cast<int>(move.motion));
     requireSequence(motion>=0 && motion<=2,"Invalid sequence motion");
     move.motion=static_cast<AttackMotion>(motion);
     move.attackPlaybackRate=1.0f;
     move.waitForEffectCompletion=data.value("wait_effects",false);
-    requireSequence(move.healTick>=0 && move.healTick<=move.completionTick &&
+    requireSequence(move.resultTick>=move.damageTick && move.resultTick<=move.completionTick &&
+        move.healTick>=0 && move.healTick<=move.completionTick &&
         move.targetCameraTick>=0 && (!move.targetCameraTick || move.targetCameraTick<move.damageTick),
         "Invalid sequence effect event");
     if (move.sequenceStartTick <= 0 || move.animationTick < move.sequenceStartTick ||
