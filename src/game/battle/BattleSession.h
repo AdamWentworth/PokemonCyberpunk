@@ -41,6 +41,15 @@ struct DamageOutcome {
     nlohmann::json defenseEvents=nlohmann::json::array();
 };
 
+struct StatRecipient {
+    int target=-1;
+    SupportFailure failure=SupportFailure::None;
+};
+struct StatOutcome {
+    std::vector<StatRecipient> recipients;
+    nlohmann::json defenseEvents=nlohmann::json::array();
+};
+
 enum class ActionKind { Move, Potion, Call };
 struct Action {
     ActionKind kind = ActionKind::Move;
@@ -49,6 +58,7 @@ struct Action {
     std::optional<MovePresentation> presentation{};
     CallCommand call = CallCommand::None;
     std::optional<DamageOutcome> damageOutcome{};
+    std::optional<StatOutcome> statOutcome{};
 };
 
 class BattleSession {
@@ -73,6 +83,7 @@ private:
     void startResolution();
     void announce(Action& action);
     void prepareDamageOutcome(Action& action);
+    void prepareStatOutcome(Action& action);
     void execute(const Action& action);
     void finishResolution();
     void log(std::string message);

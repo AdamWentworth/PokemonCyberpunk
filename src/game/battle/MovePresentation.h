@@ -10,7 +10,7 @@ namespace cyberpunk::battle {
 
 enum class AttackMotion { Physical, Special, Idle };
 enum class DamageFailure { None, Miss, Immune };
-enum class SupportFailure { None, FullHp, NoAlly, BarrierActive, StatAtMinimum };
+enum class SupportFailure { None, FullHp, NoAlly, BarrierActive, StatAtMinimum, Miss };
 enum class MoveBehavior { Damage, Heal, AllyBoost, SideBarrier, Spread, LowerAttack, LowerDefense };
 
 constexpr bool lowersOpponentStat(MoveBehavior behavior) {

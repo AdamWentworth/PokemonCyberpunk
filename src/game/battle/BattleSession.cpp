@@ -373,6 +373,7 @@ void BattleSession::announce(Action& action) {
     resultMessage_.clear();
     faintedRecipients_.clear(); faintMessageStart_=-1;
     prepareDamageOutcome(action);
+    prepareStatOutcome(action);
     if (action.kind == ActionKind::Move) {
         const auto& moveName = action.move == -2 ? "Struggle" :
                                party_[action.actor].moves[action.move].name;
@@ -452,6 +453,34 @@ void BattleSession::prepareDamageOutcome(Action& action) {
     if(!anyHit && cue)
         action.presentation=resolveDamageFailure(*cue,
             allImmune?DamageFailure::Immune:DamageFailure::Miss,callSequenceTicks_);
+}
+
+void BattleSession::prepareStatOutcome(Action& action) {
+    action.statOutcome.reset();
+    const auto* cue=presentation(action);
+    if(action.kind!=ActionKind::Move || !cue || !lowersOpponentStat(cue->behavior) ||
+       party_[action.actor].hp<=0 || action.targets.empty()) return;
+    const auto& user=party_[action.actor];
+    const auto& move=user.moves[action.move];
+    if(move.pp<=0) return;
+    StatOutcome outcome;
+    bool anyChange=false,anyMiss=false;
+    for(int slot:action.targets) {
+        randomState_=randomState_*1664525u+1013904223u;
+        const int roll=static_cast<int>((randomState_>>16)%100u);
+        const bool hit=moveHits(move,user,slot,roll,outcome.defenseEvents);
+        const int stage=cue->behavior==MoveBehavior::LowerAttack?
+            party_[slot].attackStage:party_[slot].defenseStage;
+        const auto failure=!hit?SupportFailure::Miss:
+            stage==-6?SupportFailure::StatAtMinimum:SupportFailure::None;
+        outcome.recipients.push_back({slot,failure});
+        anyChange|=failure==SupportFailure::None;
+        anyMiss|=failure==SupportFailure::Miss;
+    }
+    action.statOutcome=std::move(outcome);
+    if(!anyChange)
+        action.presentation=resolveSupportFailure(*cue,
+            anyMiss?SupportFailure::Miss:SupportFailure::StatAtMinimum,callSequenceTicks_);
 }
 
 int BattleSession::damage(const Pokemon& attacker, const Pokemon& target, const Move& move) const {
@@ -550,34 +579,36 @@ void BattleSession::execute(const Action& action) {
         const bool attack = behavior == MoveBehavior::LowerAttack;
         const std::string statName = attack ? "Attack" : "Defense";
         std::vector<int> changed;
-        bool capped = false;
-        for (int slot : action.targets) {
-            auto& recipient = party_[slot];
-            if (recipient.hp <= 0) continue;
-            randomState_ = randomState_ * 1664525u + 1013904223u;
-            const int roll = static_cast<int>((randomState_ >> 16) % 100u);
-            if (!moveHits(move,user,slot,roll,defenseEvents_)) {
-                const bool dodged=!defenseEvents_.empty() && defenseEvents_.back()["target"]==slot;
-                log(user.name + " USED " + move.name + " ON " + recipient.name + (dodged?" - DODGED":" - MISSED"));
+        require(action.statOutcome.has_value(),"Stat outcome must be prepared at action start");
+        defenseEvents_=action.statOutcome->defenseEvents;
+        std::string failures;
+        for (const auto& outcome : action.statOutcome->recipients) {
+            const int slot=outcome.target;
+            auto& recipient=party_[slot];
+            if(outcome.failure!=SupportFailure::None) {
+                const bool capped=outcome.failure==SupportFailure::StatAtMinimum;
+                const bool dodged=std::any_of(defenseEvents_.begin(),defenseEvents_.end(),
+                    [slot](const auto& event){return event["target"]==slot && event["kind"]=="dodge";});
+                const std::string text=capped?recipient.name+"'s "+statName+" won't go any lower!":
+                    dodged?recipient.name+" dodged!":user.name+"'s attack missed "+recipient.name+"!";
+                if(!failures.empty()) failures+=" ";
+                failures+=text;
+                log(text);
                 continue;
             }
-            int& stage = attack ? recipient.attackStage : recipient.defenseStage;
-            if (stage == -6) {
-                capped = true;
-                log(recipient.name + "'s " + statName + " won't go any lower!");
-                continue;
-            }
+            int& stage=attack?recipient.attackStage:recipient.defenseStage;
             --stage;
             changed.push_back(slot);
-            log(recipient.name + "'s " + statName + " fell!");
+            log(recipient.name+"'s "+statName+" fell!");
         }
         changedStatRecipients_=changed;
-        lastMoveSucceeded_ = !changed.empty();
-        if (changed.size() == 2) resultMessage_ = "Both opponents' " + statName + " fell!";
-        else if (changed.size() == 1)
-            resultMessage_ = party_[changed.front()].name + "'s " + statName + " fell!";
-        else resultMessage_ = capped ? "Their " + statName + " won't go any lower!" :
-            user.name + "'s attack missed!";
+        lastMoveSucceeded_=!changed.empty();
+        if(changed.size()==2) resultMessage_="Both opponents' "+statName+" fell!";
+        else if(changed.size()==1) resultMessage_=party_[changed.front()].name+"'s "+statName+" fell!";
+        if(!failures.empty()) {
+            if(!resultMessage_.empty()) resultMessage_+=" ";
+            resultMessage_+=failures;
+        }
         return;
     }
     const float boost = helpingHand_[action.actor] ? 1.5f : 1.0f;
@@ -656,6 +687,7 @@ void BattleSession::resolveTargets(Action& action) {
     action.targets.clear();
     action.presentation.reset();
     action.damageOutcome.reset();
+    action.statOutcome.reset();
     const auto* cue=presentation(action);
     const auto behavior=cue?cue->behavior:MoveBehavior::Damage;
     if (behavior==MoveBehavior::SideBarrier || behavior==MoveBehavior::Spread || lowersOpponentStat(behavior)) {
@@ -699,10 +731,6 @@ void BattleSession::resolveTargets(Action& action) {
         acted_[action.target] || helpingHand_[action.target])) failure=SupportFailure::NoAlly;
     else if(behavior==MoveBehavior::SideBarrier && reflectTurns_[action.actor/2]>0)
         failure=SupportFailure::BarrierActive;
-    else if(lowersOpponentStat(behavior) && !action.targets.empty() &&
-        std::all_of(action.targets.begin(),action.targets.end(),[&](int slot) {
-            return (behavior==MoveBehavior::LowerAttack?party_[slot].attackStage:party_[slot].defenseStage)==-6;
-        })) failure=SupportFailure::StatAtMinimum;
     if(failure!=SupportFailure::None)
         action.presentation=resolveSupportFailure(*action.presentation,failure,callSequenceTicks_);
 }
@@ -957,6 +985,14 @@ nlohmann::json BattleSession::state() const {
                     outcome.failure==DamageFailure::Immune?"immune":"miss"},
                     {"effectiveness",outcome.effectiveness}});
             currentAction["damage_outcomes"]=std::move(outcomes);
+        }
+        if(action.statOutcome) {
+            auto outcomes=nlohmann::json::array();
+            for(const auto& outcome:action.statOutcome->recipients)
+                outcomes.push_back({{"target",outcome.target},{"result",
+                    outcome.failure==SupportFailure::Miss?"miss":
+                    outcome.failure==SupportFailure::StatAtMinimum?"capped":"changed"}});
+            currentAction["stat_outcomes"]=std::move(outcomes);
         }
         if(action.kind==ActionKind::Call) currentAction["call_command"]=callCommandName(action.call);
         if (cue && cue->sequenceStartTick > 0) currentAction["sequence"] = moveSequenceJson(*cue);

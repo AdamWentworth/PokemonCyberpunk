@@ -515,7 +515,11 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                 const int delay = rules.actionTick;
                 const bool failed=rules.move && rules.move->failure!=battle::SupportFailure::None;
                 const bool damageFailed=rules.move && rules.move->damageFailure!=battle::DamageFailure::None;
-                const bool atFailure=damageFailed && delay>=rules.move->recipientStartTick;
+                const bool statFailed=failed && battle::lowersOpponentStat(rules.move->behavior) &&
+                    (rules.move->failure==battle::SupportFailure::Miss ||
+                     rules.move->failure==battle::SupportFailure::StatAtMinimum);
+                const bool atFailure=(damageFailed || statFailed) &&
+                    delay>=rules.move->recipientStartTick;
                 const bool utility=rules.utilityEffect && !rules.utilityEffect->recipients.empty() &&
                     delay>=rules.utilityEffect->startTick;
                 const auto& recipients=utility?rules.utilityEffect->recipients:rules.targets;
@@ -608,11 +612,12 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                 int subject = utility?recipients.front():presentation ? (impact ? target : actor) :
                     (targetEffect ? target : actor);
                 const std::string phase = utility?"utility":atFailure?
-                    (rules.move->damageFailure==battle::DamageFailure::Immune?"immune":"miss"):
+                    (statFailed?(rules.move->failure==battle::SupportFailure::Miss?"miss":"failure"):
+                        rules.move->damageFailure==battle::DamageFailure::Immune?"immune":"miss"):
                     missed?"miss":failed ? "failure" : impact ? "impact" :
                                           targetEffect ? "effect" : "attack";
                 auto activeTargets = subjectTargets(subject);
-                const bool group = (utility || (presentation && impact &&
+                const bool group = (utility || (statFailed && atFailure) || (presentation && impact &&
                     (presentation->behavior == battle::MoveBehavior::Spread ||
                      presentation->behavior == battle::MoveBehavior::SideBarrier))) &&
                     recipients.size() > 1;

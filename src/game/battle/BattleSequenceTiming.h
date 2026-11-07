@@ -319,14 +319,16 @@ inline MovePresentation resolveSupportFailure(MovePresentation move, SupportFail
     move.sequenceStartTick=origin;
     move.damageTick=move.attackTick=move.recoilTick=origin;
     move.resultTick=origin+((failure==SupportFailure::FullHp ||
-        failure==SupportFailure::StatAtMinimum)?32:0);
+        failure==SupportFailure::StatAtMinimum || failure==SupportFailure::Miss)?32:0);
     move.animationTick=move.resultTick;
     move.completionTick=move.resultTick+std::max(64,
         failure==SupportFailure::StatAtMinimum?0:idleTicks);
     move.animationEndTick=move.completionTick;
     move.motion=AttackMotion::Idle;
     move.packages={};
-    move.healTick=move.environmentStartTick=move.targetCameraTick=move.recipientStartTick=0;
+    move.healTick=move.environmentStartTick=move.targetCameraTick=0;
+    move.recipientStartTick=lowersOpponentStat(move.behavior) &&
+        (failure==SupportFailure::Miss || failure==SupportFailure::StatAtMinimum)?move.resultTick:0;
     move.waitForEffectCompletion=false;
     return move;
 }
@@ -361,7 +363,7 @@ inline nlohmann::json moveSequenceJson(const MovePresentation& move) {
 }
 inline void readMoveSequence(MovePresentation& move, const nlohmann::json& data) {
     const int failure=data.value("support_failure",0);
-    requireSequence(failure>=0 && failure<=static_cast<int>(SupportFailure::StatAtMinimum),
+    requireSequence(failure>=0 && failure<=static_cast<int>(SupportFailure::Miss),
                     "Invalid support failure branch");
     move.failure=static_cast<SupportFailure>(failure);
     const int damageFailure=data.value("damage_failure",0);
@@ -392,7 +394,8 @@ inline void readMoveSequence(MovePresentation& move, const nlohmann::json& data)
         move.healTick>=0 && move.healTick<=move.completionTick &&
         move.targetCameraTick>=0 && (!move.targetCameraTick || move.targetCameraTick<move.damageTick) &&
         (move.recipientStartTick==0 || (move.recipientStartTick>=move.sequenceStartTick &&
-            move.recipientStartTick<=move.damageTick)),
+            move.recipientStartTick<=((move.failure==SupportFailure::Miss ||
+                move.failure==SupportFailure::StatAtMinimum)?move.resultTick:move.damageTick))),
         "Invalid sequence effect event");
     if (move.sequenceStartTick <= 0 || move.animationTick < move.sequenceStartTick ||
         move.attackTick < move.sequenceStartTick || move.damageTick < move.attackTick ||

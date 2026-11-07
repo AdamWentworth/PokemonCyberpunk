@@ -113,14 +113,21 @@ void supportFailureContracts() {
         for(int turn=0;turn<60 && !all;++turn) {
             commands(b);const auto cue=resolved(b,2);const auto before=b.state();
             const bool a=before["party"][0][stat]==-6,other=before["party"][1][stat]==-6;
-            if(a!=other){partial=true;check(cue.failure==SupportFailure::None);}
+            if(a!=other) partial=true;
+            const auto outcomes=before["current_action"]["stat_outcomes"];
+            const bool anyChanged=std::any_of(outcomes.begin(),outcomes.end(),
+                [](const auto& o){return o["result"]=="changed";});
+            const bool anyMiss=std::any_of(outcomes.begin(),outcomes.end(),
+                [](const auto& o){return o["result"]=="miss";});
+            check(cue.failure==(anyChanged?SupportFailure::None:
+                anyMiss?SupportFailure::Miss:SupportFailure::StatAtMinimum));
             if(a && other) {
-                all=true;check(cue.failure==SupportFailure::StatAtMinimum);
-                check(cue.resultTick==104 && cue.completionTick==168 && cue.damageTick==72);
+                all=true;check(!anyChanged);
+                check(cue.resultTick==104 && cue.completionTick==(anyMiss?176:168) && cue.damageTick==72);
                 until(b,2,72);check(!b.state()["last_move_succeeded"].get<bool>());
                 check(b.state()["party"][0][stat]==-6 && b.state()["party"][1][stat]==-6);
                 until(b,2,104);check(b.state()["message_kind"]=="result");
-                until(b,2,167);b.step();check(b.state()["current_action"]["actor"]!=2);
+                until(b,2,cue.completionTick-1);b.step();check(b.state()["current_action"]["actor"]!=2);
             }
             finish(b);
         }
@@ -544,7 +551,68 @@ void earlyDamageFailureContracts() {
     check(queued.state()["screen"]=="command" && queued.state()["current_action"].is_null());
 }
 
+
+void supportAccuracyContracts() {
+    for(int actor=0;actor<4;++actor) for(const char* name:{"Growl","Tail Whip"}) {
+        auto c=quiet();c["pokemon"][actor]["moves"][0]=definition(name);
+        c["pokemon"][actor]["moves"][0]["accuracy"]=1;c["pokemon"][actor]["speed"]=999;
+        BattleSession b(c);commands(b);const auto cue=resolved(b,actor);
+        check(cue.failure==SupportFailure::Miss && cue.damageFailure==DamageFailure::None);
+        check(cue.damageTick==72 && cue.recipientStartTick==104 && cue.resultTick==104 && cue.completionTick==176);
+        check(cue.motion==AttackMotion::Idle && !cue.packages[0] && !cue.packages[1] &&
+            !cue.waitForEffectCompletion && !cue.environmentStartTick);
+        const auto initial=b.state();const auto outcomes=initial["current_action"]["stat_outcomes"];
+        check(outcomes.size()==2);
+        for(const auto& o:outcomes)check(o["result"]=="miss");
+        const int pp=initial["party"][actor]["moves"][0]["pp"];
+        for(int tick=1;tick<176;++tick) {
+            b.step();const auto state=b.state();
+            check(state["current_action"]["stat_outcomes"]==outcomes);
+            check(state["party"][actor]["moves"][0]["pp"]==pp-(tick>=72));
+            check(!state["last_move_succeeded"] && state["utility_effect"].is_null());
+            for(int slot=0;slot<4;++slot) {
+                check(state["party"][slot]["attack_stage"]==0 && state["party"][slot]["defense_stage"]==0);
+                check(state["party"][slot]["status_requested"]==
+                    (tick<72?slot==actor:tick>=104 && slot/2!=actor/2));
+            }
+            if(tick==104)check(state["message_start"]==104 && state["message_end"]==168 &&
+                state["result_message"].get<std::string>().find("missed")!=std::string::npos);
+            for(int n=0;n<3;++n)check(b.state()==state);
+        }
+        b.step();check(b.state()["current_action"]["actor"]!=actor && b.state()["utility_effect"].is_null());
+        b.reset();commands(b);check(b.state()["current_action"]==initial["current_action"]);
+        b.abort();check(b.state()["utility_effect"].is_null());
+    }
+    // Preserve independent recipient rolls, and show failures alongside a success.
+    for(const char* name:{"Growl","Tail Whip"}) {
+        auto c=quiet();c["pokemon"][0]["moves"][0]=definition(name);
+        c["pokemon"][0]["moves"][0]["accuracy"]=30;c["pokemon"][0]["speed"]=999;
+        BattleSession b(c);commands(b);const auto cue=resolved(b,0);
+        check(cue.playsSuccessSequence());
+        check(b.state()["current_action"]["stat_outcomes"]==json::array({
+            {{"target",2},{"result","changed"}},{{"target",3},{"result","miss"}}}));
+        const char* stat=std::string_view(name)=="Growl"?"attack_stage":"defense_stage";
+        until(b,0,cue.damageTick-1);
+        check(b.state()["party"][2][stat]==0 && b.state()["party"][3][stat]==0);
+        b.step();check(b.state()["party"][2][stat]==-1 && b.state()["party"][3][stat]==0);
+        until(b,0,cue.resultTick);
+        check(b.state()["utility_effect"]["targets"]==json::array({2}));
+        const auto msg=b.state()["result_message"].get<std::string>();
+        check(msg.find("fell!")!=std::string::npos && msg.find("missed Poochyena!")!=std::string::npos);
+    }
+    // Dodge remains a distinct failure reason; it must be settled before playback.
+    auto c=quiet();c["pokemon"][2]["moves"][0]=definition("Growl");
+    c["pokemon"][0]["speed"]=999;c["pokemon"][1]["speed"]=999;c["pokemon"][2]["speed"]=1;
+    BattleSession dodge(c);dodge.select(3);dodge.select(0);dodge.select(3);dodge.select(0);
+    const auto cue=resolved(dodge,2);
+    check(cue.failure==SupportFailure::Miss);
+    check(dodge.state()["defense_events"].empty());
+    until(dodge,2,104);check(dodge.state()["defense_events"].size()==2);
+    check(dodge.state()["result_message"].get<std::string>().find("dodged!")!=std::string::npos);
+}
+
 int main() try {
+    supportAccuracyContracts();
     earlyDamageFailureContracts();
     damagingCallerContracts();
     supportCallerContracts();
@@ -761,7 +829,7 @@ int main() try {
         check(solo.state()["party"][0][stage] == 0 && solo.state()["party"][1][stage] == -1);
         c["pokemon"][0]["hp"] = 400;
         c["pokemon"][2]["moves"][0]["accuracy"] = 1;
-        BattleSession missed(c); commands(missed); until(missed,2,cue->damageTick);
+        BattleSession missed(c); commands(missed); until(missed,2,resolved(missed,2).damageTick);
         check(!missed.state()["last_move_succeeded"].get<bool>());
         check(missed.state()["party"][0][stage] == 0 && missed.state()["party"][1][stage] == 0);
         // The deterministic first two rolls are 11/42: each recipient rolls independently.

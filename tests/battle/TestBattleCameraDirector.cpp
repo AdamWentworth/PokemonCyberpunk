@@ -218,6 +218,27 @@ int main(int argc, char** argv) try {
             if(tick>=72)CHECK(camera.phase()==(failure==cyberpunk::battle::DamageFailure::Miss?"miss":"immune"));
         }
     }
+
+    for(const auto failure:{cyberpunk::battle::SupportFailure::Miss,cyberpunk::battle::SupportFailure::StatAtMinimum}) {
+        for(bool group:{false,true}) {
+            camera.reset();auto blocked=*cyberpunk::battle::findMovePresentation("growl");
+            blocked.sequenceStartTick=72;
+            blocked=cyberpunk::battle::resolveSupportFailure(blocked,failure,72);
+            rules["current_action"]={{"kind","move"},{"actor",0},{"target",2},
+                {"targets",group?Json::array({2,3}):Json::array({2})},{"vfx_cue","growl"},
+                {"sequence",cyberpunk::battle::moveSequenceJson(blocked)}};
+            for(int tick=0;tick<blocked.completionTick;++tick) {
+                rules["action_delay"]=tick;camera.advance(rules,tick,scene);
+                camera.frame(rules,tick,16.0f/9,0,scene);
+                CHECK(evidence(camera)["move_camera_phases"].empty());
+                CHECK(!camera.effectPose(rules,0,scene.actors[0].position,16.0f/9));
+                CHECK(evidence(camera)["camera_group"].size()==(group && tick>=104?2:0));
+                if(!group)CHECK(evidence(camera)["camera_subject"]==(tick<104?0:2));
+                if(tick>=104 && !group)CHECK(camera.phase()==
+                    (failure==cyberpunk::battle::SupportFailure::Miss?"miss":"failure"));
+            }
+        }
+    }
     // Failure bypasses registered success cameras, even with stale hit state.
     for(const char* name:{"moonlight","helping-hand","reflect","growl","tail-whip"}) {
         camera.reset();

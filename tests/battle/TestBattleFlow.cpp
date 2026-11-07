@@ -128,18 +128,21 @@ int main(int argc,char** argv) try {
         input.commandFontAtlas=input.moveFontAtlas=input.messageFontAtlas=input.moveTypeAtlas=(out/"hud.fixture").string();
     const auto shipped=read(project/"config/scenes/outskirt_willie_battle_rules.json");
     Backend backend;
-    for(const std::string name:{"bite","confusion","quick-attack","swift","moonlight","morning-sun","reflect","helping-hand","growl","tail-whip","tackle-miss","bite-faint","bite-miss","confusion-miss","confusion-faint","opponent-bite","headbutt","struggle","confusion-immune","swift-mixed"}){
+    for(const std::string name:{"bite","confusion","quick-attack","swift","moonlight","morning-sun","reflect","helping-hand","growl","tail-whip","tackle-miss","bite-faint","bite-miss","confusion-miss","confusion-faint","opponent-bite","headbutt","struggle","confusion-immune","swift-mixed","growl-miss","tail-whip-miss","growl-partial","tail-whip-partial"}){
         const std::string move=name=="tackle-miss"?"tackle":
             name=="bite-faint" || name=="bite-miss" || name=="opponent-bite"?"bite":
             name=="confusion-miss" || name=="confusion-faint" || name=="confusion-immune"?"confusion":
-            name=="swift-mixed"?"swift":name;
+            name=="swift-mixed"?"swift":name=="growl-miss" || name=="growl-partial"?"growl":
+            name=="tail-whip-miss" || name=="tail-whip-partial"?"tail-whip":name;
         auto rules=shipped;Json selected;
         for(const auto& pokemon:shipped["pokemon"])for(const auto& m:pokemon["moves"])
             if(const auto* cue=cyberpunk::battle::findMovePresentation(m["name"].get<std::string>());cue && cue->id==move)selected=m;
         if(move=="tackle")selected={{"name","Tackle"},{"type","normal"},{"category","physical"},{"power",35},{"accuracy",1},{"pp",99},{"priority",0}};
         if(move=="struggle")selected={{"name","Tackle"},{"type","normal"},{"category","physical"},{"power",35},{"accuracy",100},{"pp",99},{"current_pp",0},{"priority",0}};
         CHECK(!selected.is_null());
-        if (name=="bite-miss" || name=="confusion-miss") selected["accuracy"]=1;
+        if (name=="bite-miss" || name=="confusion-miss" || name=="growl-miss" || name=="tail-whip-miss") selected["accuracy"]=1;
+        const bool partialStat=name=="growl-partial" || name=="tail-whip-partial";
+        if(partialStat) selected["accuracy"]=30;
         for(auto& p:rules["pokemon"]){p["max_hp"]=999;p["hp"]=400;p["speed"]=1;
             p["moves"]=Json::array({{{"name","Wait"},{"type","normal"},{"category","physical"},{"power",1},{"accuracy",100},{"pp",99},{"priority",-6}}});}
         const int attacker=name=="opponent-bite"?2:0;
@@ -184,8 +187,8 @@ int main(int argc,char** argv) try {
                             CHECK(!state["actors"][2]["visible"].get<bool>());
                             CHECK(!state["actors"][2]["faint_recall_active"].get<bool>());
                         }
-                        if (!cue.playsSuccessSequence()) CHECK(tick==144);
-                        if (move=="reflect" || move=="tail-whip")
+                        if (!cue.playsSuccessSequence()) CHECK(tick==(cue.failure==cyberpunk::battle::SupportFailure::Miss?176:144));
+                        if (cue.playsSuccessSequence() && (move=="reflect" || move=="tail-whip"))
                             CHECK(tick>cue.completionTick);
                     }
                     verifiedHandoff=true;
@@ -202,6 +205,16 @@ int main(int argc,char** argv) try {
                     CHECK(!state["encounter"]["vfx_active"].get<bool>());
                     CHECK(state["encounter"]["audio_voices"]==0);
                     CHECK(state["move_camera_phases"].empty());
+                }
+
+                if(partialStat && current["action_index"]==0 && current["utility_effect"].is_object()) {
+                    CHECK(current["utility_effect"]["targets"]==Json::array({2}));
+                    CHECK(state["actors"][3]["animation"]=="idle");
+                    CHECK(state["camera_subject"]==2);
+                    const int start=current["utility_effect"]["start_tick"];
+                    if(current["action_delay"].get<int>()<start+64)
+                        CHECK(current["result_message"].get<std::string>().find("missed Poochyena!")!=std::string::npos);
+                    else CHECK(current["result_message"]=="");
                 }
                 if(name=="swift-mixed" && current["action_index"]==0 &&
                    current["action_delay"]==cue.damageTick) {
@@ -265,7 +278,7 @@ int main(int argc,char** argv) try {
                     const auto event=Json::parse(line);
                     if(event[0]=="spawn" && event[1]==id) ++utilities;
                 }
-                CHECK(utilities==2);
+                CHECK(utilities==(cue.playsSuccessSequence()?(partialStat?1:2):0));
             }
             CHECK((occurrences(events,"spawn")==0)==(!cue.playsSuccessSequence()));
             battle.reset();CHECK(battle.state(0,{0,0,832,468})["encounter"]["audio_voices"]==0);
