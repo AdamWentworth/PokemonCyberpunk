@@ -5,7 +5,7 @@
       "name": "PhlosionEngine",
       "path": "Phlosion/PhlosionEngine",
       "cmake_variable": "PHLOSION_ENGINE_ROOT",
-      "revision": "d2518402569d527e1edce0a6a7430d7fe31f4741",
+      "revision": "37af105cb76bc625156fa8a5885d906071a867a6",
       "repository": "https://github.com/AdamWentworth/PhlosionEngine.git"
     },
     {
@@ -19,7 +19,7 @@
       "name": "VFXLibrary",
       "path": "VFX/VFXLibrary",
       "cmake_variable": "PHLOSION_VFX_LIBRARY_SOURCE_DIR",
-      "revision": "6beeb64a9c4e43d09a3fdaaeba46a4c7ba61d3b1",
+      "revision": "73714557ec0eb435d7f54db8d8bb169e91f88fdd",
       "repository": "https://github.com/AdamWentworth/VFXLibrary.git"
     }
   ]

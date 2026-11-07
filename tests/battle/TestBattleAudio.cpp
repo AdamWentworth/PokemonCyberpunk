@@ -105,6 +105,37 @@ int main(int argc, char** argv) try {
         audio.playImpact({});
         audio.stopMove("bite", 0); CHECK(audio.activeVoices() == 1); // Reused mixer IDs are safe.
     }
+    // Shared result sounds use the same queue, with completion owned by actual
+    // playback (including delayed cues), never a fitted animation duration.
+    for (const char* id : {"stat-down-red", "stat-down-green", "stat-up-gray", "item-recovery"}) {
+        const auto directory=root/"effects/colosseum"/id;
+        fs::create_directories(directory);
+        fs::copy_file(package/"tone.wav",directory/"tone.wav",fs::copy_options::overwrite_existing);
+        manifest["audio"]=nlohmann::json::array({
+            {{"encoding","pcm-wav"},{"file","tone.wav"},{"startMs",0}},
+            {{"encoding","pcm-wav"},{"file","tone.wav"},{"startMs",500}}});
+        {std::ofstream file(directory/"status.vfx.json");file<<manifest.dump();}
+        BattleAudio audio(root.string(),false);audio.prepare();
+        audio.preloadMove(id,0);fs::remove(directory/"status.vfx.json");
+        CHECK(!audio.movePending(id,0));
+        audio.startMove(id,0,{});
+        CHECK(audio.movePending(id,0) && !audio.movePending(id,1));
+        audio.tickMoves();CHECK(audio.activeVoices()==1);
+        for(int tick=0;tick<15;++tick)audio.pumpBattle();
+        CHECK(audio.activeVoices()==0 && audio.movePending(id,0)); // Delayed cue still owns the wait.
+        for(int tick=0;tick<30;++tick)audio.tickMoves();
+        CHECK(audio.activeVoices()==1 && audio.movePending(id,0));
+        for(int tick=0;tick<14;++tick)audio.pumpBattle();
+        CHECK(audio.movePending(id,0));
+        audio.pumpBattle();CHECK(!audio.movePending(id,0)); // Exact final PCM frame.
+        audio.playImpact({});CHECK(!audio.movePending(id,0)); // Other voices cannot hold the action.
+        audio.startMove(id,0,{});audio.stopMove(id,0);
+        CHECK(!audio.movePending(id,0) && audio.activeVoices()==1);
+        audio.startMove(id,0,{});audio.tickMoves();audio.stopMove(id,0);
+        CHECK(!audio.movePending(id,0) && audio.activeVoices()==1);
+        audio.startMove(id,0,{});audio.stopOutput();audio.clearScheduled();audio.resetMixer();
+        CHECK(!audio.movePending(id,0));
+    }
     {
         const auto directory=root/"effects/colosseum/pokemon-recall/poke-ball";
         fs::create_directories(directory);

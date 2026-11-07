@@ -20,6 +20,7 @@ class BattleAudio {
     void startMove(const char* id, int phase, const glm::vec3& position);
     void stopMove(const char* id, int phase);
     void tickMoves();
+    bool movePending(const char* id, int phase) const;
     void playImpact(const glm::vec3& position);
     void preloadCry(const std::string& file);
     void playCry(const std::string& file);

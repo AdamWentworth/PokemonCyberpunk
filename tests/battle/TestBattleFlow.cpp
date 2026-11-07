@@ -126,6 +126,21 @@ int main(int argc,char** argv) try {
     input.rulesPlugin=argv[3];input.vfxPlugin=argv[4];input.vfxLibraryRoot=argv[5];input.automation="1";input.skipArrival="1";
     input.portraitRoot=out.string();input.battleFontAtlas=input.portraitFrameAtlas=input.statusDetailAtlas=input.commandFrameAtlas=
         input.commandFontAtlas=input.moveFontAtlas=input.messageFontAtlas=input.moveTypeAtlas=(out/"hud.fixture").string();
+    // Public five-second PCM intentionally outlasts the fixture's four-second
+    // particles, proving the action listens to live audio completion.
+    const auto sound=out/"utility.wav";
+    {
+        std::ofstream wav(sound,std::ios::binary);
+        auto put=[&](std::uint32_t value,int bytes){
+            for(int i=0;i<bytes;++i)wav.put(static_cast<char>(value>>(8*i)));
+        };
+        wav.write("RIFF",4);put(480036,4);wav.write("WAVEfmt ",8);
+        put(16,4);put(1,2);put(1,2);put(48000,4);put(96000,4);
+        put(2,2);put(16,2);wav.write("data",4);put(480000,4);
+        for(int i=0;i<240000;++i)put(4096,2);
+        CHECK(wav.good());
+    }
+    environment("CYBERPUNK_FLOW_UTILITY_WAV",sound.string());
     const auto shipped=read(project/"config/scenes/outskirt_willie_battle_rules.json");
     Backend backend;
     for(const std::string name:{"bite","confusion","quick-attack","swift","moonlight","morning-sun","reflect","helping-hand","growl","tail-whip","tackle-miss","bite-faint","bite-miss","confusion-miss","confusion-faint","opponent-bite","headbutt","struggle","confusion-immune","swift-mixed","growl-miss","tail-whip-miss","growl-partial","tail-whip-partial"}){
@@ -170,6 +185,7 @@ int main(int argc,char** argv) try {
                 CHECK(cue.damageTick==(attacker==0?177:207));
             }
             bool verifiedHandoff=false, verifiedRecipients=false, verifiedFaint=false, verifiedRecall=false;
+            bool verifiedAudioTail=false;
             const bool knockout=name=="bite-faint" || name=="confusion-faint";
             const int lastTick=knockout?800:900;
             for(int tick=0;tick<=lastTick;++tick){record({"frame",tick});battle.draw(backend,tick,832,468,false);
@@ -214,6 +230,20 @@ int main(int argc,char** argv) try {
                     }
                 }
 
+                if(current["action_index"]==0 && current["utility_effect"].is_object()) {
+                    const auto& utility=current["utility_effect"];
+                    const auto id=utility["id"].get<std::string>();
+                    if(current["action_delay"]==utility["start_tick"]) {
+                        CHECK(state["utility_audio_pending"][id].get<bool>());
+                        CHECK(state["encounter"]["audio_voices"]==1); // Group recipients share one cue.
+                    }
+                    if(current["action_delay"].get<int>()==utility["start_tick"].get<int>()+250) {
+                        CHECK(state["utility_effects"][id]==0);
+                        CHECK(state["utility_audio_pending"][id].get<bool>());
+                        CHECK(state["encounter"]["audio_peak"].get<float>()>0);
+                        verifiedAudioTail=true;
+                    }
+                }
                 if(partialStat && current["action_index"]==0 && current["utility_effect"].is_object()) {
                     CHECK(current["utility_effect"]["targets"]==Json::array({2}));
                     CHECK(state["actors"][3]["animation"]=="idle");
@@ -288,6 +318,7 @@ int main(int argc,char** argv) try {
                     if(event[0]=="spawn" && event[1]==id) ++utilities;
                 }
                 CHECK(utilities==(cue.playsSuccessSequence()?(partialStat?1:2):0));
+                CHECK(verifiedAudioTail==cue.playsSuccessSequence());
             }
             CHECK((occurrences(events,"spawn")==0)==(!cue.playsSuccessSequence()));
             battle.reset();CHECK(battle.state(0,{0,0,832,468})["encounter"]["audio_voices"]==0);
@@ -310,5 +341,5 @@ int main(int argc,char** argv) try {
             CHECK(battle.state(160,{0,0,832,468})["encounter"]["audio_peak"]==0);
         }CHECK(states.good());std::cout<<"PASS ordered scripted "<<action<<'\n';
     }
-    environment("CYBERPUNK_FLOW_TRACE","");SDL_Quit();return 0;
+    environment("CYBERPUNK_FLOW_TRACE","");environment("CYBERPUNK_FLOW_UTILITY_WAV","");SDL_Quit();return 0;
 }catch(const std::exception& error){std::cerr<<error.what()<<'\n';return 1;}

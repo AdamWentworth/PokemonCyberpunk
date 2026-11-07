@@ -1,5 +1,6 @@
 #include "game/battle/presentation/BattleVfxPlugin.h"
 #include <cstdlib>
+#include "game/battle/BattleUtilityEffects.h"
 #include <fstream>
 #include <map>
 #include <nlohmann/json.hpp>
@@ -60,8 +61,15 @@ extern "C" __declspec(dllexport) bool phlosionBattleVfxPluginCreate(std::uint32_
     out->activeConfusionCount=countConfusion;out->spawnMove=spawn;out->prewarmMove=warm;
     out->stopMove=stop;out->activeMoveCount=count;
     out->sampleMoveEnvironment=environmentColor;
-    out->visitMoveAudio=[](void*,const char*,int phase,void*,BattleMoveAudioVisitor visitor) noexcept {
-        return phase>=0&&phase<=1&&visitor!=nullptr;
+    out->visitMoveAudio=[](void*,const char* id,int phase,void* user,BattleMoveAudioVisitor visitor) noexcept {
+        if(phase<0 || phase>1 || !visitor)return false;
+        const char* file=std::getenv("CYBERPUNK_FLOW_UTILITY_WAV");
+        for(const auto* utility:cyberpunk::battle::utilityEffectIds)
+            if(file && *file && phase==0 && std::string_view(id)==utility) {
+                const BattleMoveAudioCueView cue{file,0,0,-1};
+                return visitor(user,&cue);
+            }
+        return true;
     };
     return true;
 }

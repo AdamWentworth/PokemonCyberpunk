@@ -82,7 +82,16 @@ void BattleAudio::stopMove(const char* id, int phase) {
         return true;
     });
 }
+bool BattleAudio::movePending(const char* id, int phase) const {
+    require(id && (phase == 0 || phase == 1), "Invalid move audio phase");
+    return std::any_of(scheduled_.begin(), scheduled_.end(), [&](const ScheduledCue& cue) {
+        return cue.move == id && cue.phase == phase;
+    }) || std::any_of(moveVoices_.begin(), moveVoices_.end(), [&](const MoveVoice& voice) {
+        return voice.move == id && voice.phase == phase && mixer_.isVoiceActive(voice.voice);
+    });
+}
 void BattleAudio::tickMoves() {
+    std::erase_if(moveVoices_, [&](const MoveVoice& voice) { return !mixer_.isVoiceActive(voice.voice); });
     for (auto& cue : scheduled_) {
         if (cue.ticks > 0)
             --cue.ticks;

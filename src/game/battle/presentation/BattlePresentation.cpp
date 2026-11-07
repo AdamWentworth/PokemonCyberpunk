@@ -526,7 +526,8 @@ void BattlePresentation::advanceRules(int tick, int width, int height) {
         const BattleRulesView before(beforeDocument);
         const auto& utility=before.utilityEffect;
         const bool utilityPending=utility &&
-            vfxPlugin_.activeMoveCount(utility->id.c_str(),0)>0;
+            (vfxPlugin_.activeMoveCount(utility->id.c_str(),0)>0 ||
+             audio_.movePending(utility->id.c_str(),0));
         const bool effectPending=before.move && before.move->waitForEffectCompletion &&
             (vfxPlugin_.activeMoveCount(before.move->id.data(),0)>0 ||
              vfxPlugin_.activeMoveCount(before.move->id.data(),1)>0);
@@ -1702,8 +1703,11 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
         cameraDirector_.writeState(result);
         result["move_effects"] = nlohmann::json::object();
         result["utility_effects"]=nlohmann::json::object();
-        for(const auto* id:battle::utilityEffectIds)
+        result["utility_audio_pending"]=nlohmann::json::object();
+        for(const auto* id:battle::utilityEffectIds) {
             result["utility_effects"][id]=vfxPlugin_.activeMoveCount(id,0);
+            result["utility_audio_pending"][id]=audio_.movePending(id,0);
+        }
         for (const auto& move : battle::movePresentations)
             result["move_effects"][std::string(move.id)] = {
                 vfxPlugin_.activeMoveCount(move.id.data(), 0),
