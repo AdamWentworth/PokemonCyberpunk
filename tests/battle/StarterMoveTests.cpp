@@ -49,6 +49,41 @@ void finish(BattleSession& b) {
 }
 int main() try {
     const auto config = shipped();
+    // Original 60 Hz PKX/WZX boundaries, independent of display name or cast side.
+    // Confusion remains on its separately qualified portable clock.
+    for (int actor=0; actor<4; ++actor) {
+        const int attacks[]{138,168,168,134}, damages[]{161,191,191,157};
+        const int completions[]{541,571,389,355};
+        auto c=quiet(); c["pokemon"][actor]["moves"][0]=definition("Bite");
+        c["pokemon"][actor]["speed"]=999; c["pokemon"][actor]["name"]="Renamed";
+        BattleSession b(c); commands(b);
+        auto first=b.state(); const auto sequence=first["current_action"]["sequence"];
+        check(sequence["sequence_start"]==56 && sequence["animation"]==56);
+        check(sequence["attack"]==attacks[actor] && sequence["damage"]==damages[actor]);
+        check(sequence["animation_end"]==damages[actor]);
+        check(sequence["recoil"]==damages[actor]+23 && sequence["completion"]==completions[actor]);
+        const int target=first["current_action"]["target"];
+        until(b,actor,damages[actor]-1); check(b.state()["party"][target]["hp"]==400);
+        b.step(); check(b.state()["party"][target]["hp"].get<int>()<400);
+        check(b.state()["current_action"]["sequence"]==sequence);
+        until(b,actor,completions[actor]-1); b.step();
+        check(b.state()["action_index"]==1);
+        b.reset(); commands(b); check(b.state()["current_action"]["sequence"]==sequence);
+    }
+    for (int bad=0;bad<4;++bad) {
+        auto c=quiet();
+        c["pokemon"][0]["sequence_markers"]["physical"]=
+            bad==0?json::array({0,72,100}):bad==1?json::array({0,100,72,160}):
+            bad==2?json::array({0,72,100,999999}):json::array({-1,72,100,160});
+        bool rejected=false;
+        try { BattleSession invalid(c); } catch(const std::exception&) { rejected=true; }
+        check(rejected);
+    }
+    {
+        auto c=quiet(); c["pokemon"][0]["moves"][0]=definition("Confusion");
+        c["pokemon"][0]["speed"]=999; BattleSession b(c); commands(b);
+        check(!b.state()["current_action"].contains("sequence"));
+    }
     check(config["pokemon"][0]["moves"][1]["name"] == "Moonlight");
     check(config["pokemon"][1]["moves"][3]["name"] == "Swift");
     check(config["pokemon"][2]["moves"].size() == 4 &&

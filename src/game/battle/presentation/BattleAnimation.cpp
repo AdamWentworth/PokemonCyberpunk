@@ -29,6 +29,10 @@ BattleAnimation::Attack BattleAnimation::attack(std::size_t index, const battle:
         result = {&binding.animation, binding.clip, binding.duration,
                 binding.startTick, binding.endTick, binding.playbackRate, binding.usesRootMotion};
     }
+    if (cue.sequenceStartTick > 0) {
+        result.startTick = cue.animationTick;
+        result.endTick = cue.animationEndTick;
+    }
     if (cue.attackPlaybackRate != 1.0f) {
         // Short source clips also last through the attack-side presentation.
         const float window = (cue.damageTick-result.startTick) * battleFixedDelta;
@@ -40,6 +44,7 @@ BattleAnimation::Attack BattleAnimation::attack(std::size_t index, const battle:
 }
 
 int BattleAnimation::attackCameraCut(std::size_t index, const battle::MovePresentation& cue, int requested) const {
+    if (cue.sequenceStartTick > 0) return requested;
     if (!assets_.authoredCast()) return requested;
     const auto attack = this->attack(index, cue);
     const auto& limits = assets_.actors()[index].attackCameraEndSeconds;
@@ -73,7 +78,7 @@ BattleAnimation::Motion BattleAnimation::motion(std::size_t index, const BattleR
             std::min(age, actor.faintDuration), age < actor.faintDuration};
     }
     if (rules.hasAction && rules.actor == static_cast<int>(index)) {
-        if (const auto* cue = rules.move) {
+        if (const auto& cue = rules.move) {
             const int delay = clock.actionTick;
             const auto attack = this->attack(index, *cue);
             const float attackAge = static_cast<float>(
@@ -170,7 +175,7 @@ std::optional<glm::vec3> BattleAnimation::sampleAnimatedPart(int index, const Ba
 void BattleAnimation::captureReactions(const BattleRulesView& before,
     const BattleRulesView& after, int rulesTick) {
     // Attribute HP changes to the action that ran, including same-step handoff.
-    const auto* reactionPresentation = before.move;
+    const auto& reactionPresentation = before.move;
     for (std::size_t index = 0; index < reactions_.size(); ++index)
         if (before.document["party"][index]["hp"].get<int>() == 0 &&
             after.document["party"][index]["hp"].get<int>() > 0) {

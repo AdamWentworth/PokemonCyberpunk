@@ -77,6 +77,7 @@ void BattleSession::reset() {
         const auto& source = config_.at("pokemon").at(index);
         Pokemon p;
         p.name = source.at("name").get<std::string>();
+        p.sequenceMarkers = readSequenceMarkers(source);
         p.portrait = source.at("portrait").get<std::string>();
         require(!p.portrait.empty() && p.portrait.find_first_of("/\\") == std::string::npos &&
                 p.portrait.find("..") == std::string::npos,
@@ -488,6 +489,7 @@ void BattleSession::execute(const Action& action) {
 const MovePresentation* BattleSession::presentation(const Action& action) const {
     if (action.kind != ActionKind::Move || action.move < 0 ||
         party_[action.actor].hp <= 0) return nullptr;
+    if (action.presentation) return &*action.presentation;
     return findMovePresentation(party_[action.actor].moves[action.move].id);
 }
 
@@ -499,6 +501,7 @@ int BattleSession::effectiveTarget(const Action& action) const {
 
 void BattleSession::resolveTargets(Action& action) {
     action.targets.clear();
+    action.presentation.reset();
     const auto* cue = presentation(action);
     const auto behavior = cue ? cue->behavior : MoveBehavior::Damage;
     if (behavior == MoveBehavior::SideBarrier) {
@@ -519,7 +522,11 @@ void BattleSession::resolveTargets(Action& action) {
         action.target = action.targets.empty() ? -1 : action.targets.front();
         return;
     } else action.target = effectiveTarget(action);
-    if (action.target >= 0) action.targets.push_back(action.target);
+    if (action.target >= 0) {
+        action.targets.push_back(action.target);
+        if (cue) action.presentation = resolveMoveSequence(*cue,
+            party_[action.actor].sequenceMarkers, party_[action.target].sequenceMarkers);
+    }
 }
 
 void BattleSession::deferActionCompletion(int minimumActionTick) {
@@ -721,6 +728,7 @@ nlohmann::json BattleSession::state() const {
             {"move", action.kind == ActionKind::Move
                 ? (action.move == -2 ? "Struggle" : party_[action.actor].moves[action.move].name)
                 : ""}, {"vfx_cue", cue ? std::string(cue->id) : ""}};
+        if (cue && cue->sequenceStartTick > 0) currentAction["sequence"] = moveSequenceJson(*cue);
     }
     return {{"schema", "pokemon-cyberpunk-battle-state-v1"}, {"screen", battleScreenName(screen_)},
         {"outcome", outcome_}, {"complete", complete_}, {"turn", turn_},

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "game/battle/MovePresentation.h"
+#include "game/battle/BattleSequenceTiming.h"
 #include "game/battle/BattleScreen.h"
 
 #include <nlohmann/json.hpp>
@@ -24,6 +24,7 @@ struct Pokemon {
     int specialAttack = 1, specialDefense = 1, speed = 1, accuracyStage = 0;
     int attackStage = 0, defenseStage = 0;
     std::vector<Move> moves;
+    std::optional<BattleSequenceMarkers> sequenceMarkers;
 };
 
 enum class ActionKind { Move, Potion, Call };
@@ -31,6 +32,7 @@ struct Action {
     ActionKind kind = ActionKind::Move;
     int actor = -1, target = -1, move = -1, priority = 0;
     std::vector<int> targets{};
+    std::optional<MovePresentation> presentation{};
 };
 
 class BattleSession {

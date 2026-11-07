@@ -39,6 +39,10 @@ struct MovePresentation {
     // Independently activated environment track; zero means no authored cue.
     int environmentStartTick = 0;
 
+    // Nonzero for an action resolved from prepared owner sequence markers.
+    int sequenceStartTick = 0;
+    int animationEndTick = 0;
+
     constexpr int cameraCutTick() const {
         return targetCameraTick > 0 ? targetCameraTick : damageTick;
     }

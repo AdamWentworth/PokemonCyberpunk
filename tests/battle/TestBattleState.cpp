@@ -149,11 +149,11 @@ int main(int argc, char **argv) try {
     state["current_action"]["vfx_cue"] = "confusion";
     state["current_action"]["actor"] = 1;
     const BattleRulesView after(state);
-    CHECK(before.screen == BattleScreen::Resolving && before.move == findMovePresentation("bite"));
+    CHECK(before.screen == BattleScreen::Resolving && before.move && before.move->id == "bite");
     CHECK(before.actor == 0 && before.target == 2 && before.targets == std::vector<int>{2});
     CHECK(before.actionTick == 161 && before.hit && before.succeeded && before.moveAction);
     CHECK(before.actionIndex != after.actionIndex && after.actionTick == 0 && after.actor == 1);
-    CHECK(after.move == findMovePresentation("confusion") && before.cue == "bite");
+    CHECK(after.move && after.move->id == "confusion" && before.cue == "bite");
     const Json empty;
     const BattleRulesView scripted(empty);
     CHECK(!scripted.hasAction && !scripted.screen && !scripted.move);

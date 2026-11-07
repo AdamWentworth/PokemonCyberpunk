@@ -1,6 +1,6 @@
 #pragma once
 #include "game/battle/BattleScreen.h"
-#include "game/battle/MovePresentation.h"
+#include "game/battle/BattleSequenceTiming.h"
 #include <nlohmann/json.hpp>
 #include <vector>
 
@@ -15,7 +15,7 @@ struct BattleRulesView {
     std::vector<int> targets;
     bool hasAction = false, moveAction = false, hit = false, succeeded = false;
     std::string cue;
-    const MovePresentation *move = nullptr;
+    std::optional<MovePresentation> move;
 
     BattleRulesView(const nlohmann::json &snapshot)
         : document(snapshot),
@@ -37,7 +37,10 @@ struct BattleRulesView {
             targets = action.at("targets").get<std::vector<int>>();
         moveAction = action.value("kind", "") == "move";
         cue = action.value("vfx_cue", "");
-        move = findMovePresentation(cue);
+        if (const auto* base = findMovePresentation(cue)) {
+            move = *base;
+            if (action.contains("sequence")) readMoveSequence(*move, action.at("sequence"));
+        }
     }
 };
 } // namespace cyberpunk::battle::presentation

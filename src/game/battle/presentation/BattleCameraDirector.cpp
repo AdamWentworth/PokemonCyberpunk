@@ -371,7 +371,7 @@ const BattleCameraDirector::MoveCameraPhase* BattleCameraDirector::moveCameraPha
         moveCameraCache_.actionIndex != rules.actionIndex ||
         moveCameraCache_.cue != cue ||
         (profile->second[phase].requiresHit && rules.actionTick >=
-            battle::findMovePresentation(cue)->damageTick && !rules.hit)) return nullptr;
+            rules.move->damageTick && !rules.hit)) return nullptr;
     const auto& cached = moveCameraCache_.phases[phase];
     return cached ? &*cached : nullptr;
 }
@@ -395,12 +395,13 @@ void BattleCameraDirector::advance(const BattleRulesView& rules, int tick, const
     }
     const int delay = rules.actionTick;
     const auto& cues = found->second;
-    const auto& presentation = *battle::findMovePresentation(cueName);
+    const auto& presentation = *rules.move;
     const int cut = cues.size() == 2 ? scene.attackCut(
-        rules.actor, presentation, cues[1].startTick) : cues[0].startTick;
+        rules.actor, presentation, sequenceCameraTick(presentation, cues[1])) : sequenceCameraTick(presentation, cues[0]);
     const int phase = cues.size() == 2 && delay >= cut ? 1 : 0;
     const auto& cue = cues[phase];
-    if (delay < (phase == 1 ? cut : cue.startTick) ||
+    const int startTick = sequenceCameraTick(presentation, cue);
+    if (delay < (phase == 1 ? cut : startTick) ||
         (cue.requiresHit && delay >= presentation.damageTick && !rules.hit) ||
         (cue.simultaneousGroup && rules.targets.size() > 1)) return;
     auto& cached = moveCameraCache_.phases[phase];
@@ -428,8 +429,8 @@ void BattleCameraDirector::advance(const BattleRulesView& rules, int tick, const
         MoveCameraPhase phaseState;
         // An early clip cutoff shows the recipient's opening pose sooner.
         // Keep the native shot/follow clock on its authored impact boundary.
-        phaseState.startRulesTick = tick + std::max(0, cue.startTick-delay);
-        phaseState.startActionTick = std::max(delay, cue.startTick);
+        phaseState.startRulesTick = tick + std::max(0, startTick-delay);
+        phaseState.startActionTick = std::max(delay, startTick);
         phaseState.subject = subject;
         phaseState.templateIndex = cue.templateIndex;
         phaseState.shot = makeBattleWazaNativeCameraShot(
@@ -513,7 +514,7 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                 const int target = requestedTarget >= 0 && requestedTarget < 4 ? requestedTarget : actor;
                 const int delay = rules.actionTick;
                 const bool move = rules.moveAction;
-                const auto* presentation = rules.move;
+                const auto& presentation = rules.move;
                 const bool bite = rules.cue == "bite";
                 const bool confusion = rules.cue == "confusion";
                 const auto foundCamera = moveCameraSequences_.find(
@@ -521,11 +522,12 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                 if (move && presentation && scene.authored && foundCamera != moveCameraSequences_.end()) {
                     const auto& cues = foundCamera->second;
                     const int cut = cues.size() == 2 ? scene.attackCut(
-                        actor, *presentation, cues[1].startTick) : cues[0].startTick;
+                        actor, *presentation, sequenceCameraTick(*presentation, cues[1])) : sequenceCameraTick(*presentation, cues[0]);
                     const int phaseIndex = cues.size() == 2 && delay >= cut ? 1 : 0;
                     const auto& cue = cues[phaseIndex];
+                    const int startTick = sequenceCameraTick(*presentation, cue);
                     const bool impact = cue.recipient;
-                    if (delay >= (phaseIndex == 1 ? cut : cue.startTick) &&
+                    if (delay >= (phaseIndex == 1 ? cut : startTick) &&
                         (!cue.requiresHit || delay < presentation->damageTick || rules.hit) &&
                         !(cue.simultaneousGroup && rules.targets.size() > 1)) {
                         const int subject = impact ? target : actor;
@@ -548,9 +550,9 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                                 std::max(0.0, age - moveCameraCallbackSeconds),
                                 focus, aspect);
                             if (impact && rules.document["party"][target]["hp"].get<int>() == 0 &&
-                                bite && delay > cue.startTick + 50) {
+                                bite && delay > startTick + 50) {
                                 const float progress = std::clamp(
-                                    static_cast<float>((delay - cue.startTick - 50) /
+                                    static_cast<float>((delay - startTick - 50) /
                                                        60.0 + extraSeconds),
                                     0.0f, 1.0f);
                                 const float blend = progress * progress * (3.0f - 2.0f * progress);

@@ -141,6 +141,15 @@ int main(int argc,char** argv) try {
             CHECK(battle.state(0,{0,0,832,468})["rules"]["current_action"]["vfx_cue"]==move);
             CHECK(battle.state(0,{0,0,832,468})["rules"]["current_action"]["actor"]==attacker);
             Json previous=battle.state(0,{0,0,832,468})["rules"];
+            const BattleRulesView initial(previous);
+            CHECK(initial.move);
+            const auto cue = *initial.move;
+            if (move=="bite") {
+                // Independently qualified PKX/WZX: Umbreon marker100, Zigzagoon130;
+                // model starts18 earlier, phase stop control5 later.
+                CHECK(cue.attackTick==(attacker==0?138:168));
+                CHECK(cue.damageTick==(attacker==0?161:191));
+            }
             bool verifiedHandoff=false, verifiedRecipients=false, verifiedFaint=false, verifiedRecall=false;
             const bool knockout=name=="bite-faint" || name=="confusion-faint";
             const int lastTick=knockout?800:550;
@@ -152,7 +161,7 @@ int main(int argc,char** argv) try {
                     if (!verifiedHandoff) {
                         // Public four-second clips: completion is the first finished
                         // animation boundary, with no extra estimated-deadline tick.
-                        if (name=="bite") CHECK(tick==547);
+                        if (name=="bite") CHECK(tick==541);
                         if (name=="confusion") CHECK(tick==446);
                         if (knockout) {
                             CHECK(verifiedFaint && verifiedRecall);
@@ -163,8 +172,7 @@ int main(int argc,char** argv) try {
                     }
                     verifiedHandoff=true;
                 }
-                const auto* cue=cyberpunk::battle::findMovePresentation(move);
-                if(current["action_index"]==0 && current["action_delay"]==cue->damageTick) {
+                if(current["action_index"]==0 && current["action_delay"]==cue.damageTick) {
                     const bool missed=name.ends_with("-miss");
                     CHECK(current["last_move_succeeded"].get<bool>()!=missed);
                     CHECK(state["encounter"]["vfx_active"].get<bool>()!=missed);
@@ -172,11 +180,11 @@ int main(int argc,char** argv) try {
                 }
                 if (knockout && current["party"][2]["hp"].get<int>()==0) {
                     const auto& actor=state["actors"][2];
-                    if (current["action_index"]==0 && current["action_delay"].get<int>()<cue->recoilTick) {
+                    if (current["action_index"]==0 && current["action_delay"].get<int>()<cue.recoilTick) {
                         CHECK(actor["animation"]!="faint");
                         CHECK(actor["visible"].get<bool>());
                     }
-                    if (current["action_index"]==0 && current["action_delay"]==cue->recoilTick) {
+                    if (current["action_index"]==0 && current["action_delay"]==cue.recoilTick) {
                         CHECK(actor["animation"]=="faint" && actor["damage_reaction"].get<bool>());
                         CHECK(actor["animation_time"].get<double>()==0);
                         CHECK(state["camera_mode"]=="knockout");

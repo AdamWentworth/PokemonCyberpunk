@@ -198,8 +198,8 @@ BattleEnvironmentColor BattlePresentation::moveEnvironmentColor(
     if (!assets_->moveEnvironmentEnabled() || !usesRules() || cancelled_ || arriving() || departing() ||
         rules.screen != BattleScreen::Resolving) return {};
     if (!rules.hasAction) return {};
-    const auto* move = rules.move;
-    const auto phase = battle::moveEnvironmentPhase(move,
+    const auto& move = rules.move;
+    const auto phase = battle::moveEnvironmentPhase(move ? &*move : nullptr,
         rules.actionTick + remainder * 60.0,
         rules.succeeded, assets_->moveEnvironmentEnabled());
     if (!phase) return {};
@@ -529,7 +529,7 @@ void BattlePresentation::advanceRules(int tick, int width, int height) {
         require(!issue || !*issue, std::string("Battle rules failed: ") + issue);
         const auto afterDocument = rulesState();
         const BattleRulesView actionFrame(afterDocument);
-        const auto* presentation = actionFrame.move;
+        const auto& presentation = actionFrame.move;
         if (before.move && (!actionFrame.hasAction ||
             before.turn != actionFrame.turn || before.actionIndex != actionFrame.actionIndex)) {
             stopMovePhase(*before.move, 0);
@@ -1390,7 +1390,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     effectFrame.height = height;
     effectFrame.presentationRemainderSeconds = presentationRemainderSeconds;
     if (assets_->authoredCast() && usesRules() && rulesFrame.hasAction) {
-        const auto* move = rulesFrame.move;
+        const auto& move = rulesFrame.move;
         if (move && battle::lowersOpponentStat(move->behavior)) {
             const int caster = rulesFrame.actor;
             const BattleMoveEffectScene scene{*assets_, rulesFrame, cameraPose_, {},
