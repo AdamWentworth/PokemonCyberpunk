@@ -198,8 +198,9 @@ int main(int argc,char** argv) try {
                     if (actor["faint_recall_active"].get<bool>()) {
                         CHECK(actor["animation"]=="faint");
                         const double recallTick=actor["faint_recall_tick"];
-                        CHECK(actor["arrival_scale"].get<float>()==BattleRecall::scale(recallTick));
-                        if(recallTick>=60)CHECK(!actor["visible"].get<bool>());
+                        CHECK(std::abs(actor["arrival_scale"].get<float>()-
+                            float(1-std::clamp((recallTick-57)/20.,0.,1.)))<1e-5f);
+                        CHECK(actor["visible"].get<bool>()==(recallTick<76));
                         CHECK(state["camera_mode"]=="knockout");
                         verifiedRecall=true;
                     }

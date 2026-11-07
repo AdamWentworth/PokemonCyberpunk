@@ -5,6 +5,7 @@
 #include "game/battle/presentation/BattleArrival.h"
 #include "game/battle/presentation/BattleRecall.h"
 #include "game/battle/BattleSequence.h"
+#include "game/battle/BattleFaintTiming.h"
 #include "game/battle/QuickAttackTrail.h"
 
 namespace cyberpunk::battle::presentation {
@@ -45,6 +46,7 @@ public:
         int turn = -1;
         int actionIndex = -1;
         bool knockout = false;
+        std::optional<battle::FaintPresentation> faint;
     };
     struct Trail {
         int actor = -1;
@@ -69,6 +71,8 @@ public:
     void captureReactions(const BattleRulesView& before,
         const BattleRulesView& after, int rulesTick);
     double faintRecallTick(std::size_t index, const BattleRulesView&, double rulesTick) const;
+    int faintRecallDuration(std::size_t index) const;
+    float faintScale(std::size_t index, const BattleRulesView&, double rulesTick) const;
     bool actionAnimationPending(const BattleRulesView& rules, int rulesTick) const;
     const auto& reactions() const noexcept { return reactions_; }
     void reset() noexcept { reactions_ = {}; }

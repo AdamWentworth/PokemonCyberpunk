@@ -1,3 +1,4 @@
+#include "game/battle/presentation/BattleRecall.h"
 #define SDL_MAIN_HANDLED
 #include "game/battle/presentation/BattleAudio.h"
 #include "game/battle/MovePresentation.h"
@@ -103,6 +104,36 @@ int main(int argc, char** argv) try {
         audio.stopOutput(); audio.clearScheduled(); audio.resetMixer();
         audio.playImpact({});
         audio.stopMove("bite", 0); CHECK(audio.activeVoices() == 1); // Reused mixer IDs are safe.
+    }
+    {
+        const auto directory=root/"effects/colosseum/pokemon-recall/poke-ball";
+        fs::create_directories(directory);
+        fs::copy_file(package/"tone.wav",directory/"tone.wav",fs::copy_options::overwrite_existing);
+        manifest["durationMs"]=3500;
+        manifest["audio"]=nlohmann::json::array();
+        for(int ms:{0,1233})manifest["audio"].push_back(
+            {{"encoding","pcm-wav"},{"file","tone.wav"},{"startMs",ms}});
+        {std::ofstream f(directory/"recall.vfx.json");f<<manifest.dump();}
+        BattleRecall recall(root);BattleAudio audio({},false);audio.prepare();
+        const cyberpunk::battle::FaintPresentation plan{230,287,307,306,337,{230,306}};
+        audio.playImpact({}); // Unrelated voice must survive recall teardown.
+        recall.faintAudioAt(2,0,&plan,audio.mixer(),false);
+        recall.faintAudioAt(3,0,&plan,audio.mixer(),true);
+        CHECK(audio.activeVoices()==2);
+        recall.faintAudioAt(2,74,&plan,audio.mixer(),false);
+        CHECK(audio.activeVoices()==2); // Ordinary IN's captured cue is not the KO cue.
+        recall.faintAudioAt(2,76,&plan,audio.mixer(),false);
+        CHECK(audio.activeVoices()==3);
+        recall.faintAudioAt(2,106,&plan,audio.mixer(),false);
+        CHECK(audio.activeVoices()==3);
+        recall.faintAudioAt(2,107,&plan,audio.mixer(),false);
+        CHECK(audio.activeVoices()==1);
+        recall.faintAudioAt(2,108,&plan,audio.mixer(),false);
+        CHECK(audio.activeVoices()==1);
+        recall.faintAudioAt(0,0,&plan,audio.mixer(),false);
+        recall.reset();audio.resetMixer();audio.playImpact({});
+        recall.faintAudioAt(0,-1,&plan,audio.mixer(),false);
+        CHECK(audio.activeVoices()==1); // Reset cannot stop a reused voice ID.
     }
     CHECK(SDL_setenv("SDL_AUDIODRIVER", "phlosion-invalid-driver", 1) == 0);
     {

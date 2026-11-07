@@ -79,6 +79,10 @@ void BattleSession::reset() {
         Pokemon p;
         p.name = source.at("name").get<std::string>();
         p.sequenceMarkers = readSequenceMarkers(source);
+        if (config_.contains("faint_sequence")) {
+            require(p.sequenceMarkers.has_value(),"Faint sequence requires owner markers");
+            p.faintPresentation=resolveFaintPresentation(config_.at("faint_sequence"),*p.sequenceMarkers);
+        } else require(!config_.value("require_sequence_programs",false),"Missing required faint sequence");
         p.portrait = source.at("portrait").get<std::string>();
         require(!p.portrait.empty() && p.portrait.find_first_of("/\\") == std::string::npos &&
                 p.portrait.find("..") == std::string::npos,
@@ -156,6 +160,7 @@ void BattleSession::reset() {
     reflectTurns_ = {};
     lastMoveSucceeded_ = false;
     resultMessage_.clear();
+    faintedRecipients_.clear(); faintMessageStart_=-1;
     randomState_ = 0x4d595df4u;
     actor_ = std::max(0, nextPlayer(-1));
     message_ = "CHOOSE " + party_[actor_].name + "'S ACTION";
@@ -326,6 +331,7 @@ void BattleSession::announce(const Action& action) {
     lastMoveEffectiveness_ = 1.0f;
     lastMoveSucceeded_ = false;
     resultMessage_.clear();
+    faintedRecipients_.clear(); faintMessageStart_=-1;
     if (action.kind == ActionKind::Move) {
         const auto& moveName = action.move == -2 ? "Struggle" :
                                party_[action.actor].moves[action.move].name;
@@ -573,6 +579,17 @@ void BattleSession::step() {
             log(user.name + " USED " + user.moves[action.move].name + " - HEALED " + std::to_string(restored));
         }
         for (std::size_t i = 0; i < party_.size(); ++i) {
+            if (previousHp[i]>0 && party_[i].hp==0) {
+                faintedRecipients_.push_back(static_cast<int>(i));
+                const bool target=std::find(action.targets.begin(),action.targets.end(),
+                    static_cast<int>(i))!=action.targets.end();
+                const int contact=target && cue ? std::max(executionTick,cue->recoilTick) : executionTick;
+                faintMessageStart_=std::max(faintMessageStart_,std::max(contact,
+                    executionTick+(lastMoveHit_ && lastMoveEffectiveness_!=1.0f ? effectivenessMessageTicks:0)));
+                if(party_[i].faintPresentation)
+                    minimumActionCompletionTick_=std::max(minimumActionCompletionTick_,
+                        contact+party_[i].faintPresentation->complete);
+            }
             if (party_[i].hp != previousHp[i]) {
                 const int hpFinished = actionTick_ +
                     hpChangeTicks(previousHp[i], party_[i].hp, party_[i].maxHp) + 1;
@@ -582,10 +599,9 @@ void BattleSession::step() {
         }
     }
     if (lastMoveHit_ && lastMoveEffectiveness_ != 1.0f) {
-        const int faintHold = party_[action.target].hp == 0 ? faintMessageTicks : 0;
-        completionTick = std::max(completionTick,
-            executionTick + effectivenessMessageTicks + faintHold);
+        completionTick = std::max(completionTick,executionTick + effectivenessMessageTicks);
     }
+    if(faintMessageStart_>=0) completionTick=std::max(completionTick,faintMessageStart_+faintMessageTicks);
     if (actionTick_ < std::max(completionTick, minimumActionCompletionTick_)) return;
     actionTick_ = 0;
     minimumActionCompletionTick_ = 0;
@@ -704,6 +720,7 @@ nlohmann::json BattleSession::state() const {
             {"attack", p.attack}, {"defense", p.defense}, {"special_attack", p.specialAttack},
             {"special_defense", p.specialDefense}, {"speed", p.speed},
             {"moves", std::move(moves)}});
+        if(p.faintPresentation) members.back()["faint_presentation"]=faintPresentationJson(*p.faintPresentation);
     }
     const std::string title = screen_ == BattleScreen::Command ? party_[actor_].name + " - COMMAND" :
         screen_ == BattleScreen::Move ? party_[actor_].name + " - MOVE" :
@@ -718,6 +735,7 @@ nlohmann::json BattleSession::state() const {
     nlohmann::json currentAction;
     std::string effectivenessMessage;
     bool messageVisible = true;
+    std::string faintMessage;
     if (screen_ == BattleScreen::Resolving && actionIndex_ < static_cast<int>(order_.size())) {
         const auto& action = order_[actionIndex_];
         const auto* cue = presentation(action);
@@ -733,6 +751,18 @@ nlohmann::json BattleSession::state() const {
                 // wsCmd12 closes the result window even when the effect is still busy.
                 // Keep the history text, but do not redisplay the old move announcement.
                 messageVisible = party_[action.target].hp == 0;
+            }
+        }
+        if(faintMessageStart_>=0 && actionTick_<faintMessageStart_ && effectivenessMessage.empty())
+            messageVisible=false;
+        if(faintMessageStart_>=0 && actionTick_>=faintMessageStart_) {
+            messageVisible=actionTick_<faintMessageStart_+faintMessageTicks;
+            if(messageVisible) {
+                for(const int slot:faintedRecipients_) {
+                    if(!faintMessage.empty()) faintMessage+=" and ";
+                    faintMessage+=party_[slot].name;
+                }
+                faintMessage+=" fainted!";
             }
         }
         currentAction = {{"actor", action.actor}, {"target", action.target}, {"targets", action.targets},
@@ -753,7 +783,9 @@ nlohmann::json BattleSession::state() const {
         {"pending_heal", pendingHeal_},
         {"current_action", std::move(currentAction)}, {"last_move_hit", lastMoveHit_},
         {"last_move_succeeded", lastMoveSucceeded_},
-        {"result_message", screen_ == BattleScreen::Resolving && actionTick_ > 0 ? resultMessage_ : ""},
+        {"result_message", screen_ == BattleScreen::Resolving && actionTick_ > 0 ?
+            (!faintMessage.empty()?faintMessage:resultMessage_) : ""},
+        {"faint_message_start",faintMessageStart_},{"fainted_recipients",faintedRecipients_},
         {"helping_hand", helpingHand_}, {"reflect_turns", reflectTurns_},
         {"last_move_effectiveness", lastMoveEffectiveness_},
         {"effectiveness_message", effectivenessMessage}};

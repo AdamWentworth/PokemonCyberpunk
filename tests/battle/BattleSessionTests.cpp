@@ -447,15 +447,15 @@ void effectivenessNarration() {
         check(state(battle)["action_index"] == 0 &&
               state(battle)["effectiveness_message"] == "" &&
               state(battle)["message_visible"].get<bool>() &&
-              state(battle)["message"].get<std::string>().find("Espeon FAINTED") != std::string::npos,
+              state(battle)["result_message"] == "Espeon fainted!",
               "Faint narration must follow the effectiveness hold");
-        for (int tick = 0; tick < 89; ++tick) battle.step();
+        for (int tick = 0; tick < 63; ++tick) battle.step();
         check(state(battle)["action_index"] == 0,
               "A short move must also leave time to read the faint announcement");
         battle.step();
         if (!sharedCue)
             check(state(battle)["action_index"] == 1,
-                  "The separate 90-tick faint allowance must finish after the 64-tick result wait");
+                  "The source 64-tick faint window must finish after the effectiveness window");
     }
 }
 void biteRetargetsLivingOpponent() {
@@ -537,8 +537,10 @@ void hpCompletionBoundaries() {
         check(state(battle)["action_index"]==0 && state(battle)["party"]==hit["party"] &&
               state(battle)["history"]==hit["history"],
               "Endpoint remains busy without duplicating damage, PP or history");
-        battle.step();
-        check(state(battle)["action_index"]==1, "Next update releases the HP wait");
+        // A short HP change can finish before the independent faint-message wait.
+        const int finish=std::max(initialHp+1,64);
+        for(int tick=initialHp;tick<finish;++tick) battle.step();
+        check(state(battle)["action_index"]==1, "HP and faint-message waits must both finish");
         battle.reset();
         check(state(battle)["minimum_action_completion_tick"]==0,
               "Reset must clear the HP completion wait");

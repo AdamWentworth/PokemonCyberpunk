@@ -60,7 +60,56 @@ void finish(BattleSession& b) {
     for (int t = 0; t < 10000 && b.state()["screen"] == "resolving"; ++t) b.step();
     check(b.state()["screen"] == "command");
 }
+void faintSourceContracts() {
+    const auto c=shipped();
+    BattleSession b(c);const auto party=b.state()["party"];
+    const int starts[]{182,150,230,66};
+    const int hides[]{258,226,306,142};
+    const int ends[]{289,257,337,173};
+    for(int i=0;i<4;++i) {
+        const auto p=readFaintPresentation(party[i]["faint_presentation"]);
+        check(p.recallStart==starts[i] && p.hide==hides[i] && p.complete==ends[i]);
+        check(p.scaleStart==starts[i]+57 && p.scaleEnd==starts[i]+77);
+        check(p.sounds[0]==starts[i] && p.sounds[1]==hides[i]);
+        check(p.scale(p.scaleStart)==1 && p.scale(p.scaleEnd)==0);
+        check(std::abs(p.scale(starts[i]+67)-.5f)<1e-6f);
+    }
+    for(bool both:{false,true}) {
+        auto group=quiet();
+        group["pokemon"][0]["moves"][0]=definition("Swift");
+        group["pokemon"][0]["speed"]=999;
+        group["pokemon"][2]["hp"]=1;
+        if(both)group["pokemon"][3]["hp"]=1;
+        BattleSession battle(group);commands(battle);
+        const auto cue=resolved(battle,0);
+        until(battle,0,cue.recoilTick);
+        const auto hit=battle.state();
+        check(hit["fainted_recipients"].size()==(both?2:1));
+        check(hit["result_message"]==(both?"Zigzagoon and Poochyena fainted!":"Zigzagoon fainted!"));
+        until(battle,0,cue.recoilTick+63);check(battle.state()["message_visible"]);
+        battle.step();check(!battle.state()["message_visible"]);
+        check(battle.state()["minimum_action_completion_tick"].get<int>()>=cue.recoilTick+337);
+        until(battle,0,std::max(cue.completionTick,cue.recoilTick+337)-1);
+        check(battle.state()["action_index"]==0);
+        battle.step();
+        check(battle.state()["action_index"]!=0 || battle.state()["screen"]=="result");
+        battle.reset();check(battle.state()["fainted_recipients"].empty());
+    }
+    auto swapped=c;std::swap(swapped["pokemon"][0]["sequence_markers"],swapped["pokemon"][3]["sequence_markers"]);
+    BattleSession other(swapped);
+    check(other.state()["party"][0]["faint_presentation"]==party[3]["faint_presentation"]);
+    auto reject=[](json invalid) {
+        bool threw=false;try { BattleSession b(invalid); } catch(const std::exception&) { threw=true; }
+        check(threw);
+    };
+    auto invalid=c;invalid.erase("faint_sequence");reject(invalid);
+    invalid=c;invalid["faint_sequence"]["hide_entry"]=8;reject(invalid);
+    invalid=c;invalid["faint_sequence"]["sound_entries"][0]=4;reject(invalid);
+    invalid=c;invalid["faint_sequence"]["scale_end"]=0;reject(invalid);
+    invalid=c;invalid["faint_sequence"]["message_ticks"]=90;reject(invalid);
+}
 int main() try {
+    faintSourceContracts();
     const auto config = shipped();
     // Original 60 Hz PKX/WZX boundaries, independent of display name or cast side.
     for (int actor=0; actor<4; ++actor) {

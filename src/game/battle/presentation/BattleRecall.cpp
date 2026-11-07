@@ -25,6 +25,22 @@ void BattleRecall::audioAt(int tick, engine::audio::AudioMixer& mixer) const {
         }
 }
 
+void BattleRecall::faintAudioAt(std::size_t slot,int tick,const battle::FaintPresentation* plan,
+    engine::audio::AudioMixer& mixer,bool sharedCue) {
+    auto& voices=faintVoices_.at(slot);
+    if(!plan) { if(!sharedCue) audioAt(tick,mixer); return; }
+    if(tick<0 || tick>=plan->complete-plan->recallStart) {
+        for(auto& voice:voices) { if(voice) mixer.stop(voice);voice=0; }
+        return;
+    }
+    if(sharedCue) return;
+    if(audio_.size()!=2) throw std::runtime_error("Faint recall needs two qualified audio cues");
+    for(std::size_t i=0;i<2;++i) if(tick==plan->sounds[i]-plan->recallStart) {
+        std::string error;
+        if(!mixer.play(audio_[i].clip,{},voices[i],&error)) throw std::runtime_error(error);
+    }
+}
+
 void BattleRecall::render(IRenderBackend& renderer, double tick, glm::vec3 position,
     const engine::camera::BattleCameraPose& camera, const float* vp, int width, int height) const {
     if (tick < 0 || tick >= durationTicks) return;

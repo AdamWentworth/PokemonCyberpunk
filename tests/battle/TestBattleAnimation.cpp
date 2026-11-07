@@ -1,6 +1,7 @@
 #define SDL_MAIN_HANDLED
 #include "game/battle/presentation/BattleAnimation.h"
 #include "BattleAssetFixture.h"
+#include "game/battle/BattleFaintTiming.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <SDL.h>
 #include <iostream>
@@ -252,6 +253,57 @@ int main(int argc, char** argv) try {
         arrival.idleSeconds(0,clock.presentationTick+0.25));
     CHECK(clock.rulesTick==0 && clock.actionTick==0);
 
+    const auto sourceConfig=read(project/"config/scenes/outskirt_willie_battle_rules.json");
+    Json sourceParty=Json::array();
+    for(const auto& owner:sourceConfig["pokemon"])
+        sourceParty.push_back({{"faint_presentation",cyberpunk::battle::faintPresentationJson(
+            cyberpunk::battle::resolveFaintPresentation(sourceConfig["faint_sequence"],
+                *cyberpunk::battle::readSequenceMarkers(owner)))}});
+
+    // A ten-second replacement clip must not postpone the source hide/teardown.
+    for(int index=0;index<4;++index) {
+        animation.reset();
+        auto prior=rules("tackle",index<2?2:0,index),ko=prior;
+        ko["party"][index]["hp"]=0;
+        ko["party"][index]["faint_presentation"]=sourceParty[index]["faint_presentation"];
+        animation.captureReactions(prior,ko,100);
+        const auto p=cyberpunk::battle::readFaintPresentation(sourceParty[index]["faint_presentation"]);
+        ko["action_delay"]=1000;
+        CHECK(animation.actionAnimationPending(ko,100+p.complete-2));
+        CHECK(!animation.actionAnimationPending(ko,100+p.complete-1));
+        for(int age:{0,p.recallStart-1,p.recallStart,p.hide-1,p.hide,p.complete}) {
+            clock={100+age,100+age,100+age,1000,0,true};
+            const auto selected=animation.motion(index,ko,clock,nullptr,false);
+            CHECK(selected.reacting);
+            CHECK(animation.hidden(index,ko,selected,clock)==(age>=p.hide));
+            CHECK(animation.faintRecallTick(index,ko,100+age)==std::max(-1,age-p.recallStart));
+        }
+    }
+    animation.reset();
+    auto mixed=rules("swift",0,2);
+    mixed["current_action"]["targets"]={2,3};
+    auto mixedKo=mixed;
+    for(int i:{0,2}) {
+        mixedKo["party"][i]["hp"]=0;
+        mixedKo["party"][i]["faint_presentation"]=sourceParty[i]["faint_presentation"];
+    }
+    mixedKo["party"][3]["hp"]=80;
+    animation.captureReactions(mixed,mixedKo,100);
+    CHECK(animation.reactions()[0].startRulesTick==100); // Attacker recoil KO.
+    CHECK(animation.reactions()[2].startRulesTick==115); // Shared visible contact.
+    CHECK(!animation.reactions()[3].knockout && !animation.reactions()[1].knockout);
+    // Survivor's long synthetic reaction also remains an independent completion gate.
+    mixedKo["action_delay"]=1000;
+    CHECK(animation.actionAnimationPending(mixedKo,451));
+    CHECK(animation.actionAnimationPending(mixedKo,452));
+    for(int i:{0,2}) {
+        const auto start=animation.reactions()[i].startRulesTick;
+        const auto plan=*animation.reactions()[i].faint;
+        CHECK(animation.faintRecallTick(i,mixedKo,start+plan.recallStart)==0);
+        clock={start+plan.hide,start+plan.hide,start+plan.hide,1000,0,true};
+        CHECK(animation.hidden(i,mixedKo,animation.motion(i,mixedKo,clock,nullptr,false),clock));
+    }
+    animation.reset();CHECK(!animation.reactions()[0].faint && !animation.reactions()[2].faint);
     if (argc>=5) {
         BattleConstructionInputs nativeInputs;
         nativeInputs.fieldPath=inputs.fieldPath; nativeInputs.wesPath=inputs.wesPath;
@@ -268,17 +320,20 @@ int main(int argc, char** argv) try {
             native.reset();
             const auto prior=rules("tackle",index<2?2:0,index);
             auto ko=prior;ko["party"][index]["hp"]=0;
+            const auto schedule=sourceParty[index]["faint_presentation"];
+            ko["party"][index]["faint_presentation"]=schedule;
+            const int recallStart=schedule["recall_start"], hide=schedule["hide"], complete=schedule["complete"];
             native.captureReactions(prior,ko,100);
             const int end=expectedFaintTicks[index];
             near(nativeAssets.actors()[index].faintDuration,end/60.f);
-            for (int age : {0,1,end-1,end,end+12,end+36,end+60,end+210}) {
+            for (int age : {0,1,recallStart-1,recallStart,hide-1,hide,end-1,end,complete}) {
                 clock={100+age,100+age,100+age,1000,0,true};
                 const auto motion=native.motion(index,ko,clock,nullptr,false);
                 CHECK(motion.animation==&nativeAssets.actors()[index].faintAnimation);
                 CHECK(motion.reacting==(age<end));
                 near(motion.time,std::min(age/60.f,nativeAssets.actors()[index].faintDuration));
-                CHECK(native.faintRecallTick(index,ko,100+age)==std::max(-1,age-end));
-                CHECK(native.hidden(index,ko,motion,clock)==(age>=end+60));
+                CHECK(native.faintRecallTick(index,ko,100+age)==std::max(-1,age-recallStart));
+                CHECK(native.hidden(index,ko,motion,clock)==(age>=hide));
                 const auto point=native.sampleAnimatedPart(index,ko,clock,nullptr,false,nativePlugins.model());
                 CHECK(point && std::isfinite(point->y));
             }

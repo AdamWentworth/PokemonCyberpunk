@@ -225,6 +225,7 @@ void BattlePresentation::reset() {
     arrivalTick_ = -1;
     recallStart_ = recallTick_ = -1; cancelled_ = false; knockoutCamera_ = false;
     if (arrival_) arrival_->reset();
+    if (recall_) recall_->reset();
     menus_.reset();
     if (usesRules()) { plugins_.rules().reset(plugins_.rules().context); rulesTick_ = 0; }
     animation_->reset();
@@ -548,11 +549,10 @@ void BattlePresentation::advanceRules(int tick, int width, int height) {
             for (std::size_t i = 0; i < played.size(); ++i) {
                 const int recallTick = static_cast<int>(animation_->faintRecallTick(i, actionFrame, rulesTick_));
                 // Simultaneous group KOs share audio, not doubled volume.
-                if (recallTick >= 0 && recallTick < BattleRecall::durationTicks &&
-                    std::find(played.begin(), played.end(), recallTick) == played.end()) {
-                    recall_->audioAt(recallTick, audio_.mixer());
-                    played[i] = recallTick;
-                }
+                const auto& plan=animation_->reactions()[i].faint;
+                const bool shared=std::find(played.begin(),played.end(),recallTick)!=played.end();
+                recall_->faintAudioAt(i,recallTick,plan ? &*plan:nullptr,audio_.mixer(),shared);
+                if(recallTick>=0 && recallTick<animation_->faintRecallDuration(i)) played[i]=recallTick;
             }
         }
         audio_.tickMoves();
@@ -571,9 +571,8 @@ void BattlePresentation::dispatchMovePresentation(const BattleRulesView& actionF
         !presentation.packages[0] && !presentation.packages[1]) {
         for (int slot : actionFrame.targets) {
             const auto position=assets_->authoredCast()?assets_->actors()[slot].position:slots[slot].position;
-            const float height=assets_->authoredCast()?assets_->actors()[slot].focusHeight:.9f;
-            require(vfxPlugin_.spawnImpact(position.x,position.y+height,position.z),
-                    "Generic move impact could not start");
+            const float impactHeight=assets_->authoredCast()?assets_->actors()[slot].focusHeight:.9f;
+            vfxPlugin_.spawnImpact(position.x,position.y+impactHeight,position.z);
         }
     }
     if (delay == damageTick && presentation.packages[1])
@@ -787,7 +786,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         if (recall_ && usesRules()) {
             const double recallTick = animation_->faintRecallTick(index, rulesFrame,
                 rulesTick_ + presentationRemainderSeconds * 60.0);
-            if (recallTick >= 0) return BattleRecall::scale(recallTick);
+            if (recallTick >= 0) return animation_->faintScale(index,rulesFrame,
+                rulesTick_+presentationRemainderSeconds*60.0);
         }
         return 1.0f;
     };
@@ -850,7 +850,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             baseOptions.instanceTransform,collectedField,&error),error);
         if(assets_->authoredCast()) {
             for(std::size_t index=0;index<assets_->actors().size();++index) {
-                if(!assets_->actors()[index].nativeObject.empty() || arrivalScale(index)<=0)continue;
+                if(!assets_->actors()[index].nativeObject.empty() || arrivalScale(index)<=0 ||
+                    animation_->hidden(index,rulesFrame,castMotions[index],clock))continue;
                 {
                     engine::render::RenderPhaseScope preparePhase(renderer,"actor-prepare");
                     BattlePerformance poseTrace(prewarming?"prepare-actor":"pose-actor",hostTick,static_cast<int>(index));
@@ -1426,6 +1427,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             rulesFrame.document["party"][i]["hp"].get<int>() > 0 ?
             recallTick_ + presentationRemainderSeconds * 60.0 :
             animation_->faintRecallTick(i, rulesFrame, rulesTick_ + presentationRemainderSeconds * 60.0);
+        const bool ordinary=departing() && i<2 && rulesFrame.document["party"][i]["hp"].get<int>()>0;
+        if(!ordinary && recallTick>=animation_->faintRecallDuration(i)) continue;
         recall_->render(renderer, recallTick, assets_->actors()[i].position,
             cameraPose_, glm::value_ptr(viewProjection), width, height);
     }
@@ -1583,8 +1586,10 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
                 const auto clock = animationClock(rulesView, tick, tick);
                 const double faintRecall = animation_->faintRecallTick(index, rulesView, rulesTick_);
                 entry["faint_recall_tick"] = faintRecall;
-                entry["faint_recall_active"] = faintRecall >= 0 && faintRecall < BattleRecall::durationTicks;
-                if (faintRecall >= 0) entry["arrival_scale"] = BattleRecall::scale(faintRecall);
+                entry["faint_recall_active"] = faintRecall >= 0 && faintRecall < animation_->faintRecallDuration(index);
+                if (faintRecall >= 0) entry["arrival_scale"] = animation_->faintScale(index,rulesView,rulesTick_);
+                if(index<animation_->reactions().size() && animation_->reactions()[index].faint)
+                    entry["faint_presentation"]=faintPresentationJson(*animation_->reactions()[index].faint);
                 entry["visible"] = entry["arrival_scale"].get<float>() > 0 &&
                     !animation_->hidden(index, rulesView, motion, clock);
                 if (index < animation_->reactions().size()) {

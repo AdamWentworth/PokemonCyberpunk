@@ -50,6 +50,7 @@ struct SequenceEntry {
     int id=0, type=0, parentId=0, ownAnchor=0, parentAnchor=0;
     SequenceMarkerRow markers{};
     std::optional<int> stopAfter;
+    std::optional<int> ownerControl, soundId;
 };
 struct SequenceProgram {
     int kind=0, phase=0;
@@ -76,6 +77,16 @@ inline SequenceProgram readSequenceProgram(const nlohmann::json& data) {
         if (source.contains("stop_after")) {
             entry.stopAfter=sequenceTick(source.at("stop_after").get<std::int64_t>());
             requireSequence(entry.type==1 && *entry.stopAfter>=0, "Invalid sequence stop control");
+        }
+        if (source.contains("owner_control")) {
+            entry.ownerControl=source.at("owner_control").get<int>();
+            requireSequence(entry.type==6 && *entry.ownerControl>=0 && *entry.ownerControl<=9,
+                            "Invalid owner control");
+        }
+        if (source.contains("sound_id")) {
+            entry.soundId=source.at("sound_id").get<int>();
+            requireSequence(entry.type==5 && *entry.soundId>0 && *entry.soundId<=65535,
+                            "Invalid sound identity");
         }
         result.entries.push_back(std::move(entry));
     }

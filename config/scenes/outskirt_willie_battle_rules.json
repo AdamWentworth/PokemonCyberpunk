@@ -1245,5 +1245,136 @@
       ]
     }
   ],
-  "require_sequence_programs": true
+  "require_sequence_programs": true,
+  "faint_sequence": {
+    "schema": "colosseum-faint-sequence-v1",
+    "program": {
+      "schema": "colosseum-sequence-program-v1",
+      "kind": 10,
+      "phase": 4,
+      "ticks_per_second": 60,
+      "input_sha256": "b9337949c02697398e4fd47b51cbba2709075c6facbd15b6d4879265e9c3fa8d",
+      "entries": [
+        {
+          "id": 1,
+          "type": 4,
+          "parent_id": 0,
+          "own_anchor": 0,
+          "parent_anchor": 0,
+          "markers": [0, null]
+        },
+        {
+          "id": 2,
+          "type": 2,
+          "parent_id": 0,
+          "own_anchor": 3,
+          "parent_anchor": 2,
+          "markers": [0, 76, 97, 98]
+        },
+        {
+          "id": 3,
+          "type": 3,
+          "parent_id": 2,
+          "own_anchor": 0,
+          "parent_anchor": 1,
+          "markers": [0]
+        },
+        {
+          "id": 4,
+          "type": 5,
+          "parent_id": 3,
+          "own_anchor": 0,
+          "parent_anchor": 0,
+          "markers": [0],
+          "sound_id": 1163
+        },
+        {
+          "id": 5,
+          "type": 3,
+          "parent_id": 2,
+          "own_anchor": 0,
+          "parent_anchor": 0,
+          "markers": [0]
+        },
+        {
+          "id": 6,
+          "type": 4,
+          "parent_id": 2,
+          "own_anchor": 0,
+          "parent_anchor": 0,
+          "markers": [0, null]
+        },
+        {
+          "id": 7,
+          "type": 4,
+          "parent_id": 2,
+          "own_anchor": 0,
+          "parent_anchor": 0,
+          "markers": [0, null]
+        },
+        {
+          "id": 8,
+          "type": 5,
+          "parent_id": 2,
+          "own_anchor": 0,
+          "parent_anchor": 0,
+          "markers": [0],
+          "sound_id": 1140
+        },
+        {
+          "id": 9,
+          "type": 1,
+          "parent_id": 2,
+          "own_anchor": 0,
+          "parent_anchor": 1,
+          "markers": [0],
+          "stop_after": 30
+        },
+        {
+          "id": 10,
+          "type": 6,
+          "parent_id": 9,
+          "own_anchor": 0,
+          "parent_anchor": 1,
+          "markers": [0],
+          "owner_control": 2
+        },
+        {
+          "id": 11,
+          "type": 2,
+          "parent_id": 2,
+          "own_anchor": 1,
+          "parent_anchor": 2,
+          "markers": [0, 98]
+        },
+        {
+          "id": 12,
+          "type": 6,
+          "parent_id": 0,
+          "own_anchor": 0,
+          "parent_anchor": 0,
+          "markers": [0],
+          "owner_control": 4
+        }
+      ]
+    },
+    "effect_entry": 2,
+    "scale_entry": 11,
+    "hide_entry": 10,
+    "sound_entries": [8, 4],
+    "scale_start": 58,
+    "scale_end": 78,
+    "message_ticks": 64, "cleanup_ticks": 1,
+    "source": {
+      "revision": "ad02df4900c623d16d02b9a8ddd9c53ea0cd3db2",
+      "script_addresses": ["0x803786f4", "0x80378703", "0x80378712"],
+      "scale_dat_sha256": "56b6ad2e65c6406a52a165e49e3d49c693a9d1c73befa6fd364ac90500bad598",
+      "scale_keys": [
+        [0, 1.0, 1],
+        [58, 1.0, 2],
+        [78, 0.0, 1],
+        [98, 0.0, 1]
+      ]
+    }
+  }
 }

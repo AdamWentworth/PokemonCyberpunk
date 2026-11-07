@@ -1,6 +1,6 @@
 #pragma once
 
-#include "game/battle/BattleSequenceTiming.h"
+#include "game/battle/BattleFaintTiming.h"
 #include "game/battle/BattleScreen.h"
 
 #include <nlohmann/json.hpp>
@@ -25,6 +25,7 @@ struct Pokemon {
     int attackStage = 0, defenseStage = 0;
     std::vector<Move> moves;
     std::optional<BattleSequenceMarkers> sequenceMarkers;
+    std::optional<FaintPresentation> faintPresentation;
 };
 
 enum class ActionKind { Move, Potion, Call };
@@ -85,6 +86,8 @@ private:
     bool lastMoveHit_ = false;
     bool lastMoveSucceeded_ = false;
     std::string resultMessage_;
+    std::vector<int> faintedRecipients_;
+    int faintMessageStart_ = -1;
     std::array<bool, 4> helpingHand_{};
     std::array<bool, 4> acted_{};
     std::array<int, 2> reflectTurns_{};
@@ -92,8 +95,8 @@ private:
     // GC6E01 normal result script: wsCmd0F, wsCmd12(0x40), default 100% speed.
     // See docs/colosseum/SOURCE_RESULT_MESSAGE_WAIT.md; one tick is 1/60 second.
     static constexpr int effectivenessMessageTicks = 64;
-    // Existing game allowance, separate from the source effectiveness wait.
-    static constexpr int faintMessageTicks = 90;
+    // GC6E01 faint scripts 0x803786f4/703/712: message then wsCmd12(0x40).
+    static constexpr int faintMessageTicks = 64;
     bool complete_ = false;
     std::uint32_t randomState_ = 0x4d595df4u;
 };
