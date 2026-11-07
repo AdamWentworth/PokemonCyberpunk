@@ -13,6 +13,11 @@ public:
     BattleEncounter(cyberpunk::field::ExplorationSession* field, bool audioOutput,
         const presentation::BattleConstructionInputs& inputs);
     void prewarm(IRenderBackend& renderer) { battle_.prewarm(renderer); }
+    bool prewarmView(IRenderBackend& renderer,int width,int height,
+        const environment::WorldEnvironmentSnapshot& environment,
+        const environment::RainPresentation& rain) {
+        return field_ && !active_ && battle_.prewarmView(renderer,width,height,environment,rain);
+    }
     cyberpunk::battle::presentation::BattlePresentation* activeBattle() noexcept { return active_ ? &battle_ : nullptr; }
     const cyberpunk::battle::presentation::BattlePresentation* activeBattle() const noexcept { return active_ ? &battle_ : nullptr; }
     bool tick(std::array<int, 4> viewport);

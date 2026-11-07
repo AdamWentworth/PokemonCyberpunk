@@ -48,6 +48,9 @@ public:
     BattlePresentation& operator=(const BattlePresentation&) = delete;
 
     void prewarm(IRenderBackend& renderer);
+    bool prewarmView(IRenderBackend&, int width, int height,
+        const cyberpunk::environment::WorldEnvironmentSnapshot&,
+        const cyberpunk::environment::RainPresentation&);
     void draw(IRenderBackend& renderer, int tick, int width, int height,
               bool cameraProbeAllowed = true,
               double presentationRemainderSeconds = 0.0,
@@ -117,6 +120,7 @@ private:
     void drawScene(IRenderBackend& renderer, int hostTick, int tick, int width, int height,
                    double presentationRemainderSeconds, bool prewarming = false);
     bool prewarmed_ = false;
+    std::size_t prewarmedViews_ = 0;
     std::unique_ptr<render::AtmosphereSky> atmosphere_;
     std::unique_ptr<cyberpunk::environment::OutdoorRain> rain_;
     std::unique_ptr<cyberpunk::environment::OutdoorSurfaces> surfaces_;

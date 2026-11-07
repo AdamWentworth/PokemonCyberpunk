@@ -290,10 +290,21 @@ int main(int argc,char** argv) {
                     std::clamp(accumulator,0.0,1.0/60.0),engine::editor::gameInputEnabled(context));
                 const auto rain = worldEnvironment.rainSnapshot((replay || a.hidden) ? 0 :
                     std::clamp(accumulator,0.0,1.0/60.0),engine::editor::gameInputEnabled(context));
-                if(battle && presentation && battle->needsSceneSnapshot()) {
-                    presentation->draw(renderer,*session,width,height,environment,rain,nullptr,nullptr,false);
-                    battle->seedSceneSnapshot(renderer);
+                if(encounter && encounter->prewarmView(renderer,width,height,environment,rain)) {
+                    renderer.endWorldSceneColorPass();
                     renderer.beginWorldSceneColorPass(width,height);
+                    renderer.endWorldSceneColorPass();
+                    renderer.endFrame();
+                    previous=std::chrono::steady_clock::now();
+                    continue; // Finish this loading frame before drawing the playable field.
+                }
+                if(battle && presentation && battle->needsSceneSnapshot()) {
+                    // Keep the outgoing snapshot on the ordinary shared-surface renderer.
+                    presentation->draw(renderer,*session,width,height,environment,rain);
+                    battle->seedSceneSnapshot(renderer);
+                    renderer.endFrame();
+                    previous=std::chrono::steady_clock::now();
+                    continue; // The next frame starts playback from this completed snapshot.
                 }
                 if(battle)battle->draw(renderer,encounter->ticks(),width,height,true,
                     (replay || a.hidden) ? 0.0 : std::clamp(accumulator,0.0,1.0/60.0),environment,rain);

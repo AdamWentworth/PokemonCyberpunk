@@ -12,7 +12,7 @@
 namespace cyberpunk::environment {
 using namespace engine::render;
 void OutskirtDiffuseBinding::bind(const gltf::scene::GltfSceneAsset& asset,const OutdoorProfile* profile) {
-    transport_.reset();enabled_=false;immutableBytes_=workingBytes_=0;emissionScale_={};
+    transport_.reset();prepared_.reset();enabled_=false;immutableBytes_=workingBytes_=0;emissionScale_={};
     if(!profile||profile->fixtures.empty())return;
     const auto path=std::filesystem::path(asset.sourcePath).parent_path()/"indirect-transport.gi";
     if(!std::filesystem::exists(path))throw std::runtime_error("Missing station indirect transport; run Prepare-Outskirt-Bounce.ps1");
@@ -31,7 +31,8 @@ void OutskirtDiffuseBinding::bind(const gltf::scene::GltfSceneAsset& asset,const
         for(unsigned c=0;c<3;++c)emissionScale_[i][c]=f.rectangle?0.f:f.color[c]*f.emission;
     }
     if(transport->settings.materialEmissionChannels!=channels||transport->settings.materialEmissionFactors!=factors)throw std::runtime_error("Indirect fixture bindings changed; rebake required");
-    const auto packed=packIndirectTransport(*transport);
+    prepared_=std::make_shared<PreparedIndirectTransport>(transport);
+    const auto& packed=prepared_->dataFor(transport);
     immutableBytes_=packed.rows.size()*16;workingBytes_=packed.outputRows*32;
     transport_=std::move(transport);
 }
@@ -47,7 +48,7 @@ void OutskirtDiffuseBinding::apply(IRenderBackend& renderer,const WorldEnvironme
     if(!gi)throw std::runtime_error("Indirect transport renderer required");
     if(!transport_||!environment.enabled||engine::env::flagEnabled("PHLOSION_DISABLE_DIFFUSE_BOUNCE")){clear(renderer);return;}
     WorldIndirectLightingUpdate update;update.identity=identity;update.revision=revision;update.resourceScope=identity;
-    update.transport=transport_;update.environment=environment;update.camera=camera;update.viewProjection=viewProjection;
+    update.transport=transport_;update.preparedTransport=prepared_;update.environment=environment;update.camera=camera;update.viewProjection=viewProjection;
     update.quality=settings::graphicsSettings().indirectLighting;update.environmentProbes={1,2,0,0};
     for(unsigned i=0;i<32;++i)for(unsigned c=0;c<3;++c)update.emission[i][c]=emission[i][c]*emissionScale_[i][c];
     if(!gi->prepareWorldIndirectLighting(std::span(&update,1),identity))throw std::runtime_error("Station indirect update rejected");

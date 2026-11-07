@@ -165,7 +165,7 @@ void BattlePresentation::release() {
     if(auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(scopes_))
         for(std::uint64_t view=1;view<=motionViews_.size();++view)
             surface->releaseWorldTemporalView(std::uint64_t(scope_)*8+view);
-    prewarmed_=false;
+    prewarmed_=false;prewarmedViews_=0;
     menus_.reset();
     if (scopes_ && scope_) {
         if (!scopes_->requestWorldResourceScopeRelease(scope_)) std::terminate();
@@ -732,6 +732,31 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
     prewarmed_=true;
 }
 
+bool BattlePresentation::prewarmView(IRenderBackend& renderer,int width,int height,
+    const cyberpunk::environment::WorldEnvironmentSnapshot& environment,
+    const cyberpunk::environment::RainPresentation& rain) {
+    // Each connected view prepares one of the station's placed probes.
+    if(prewarmedViews_>=cyberpunk::environment::outskirtPlacedProbes().size())return false;
+    BattlePerformance trace("prepare-battle-view");
+    ensureScope(renderer);
+    const auto previousCamera=cameraPose_;
+    rainPresentation_=rain;weatherParticles_=environment.weatherParticles;
+    environment_=cyberpunk::environment::outskirtLighting(environment,
+        cyberpunk::environment::outskirtFixturePreviewEnabled(rain_->profile()),rain_->profile());
+    environment_=rain_->presentationEnvironment(environment_,environment.mistEnabled);
+    cyberpunk::environment::configureOutskirtPost(renderer,rain_->profile(),environment_);
+    diffuse_.clear(renderer);
+    cameraPose_=arrival_?arrival_->camera(0,static_cast<float>(width)/height):
+        battleFloorCameraPose(0,static_cast<float>(width)/height,arenaOffset_);
+    // Exercise the real connected view before the first playable field frame.
+    // No arrival/rules/audio clocks or camera decisions advance here.
+    drawScene(renderer,0,0,width,height,0);
+    cameraPose_=previousCamera;
+    invalidateMotionHistory();
+    ++prewarmedViews_;
+    return true;
+}
+
 void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tick,int width,int height,
                               double presentationRemainderSeconds,bool prewarming) {
     engine::render::RenderPhaseScope viewPhase(renderer,"battle-view");
@@ -1155,6 +1180,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     if (width>=128 && height>=128 && !prewarming && environment_.enabled && rain_ && rain_->profile() &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTIONS") &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
+        BattlePerformance trace("battle-placed-probes",hostTick);
         const auto probes=cyberpunk::environment::outskirtPlacedProbes();
         constexpr std::array<std::uint64_t,2> ids{3,4};
         const auto revision=cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision);
@@ -1248,12 +1274,16 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             drawGeometry(true,render::worldShadowCasterProjection(view).data(),nullptr,casters);
         });
     }
-    if(!prewarming)diffuse_.apply(renderer,environment_,baseOptions.cameraPosition,baseOptions.viewProjectionMatrix,
-        fixtures_.probeGains(environment_,cyberpunk::environment::outskirtFixturePreviewEnabled(rain_?rain_->profile():nullptr)),
-        scope_,cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision));
+    if(!prewarming) {
+        BattlePerformance trace("battle-indirect-lighting",hostTick);
+        diffuse_.apply(renderer,environment_,baseOptions.cameraPosition,baseOptions.viewProjectionMatrix,
+            fixtures_.probeGains(environment_,cyberpunk::environment::outskirtFixturePreviewEnabled(rain_?rain_->profile():nullptr)),
+            scope_,cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision));
+    }
     if (width>=128 && height>=128 && !prewarming && environment_.enabled && rain_ && rain_->profile() &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTIONS") &&
         !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
+        BattlePerformance trace("battle-placed-probes",hostTick);
         const auto probes=cyberpunk::environment::outskirtPlacedProbes();
         constexpr std::array<std::uint64_t,2> ids{3,4};
         const auto revision=cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision);

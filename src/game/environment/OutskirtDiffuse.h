@@ -14,6 +14,7 @@ public:
     nlohmann::json state() const;
 private:
     std::shared_ptr<const engine::render::IndirectTransport> transport_;
+    std::shared_ptr<const engine::render::PreparedIndirectTransport> prepared_;
     std::array<std::array<float,3>,32> emissionScale_{};
     std::size_t immutableBytes_=0,workingBytes_=0;
     bool enabled_=false;

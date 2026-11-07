@@ -318,10 +318,19 @@ public:
         }
         const auto environment = worldEnvironment_->snapshot(c.fixedUpdateRemainderSeconds,environmentActive_);
         const auto rain = worldEnvironment_->rainSnapshot(c.fixedUpdateRemainderSeconds,environmentActive_);
-        if(battle() && presentation_ && battle()->needsSceneSnapshot()) {
-            presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,rain,nullptr,nullptr,false);
-            battle()->seedSceneSnapshot(*c.renderer);
+        if(encounter_ && encounter_->prewarmView(*c.renderer,c.surfaceWidth,c.surfaceHeight,environment,rain)) {
+            c.renderer->endWorldSceneColorPass();
             c.renderer->beginWorldSceneColorPass(c.surfaceWidth,c.surfaceHeight);
+            c.renderer->endWorldSceneColorPass();
+            gameTimeReset_=true;
+            return; // Keep preparation on its own loading frame.
+        }
+        if(battle() && presentation_ && battle()->needsSceneSnapshot()) {
+            // Keep the outgoing snapshot on the ordinary shared-surface renderer.
+            presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,rain);
+            battle()->seedSceneSnapshot(*c.renderer);
+            gameTimeReset_=true;
+            return; // The next frame starts playback from this completed snapshot.
         }
         if(battle())battle()->draw(*c.renderer,encounter_->ticks(),c.surfaceWidth,c.surfaceHeight,true,
             c.fixedUpdateRemainderSeconds,environment,rain);
