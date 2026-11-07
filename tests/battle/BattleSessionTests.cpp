@@ -612,11 +612,11 @@ void callMenu() {
     check(s["party"]==initial["party"] && s["potion_count"]==initial["potion_count"],
           "Opening Call must not spend PP or items");
     check(s["options"].size()==4 && s["options"][0]["label"]=="DODGE" &&
-          s["options"][1]["label"]=="BLOCK" && s["options"][2]["label"]=="CALM DOWN" &&
-          s["options"][2]["enabled"].get<bool>(), "Calm must be available to ordinary Pokemon");
+          s["options"][1]["label"]=="BLOCK" && s["options"][2]["label"]=="FOCUS" &&
+          s["options"][2]["enabled"].get<bool>(), "Focus must be available to ordinary Pokemon");
     b.navigate(2);
     check(b.state()["call_help_lines"][1]=="Raises accuracy one stage.",
-          "Calm must explain its accuracy benefit");
+          "Focus must explain its accuracy benefit");
     b.navigate(1); b.confirm();
     check(b.state()["screen"]=="command" && b.state()["party"]==initial["party"],
           "Back must leave Call without a cost");

@@ -62,7 +62,7 @@ void finish(BattleSession& b) {
     for (int t = 0; t < 10000 && b.state()["screen"] == "resolving"; ++t) b.step();
     check(b.state()["screen"] == "command");
 }
-void calmContracts() {
+void focusContracts() {
     check(std::abs(accuracyStageMultiplier(1)-4.0f/3.0f)<1e-5f);
     check(accuracyStageMultiplier(6)==3 && accuracyStageMultiplier(20)==3);
     check(std::abs(accuracyStageMultiplier(-1)-.75f)<1e-5f);
@@ -78,7 +78,7 @@ void calmContracts() {
         check(b.state()["party"][0]["accuracy_stage"]==std::min(6,turn-1));
         b.step();auto result=b.state();
         check(result["party"][0]["accuracy_stage"]==std::min(6,turn));
-        check(result["current_action"]["call_command"]=="calm down");
+        check(result["current_action"]["call_command"]=="focus");
         check(result["party"][0]["defense_command"]=="none" && result["defense_events"].empty());
         check(result["last_move_succeeded"]==(turn<=6));
         check(result["message_lines"]==json::array({turn<=6 ?
@@ -99,8 +99,8 @@ void calmContracts() {
         until(session,0,resolved(session,0).damageTick);
         return session.state();
     };
-    const auto calm=attackAfterCall(2),plain=attackAfterCall(1);
-    check(calm["last_move_hit"]==true && plain["last_move_hit"]==false);
+    const auto focused=attackAfterCall(2),plain=attackAfterCall(1);
+    check(focused["last_move_hit"]==true && plain["last_move_hit"]==false);
 }
 void callDefenseContracts() {
     for(const auto& [speed,expected]:std::array<std::pair<int,float>,9>{{
@@ -387,7 +387,7 @@ void supportCallerContracts() {
 
 int main() try {
     supportCallerContracts();
-    calmContracts(); callDefenseContracts(); faintSourceContracts();
+    focusContracts(); callDefenseContracts(); faintSourceContracts();
     narrationContracts();
     const auto config = shipped();
     for (int bad=0;bad<3;++bad) {

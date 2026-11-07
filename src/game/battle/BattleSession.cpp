@@ -242,7 +242,7 @@ void BattleSession::select(int index) {
     } else if (screen_ == BattleScreen::Call) {
         if (index==3) { back(); return; }
         Action action{ActionKind::Call,actor_,actor_,-1,0};
-        action.call=index==0?CallCommand::Dodge:index==1?CallCommand::Block:CallCommand::Calm;
+        action.call=index==0?CallCommand::Dodge:index==1?CallCommand::Block:CallCommand::Focus;
         action.priority=callPriority(action.call);
         queue(action);
     } else if (screen_ == BattleScreen::Move) {
@@ -434,7 +434,7 @@ void BattleSession::execute(const Action& action) {
     const int targetIndex = action.target;
     auto& target = party_[targetIndex >= 0 ? targetIndex : action.actor];
     if (action.kind == ActionKind::Call) {
-        if(action.call==CallCommand::Calm) {
+        if(action.call==CallCommand::Focus) {
             lastMoveSucceeded_=user.accuracyStage<6;
             if(lastMoveSucceeded_) ++user.accuracyStage;
             resultMessage_=user.name+(lastMoveSucceeded_ ? "'s accuracy rose!" : "'s accuracy won't go higher!");
@@ -780,7 +780,7 @@ nlohmann::json BattleSession::options() const {
     } else if (screen_ == BattleScreen::Call) {
         list.push_back(option("DODGE"));
         list.push_back(option("BLOCK"));
-        list.push_back(option("CALM DOWN"));
+        list.push_back(option("FOCUS"));
         list.push_back(option("BACK"));
     } else if (screen_ == BattleScreen::Move) {
         bool available = false;

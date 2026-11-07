@@ -3,9 +3,9 @@
 #include <array>
 
 namespace cyberpunk::battle {
-enum class CallCommand { None, Dodge, Block, Calm };
+enum class CallCommand { None, Dodge, Block, Focus };
 constexpr const char* callCommandName(CallCommand command) {
-    return command==CallCommand::Dodge ? "dodge" : command==CallCommand::Block ? "block" : command==CallCommand::Calm ? "calm down" : "none";
+    return command==CallCommand::Dodge ? "dodge" : command==CallCommand::Block ? "block" : command==CallCommand::Focus ? "focus" : "none";
 }
 // Game-owned prototype rules; design targets and choices: docs/design/CALL_COMMANDS.md.
 constexpr int callPriority(CallCommand command) { return command==CallCommand::Block ? 4 : 0; }

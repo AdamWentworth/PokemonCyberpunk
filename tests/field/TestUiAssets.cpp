@@ -166,7 +166,7 @@ void messageWindow(const fs::path& temp) {
     }
     state["screen"]="call";
     state["options"]=Json::array({{{"label","DODGE"},{"enabled",true}},
-        {{"label","BLOCK"},{"enabled",true}},{{"label","CALM DOWN"},{"enabled",true}},
+        {{"label","BLOCK"},{"enabled",true}},{{"label","FOCUS"},{"enabled",true}},
         {{"label","BACK"},{"enabled",true}}});
     state["call_help_lines"]=Json::array({"Evade using relative Speed.","Acts in normal turn order.","Certain-hit moves still hit."});
     for(int width:{640,840}) {
