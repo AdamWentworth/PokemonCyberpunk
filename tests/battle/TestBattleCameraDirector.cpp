@@ -211,7 +211,8 @@ int main(int argc, char** argv) try {
         for(int tick=0;tick<blocked.completionTick;++tick) {
             rules["action_delay"]=tick;camera.advance(rules,tick,scene);
             camera.frame(rules,tick,16.0f/9,0,scene);
-            CHECK(evidence(camera)["move_camera_phases"].empty());
+            CHECK(evidence(camera)["move_camera_phases"].size()==(tick>=72?1:0));
+            if(tick>=72) CHECK(evidence(camera)["move_camera_phases"][0]["phase"]==2);
             CHECK(!camera.effectPose(rules,0,scene.actors[0].position,16.0f/9));
             CHECK(!camera.effectPose(rules,1,scene.actors[2].position,16.0f/9));
             CHECK(evidence(camera)["camera_subject"]==(tick<72?0:2));
@@ -230,10 +231,11 @@ int main(int argc, char** argv) try {
             for(int tick=0;tick<blocked.completionTick;++tick) {
                 rules["action_delay"]=tick;camera.advance(rules,tick,scene);
                 camera.frame(rules,tick,16.0f/9,0,scene);
-                CHECK(evidence(camera)["move_camera_phases"].empty());
+                const bool miss=failure==cyberpunk::battle::SupportFailure::Miss;
+                CHECK(evidence(camera)["move_camera_phases"].size()==(!group && miss && tick>=104?1:0));
                 CHECK(!camera.effectPose(rules,0,scene.actors[0].position,16.0f/9));
-                CHECK(evidence(camera)["camera_group"].size()==(group && tick>=104?2:0));
-                if(!group)CHECK(evidence(camera)["camera_subject"]==(tick<104?0:2));
+                CHECK(evidence(camera)["camera_group"].size()==(group && miss && tick>=104?2:0));
+                if(!group || !miss)CHECK(evidence(camera)["camera_subject"]==(!miss || tick<104?0:2));
                 if(tick>=104 && !group)CHECK(camera.phase()==
                     (failure==cyberpunk::battle::SupportFailure::Miss?"miss":"failure"));
             }
@@ -252,7 +254,7 @@ int main(int argc, char** argv) try {
             camera.advance(rules,tick,scene);camera.frame(rules,tick,16.0f/9,0,scene);
             CHECK(camera.phase()=="failure");
             CHECK(evidence(camera)["camera_subject"]==0);
-            CHECK(evidence(camera)["move_camera_phases"].empty());
+            CHECK(evidence(camera)["move_camera_phases"].size()==(tick>=104?1:0));
             CHECK(evidence(camera)["camera_group"].empty());
             CHECK(!camera.effectPose(rules,0,scene.actors[0].position,16.0f/9));
         }
@@ -267,6 +269,74 @@ int main(int argc, char** argv) try {
             CHECK(camera.phase()=="utility");
             CHECK(evidence(camera)["camera_group"].size()==(recipients.size()==2?2:0));
             if(recipients.size()==1)CHECK(evidence(camera)["camera_subject"]==recipients[0]);
+        }
+    }
+
+    rules.erase("utility_effect");
+    // Result resources share the existing procedural camera with their own
+    // source kind/flags; they cannot inherit the preceding attack template.
+    for(int owner=0;owner<4;++owner) {
+        for(const char* id:{"stat-down-red","stat-down-green","stat-up-gray","item-recovery","miss","immune","full-hp","cap","no-ally","barrier"}) {
+            const std::string kind=id;
+            const bool fail=kind=="miss" || kind=="immune" || kind=="full-hp" || kind=="cap" || kind=="no-ally" || kind=="barrier";
+            auto r=rules;
+            r["current_action"]={{"kind",fail?"move":kind=="item-recovery"?"item":"call"},
+                {"actor",(owner+2)%4},{"target",owner},{"targets",{owner}},{"vfx_cue",fail?"growl":""}};
+            r.erase("utility_effect");
+            int start=100;
+            if(fail) {
+                auto m=*cyberpunk::battle::findMovePresentation("growl");m.sequenceStartTick=72;
+                if(kind=="immune")m=cyberpunk::battle::resolveDamageFailure(m,cyberpunk::battle::DamageFailure::Immune,72);
+                else m=cyberpunk::battle::resolveSupportFailure(m,
+                    kind=="miss"?cyberpunk::battle::SupportFailure::Miss:
+                    kind=="cap"?cyberpunk::battle::SupportFailure::StatAtMinimum:
+                    kind=="no-ally"?cyberpunk::battle::SupportFailure::NoAlly:
+                    kind=="barrier"?cyberpunk::battle::SupportFailure::BarrierActive:
+                    cyberpunk::battle::SupportFailure::FullHp,72);
+                start=m.resultTick;
+                r["current_action"]["sequence"]=cyberpunk::battle::moveSequenceJson(m);
+                if(kind=="full-hp" || kind=="no-ally")r["current_action"]["actor"]=owner;
+                if(kind=="no-ally") {
+                    r["current_action"]["target"]=-1;r["current_action"]["targets"]=Json::array();
+                }
+            } else r["utility_effect"]={{"id",kind},{"start_tick",start},{"targets",{owner}}};
+            camera.reset();
+            BattleCameraDirector shifted;
+            shifted.configure(document.at("move_camera_sequences"),measured);
+            Json saved;
+            for(int tick=0;tick<=start+20;++tick) {
+                r["action_delay"]=tick;
+                camera.advance(r,tick,scene);shifted.advance(r,tick,moved);
+                camera.frame(r,tick,16.f/9,0,scene);shifted.frame(r,tick,16.f/9,0,moved);
+                const auto state=evidence(camera);
+                const bool native=tick>=start && kind!="cap";
+                CHECK(state["move_camera_phases"].size()==(native?1:0));
+                if(native) {
+                    const auto& p=state["move_camera_phases"][0];
+                    CHECK(p["phase"]==2 && p["subject"]==owner && p["template_index"]==0);
+                    CHECK(p["start_delay"]==start);
+                    CHECK(p["motion"].get<int>()>=0 && p["motion"].get<int>()<=3);
+                    CHECK(state["camera_subject"]==owner);
+                    CHECK(!camera.effectPose(r,0,scene.actors[owner].position,16.f/9));
+                }
+                CHECK(glm::length(shifted.pose().position-camera.pose().position-moved.origin)<.001f);
+                const auto shot=camera.motionShot();
+                camera.advance(r,tick,scene);camera.frame(r,tick,16.f/9,0,scene);
+                CHECK(evidence(camera)==state);
+                camera.frame(r,tick,21.f/9,1./240,scene);
+                CHECK(camera.motionShot()==shot);
+                CHECK(evidence(camera)["move_camera_random"]==state["move_camera_random"]);
+                if(tick==start+20)saved=state;
+            }
+            // A new action with the same kind gets one new result selection;
+            // cancellation/reset cannot retain the previous cached shot.
+            r["action_index"]=r["action_index"].get<int>()+1;
+            r["action_delay"]=start;
+            camera.advance(r,start+21,scene);camera.frame(r,start+21,16.f/9,0,scene);
+            if(kind!="cap") CHECK(evidence(camera)["move_camera_random"]["draw_count"].get<int>()>
+                saved["move_camera_random"]["draw_count"].get<int>());
+            camera.stop();CHECK(evidence(camera)["move_camera_phases"].empty());
+            camera.reset();CHECK(evidence(camera)["move_camera_random"]["draw_count"]==0);
         }
     }
     rules.erase("utility_effect");

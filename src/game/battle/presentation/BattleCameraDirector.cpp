@@ -15,6 +15,36 @@ void require(bool passed, const std::string& error) {
     if (!passed) throw std::runtime_error(error);
 }
 nlohmann::json vec(glm::vec3 v) { return {v.x, v.y, v.z}; }
+struct ResultCameraRequest {
+    int startTick = 0;
+    std::uint32_t flags = 0x78;
+    std::vector<int> recipients;
+    std::string phase;
+};
+std::optional<ResultCameraRequest> resultCamera(const BattleRulesView& rules) {
+    if (rules.utilityEffect && !rules.utilityEffect->recipients.empty()) {
+        const auto& effect = *rules.utilityEffect;
+        // Common status resources: kind 0, camera part 2, no embedded camera.
+        if (effect.id == "stat-down-red" || effect.id == "stat-down-green" ||
+            effect.id == "stat-up-gray" || effect.id == "item-recovery")
+            return ResultCameraRequest{effect.startTick,
+                effect.id == "stat-down-green" ? 0u : 0x78u, effect.recipients, "utility"};
+    }
+    if (!rules.move) return {};
+    const auto& move = *rules.move;
+    if (move.damageFailure != battle::DamageFailure::None)
+        return ResultCameraRequest{move.recipientStartTick, 0x78, rules.targets,
+            move.damageFailure == battle::DamageFailure::Immune ? "immune" : "miss"};
+    // A capped stat branches straight to its message; it starts no new resource.
+    if (move.failure == battle::SupportFailure::None ||
+        move.failure == battle::SupportFailure::StatAtMinimum) return {};
+    const bool self = move.failure == battle::SupportFailure::FullHp;
+    auto recipients = self ? std::vector<int>{rules.actor} : rules.targets;
+    // The missing-ally adapter has no defender model to own the source idle shot.
+    if (recipients.empty()) recipients.push_back(rules.actor);
+    return ResultCameraRequest{move.resultTick, 0x78, std::move(recipients),
+        move.failure == battle::SupportFailure::Miss ? "miss" : "failure"};
+}
 camera::BattleCameraShot shot(float yaw, float pitch, float fov) {
     camera::BattleCameraShot value;
     value.yawRadians = yaw;
@@ -217,6 +247,7 @@ void BattleCameraDirector::loadConfiguration(const nlohmann::json& moveCameras, 
 }
 
 void BattleCameraDirector::validateTemplates(const std::unordered_map<int, BattleWazaNativeTemplate>& templates) const {
+    require(templates.contains(0), "Actor lacks shared result-camera template");
     for (const auto& [move, cues] : moveCameraSequences_)
         for (const auto& cue : cues)
             require(templates.contains(cue.templateIndex), "Actor lacks recovered camera template for " + move);
@@ -246,6 +277,7 @@ void BattleCameraDirector::reset() {
 void BattleCameraDirector::stop() {
     camera_.reset();
     cameraRigActive_ = false;
+    moveCameraCache_ = {};
     phase_ = "complete";
 }
 
@@ -379,10 +411,7 @@ const BattleCameraDirector::MoveCameraPhase* BattleCameraDirector::moveCameraPha
 void BattleCameraDirector::advance(const BattleRulesView& rules, int tick, const BattleCameraScene& scene) {
     if (!scene.authored || rules.screen != BattleScreen::Resolving ||
         !rules.hasAction) return;
-    if (!rules.moveAction || (rules.move && !rules.move->playsSuccessSequence())) return;
     const std::string cueName = rules.cue;
-    const auto found = moveCameraSequences_.find(cueName);
-    if (found == moveCameraSequences_.end()) return;
     const int turn = rules.turn;
     const int actionIndex = rules.actionIndex;
     if (moveCameraCache_.turn != turn ||
@@ -393,6 +422,18 @@ void BattleCameraDirector::advance(const BattleRulesView& rules, int tick, const
         moveCameraCache_.actionIndex = actionIndex;
         moveCameraCache_.cue = cueName;
     }
+    if (const auto request = resultCamera(rules);
+        request && rules.actionTick >= request->startTick) {
+        // Simultaneous groups retain the game's paired shot and consume no
+        // invisible per-recipient camera draws.
+        if (request->recipients.size() == 1)
+            advancePhase(moveCameraCache_.phases[2], request->recipients.front(),
+                request->flags, 0, request->startTick, rules.actionTick, tick, scene);
+        return;
+    }
+    if (!rules.moveAction || (rules.move && !rules.move->playsSuccessSequence())) return;
+    const auto found = moveCameraSequences_.find(cueName);
+    if (found == moveCameraSequences_.end()) return;
     const int delay = rules.actionTick;
     const auto& cues = found->second;
     const auto& presentation = *rules.move;
@@ -404,14 +445,19 @@ void BattleCameraDirector::advance(const BattleRulesView& rules, int tick, const
     if (delay < (phase == 1 ? cut : startTick) ||
         (cue.requiresHit && delay >= presentation.damageTick && !rules.hit) ||
         (cue.simultaneousGroup && rules.targets.size() > 1)) return;
-    auto& cached = moveCameraCache_.phases[phase];
+    advancePhase(moveCameraCache_.phases[phase], cue.recipient ? rules.target : rules.actor,
+        cue.flags, cue.templateIndex, startTick, delay, tick, scene);
+}
+
+void BattleCameraDirector::advancePhase(std::optional<MoveCameraPhase>& cached, int subject,
+    std::uint32_t flags, int templateIndex, int startTick, int delay, int tick,
+    const BattleCameraScene& scene) {
     if (!cached) {
-        const int subject = (cue.recipient ? rules.target : rules.actor);
         require(subject >= 0 && subject < 4,
                 "Invalid procedural move-camera subject");
         const auto& actor = scene.actors[subject];
         BattleWazaNativeCameraInput input;
-        input.sequenceFlags = cue.flags;
+        input.sequenceFlags = flags;
         input.modelId = actor.cameraModelId;
         input.ownerSignedByte76 = subject < 2 ? -1 : 1;
         input.modelPositionZ = actor.position.z * 10.0f;
@@ -422,7 +468,7 @@ void BattleCameraDirector::advance(const BattleRulesView& rules, int tick, const
         input.boundMaxY = actor.cameraBoundMaxY;
         input.boundExtent = actor.cameraBoundExtent;
         require(actor.cameraTemplates != nullptr, "Camera subject has no native templates");
-        input.cameraTemplate = actor.cameraTemplates->at(cue.templateIndex);
+        input.cameraTemplate = actor.cameraTemplates->at(templateIndex);
         input.origin = actor.position;
         moveCameraRandom_.state = cameraRandom_;
         moveCameraRandom_.previousMotion = cameraPreviousMotion_;
@@ -432,7 +478,7 @@ void BattleCameraDirector::advance(const BattleRulesView& rules, int tick, const
         phaseState.startRulesTick = tick + std::max(0, startTick-delay);
         phaseState.startActionTick = std::max(delay, startTick);
         phaseState.subject = subject;
-        phaseState.templateIndex = cue.templateIndex;
+        phaseState.templateIndex = templateIndex;
         phaseState.shot = makeBattleWazaNativeCameraShot(
             input, moveCameraRandom_);
         cameraRandom_ = moveCameraRandom_.state;
@@ -441,13 +487,13 @@ void BattleCameraDirector::advance(const BattleRulesView& rules, int tick, const
             actor.position + glm::vec3(0.0f, actor.focusHeight, 0.0f));
         phaseState.follow.reset(focus - actor.position);
         cached = std::move(phaseState);
-    } else if (tick == cached->startRulesTick) {
+    } else if (tick == cached->startRulesTick && tick > cached->lastUpdateTick) {
         const auto& actor = scene.actors[cached->subject];
         const auto focus = scene.animatedPart(cached->subject, tick, 0).value_or(
             actor.position + glm::vec3(0.0f, actor.focusHeight, 0.0f));
         cached->follow.reset(focus - actor.position);
-    } else if (tick > cached->startRulesTick) {
-        cached->follow.advance(1.0 / 60.0);
+    } else if (tick > cached->startRulesTick && tick > cached->lastUpdateTick) {
+        cached->follow.advance((tick - std::max(cached->startRulesTick, cached->lastUpdateTick)) / 60.0);
         if ((tick - cached->startRulesTick) % 2 == 0) {
             const auto& actor = scene.actors[cached->subject];
             const auto focus = scene.animatedPart(
@@ -456,6 +502,7 @@ void BattleCameraDirector::advance(const BattleRulesView& rules, int tick, const
             cached->follow.retarget(focus - actor.position);
         }
     }
+    cached->lastUpdateTick = std::max(tick, cached->lastUpdateTick);
 }
 
 void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float aspect, double extraSeconds, const BattleCameraScene& scene) {
@@ -515,14 +562,30 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                 const int delay = rules.actionTick;
                 const bool failed=rules.move && rules.move->failure!=battle::SupportFailure::None;
                 const bool damageFailed=rules.move && rules.move->damageFailure!=battle::DamageFailure::None;
-                const bool statFailed=failed && battle::lowersOpponentStat(rules.move->behavior) &&
-                    (rules.move->failure==battle::SupportFailure::Miss ||
-                     rules.move->failure==battle::SupportFailure::StatAtMinimum);
-                const bool atFailure=(damageFailed || statFailed) &&
-                    delay>=rules.move->recipientStartTick;
-                const bool utility=rules.utilityEffect && !rules.utilityEffect->recipients.empty() &&
-                    delay>=rules.utilityEffect->startTick;
-                const auto& recipients=utility?rules.utilityEffect->recipients:rules.targets;
+                const auto request = resultCamera(rules);
+                const bool atResult = request && delay >= request->startTick;
+                const bool utility = atResult && request->phase == "utility";
+                const bool atFailure = atResult && !utility;
+                const auto& recipients = atResult ? request->recipients : rules.targets;
+                if (atResult && recipients.size() == 1 && scene.authored &&
+                    moveCameraCache_.turn == rules.turn &&
+                    moveCameraCache_.actionIndex == rules.actionIndex &&
+                    moveCameraCache_.cue == rules.cue && moveCameraCache_.phases[2]) {
+                    const auto& active = *moveCameraCache_.phases[2];
+                    const auto& owner = scene.actors[active.subject];
+                    const double age = std::max(0.0,
+                        (delay - active.startActionTick) * battleFixedDelta + extraSeconds);
+                    cameraPose_ = sampleBattleWazaNativeCameraShot(active.shot,
+                        age + moveCameraCallbackSeconds,
+                        std::max(0.0, age - moveCameraCallbackSeconds),
+                        owner.position + active.follow.sample(extraSeconds), aspect);
+                    cameraSubject_ = active.subject;
+                    cameraMotion_ = active.shot.motion;
+                    phase_ = request->phase;
+                    cameraRigActive_ = false;
+                    cameraIdleTimer_.reset();
+                    return;
+                }
                 const bool move = rules.moveAction && !failed && !damageFailed;
                 const bool missed=move && rules.move &&
                     (rules.move->behavior==battle::MoveBehavior::Damage ||
@@ -609,15 +672,13 @@ void BattleCameraDirector::frame(const BattleRulesView& rules, int tick, float a
                     (presentation ? scene.attackCut(actor, *presentation, presentation->cameraCutTick()) : 24));
                 const bool targetEffect = move && delay >=
                     (presentation ? presentation->attackTick : 12);
-                int subject = utility?recipients.front():presentation ? (impact ? target : actor) :
+                int subject = atResult && !recipients.empty()?recipients.front():presentation ? (impact ? target : actor) :
                     (targetEffect ? target : actor);
-                const std::string phase = utility?"utility":atFailure?
-                    (statFailed?(rules.move->failure==battle::SupportFailure::Miss?"miss":"failure"):
-                        rules.move->damageFailure==battle::DamageFailure::Immune?"immune":"miss"):
+                const std::string phase = atResult ? request->phase :
                     missed?"miss":failed ? "failure" : impact ? "impact" :
                                           targetEffect ? "effect" : "attack";
                 auto activeTargets = subjectTargets(subject);
-                const bool group = (utility || (statFailed && atFailure) || (presentation && impact &&
+                const bool group = (atResult || (presentation && impact &&
                     (presentation->behavior == battle::MoveBehavior::Spread ||
                      presentation->behavior == battle::MoveBehavior::SideBarrier))) &&
                     recipients.size() > 1;

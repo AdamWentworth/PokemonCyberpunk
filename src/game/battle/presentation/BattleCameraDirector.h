@@ -79,6 +79,7 @@ private:
         int startActionTick = 0;
         int subject = -1;
         int templateIndex = 0;
+        int lastUpdateTick = -1;
         BattleWazaNativeCameraShot shot;
         BattleWazaTargetFollow follow;
     };
@@ -86,9 +87,13 @@ private:
         int turn = -1;
         int actionIndex = -1;
         std::string cue;
-        std::array<std::optional<MoveCameraPhase>, 2> phases;
+        // Attack, recipient, then shared result/status resource.
+        std::array<std::optional<MoveCameraPhase>, 3> phases;
     };
 
+    void advancePhase(std::optional<MoveCameraPhase>& cached, int subject,
+        std::uint32_t flags, int templateIndex, int startTick, int delay, int tick,
+        const BattleCameraScene& scene);
     const MoveCameraPhase* moveCameraPhase(const BattleRulesView& rules, int phase) const;
     engine::camera::BattleCameraPose confusionCameraPose(double delay, float aspect,
         bool targetFainted = false) const;

@@ -204,13 +204,22 @@ int main(int argc,char** argv) try {
                     CHECK(state["actors"][2]["animation"]=="idle");
                     CHECK(!state["encounter"]["vfx_active"].get<bool>());
                     CHECK(state["encounter"]["audio_voices"]==0);
-                    CHECK(state["move_camera_phases"].empty());
+                    const bool resultCamera=current["action_delay"].get<int>()>=cue.recipientStartTick &&
+                        current["current_action"]["targets"].size()==1;
+                    CHECK(state["move_camera_phases"].size()==(resultCamera?1:0));
+                    if(resultCamera) {
+                        const auto& camera=state["move_camera_phases"][0];
+                        CHECK(camera["phase"]==2 && camera["subject"]==2 && camera["template_index"]==0);
+                        CHECK(camera["start_delay"]==cue.recipientStartTick);
+                    }
                 }
 
                 if(partialStat && current["action_index"]==0 && current["utility_effect"].is_object()) {
                     CHECK(current["utility_effect"]["targets"]==Json::array({2}));
                     CHECK(state["actors"][3]["animation"]=="idle");
                     CHECK(state["camera_subject"]==2);
+                    CHECK(state["move_camera_phases"].back()["phase"]==2);
+                    CHECK(state["move_camera_phases"].back()["template_index"]==0);
                     const int start=current["utility_effect"]["start_tick"];
                     if(current["action_delay"].get<int>()<start+64)
                         CHECK(current["result_message"].get<std::string>().find("missed Poochyena!")!=std::string::npos);
