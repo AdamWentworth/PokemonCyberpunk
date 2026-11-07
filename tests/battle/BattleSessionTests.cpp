@@ -613,11 +613,10 @@ void callMenu() {
           "Opening Call must not spend PP or items");
     check(s["options"].size()==4 && s["options"][0]["label"]=="DODGE" &&
           s["options"][1]["label"]=="BLOCK" && s["options"][2]["label"]=="CALM DOWN" &&
-          !s["options"][2]["enabled"].get<bool>(), "Call choices need explicit unavailable calming");
-    b.navigate(2); b.confirm();
-    check(b.state()["screen"]=="call" && b.state()["actor"]==0 &&
-          b.state()["call_help_lines"][2]=="Unavailable for this party.",
-          "Calming cannot consume a non-Shadow Pokemon's action");
+          s["options"][2]["enabled"].get<bool>(), "Calm must be available to ordinary Pokemon");
+    b.navigate(2);
+    check(b.state()["call_help_lines"][1]=="Raises accuracy one stage.",
+          "Calm must explain its accuracy benefit");
     b.navigate(1); b.confirm();
     check(b.state()["screen"]=="command" && b.state()["party"]==initial["party"],
           "Back must leave Call without a cost");

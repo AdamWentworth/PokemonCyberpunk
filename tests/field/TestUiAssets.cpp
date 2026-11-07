@@ -166,9 +166,9 @@ void messageWindow(const fs::path& temp) {
     }
     state["screen"]="call";
     state["options"]=Json::array({{{"label","DODGE"},{"enabled",true}},
-        {{"label","BLOCK"},{"enabled",true}},{{"label","CALM DOWN"},{"enabled",false}},
+        {{"label","BLOCK"},{"enabled",true}},{{"label","CALM DOWN"},{"enabled",true}},
         {{"label","BACK"},{"enabled",true}}});
-    state["call_help_lines"]=Json::array({"Use this turn to evade.","Hit chance x50%.","Certain-hit moves still hit."});
+    state["call_help_lines"]=Json::array({"Evade using relative Speed.","Acts in normal turn order.","Certain-hit moves still hit."});
     for(int width:{640,840}) {
         for(int cursor=0;cursor<4;++cursor) {
             state["cursor"]=cursor; UiBackend menu;

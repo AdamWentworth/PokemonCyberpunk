@@ -241,9 +241,8 @@ void BattleSession::select(int index) {
         cursor_ = 0;
     } else if (screen_ == BattleScreen::Call) {
         if (index==3) { back(); return; }
-        if (index>1) return;
         Action action{ActionKind::Call,actor_,actor_,-1,0};
-        action.call=index==0?CallCommand::Dodge:CallCommand::Block;
+        action.call=index==0?CallCommand::Dodge:index==1?CallCommand::Block:CallCommand::Calm;
         action.priority=callPriority(action.call);
         queue(action);
     } else if (screen_ == BattleScreen::Move) {
@@ -405,7 +404,7 @@ float BattleSession::defense(const Pokemon& p,const Move& move) {
 }
 bool BattleSession::moveHits(const Move& move,const Pokemon& user,int slot,int roll) {
     const auto& recipient=party_[slot];
-    const float ordinary=static_cast<float>(std::min(100,move.accuracy+user.accuracyStage*10));
+    const float ordinary=std::min(100.0f,move.accuracy*accuracyStageMultiplier(user.accuracyStage));
     const float dodge=defenseCommands_[slot]==CallCommand::Dodge ?
         callDodgeChance(recipient.speed,user.speed) : 0;
     const float chance=callHitChance(ordinary,dodge,move.alwaysHits);
@@ -435,6 +434,13 @@ void BattleSession::execute(const Action& action) {
     const int targetIndex = action.target;
     auto& target = party_[targetIndex >= 0 ? targetIndex : action.actor];
     if (action.kind == ActionKind::Call) {
+        if(action.call==CallCommand::Calm) {
+            lastMoveSucceeded_=user.accuracyStage<6;
+            if(lastMoveSucceeded_) ++user.accuracyStage;
+            resultMessage_=user.name+(lastMoveSucceeded_ ? "'s accuracy rose!" : "'s accuracy won't go higher!");
+            log("WES CALLED "+user.name+(lastMoveSucceeded_ ? " - ACCURACY ROSE" : " - ACCURACY AT MAXIMUM"));
+            return;
+        }
         defenseCommands_[action.actor]=action.call;
         lastMoveSucceeded_=true;
         resultMessage_=user.name+" is ready to "+callCommandName(action.call)+"!";
@@ -774,7 +780,7 @@ nlohmann::json BattleSession::options() const {
     } else if (screen_ == BattleScreen::Call) {
         list.push_back(option("DODGE"));
         list.push_back(option("BLOCK"));
-        list.push_back(option("CALM DOWN",false));
+        list.push_back(option("CALM DOWN"));
         list.push_back(option("BACK"));
     } else if (screen_ == BattleScreen::Move) {
         bool available = false;
@@ -887,7 +893,7 @@ nlohmann::json BattleSession::state() const {
         {"call_help_lines",screen_!=BattleScreen::Call?std::vector<std::string>{}:cursor_==0?
             std::vector<std::string>{"Evade using relative Speed.","Acts in normal turn order.","Certain-hit moves still hit."}:cursor_==1?
             std::vector<std::string>{"Brace early this turn.","Uses Defense or Sp. Def.","Reduces damage, up to 90%."}:cursor_==2?
-            std::vector<std::string>{"Calm an agitated","Shadow Pokemon.","Unavailable for this party."}:
+            std::vector<std::string>{"Refocus this Pokemon.","Raises accuracy one stage.","Uses this turn; no PP."}:
             std::vector<std::string>{"Return to battle commands.","Your turn is not spent."}},
         {"message_kind", window ? narrationKindName(window->kind) : "none"},
         {"message_start", window ? window->begin : -1}, {"message_end", window ? window->end : -1}, {"options", options()}, {"party", std::move(members)},

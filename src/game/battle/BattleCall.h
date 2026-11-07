@@ -3,9 +3,9 @@
 #include <array>
 
 namespace cyberpunk::battle {
-enum class CallCommand { None, Dodge, Block };
+enum class CallCommand { None, Dodge, Block, Calm };
 constexpr const char* callCommandName(CallCommand command) {
-    return command==CallCommand::Dodge ? "dodge" : command==CallCommand::Block ? "block" : "none";
+    return command==CallCommand::Dodge ? "dodge" : command==CallCommand::Block ? "block" : command==CallCommand::Calm ? "calm down" : "none";
 }
 // Game-owned prototype rules; design targets and choices: docs/design/CALL_COMMANDS.md.
 constexpr int callPriority(CallCommand command) { return command==CallCommand::Block ? 4 : 0; }
@@ -25,6 +25,10 @@ inline float callDodgeChance(int defenderSpeed, int attackerSpeed) {
 inline float callBlockReduction(float defense,float offense) {
     defense=std::max(1.0f,defense); offense=std::max(1.0f,offense);
     return std::clamp(defense/(defense+offense),.20f,.90f);
+}
+inline float accuracyStageMultiplier(int stage) {
+    stage=std::clamp(stage,-6,6);
+    return stage>=0 ? (3.0f+stage)/3.0f : 3.0f/(3.0f-stage);
 }
 inline float callHitChance(float ordinaryChance,float dodgeChance,bool alwaysHits) {
     return alwaysHits ? 100.0f : std::clamp(ordinaryChance,0.0f,100.0f)*(1.0f-dodgeChance);

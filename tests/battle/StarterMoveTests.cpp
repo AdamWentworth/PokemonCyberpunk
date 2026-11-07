@@ -62,9 +62,49 @@ void finish(BattleSession& b) {
     for (int t = 0; t < 10000 && b.state()["screen"] == "resolving"; ++t) b.step();
     check(b.state()["screen"] == "command");
 }
+void calmContracts() {
+    check(std::abs(accuracyStageMultiplier(1)-4.0f/3.0f)<1e-5f);
+    check(accuracyStageMultiplier(6)==3 && accuracyStageMultiplier(20)==3);
+    check(std::abs(accuracyStageMultiplier(-1)-.75f)<1e-5f);
+    check(std::abs(callHitChance(70*accuracyStageMultiplier(1),0,false)-93.3333f)<.001f);
+    check(std::abs(callHitChance(70*accuracyStageMultiplier(1),.4f,false)-56)<.001f);
+    auto c=quiet(); c["pokemon"][1]["hp"]=0;c["pokemon"][3]["hp"]=0;
+    BattleSession b(c);const auto pp=b.state()["party"][0]["moves"];
+    for(int turn=1;turn<=7;++turn) {
+        b.select(3);b.select(2);
+        check(b.state()["screen"]=="resolving");
+        check(b.state()["party"][0]["accuracy_stage"]==std::min(6,turn-1));
+        until(b,0,135);
+        check(b.state()["party"][0]["accuracy_stage"]==std::min(6,turn-1));
+        b.step();auto result=b.state();
+        check(result["party"][0]["accuracy_stage"]==std::min(6,turn));
+        check(result["current_action"]["call_command"]=="calm down");
+        check(result["party"][0]["defense_command"]=="none" && result["defense_events"].empty());
+        check(result["last_move_succeeded"]==(turn<=6));
+        check(result["message_lines"]==json::array({turn<=6 ?
+            "Umbreon's accuracy rose!" : "Umbreon's accuracy won't go higher!"}));
+        finish(b);
+        check(b.state()["turn"]==turn+1 && b.state()["party"][0]["moves"]==pp);
+        check(b.state()["party"][0]["accuracy_stage"]==std::min(6,turn));
+        check(b.state()["party"][2]["accuracy_stage"]==0);
+    }
+    b.reset();check(b.state()["party"][0]["accuracy_stage"]==0);
+    // Same turn/RNG schedule with and without refocusing: it changes a real attack result.
+    auto attackAfterCall=[&](int command) {
+        auto input=c;
+        input["pokemon"][0]["moves"][0]=definition("Tackle");
+        input["pokemon"][0]["moves"][0]["accuracy"]=35;
+        BattleSession session(input);session.select(3);session.select(command);finish(session);
+        commands(session);
+        until(session,0,resolved(session,0).damageTick);
+        return session.state();
+    };
+    const auto calm=attackAfterCall(2),plain=attackAfterCall(1);
+    check(calm["last_move_hit"]==true && plain["last_move_hit"]==false);
+}
 void callDefenseContracts() {
     for(const auto& [speed,expected]:std::array<std::pair<int,float>,9>{{
-        {50,0},{100,0},{110,.15f},{125,.25f},{150,.4f},{200,.6f},{250,.75f},{400,.9f},{9999,.9f}}})
+        {50,0.0f},{100,0.0f},{110,.15f},{125,.25f},{150,.4f},{200,.6f},{250,.75f},{400,.9f},{9999,.9f}}})
         check(std::abs(callDodgeChance(speed,100)-expected)<1e-5f);
     float previous=0;
     for(int speed=1;speed<=1000;++speed) {
@@ -347,7 +387,7 @@ void supportCallerContracts() {
 
 int main() try {
     supportCallerContracts();
-    callDefenseContracts(); faintSourceContracts();
+    calmContracts(); callDefenseContracts(); faintSourceContracts();
     narrationContracts();
     const auto config = shipped();
     for (int bad=0;bad<3;++bad) {
