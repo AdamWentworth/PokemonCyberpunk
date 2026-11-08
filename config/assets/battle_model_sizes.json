@@ -1,0 +1,170 @@
+{
+  "schema": "pokemon-cyberpunk-battle-model-sizing-v1",
+  "method": "geometric_mean_extent_ratio_v1",
+  "units": "metres",
+  "measurement": {
+    "pose": "battle idle",
+    "samples": 60,
+    "statistic": "median_per_axis",
+    "axes": [
+      "width",
+      "height",
+      "length"
+    ],
+    "includes": "body geometry, ears and tail; excludes separate VFX"
+  },
+  "reference_note": "Colosseum model/root scale is 1 in retained battle RAM. Poochyena is measured from its extracted model at unit scale; it is absent from that snapshot.",
+  "species": [
+    {
+      "id": 197,
+      "name": "Umbreon",
+      "reference": {
+        "idle_median_size_m": [
+          0.4795790768867646,
+          0.9969475612442446,
+          0.8956057017781531
+        ],
+        "animation": "blacky_0_Idle",
+        "mesh_sha256": "c4138cb3f66f085d44c9fa415ef9781d2d9aeb21da328f95c0df65a939ee4e02"
+      },
+      "models": {
+        "colosseum": {
+          "idle_median_size_m": [
+            0.4795790768867646,
+            0.9969475612442446,
+            0.8956057017781531
+          ],
+          "animation": "blacky_0_Idle",
+          "mesh_sha256": "c4138cb3f66f085d44c9fa415ef9781d2d9aeb21da328f95c0df65a939ee4e02"
+        },
+        "sv_colosseum_idle": {
+          "idle_median_size_m": [
+            0.46573810945639815,
+            0.8522712518351712,
+            1.0844317647516861
+          ],
+          "animation": "A_Umbreon_Idle",
+          "mesh_sha256": "f84598f24738bc1ca67dd46c2e089c8d7a0a42368af095c32ba4e5ade803415e",
+          "animation_sha256": "f7407399a093e095fb32c8b347a345ac0375f03685765a40536f38d65799fc2b",
+          "phlosion_normalization": 0.7261706590652466,
+          "phlosion_object_sha256": "9adcc206a11a00361425fce2cb660350a603d3b101be2205716599732cacd263"
+        }
+      },
+      "phlosion_model": "sv_colosseum_idle",
+      "unreal_model": "sv_colosseum_idle"
+    },
+    {
+      "id": 196,
+      "name": "Espeon",
+      "reference": {
+        "idle_median_size_m": [
+          0.8193793808365133,
+          0.8747155239487219,
+          0.640211277240667
+        ],
+        "animation": "eifie_1_Idle",
+        "mesh_sha256": "a46d409413498382a8e9a01eea3ea486e85723adb325e05fec7c9d011f0b76ad"
+      },
+      "models": {
+        "colosseum": {
+          "idle_median_size_m": [
+            0.8193793808365133,
+            0.8747155239487219,
+            0.640211277240667
+          ],
+          "animation": "eifie_1_Idle",
+          "mesh_sha256": "a46d409413498382a8e9a01eea3ea486e85723adb325e05fec7c9d011f0b76ad"
+        },
+        "sv_colosseum_idle": {
+          "idle_median_size_m": [
+            0.7586943274035508,
+            0.794522068659621,
+            0.7624837379516597
+          ],
+          "animation": "A_Espeon_Idle",
+          "mesh_sha256": "cc2750fa4a71a1140fad70c00575482c6099c8f591a0d284added12697e4b94c",
+          "animation_sha256": "646850d5ff75a8b88a3010c0fa61c35ade498c08bbcc295e072edd3c9d47e8fd",
+          "phlosion_normalization": 0.6835123896598816,
+          "phlosion_object_sha256": "7116275480aaa6c196a0f32924fc9eb160cd3d2ccff52d35ea9698415aeb8231"
+        }
+      },
+      "phlosion_model": "sv_colosseum_idle",
+      "unreal_model": "sv_colosseum_idle"
+    },
+    {
+      "id": 261,
+      "name": "Poochyena",
+      "reference": {
+        "idle_median_size_m": [
+          0.3222188519214727,
+          0.5510789747037457,
+          0.6704000065627043
+        ],
+        "animation": "pochiena_0_Idle",
+        "mesh_sha256": "f309f055dd0bdb315e94f236420c5ec876196786c1bcc56aa847f66d607b1322"
+      },
+      "models": {
+        "colosseum": {
+          "idle_median_size_m": [
+            0.3222188519214727,
+            0.5510789747037457,
+            0.6704000065627043
+          ],
+          "animation": "pochiena_0_Idle",
+          "mesh_sha256": "f309f055dd0bdb315e94f236420c5ec876196786c1bcc56aa847f66d607b1322"
+        },
+        "sv": {
+          "idle_median_size_m": [
+            0.270039018433152,
+            0.4858809732929919,
+            0.7582769093113031
+          ],
+          "animation": "A_Poochyena_Idle",
+          "mesh_sha256": "aae8155a2f8fe04c1b4949a6ba8db23cd874ce22ae082074afe6c1bed335e319",
+          "animation_sha256": "1932ebb5c57402bf14b028943f64d298e2760d23bfc9280519ee2c1aed6b865c",
+          "phlosion_normalization": 1.1103161573410034,
+          "phlosion_object_sha256": "15ce6f25bda29dbaa13b5e15ebd3f7a8a1976771a4f1a5e372c01976da80fcd6"
+        }
+      },
+      "phlosion_model": "sv",
+      "unreal_model": "sv"
+    },
+    {
+      "id": 263,
+      "name": "Zigzagoon",
+      "reference": {
+        "idle_median_size_m": [
+          0.483264859642647,
+          0.5530892463822867,
+          0.9470066281483903
+        ],
+        "animation": "ziguzaguma_0_Idle",
+        "mesh_sha256": "2e661ba39bc07663af11c1575c27c43b250528eb0d8e11042c740826881ef8b2"
+      },
+      "models": {
+        "colosseum": {
+          "idle_median_size_m": [
+            0.483264859642647,
+            0.5530892463822867,
+            0.9470066281483903
+          ],
+          "animation": "ziguzaguma_0_Idle",
+          "mesh_sha256": "71ccd79da9ae6d968aeee84940d0a827c1f4c302b67ccd5dd4f73ccea0c3a74e",
+          "measurement_note": "Runtime GLB differs from the measured reference only in texture sampler settings; geometry, skeleton and animation data are byte-identical."
+        },
+        "sword": {
+          "idle_median_size_m": [
+            0.5715864073994723,
+            0.5426034671912117,
+            1.0981878078116618
+          ],
+          "animation": "A_Zigzagoon_Idle",
+          "mesh_sha256": "c5fc33cebaba39e351f86ddd5d6ce4d44d23235cbf7cfb753e519bf1a2cc38f6",
+          "animation_sha256": "33d1c33fedcbd91d9340bf3e078d98ccea4b7d6b2af200d1ec2113b2d7fb9b50"
+        }
+      },
+      "phlosion_model": "colosseum",
+      "unreal_model": "sword"
+    }
+  ]
+}

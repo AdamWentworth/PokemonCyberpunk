@@ -10,8 +10,12 @@ has 5,258 vertices, 72 bones, and 49 clips; Mightyena has 8,548 vertices,
 table and separate rare-color atlases.
 
 The retained Scarlet 3.0.1 catalog has no Zigzagoon (`0263`) or Linoone (`0264`)
-model, and no importable model for either was found in the other retained
-Game Freak source trees. They are not included in this package.
+model. They are not included in this package. On 2026-11-08, regular Hoenn
+Zigzagoon was successfully extracted from the retained Sword 1.3.2 package
+`bin/archive/pokemon/pm0263_00.gfpak`. The earlier search for TRMDL files missed
+Sword's GFPAK/GFBMDL format. This source has 52 bones, body and eye textures,
+object-space normal maps, and 34 successfully exported native animation clips.
+It has not yet replaced the Colosseum Zigzagoon in this game.
 The temporary Outskirt battle preview renders this package's regular Umbreon,
 Espeon, and Poochyena cooked PHLOs through the same path as the inspector. It
 uses recovered Colosseum Zigzagoon, Wes, and Rider Willie for the other slots.
@@ -21,6 +25,55 @@ Assets. The original cast, including Zigzagoon, is previewable under
 the recovered exports' material limitations.
 `tools/Prepare-Battle-Models.py` stages the three private Colosseum
 GLBs; the game scene pins those and the three native PHLO identities.
+
+## Deferred opponent model work
+
+User direction, 2026-11-08:
+
+- Use Sword's regular Hoenn Zigzagoon as the newer model. Later, explore adapting
+  fur textures from a suitable Scarlet/Violet Pokemon to its UVs and materials;
+  the donor and final appearance are not selected yet. Convert Sword's
+  object-space normal maps correctly when preparing the model for our materials.
+- Retarget Colosseum Zigzagoon animations to the Sword skeleton, and Colosseum
+  Poochyena animations to the existing Scarlet/Violet Poochyena skeleton. Both
+  retargeting tasks are deferred; native Sword/SV idle clips can serve meanwhile.
+- Keep these follow-ups here rather than adding planning documents or source
+  processing tools to the student Unreal repository. The immediate Unreal step
+  only needs all four Pokemon standing in formation and looping their idles;
+  Umbreon and Espeon already use their Colosseum-retargeted animations.
+
+## Battle model sizing
+
+The four starter battle models use Colosseum as the size reference. Their
+measurements and model identities are in `config/assets/battle_model_sizes.json`.
+`tools/calculate_battle_model_sizes.py` calculates a uniform scale from the
+geometric mean of the reference-to-model width, height and length ratios:
+
+`scale = ((reference_width / width) * (reference_height / height) * (reference_length / length)) ** (1 / 3)`
+
+Dimensions are the median of 60 samples over the battle idle, measured in metres
+before renderer normalization. This balances relative error across three axes
+and preserves model proportions. It matches a bounding-box size proxy, not
+literal body volume, and does not force identical height or footprint.
+
+The same physical scale is used by both engine authoring paths. Phlosion's
+scene value divides it by the cooked model normalization; Unreal's GLB import
+already converts metres to centimetres and uses the physical scale directly.
+The original Zigzagoon remains in Phlosion at scale 1; Unreal's Sword model is
+independently matched to the same species reference. Retargeting or replacing a
+model requires remeasurement. This calibration only covers these four species.
+
+Run `python tools/calculate_battle_model_sizes.py --check --check-assets` to
+validate scene values and cooked normalization. `--output <path>` exports the
+calculated settings for external Unreal authoring; no generation scripts or
+calibration machinery belong in the student repository.
+
+The old blanket 1.4 actor scale was an authored setting, not the observed
+Colosseum model scale. Captured Umbreon, Espeon and Zigzagoon model/render roots
+are unit scale. Poochyena's reference is its extracted unit-scale model;
+the retained retail snapshot has a second Zigzagoon in that slot.
+
+## Material and package details
 
 Espeon's native eye base is flat purple. Its pale pupil is recovered from the
 retained `pm0196_00_00_eye_msk.bntx` source mask and composed during the offline
