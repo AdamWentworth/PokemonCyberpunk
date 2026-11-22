@@ -1,3 +1,5 @@
+param([string]$PythonExecutable)
+
 $ErrorActionPreference = 'Stop'
 $projectRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $runId = 'harness-' + [Guid]::NewGuid().ToString('N')
@@ -38,6 +40,11 @@ try {
 } catch {
     if ($_.Exception.Message -notlike '*10000-frame SDL replay budget*') { throw }
 }
-& py -3.13 (Join-Path $PSScriptRoot 'test_battle_camera_time.py')
+$oracle = Join-Path $PSScriptRoot 'test_battle_camera_time.py'
+if ($PythonExecutable) {
+    & $PythonExecutable $oracle
+} else {
+    & py -3.13 $oracle
+}
 if ($LASTEXITCODE -ne 0) { throw 'Camera timing oracle regression failed' }
 Write-Host 'PASS camera replay scheduling and fail-closed timing oracle'

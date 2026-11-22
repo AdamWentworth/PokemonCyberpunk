@@ -51,6 +51,8 @@ int deviceProbe() {
 }
 int main(int argc,char** argv) try {
     if (argc==2 && std::string(argv[1])=="--device-probe") return deviceProbe();
+    const bool preparedSurfaces=argc==2 && std::string(argv[1])=="--prepared-surfaces";
+    if(argc!=1 && !preparedSurfaces) return 2;
     WorldEnvironment wet;wet.configure("noon");wet.configureWeather("overcast");
     CHECK(wet.surfaceWetness()==0 && wet.puddleAmount()==0);
     wet.advance(12,true);
@@ -95,6 +97,10 @@ int main(int argc,char** argv) try {
         CHECK(hit && std::abs(hit->point.y)<1e-5f);
         CHECK(physical.state()["cover_triangles"]==2);
         scene.lodGroups.clear();
+    }
+    if(!preparedSurfaces) {
+        std::cout<<"PASS wetness accumulation/drying, render packet and physical LOD cover\n";
+        return 0;
     }
     const std::array excluded{1};OutdoorRain exposed(scene,excluded);OutdoorSurfaces puddlesOnGround(exposed,"ground");
     CHECK(puddlesOnGround.state()["puddles"]==8 && puddlesOnGround.state()["shelters"]==0);

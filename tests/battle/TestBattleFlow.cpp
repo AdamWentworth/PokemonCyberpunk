@@ -96,6 +96,9 @@ void select(BattlePresentation& battle,const std::string& move){
 int main(int argc,char** argv) try {
     CHECK(argc==6);CHECK(SDL_Init(SDL_INIT_EVENTS)==0);
     const fs::path project=fs::absolute(argv[1]),out=fs::absolute(argv[2]);fs::create_directories(out);
+    cyberpunk::battle::test::writeDryWetSurfacePackage(out);
+    environment("PHLOSION_BATTLE_POKEMON_ROOT",out.string());
+    environment("PHLOSION_VFX_LIBRARY_ROOT",fs::absolute(argv[5]).string());
     auto model=cyberpunk::battle::test::model(out);model["accessors"][1]["max"]={4};
     {std::fstream f(out/"model.bin",std::ios::binary|std::ios::in|std::ios::out);f.seekp(40);
         const auto bits=std::bit_cast<std::uint32_t>(4.f);for(int shift=0;shift<32;shift+=8)f.put(static_cast<char>(bits>>shift));CHECK(f.good());}

@@ -197,7 +197,13 @@ else()
 endif()
 
 include(CTest)
+option(CYBERPUNK_ENABLE_PRIVATE_TESTS "Register tests that require prepared private content" ON)
 if(BUILD_TESTING)
+    set(_rain_test_audio_root "$ENV{PHLOSION_RAIN_AUDIO_ROOT}")
+    if(NOT _rain_test_audio_root)
+        set(_rain_test_audio_root "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/weather/rain-dance/v1")
+    endif()
+    find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
     add_executable(CyberpunkStationLayoutTests tests/field/TestStationLayout.cpp src/editor/StationLayoutEditor.cpp)
     target_link_libraries(CyberpunkStationLayoutTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkStationLayout COMMAND CyberpunkStationLayoutTests "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_station_layout.json")
@@ -220,13 +226,16 @@ if(BUILD_TESTING)
     target_link_libraries(CyberpunkSandstormAudioReview PRIVATE cyberpunk_game)
     add_executable(CyberpunkSandstormTests tests/environment/TestSandstorm.cpp)
     target_link_libraries(CyberpunkSandstormTests PRIVATE cyberpunk_game)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/sandstorm/v1/environment.json")
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/sandstorm/v1/environment.json")
         add_test(NAME CyberpunkSandstormPrivate COMMAND CyberpunkSandstormTests
             "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/sandstorm/v1/environment.json")
     endif()
     add_executable(CyberpunkWeatherControlsTests tests/environment/TestWeatherControls.cpp)
     target_link_libraries(CyberpunkWeatherControlsTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkWeatherControls COMMAND CyberpunkWeatherControlsTests)
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/sandstorm/v1/environment.json")
+        add_test(NAME CyberpunkWeatherControlsSandstorm COMMAND CyberpunkWeatherControlsTests --sandstorm)
+    endif()
     add_executable(CyberpunkWorldEnvironmentTests tests/environment/TestWorldEnvironment.cpp)
     target_link_libraries(CyberpunkWorldEnvironmentTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkWorldEnvironment COMMAND CyberpunkWorldEnvironmentTests)
@@ -234,16 +243,16 @@ if(BUILD_TESTING)
     target_link_libraries(CyberpunkRainComparisonTests PRIVATE cyberpunk_game)
     add_executable(CyberpunkRainHybridExperimentTests tests/environment/TestRainHybridExperiment.cpp)
     target_link_libraries(CyberpunkRainHybridExperimentTests PRIVATE cyberpunk_game)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v4/v4.json")
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v4/v4.json")
         add_test(NAME CyberpunkRainHybridExperimentPrivate COMMAND CyberpunkRainHybridExperimentTests "${CMAKE_CURRENT_SOURCE_DIR}")
     endif()
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/audio-v1/audio.json")
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/audio-v1/audio.json")
         add_test(NAME CyberpunkRainComparisonsPrivate COMMAND CyberpunkRainComparisonTests)
     endif()
     add_executable(CyberpunkFoliageTests tests/environment/TestFoliage.cpp)
     target_link_libraries(CyberpunkFoliageTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkFoliage COMMAND CyberpunkFoliageTests)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/outskirt-station/v1/vegetation/manifest.json")
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/outskirt-station/v1/vegetation/manifest.json")
         add_test(NAME CyberpunkVegetationPrivate COMMAND CyberpunkFoliageTests
             "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/outskirt-station/v1/foliage"
             "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/outskirt-station/v1/vegetation")
@@ -251,9 +260,12 @@ if(BUILD_TESTING)
     add_executable(CyberpunkRainPresetsTests tests/environment/TestRainPresets.cpp)
     target_link_libraries(CyberpunkRainPresetsTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkRainPresets COMMAND CyberpunkRainPresetsTests)
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "${_rain_test_audio_root}/light.wav")
+        add_test(NAME CyberpunkRainPresetsPrivate COMMAND CyberpunkRainPresetsTests --prepared-audio)
+    endif()
     add_executable(CyberpunkCp2077RainAudioTests tests/environment/TestCp2077RainAudio.cpp)
     target_link_libraries(CyberpunkCp2077RainAudioTests PRIVATE cyberpunk_game)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/audio-v1/audio.json")
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/audio-v1/audio.json")
         add_test(NAME CyberpunkCp2077RainAudioPrivate COMMAND CyberpunkCp2077RainAudioTests
             "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/audio-v1"
             "${CMAKE_CURRENT_SOURCE_DIR}/artifacts/cp2077-only-preview/audio-contracts")
@@ -313,26 +325,26 @@ if(BUILD_TESTING)
     if(WIN32)
         target_link_libraries(CyberpunkCp2077RainGpuTests PRIVATE d3d11 d3dcompiler dxgi)
     endif()
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v4/v4.json")
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v4/v4.json")
         add_test(NAME CyberpunkCp2077RainV4GpuPrivate COMMAND CyberpunkCp2077RainGpuTests
             "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v2"
             "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v3"
             "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_motion.glsl"
             "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v4")
     endif()
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v3/v3.json")
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v3/v3.json")
         add_test(NAME CyberpunkCp2077RainGpuPrivate COMMAND CyberpunkCp2077RainGpuTests
             "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v2"
             "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v3"
             "${CMAKE_CURRENT_SOURCE_DIR}/shaders/field/cp2077_motion.glsl")
     endif()
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v2/v2.json")
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v2/v2.json")
         add_test(NAME CyberpunkCp2077RainV2Private COMMAND CyberpunkCp2077RainV2Tests
             "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v2"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/environment/cp2077_motion_vectors.json")
     endif()
     target_link_libraries(CyberpunkCp2077RainTests PRIVATE cyberpunk_game)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v1/manifest.json")
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v1/manifest.json")
         add_test(NAME CyberpunkCp2077RainPrivate COMMAND CyberpunkCp2077RainTests
             "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/cp2077-rain/v1")
     endif()
@@ -342,14 +354,20 @@ if(BUILD_TESTING)
     add_test(NAME CyberpunkWeatherAcoustics COMMAND CyberpunkWeatherAcousticsTests)
     target_link_libraries(CyberpunkWeatherSurfacesTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkWeatherSurfaces COMMAND CyberpunkWeatherSurfacesTests)
-    set_tests_properties(CyberpunkWeatherSurfaces PROPERTIES
-        ENVIRONMENT "PHLOSION_BATTLE_POKEMON_ROOT=${CMAKE_CURRENT_SOURCE_DIR}")
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "${_rain_test_audio_root}/light.wav")
+        add_test(NAME CyberpunkWeatherAcousticsPrivate COMMAND CyberpunkWeatherAcousticsTests --prepared-audio)
+        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/wet-surfaces/v1/wet.json")
+            add_test(NAME CyberpunkWeatherSurfacesPrivate COMMAND CyberpunkWeatherSurfacesTests --prepared-surfaces)
+            set_tests_properties(CyberpunkWeatherSurfacesPrivate PROPERTIES
+                ENVIRONMENT "PHLOSION_BATTLE_POKEMON_ROOT=${CMAKE_CURRENT_SOURCE_DIR}")
+        endif()
+    endif()
     add_executable(CyberpunkUiAssetsTests tests/field/TestUiAssets.cpp)
     target_link_libraries(CyberpunkUiAssetsTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkUiAssets COMMAND CyberpunkUiAssetsTests)
     add_executable(CyberpunkFieldFlowTests tests/field/TestFieldFlow.cpp src/game/battle/BattleSession.cpp)
     target_link_libraries(CyberpunkFieldFlowTests PRIVATE cyberpunk_game)
-    if(EXISTS "D:/ProjectData/Games/PokemonCyberpunk/FieldMenus/field_ui.json")
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "D:/ProjectData/Games/PokemonCyberpunk/FieldMenus/field_ui.json")
         add_test(NAME CyberpunkFieldFlowPrivate COMMAND CyberpunkFieldFlowTests
             "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/field-flow-tests/$<CONFIG>"
             "D:/ProjectData/Games/PokemonCyberpunk/FieldMenus" "D:/Projects/Research/Pokemon/Colosseum")
@@ -370,14 +388,21 @@ if(BUILD_TESTING)
     add_test(NAME CyberpunkBattleCameraDirector COMMAND CyberpunkBattleCameraDirectorTests
         "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_battle_preview.json")
     if(WIN32)
-        add_test(NAME CyberpunkContentPaths COMMAND powershell -NoProfile -File
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/TestCyberpunkContent.ps1")
-        add_test(NAME CyberpunkBattleCameraTimeHarness COMMAND powershell -NoProfile -File
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/TestBattleCameraTime.ps1")
+        find_program(CYBERPUNK_POWERSHELL NAMES pwsh powershell REQUIRED)
+        add_test(NAME CyberpunkContentPaths
+            COMMAND "${CYBERPUNK_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass -File
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/TestCyberpunkContent.ps1")
+        set(_camera_test_python)
+        if(Python3_Interpreter_FOUND)
+            list(APPEND _camera_test_python -PythonExecutable "${Python3_EXECUTABLE}")
+        endif()
+        add_test(NAME CyberpunkBattleCameraTimeHarness
+            COMMAND "${CYBERPUNK_POWERSHELL}" -NoProfile -ExecutionPolicy Bypass -File
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/TestBattleCameraTime.ps1" ${_camera_test_python})
     endif()
     add_executable(CyberpunkBattleEncounterTests tests/battle/TestBattleEncounter.cpp)
     target_link_libraries(CyberpunkBattleEncounterTests PRIVATE cyberpunk_game)
-    if(EXISTS "D:/Projects/Research/Pokemon/Colosseum/OutskirtStand/output/outskirt_outdoor_engine.glb")
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "D:/Projects/Research/Pokemon/Colosseum/OutskirtStand/output/outskirt_outdoor_engine.glb")
         add_test(NAME CyberpunkBattleEncounter COMMAND CyberpunkBattleEncounterTests
             "D:/Projects/Research/Pokemon/Colosseum" "${CMAKE_CURRENT_SOURCE_DIR}"
             "${CMAKE_CURRENT_BINARY_DIR}/encounter-tests" "D:/ProjectData/Games/PokemonCyberpunk/BattlePreview")
@@ -420,12 +445,17 @@ if(BUILD_TESTING)
     add_test(NAME CyberpunkBattleAnimation COMMAND CyberpunkBattleAnimationTests
         "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/battle-animation-tests/$<CONFIG>"
         "${PHLOSION_VFX_LIBRARY_SOURCE_DIR}")
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/models/SV_PokeBall/pokeball.glb")
+        add_test(NAME CyberpunkBattleAnimationArrival COMMAND CyberpunkBattleAnimationTests
+            "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/battle-animation-arrival-tests/$<CONFIG>"
+            "${PHLOSION_VFX_LIBRARY_SOURCE_DIR}" --arrival)
+    endif()
     target_link_libraries(CyberpunkBattleAssetsTests PRIVATE cyberpunk_game)
     add_dependencies(CyberpunkBattleAssetsTests BattlePluginFixture)
     add_test(NAME CyberpunkBattleAssets COMMAND CyberpunkBattleAssetsTests
         "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/battle-asset-tests/$<CONFIG>"
-        "$<TARGET_FILE:BattlePluginFixture>")
-    if(EXISTS "D:/ProjectData/Games/PokemonCyberpunk/BattlePreview/Wes")
+        "$<TARGET_FILE:BattlePluginFixture>" "${PHLOSION_VFX_LIBRARY_SOURCE_DIR}")
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "D:/ProjectData/Games/PokemonCyberpunk/BattlePreview/Wes")
         add_dependencies(CyberpunkBattleAnimationTests PokemonModelRuntime)
         add_test(NAME CyberpunkBattleAnimationPrivate COMMAND CyberpunkBattleAnimationTests
             "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/battle-animation-private-tests/$<CONFIG>"
@@ -433,7 +463,7 @@ if(BUILD_TESTING)
         set_tests_properties(CyberpunkBattleAnimationPrivate PROPERTIES TIMEOUT 120)
         add_test(NAME CyberpunkBattleAssetsPrivate COMMAND CyberpunkBattleAssetsTests
             "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/battle-asset-private-tests/$<CONFIG>"
-            "$<TARGET_FILE:BattlePluginFixture>" --private)
+            "$<TARGET_FILE:BattlePluginFixture>" "${PHLOSION_VFX_LIBRARY_SOURCE_DIR}" --private)
         set_tests_properties(CyberpunkBattleAssetsPrivate PROPERTIES TIMEOUT 120)
     endif()
     add_executable(CyberpunkNarrativeTests "${PHLOSION_ENGINE_ROOT}/tests/TestNarrativeSequence.cpp")
@@ -444,7 +474,7 @@ if(BUILD_TESTING)
     target_link_libraries(CyberpunkOutskirtInteriorTests PRIVATE cyberpunk_game)
     add_test(NAME CyberpunkOutskirtInterior COMMAND CyberpunkOutskirtInteriorTests
         "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_interior.json")
-    if(EXISTS "D:/Projects/Research/Pokemon/Colosseum/OutskirtInterior/interior.json")
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "D:/Projects/Research/Pokemon/Colosseum/OutskirtInterior/interior.json")
         add_test(NAME CyberpunkOutskirtInteriorAssets COMMAND CyberpunkOutskirtInteriorTests
             "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_interior.json"
             "D:/Projects/Research/Pokemon/Colosseum/OutskirtInterior")
@@ -461,6 +491,11 @@ if(BUILD_TESTING)
     add_test(NAME CyberpunkBattleArrival COMMAND CyberpunkBattleArrivalTests
         "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_battle_opening.json"
         "${PHLOSION_VFX_LIBRARY_SOURCE_DIR}")
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets/models/SV_PokeBall/pokeball.glb")
+        add_test(NAME CyberpunkBattleArrivalPrivate COMMAND CyberpunkBattleArrivalTests
+            "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_battle_opening.json"
+            "${PHLOSION_VFX_LIBRARY_SOURCE_DIR}" --native)
+    endif()
     add_executable(CyberpunkFieldMenuTests tests/FieldMenuTests.cpp src/game/field/FieldMenu.cpp src/game/battle/BattleSession.cpp)
     target_include_directories(CyberpunkFieldMenuTests PRIVATE "${CYBERPUNK_GAME_ROOT}")
     target_link_libraries(CyberpunkFieldMenuTests PRIVATE Phlosion::UI nlohmann_json::nlohmann_json)
@@ -497,9 +532,11 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/battle/fixtures/camera_generalization.json")
     add_executable(CyberpunkCookedModelsTests tests/model/TestCyberpunkCookedModels.cpp)
     target_link_libraries(CyberpunkCookedModelsTests PRIVATE Engine)
-    add_test(NAME CyberpunkCookedModels COMMAND CyberpunkCookedModelsTests
-        "${CMAKE_CURRENT_SOURCE_DIR}/content/phlosion/objects")
-    set_tests_properties(CyberpunkCookedModels PROPERTIES SKIP_RETURN_CODE 77)
+    if(CYBERPUNK_ENABLE_PRIVATE_TESTS AND IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/content/phlosion/objects")
+        add_test(NAME CyberpunkCookedModels COMMAND CyberpunkCookedModelsTests
+            "${CMAKE_CURRENT_SOURCE_DIR}/content/phlosion/objects")
+        set_tests_properties(CyberpunkCookedModels PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
     add_executable(CyberpunkBattleRulesTests
         src/game/battle/BattleSession.cpp tests/battle/BattleSessionTests.cpp)
     target_link_libraries(CyberpunkBattleRulesTests PRIVATE nlohmann_json::nlohmann_json)
@@ -555,7 +592,6 @@ if (BUILD_TESTING)
         add_test(NAME CyberpunkPortable${_effect}
             COMMAND CyberpunkPortable${_effect}Contracts "${PHLOSION_VFX_LIBRARY_SOURCE_DIR}/effects/colosseum/${_effect_dir}")
     endforeach()
-    find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
     if (Python3_Interpreter_FOUND)
         add_test(NAME CyberpunkMoveSequencePackages
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_move_sequences.py"
@@ -565,6 +601,8 @@ if (BUILD_TESTING)
             add_test(NAME CyberpunkPublishedEditorBuild
                 COMMAND "${Python3_EXECUTABLE}" -m unittest discover
                     -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools" -p test_published_editor_build.py -v)
+            set_tests_properties(CyberpunkPublishedEditorBuild PROPERTIES
+                ENVIRONMENT "CYBERPUNK_POWERSHELL=${CYBERPUNK_POWERSHELL}")
         endif()
         add_test(NAME CyberpunkEnvironmentPackages
             COMMAND "${Python3_EXECUTABLE}" -m unittest discover

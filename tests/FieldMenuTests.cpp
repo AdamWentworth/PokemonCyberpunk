@@ -190,8 +190,16 @@ int main(int argc,char** argv){
         itemBattle.state()["available_potions"]==0 && itemBattle.state()["party"][0]["hp"]==30,"queued Potion consumed stock or healed early");
     itemBattle.select(2);const auto reserved=itemBattle.state();itemBattle.queuePotion(0);
     check(itemBattle.state()==reserved && !itemBattle.state()["options"][0]["enabled"].get<bool>(),"second actor spent reserved Potion");
-    itemBattle.back();itemBattle.select(3);
-    for(int i=0;i<24;++i)itemBattle.step();
+    itemBattle.back();itemBattle.select(3);itemBattle.select(2);
+    check(itemBattle.state()["screen"]=="resolving","Both actions did not start the turn");
+    const auto action=itemBattle.state()["current_action"];
+    check(action["kind"]=="potion","Potion did not resolve first");
+    const int applyTick=action["caller"]["announcement_end"];
+    check(applyTick>0,"Potion has no announcement");
+    for(int tick=1;tick<applyTick;++tick)itemBattle.step();
+    check(itemBattle.state()["party"][0]["hp"]==30 && itemBattle.state()["potion_count"]==1,
+        "Potion applied before its announcement ended");
+    itemBattle.step();
     check(itemBattle.state()["party"][0]["hp"]==50 && itemBattle.state()["potion_count"]==0,"Potion was not applied once on its battle action");
     itemBattle.reset();check(itemBattle.state()["available_potions"]==1,"reset retained reserved stock");
     battleConfig["pokemon"][0]["hp"]=0;

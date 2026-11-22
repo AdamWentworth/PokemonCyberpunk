@@ -380,7 +380,7 @@
       },
       "resource_ticks": [130, 48],
       "resources": [
-        {"path": "quick-attack/attack.vfx.json", "sha256": "540c47b62dc7ae8e3000c9b5cca9ab901bc121bb1a15ea0c31c9222e1e29faa1", "duration_ms": 2154},
+        {"path": "quick-attack/attack.vfx.json", "sha256": "6c7f05bda3faf36b7168a50be6f08aa10346819df04b3c3df0525d27c488a835", "duration_ms": 2154},
         {"path": "quick-attack/damage.vfx.json", "sha256": "d14fa9ba94f1f9180a8f4afc0e86b74828f53eb2a364cacc6bc7ca8a89e4e87c", "duration_ms": 788}
       ]
     },

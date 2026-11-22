@@ -94,6 +94,8 @@ int review(const std::filesystem::path& root,bool device) {
 int main(int argc,char** argv) try {
     if(argc==4 && std::string_view(argv[1])=="--scene-review")return sceneReview(argv[2],std::string_view(argv[3])=="battle");
     if(argc==3 && std::string_view(argv[1])=="--audio-review")return review(argv[2],false);
+    const bool preparedAudio=argc==2 && std::string_view(argv[1])=="--prepared-audio";
+    if(argc!=1 && !preparedAudio) return 2;
     engine::render::gltf::scene::GltfSceneAsset scene;scene.nodes.resize(1);scene.materials.resize(1);
     engine::render::gltf::scene::GltfScenePrimitive p;p.nodeIndex=0;p.materialIndex=0;
     for(auto point:{glm::vec3(-10,0,-40),glm::vec3(10,0,-40),glm::vec3(10,0,10),glm::vec3(-10,0,10)}){
@@ -105,6 +107,10 @@ int main(int argc,char** argv) try {
     OutdoorRain roof(scene,{});WeatherAcoustics supported(roof,false);
     CHECK(supported.sources()[0].id && supported.sources()[1].id);
     CHECK(!supported.sources()[2].id && !supported.sources()[3].id);
+    if(!preparedAudio) {
+        std::cout<<"PASS local rain source geometry\n";
+        return 0;
+    }
     CHECK(SDL_setenv("SDL_AUDIODRIVER","dummy",1)==0);
     const auto root=std::filesystem::temp_directory_path()/"cyberpunk-local-rain-audio";
     review(root/"null",false);review(root/"device",true);

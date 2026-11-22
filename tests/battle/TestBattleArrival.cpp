@@ -4,6 +4,7 @@
 #include <iostream>
 #include <fstream>
 #include <stdexcept>
+#include <string_view>
 
 namespace {
 void check(bool value,const char* message){if(!value)throw std::runtime_error(message);}
@@ -30,10 +31,9 @@ struct Recorder final : IRenderBackend {
 };
 }
 int main(int argc,char** argv) {
-    if(argc!=3)return 2;
+    const bool native=argc==4 && std::string_view(argv[3])=="--native";
+    if(argc!=3 && !native)return 2;
     try {
-        cyberpunk::battle::presentation::BattleArrival arrival(argv[1],argv[2]);
-        check(arrival.transitionEnd()==161,"Native scheduler profile changed");
         check(cyberpunk::battle::presentation::BattleRecall::scale(12)==1 && cyberpunk::battle::presentation::BattleRecall::scale(60)==0 &&
               std::abs(cyberpunk::battle::presentation::BattleRecall::scale(36)-.5f)<1e-6f,"Recall model envelope changed");
         vfx::portable::PortableEffect recall(std::filesystem::path(argv[2])/
@@ -64,6 +64,12 @@ int main(int argc,char** argv) {
             catch(const std::exception&){rejected=true;}
             check(rejected,"Duplicate faint filter accepted");
         }
+        if(!native) {
+            std::cout<<"PASS portable recall timing and faint filters\n";
+            return 0;
+        }
+        cyberpunk::battle::presentation::BattleArrival arrival(argv[1],argv[2]);
+        check(arrival.transitionEnd()==161,"Native scheduler profile changed");
         check(arrival.flightTick(1)-arrival.flightTick(0)==196,"Player balls lost native 98-frame spacing");
         check(arrival.flightTick(3)-arrival.flightTick(2)==196,"Opponent balls lost native spacing");
         for(std::size_t i=0;i<4;++i) {

@@ -37,6 +37,7 @@ void targets(BattleAnimation& animation, const BattleAssets& assets,
 
 int main(int argc, char** argv) try {
     CHECK(argc>=4 && argc<=7);
+    const bool arrivalOnly=argc==5 && std::string_view(argv[4])=="--arrival";
     CHECK(SDL_Init(SDL_INIT_EVENTS) == 0);
     const fs::path project=fs::absolute(argv[1]), output=fs::absolute(argv[2]);
     fs::create_directories(output);
@@ -240,20 +241,23 @@ int main(int argc, char** argv) try {
     CHECK(animation.castPose(0).global==right && animation.castPose(1).global==left);
     animation.swapPlayerPoses();
 
-    BattleArrival arrival(project/"config/scenes/outskirt_battle_opening.json",argv[3]);
-    auto idle=rules(); idle["current_action"]=nullptr;
-    clock={arrival.throwTick(4)+35,0,0,0,1.0/240,true};
-    auto throwing=animation.presentedMotion(4,idle,clock,&arrival,true);
-    CHECK(throwing.clip==2); near(throwing.time,(35+0.25)/60.0);
-    clock.presentationTick=arrival.duration()-1;
-    const auto trainerBefore=animation.presentedMotion(4,idle,clock,&arrival,true);
-    clock.presentationTick=arrival.duration();
-    const auto trainerAfter=animation.presentedMotion(4,idle,clock,&arrival,false);
-    near(trainerAfter.time-trainerBefore.time,1.0f/60);
-    near(animation.presentedMotion(0,idle,clock,&arrival,false).time,
-        arrival.idleSeconds(0,clock.presentationTick+0.25));
-    CHECK(clock.rulesTick==0 && clock.actionTick==0);
-
+    if (arrivalOnly) {
+        BattleArrival arrival(project/"config/scenes/outskirt_battle_opening.json",argv[3]);
+        auto idle=rules(); idle["current_action"]=nullptr;
+        clock={arrival.throwTick(4)+35,0,0,0,1.0/240,true};
+        auto throwing=animation.presentedMotion(4,idle,clock,&arrival,true);
+        CHECK(throwing.clip==2); near(throwing.time,(35+0.25)/60.0);
+        clock.presentationTick=arrival.duration()-1;
+        const auto trainerBefore=animation.presentedMotion(4,idle,clock,&arrival,true);
+        clock.presentationTick=arrival.duration();
+        const auto trainerAfter=animation.presentedMotion(4,idle,clock,&arrival,false);
+        near(trainerAfter.time-trainerBefore.time,1.0f/60);
+        near(animation.presentedMotion(0,idle,clock,&arrival,false).time,
+            arrival.idleSeconds(0,clock.presentationTick+0.25));
+        CHECK(clock.rulesTick==0 && clock.actionTick==0);
+        std::cout<<"PASS arrival animation timing and camera handoff\n";
+        return 0;
+    }
     const auto sourceConfig=read(project/"config/scenes/outskirt_willie_battle_rules.json");
     Json sourceParty=Json::array();
     for(const auto& owner:sourceConfig["pokemon"])

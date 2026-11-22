@@ -3,10 +3,12 @@
 #include "game/battle/presentation/BattlePresentation.h"
 #include <SDL.h>
 #include "BattleAssetFixture.h"
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 using namespace cyberpunk::battle::presentation;
@@ -22,7 +24,8 @@ void write(const fs::path& path, const Json& value) {
 template<class F> void fails(F run, const char* expected) {
     try { run(); }
     catch (const std::exception& e) {
-        CHECK(std::string(e.what()).find(expected) != std::string::npos);
+        if (std::string_view(e.what()).find(expected) == std::string_view::npos)
+            throw std::runtime_error(std::string("Expected ")+expected+", received "+e.what());
         return;
     }
     throw std::runtime_error(std::string("Expected rejection: ") + expected);
@@ -39,10 +42,11 @@ void events(const fs::path& path, std::initializer_list<const char*> expected) {
 }
 
 int main(int argc, char** argv) try {
-    CHECK(argc == 4 || argc == 5);
+    CHECK(argc == 5 || argc == 6);
     CHECK(SDL_Init(SDL_INIT_EVENTS) == 0);
     const fs::path project = fs::absolute(argv[1]), output = fs::absolute(argv[2]);
     const std::string fixture = fs::absolute(argv[3]).string();
+    const auto library=fs::absolute(argv[4]).string();
     fs::create_directories(output);
     CHECK(SDL_setenv("CYBERPUNK_PLUGIN_TEST_MODE", "valid", 1) == 0);
     const auto log = output / "provider-events.log";
@@ -54,7 +58,7 @@ int main(int argc, char** argv) try {
     scene["confusion_camera"] = "camera.json";
     for (std::size_t i=0;i<6;++i) {
         auto& actor = scene["actors"][i];
-        for (const char* key : {"native_object","native_sha256","native_stats","confusion_damage_camera_root"})
+        for (const char* key : {"cry_file","native_object","native_sha256","native_stats","confusion_damage_camera_root"})
             actor.erase(key);
         actor["model"] = "model.gltf";
         actor["idle_animation"] = "idle";
@@ -112,7 +116,8 @@ int main(int argc, char** argv) try {
     rejectScene([](auto& s){s["actors"][0]["move_animations"]["bite"]["end_tick"]=2000;}, "exceeds clip");
     rejectScene([](auto& s){s["actors"][0]["attack_camera_end_seconds"]["physical"]=10;}, "outside a bound clip");
     rejectScene([](auto& s){s["actors"][0]["camera_templates"].push_back(s["actors"][0]["camera_templates"][0]);}, "duplicate source camera template");
-    rejectScene([](auto& s){s["actors"][0]["camera_templates"].erase(0);}, "lacks recovered camera template");
+    rejectScene([](auto& s){s["actors"][0]["camera_templates"].erase(0);}, "lacks shared result-camera template");
+    rejectScene([](auto& s){s["actors"][0]["camera_templates"].erase(1);}, "lacks recovered camera template");
     rejectScene([](auto& s){s["actors"][0]["native_object"]="model.phlo";s["actors"][0]["native_sha256"]="bad";s["actors"][0]["native_stats"]=Json::object();}, "SHA-256 identity");
     const auto nativeActor = [](auto& s) {
         auto& actor=s["actors"][0];
@@ -149,8 +154,18 @@ int main(int argc, char** argv) try {
         auto valid = prepared; valid.automation="1"; valid.skipArrival="1";
         { BattlePresentation battle(valid); CHECK(battle.usesAuthoredCast()); battle.release(); battle.release(); }
     };
+    cyberpunk::battle::test::writeDryWetSurfacePackage(output);
+    const auto environment = [](const char* name,const std::string& value) {
+#ifdef _WIN32
+        CHECK(_putenv_s(name,value.c_str())==0);
+#else
+        CHECK(setenv(name,value.c_str(),1)==0);
+#endif
+    };
+    environment("PHLOSION_BATTLE_POKEMON_ROOT",output.string());
+    environment("PHLOSION_VFX_LIBRARY_ROOT",library);
     interrupted(inputs,false);
-    if (argc==5) {
+    if (argc==6) {
         auto native = inputs;
         native.fieldPath="D:/Projects/Research/Pokemon/Colosseum/OutskirtStand/output/outskirt_battle_engine.glb";
         native.castScene=(project / "config/scenes/outskirt_battle_preview.json").string();
@@ -158,16 +173,9 @@ int main(int argc, char** argv) try {
         native.pokemonRoot=project.string(); native.modelPlugin=fixture;
         interrupted(native,true);
     }
-    const auto environment = [](const char* value) {
-#ifdef _WIN32
-        CHECK(_putenv_s("PHLOSION_OUTSKIRT_BATTLE_GLB",value)==0);
-#else
-        CHECK(setenv("PHLOSION_OUTSKIRT_BATTLE_GLB",value,1)==0);
-#endif
-    };
-    environment("snapshot-one");
+    environment("PHLOSION_OUTSKIRT_BATTLE_GLB","snapshot-one");
     const auto snapshot = BattleConstructionInputs::fromEnvironment();
-    environment("snapshot-two");
+    environment("PHLOSION_OUTSKIRT_BATTLE_GLB","snapshot-two");
     CHECK(snapshot.fieldPath=="snapshot-one");
     SDL_Quit();
     std::cout << "Battle asset preparation, binding failures, slot ordering and provider unwind/retry passed\n";

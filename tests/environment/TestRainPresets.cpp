@@ -160,10 +160,13 @@ int cycleAudioReview(const std::filesystem::path& root) {
 int main(int argc,char** argv) try {
     if (argc==3 && std::string_view(argv[1])=="--audio-review") return audioReview(argv[2]);
     if (argc==3 && std::string_view(argv[1])=="--cycle-audio-review") return cycleAudioReview(argv[2]);
+    const bool preparedAudio=argc==2 && std::string_view(argv[1])=="--prepared-audio";
+    if(argc!=1 && !preparedAudio) return 2;
+    const std::string fixtureSuffix=preparedAudio?"-prepared":"";
     const auto presets=configuredRainPresets();CHECK(presets.size()==3);
     {
         const auto previous=engine::env::get("PHLOSION_RAIN_AUDIO_ROOT").value_or("");
-        const auto fixture=std::filesystem::temp_directory_path()/"cyberpunk-rain-audio-invalid";
+        const auto fixture=std::filesystem::temp_directory_path()/("cyberpunk-rain-audio-invalid"+fixtureSuffix);
         std::filesystem::create_directories(fixture);
         for (const auto& root : {fixture/"missing",fixture}) {
             if(root==fixture) std::ofstream(fixture/"light.wav")<<"invalid PCM";
@@ -172,37 +175,39 @@ int main(int argc,char** argv) try {
             audioRoot(previous);CHECK(rejected);
         }
     }
-    {
-        WeatherAudio audio(false);engine::render::WorldEnvironmentLighting e;
-        e.enabled=true;e.rainIntensity=1;
-        for (const auto* name : {"light","steady","heavy"}) {
-            audio.advance(.25,e,0,true,presets.at(name).audio);
-            const auto state=audio.state();
-            CHECK(state["profile_gains"][2].get<float>()>0 == (std::string_view(name)=="heavy"));
-            CHECK(state["voices"]==7 && state["sample_frames"]>0);
+    if (preparedAudio) {
+        {
+            WeatherAudio audio(false);engine::render::WorldEnvironmentLighting e;
+            e.enabled=true;e.rainIntensity=1;
+            for (const auto* name : {"light","steady","heavy"}) {
+                audio.advance(.25,e,0,true,presets.at(name).audio);
+                const auto state=audio.state();
+                CHECK(state["profile_gains"][2].get<float>()>0 == (std::string_view(name)=="heavy"));
+                CHECK(state["voices"]==7 && state["sample_frames"]>0);
+            }
+            const auto frames=audio.state()["sample_frames"];
+            for (int i=0;i<=100;++i) {
+                const auto blend=blendRainProfiles(presets.at("steady"),presets.at("heavy"),i/100.);
+                CHECK(std::abs(blend.audio.steadyWeight+blend.audio.heavyWeight-1)<1e-6);
+                audio.advance(.01,e,0,true,blend.audio);
+                CHECK(std::isfinite(audio.state()["peak"].get<float>()) && audio.state()["peak"]<.65);
+            }
+            CHECK(audio.state()["sample_frames"]>frames);
+            const auto paused=audio.state()["sample_frames"];audio.advance(.5,e,0,false,presets.at("heavy").audio);
+            CHECK(audio.state()["sample_frames"]==paused);
+            e.rainIntensity=0;audio.advance(.1,e,0,true,presets.at("heavy").audio);
+            CHECK(audio.state()["profile_gains"][2]==0 && audio.state()["peak"]==0);
+            auto invalid=presets.at("heavy").audio;invalid.heavyWeight=2;
+            bool rejected=false;try {audio.advance(.1,e,0,true,invalid);} catch(const std::runtime_error&) {rejected=true;}
+            CHECK(rejected);
         }
-        const auto frames=audio.state()["sample_frames"];
-        for (int i=0;i<=100;++i) {
-            const auto blend=blendRainProfiles(presets.at("steady"),presets.at("heavy"),i/100.);
-            CHECK(std::abs(blend.audio.steadyWeight+blend.audio.heavyWeight-1)<1e-6);
-            audio.advance(.01,e,0,true,blend.audio);
-            CHECK(std::isfinite(audio.state()["peak"].get<float>()) && audio.state()["peak"]<.65);
-        }
-        CHECK(audio.state()["sample_frames"]>frames);
-        const auto paused=audio.state()["sample_frames"];audio.advance(.5,e,0,false,presets.at("heavy").audio);
-        CHECK(audio.state()["sample_frames"]==paused);
-        e.rainIntensity=0;audio.advance(.1,e,0,true,presets.at("heavy").audio);
-        CHECK(audio.state()["profile_gains"][2]==0 && audio.state()["peak"]==0);
-        auto invalid=presets.at("heavy").audio;invalid.heavyWeight=2;
-        bool rejected=false;try {audio.advance(.1,e,0,true,invalid);} catch(const std::runtime_error&) {rejected=true;}
-        CHECK(rejected);
     }
     CHECK(presets.at("light").visual.sprayOpacity==0 && presets.at("steady").visual.sprayOpacity>0);
     CHECK(presets.at("heavy").visual.sprayOpacity>presets.at("steady").visual.sprayOpacity);
     CHECK(presets.at("light").visual.mistOpacity==0 && presets.at("heavy").visual.mistOpacity>presets.at("steady").visual.mistOpacity);
     engine::render::RainVolume art;
     prepareRainArt(art);
-    const auto invalidRoot=std::filesystem::current_path()/"rain-invalid-library-fixture";
+    const auto invalidRoot=std::filesystem::current_path()/("rain-invalid-library-fixture"+fixtureSuffix);
     const auto invalidTexture=invalidRoot/"effects/colosseum/rain-dance/textures/attack-3.png";
     std::filesystem::create_directories(invalidTexture.parent_path());
     std::ofstream(invalidTexture)<<"invalid png";
@@ -263,12 +268,14 @@ int main(int argc,char** argv) try {
     try { world.transitionRain("invalid");CHECK(false); } catch (const std::runtime_error& error) {
         CHECK(std::string(error.what()).find("Unknown rain preset")!=std::string::npos);
     }
-    WeatherAudio audio(false);
-    world.transitionWeather("overcast",0);world.transitionRain("heavy",0);
-    audio.advance(1./60,world.snapshot(),0,true,world.rainSnapshot().profile.audio);
-    CHECK(audio.state()["voices"]==7 && std::abs(audio.state()["wash_gain"].get<float>()-
-        presets.at("heavy").audio.bodyGain*presets.at("heavy").audio.mixGain)<1e-6);
-    const auto temp=std::filesystem::temp_directory_path()/"cyberpunk-rain-presets-contract";
+    if (preparedAudio) {
+        WeatherAudio audio(false);
+        world.transitionWeather("overcast",0);world.transitionRain("heavy",0);
+        audio.advance(1./60,world.snapshot(),0,true,world.rainSnapshot().profile.audio);
+        CHECK(audio.state()["voices"]==7 && std::abs(audio.state()["wash_gain"].get<float>()-
+            presets.at("heavy").audio.bodyGain*presets.at("heavy").audio.mixGain)<1e-6);
+    }
+    const auto temp=std::filesystem::temp_directory_path()/("cyberpunk-rain-presets-contract"+fixtureSuffix);
     std::filesystem::create_directories(temp);const auto file=temp/"presets.json";
     nlohmann::json document;
     document["schema"]="cyberpunk.rain-presets/v7";
@@ -347,10 +354,12 @@ int main(int argc,char** argv) try {
     }
     motion.reset();CHECK(motion.rainSnapshot().motion && motion.rainSnapshot().motion->travel==glm::dvec3{} && motion.precipitationSeconds()==0);
     configPath("");std::filesystem::remove(file);std::filesystem::remove(temp);
-    const auto review=std::filesystem::temp_directory_path()/"cyberpunk-rain-profile-audio";
-    audioReview(review);
-    for (const auto name : {"light","steady","heavy"}) std::filesystem::remove(review/(std::string(name)+".wav"));
-    std::filesystem::remove(review);
+    if (preparedAudio) {
+        const auto review=std::filesystem::temp_directory_path()/"cyberpunk-rain-profile-audio";
+        audioReview(review);
+        for (const auto name : {"light","steady","heavy"}) std::filesystem::remove(review/(std::string(name)+".wav"));
+        std::filesystem::remove(review);
+    }
     std::cout<<"PASS preset validation, steady calibration, coordinated state, interrupted transitions and continuous motion\n";
     return 0;
 } catch (const std::exception& error) { std::cerr<<error.what()<<'\n';return 1; }

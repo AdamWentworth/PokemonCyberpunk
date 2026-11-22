@@ -4,11 +4,13 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <string_view>
 
 using namespace cyberpunk::environment;
 void check(bool ok,const char* message){if(!ok)throw std::runtime_error(message);}
 void close(double a,double b){check(std::abs(a-b)<1e-6,"Weather discontinuity");}
-int main()try {
+int main(int argc,char** argv)try {
+    if(argc!=1 && (argc!=2 || std::string_view(argv[1])!="--sandstorm")) return 2;
     WorldEnvironment w;w.configure("cycle");w.configureWeather("cycle");w.configureRain("cycle");
     w.configureRainIntensity(.9,true);
     w.selectGameplayWeather(GameplayWeather::Clear);w.advance(5,true);
@@ -18,9 +20,11 @@ int main()try {
     close(w.rainIntensity(),0);check(currentWeatherLabel(w)=="Overcast","Dry overcast label");
     w.selectGameplayWeather(GameplayWeather::MediumRain);w.advance(5,true);
     close(w.rainIntensity(),.55);check(currentWeatherLabel(w)=="Medium rain","Rain label");
-    w.selectGameplayWeather(GameplayWeather::Sandstorm);
-    close(w.rainIntensity(),0);w.advance(.5,true);close(w.rainIntensity(),0);
-    w.selectGameplayWeather(GameplayWeather::MediumRain);w.advance(5,true);
+    if (argc==2) {
+        w.selectGameplayWeather(GameplayWeather::Sandstorm);
+        close(w.rainIntensity(),0);w.advance(.5,true);close(w.rainIntensity(),0);
+        w.selectGameplayWeather(GameplayWeather::MediumRain);w.advance(5,true);
+    }
     const auto rain=w.rainIntensity(),clouds=w.weatherCoverage();
     w.selectGameplayWeather(GameplayWeather::Automatic);close(w.rainIntensity(),rain);close(w.weatherCoverage(),clouds);
     check(w.weatherCycling()&&!w.rainControlled(),"Automatic failed to release manual override");

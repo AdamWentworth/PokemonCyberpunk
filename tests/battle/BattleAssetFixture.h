@@ -1,14 +1,46 @@
 #pragma once
 
 #include <nlohmann/json.hpp>
+#include <array>
 #include <bit>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
+#include <sstream>
 #include <stdexcept>
 #include <vector>
 
 namespace cyberpunk::battle::test {
 namespace fs = std::filesystem;
+// The coordinator validates the complete wet-surface package even for a dry scene.
+inline void writeDryWetSurfacePackage(const fs::path& project) {
+    const auto root=project/".phlosion/wet-surfaces/v1";
+    fs::create_directories(root);
+    auto masks=nlohmann::json::array();
+    for (const auto& [name, width] : std::array{
+            std::pair{"raindrops_mask.rgba",512},std::pair{"rainleaks_mask.rgba",1024},
+            std::pair{"rainripples_mask.rgba",1024}}) {
+        std::size_t bytes=0;
+        int levels=0;
+        for (int size=width;size>0;size/=2,++levels) bytes+=4*std::size_t(size)*size;
+        const std::vector<char> dry(bytes,0);
+        std::ofstream mask(root/name,std::ios::binary);
+        mask.write(dry.data(),static_cast<std::streamsize>(dry.size()));
+        if(!mask.good()) throw std::runtime_error("Could not write dry test mask");
+        std::uint64_t hash=14695981039346656037ull;
+        for (std::size_t i=0;i<bytes;++i) hash*=1099511628211ull;
+        std::ostringstream digest;
+        digest<<std::hex<<std::setfill('0')<<std::setw(16)<<hash;
+        masks.push_back({{"file",name},{"width",width},{"height",width},{"levels",levels},
+            {"bytes",bytes},{"fnv64",digest.str()}});
+    }
+    std::ofstream manifest(root/"wet.json");
+    manifest<<nlohmann::json{{"schema","cyberpunk.wet-surfaces/v1"},
+        {"sampling","linear-rgba8-repeat"},{"masks",masks}}.dump();
+    if(!manifest.good()) throw std::runtime_error("Could not write dry test surface manifest");
+}
+
 // A triangle and nine named, ten-second clips exercise the real importer and
 // game binding boundary without a renderer or private model data.
 inline nlohmann::json model(const fs::path& output) {

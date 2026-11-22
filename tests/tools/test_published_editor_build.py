@@ -67,7 +67,8 @@ class PublishedEditorBuildTests(unittest.TestCase):
         self.path.write_text(json.dumps(self.receipt))
 
     def check(self):
-        return subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
+        return subprocess.run([os.environ.get("CYBERPUNK_POWERSHELL", "powershell.exe"),
+            "-NoProfile", "-ExecutionPolicy", "Bypass",
             "-File", str(HELPER), "-ProjectRoot", str(self.game), "-EngineRoot", str(self.engine),
             "-Configuration", "RelWithDebInfo"], text=True, capture_output=True)
 

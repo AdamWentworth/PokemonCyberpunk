@@ -22,7 +22,8 @@ def verify(config: dict, library: Path) -> int:
             package = (root / relative).resolve()
             if not package.is_relative_to(root):
                 raise ValueError(f"{name}: package escapes effect library")
-            data = package.read_bytes()
+            # Bind to the Git LF representation on every checkout.
+            data = package.read_bytes().replace(b"\r\n", b"\n")
             if hashlib.sha256(data).hexdigest() != resource["sha256"]:
                 raise ValueError(f"{name}: regenerate sequence binding for changed package")
             duration = json.loads(data)["durationMs"]
