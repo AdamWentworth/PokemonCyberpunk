@@ -86,7 +86,7 @@ foreach ($key in @('DepotRoot','BattleCastRoot')) {
 $paths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Configuration @rootOptions
 $depot = $paths.DepotRoot
 $output = Join-Path $projectRoot $(if ($Confusion) { 'artifacts/outskirt-confusion' } elseif ($PacedBattle) { 'artifacts/outskirt-bite-pacing' } elseif ($OnlyPhase -in @('bite-lethal', 'bite-faint')) { 'artifacts/outskirt-bite-lethal' } elseif ($StatusViewport) { "artifacts/outskirt-battle-rules-$StatusViewport" } elseif ($M2Scene) { 'artifacts/outskirt-m2-scene' } elseif ($Gamepad) { 'artifacts/outskirt-battle-rules-gamepad' } elseif ($BattleRules) { 'artifacts/outskirt-battle-rules' } else { 'artifacts/outskirt-encounter' })
-if ($OutputRoot) { $output = [IO.Path]::GetFullPath($OutputRoot) }
+if ($OutputRoot) { $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot) }
 $inputs = Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules:$BattleRules
 $inputs.PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
 $inputs.PHLOSION_EXPLORATION_AUTOMATION = '1'
@@ -98,7 +98,7 @@ $inputs.PHLOSION_FIELD_UI_ROOT = $paths.FieldUiRoot
 $inputs.PHLOSION_FIELD_PROFILE_JSON = Join-Path $projectRoot 'config/scenes/outskirt_field_menu.json'
 if ($AudioOutput) { $inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '1' }
 if ($SceneOverride) { $inputs.PHLOSION_BATTLE_SCENE_JSON = [IO.Path]::GetFullPath($SceneOverride) }
-if ($OutputOverride) { $output = [IO.Path]::GetFullPath($OutputOverride) }
+if ($OutputOverride) { $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputOverride) }
 if ($BattleRules) {
     $inputs.PHLOSION_BATTLE_RULES_JSON = "$projectRoot/tests/fixtures/legacy_battle_rules.json"
     if ($RulesOverride) { $inputs.PHLOSION_BATTLE_RULES_JSON = [IO.Path]::GetFullPath($RulesOverride).Replace('\','/') }
@@ -115,6 +115,10 @@ if ($PacedBattle -or $BattleStartup) { $inputs.PHLOSION_EXPLORATION_CASE = 'outs
 if ($BattleStartup) {
     if (-not $OutputRoot) {$output = Join-Path $projectRoot 'artifacts/battle-startup'}
     $inputs.PHLOSION_BATTLE_STARTUP_TRACE = '1'
+    if (-not $StartupClockOnly) {
+        $inputs.PHLOSION_WORLD_ENVIRONMENT = 'legacy'
+        $inputs.PHLOSION_WORLD_WEATHER = 'clear'
+    }
 }
 $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON = $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON.Replace('\', '/')
 $inputs.PHLOSION_BATTLE_SCENE_JSON = $inputs.PHLOSION_BATTLE_SCENE_JSON.Replace('\', '/')

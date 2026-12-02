@@ -1427,7 +1427,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     {
         render::WorldClusteredLightingView lighting;
         lighting.environment=surfaces_->materialEnvironment(environment_);lighting.camera=baseOptions.cameraPosition;lighting.forward=baseOptions.cameraForward;
-        render::WorldSurfaceComposition composition(renderer,nativeMotion,
+        render::WorldSurfaceComposition composition(renderer,nativeMotion && lighting.environment.enabled,
             render::packWorldContactVisibility(glm::value_ptr(viewProjection),width,height,.8f,.015f),lighting);
         { engine::render::RenderPhaseScope phase(renderer,"geometry");
           drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,false,nullptr,
