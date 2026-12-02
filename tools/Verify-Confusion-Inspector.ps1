@@ -1,15 +1,24 @@
 [CmdletBinding()]
-param()
+param(
+    [ValidateSet('Debug','RelWithDebInfo','Release')][string]$Configuration = 'RelWithDebInfo',
+    [string]$OutputRoot = 'artifacts/confusion-inspector',
+    [switch]$LegacyEditor
+)
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
 $libraryRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../VFX/VFXLibrary')).Path
-$editor = Join-Path $engineRoot 'build-presentation/Debug/PhlosionEditor.exe'
+$editor = if ($LegacyEditor) {
+    Join-Path $engineRoot "build-presentation/$Configuration/PhlosionEditor.exe"
+} else {
+    Join-Path $engineRoot "build/$Configuration/qt-editor/PhlosionQtEditor.exe"
+}
+[string[]]$hostOptions = if ($LegacyEditor) { '--no-auto-reload' } else { '--viewport-size=272x197' }
 $project = Join-Path $projectRoot 'phlosion.project.json'
-$output = Join-Path $projectRoot 'artifacts/confusion-inspector'
+$output = [IO.Path]::GetFullPath([IO.Path]::Combine($projectRoot, $OutputRoot))
 foreach ($path in @($editor, $project,
-        (Join-Path $projectRoot '.phlosion/editor/Debug/CyberpunkEditorPlugin.dll'),
+        (Join-Path $projectRoot ".phlosion/editor/$Configuration/CyberpunkEditorPlugin.dll"),
         (Join-Path $libraryRoot 'effects/colosseum/confusion/attack-3d.vfx.json'),
         (Join-Path $libraryRoot 'effects/colosseum/confusion/damage.vfx.json'))) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing Confusion preview input: $path" }
@@ -37,7 +46,7 @@ try {
                 $ErrorActionPreference = 'Continue'
                 try {
                     & $editor "--project=$project" "--renderer=$api" '--hidden' `
-                        '--no-auto-reload' '--frames=7' '--fixed-delta=0.016666667' `
+                        @hostOptions '--frames=7' '--fixed-delta=0.016666667' `
                         "--asset-preview=vfx/confusion-$phase" "--asset-preview-time=$time" `
                         "--state-directory=$(Join-Path $run 'state')" `
                         "--metrics-output=$metrics" *> $log

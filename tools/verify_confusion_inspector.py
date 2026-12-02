@@ -31,8 +31,12 @@ def main(root: Path) -> None:
                 assert any(asset["id"] == f"vfx/confusion-{effect}" and
                            asset["previewable"] for asset in assets)
             image = Image.open(run / "capture.png").convert("RGB")
-            assert image.size == (1440, 900)
-            data = image.crop((1160, 120, 1432, 317)).tobytes()
+            if metrics["capture"].get("host") == "qt":
+                assert image.size == (272, 197)
+                data = image.tobytes()
+            else:
+                assert image.size == (1440, 900)
+                data = image.crop((1160, 120, 1432, 317)).tobytes()
             visible_pixels = sum(max(data[i:i + 3]) > 12
                                  for i in range(0, len(data), 3))
             assert visible_pixels >= 1000, (api, phase, "blank preview")
@@ -48,7 +52,7 @@ def main(root: Path) -> None:
                 "visible_pixels": visible_pixels,
                 "difference": difference})
     (root / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print("PASS 6 Confusion Inspector captures, routing, simulation and parity")
+    print(f"PASS {len(report['captures'])} Confusion Inspector captures, routing, simulation and parity")
 
 
 if __name__ == "__main__":

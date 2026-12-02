@@ -30,8 +30,12 @@ def main(root: Path) -> None:
                 assert any(asset["id"] == f"vfx/bite-{effect}" and
                            asset["previewable"] for asset in assets)
             image = Image.open(run / "capture.png").convert("RGB")
-            assert image.size == (1440, 900)
-            crop = image.crop((1160, 120, 1432, 317))
+            if metrics["capture"].get("host") == "qt":
+                assert image.size == (272, 197)
+                crop = image
+            else:
+                assert image.size == (1440, 900)
+                crop = image.crop((1160, 120, 1432, 317))
             pixels = crop.tobytes()
             purple = sum(b > g + 25 and r > g + 5 and b > r + 5
                          for r, g, b in zip(pixels[0::3], pixels[1::3], pixels[2::3]))
@@ -55,7 +59,7 @@ def main(root: Path) -> None:
     report["model_preview"] = {"id": preview["id"],
                                "vertices": preview["vertex_count"]}
     (root / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    print("PASS 6 Bite Inspector captures and cooked model routing")
+    print(f"PASS {len(report['captures'])} Bite Inspector captures and cooked model routing")
 
 
 if __name__ == "__main__":
