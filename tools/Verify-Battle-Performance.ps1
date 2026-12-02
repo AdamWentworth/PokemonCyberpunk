@@ -37,7 +37,7 @@ try {
     @{captured_utc=[DateTime]::UtcNow.ToString('o');configuration=$Configuration;reentry=[bool]$Reentry;
       editor_host=$(if ($LegacyEditor) { 'legacy' } else { 'qt' });
       deferred_trace=(!$ImmediateTrace);cpu_diagnostics=[bool]$DiagnosticCpu;weather=$env:PHLOSION_WORLD_WEATHER;
-      binaries=$binaries;dependencies=(Get-Content build/dependency-revisions.txt -Raw)} |
+      binaries=$binaries;dependencies=[IO.File]::ReadAllText((Join-Path $root 'build/dependency-revisions.txt'))} |
         ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $Output 'manifest.json')
     $replay='tests/outskirt_encounter_replay.json'
     $frame=1490

@@ -25,7 +25,12 @@ def verify(root, reentry=False):
         activation=stage("activate-battle")
         assert len(activation)==(2 if reentry else 1) and all(r["ms"]<16.667 for r in activation), (path,activation)
         draw=stage("draw-battle")
-        assert {r["tick"] for r in draw}.issuperset(range(1446)), (path,"skipped rendered ticks")
+        # Standalone spends tick zero rendering the outgoing field snapshot.
+        # The editor resets its Game clock after that snapshot is presented.
+        first_tick = 1 if host == "runtime" else 0
+        draw_ticks = {r["tick"] for r in draw}
+        missing = set(range(first_tick, 1446)) - draw_ticks
+        assert not missing, (path, "skipped rendered ticks", len(missing), sorted(missing)[:10])
         assert max(r["ms"] for r in draw)<50, (path,"battle draw hitch",max(draw,key=lambda r:r["ms"]))
         first=[]
         assert rows.index(stage("prewarm-battle")[0])<rows.index(activation[0]), (path,"prepared during encounter")
@@ -56,6 +61,7 @@ def verify(root, reentry=False):
             assert all(not actor['visible'] for actor in battle['actors'][:4]), path
         report={"log":path.name,"activation_ms":[r["ms"] for r in activation],
             "scene_load_ms":stage("load-battle")[0]["ms"],"preparation_ms":stage("prewarm-battle")[0]["ms"],
+            "first_battle_draw_tick":min(draw_ticks),"last_battle_draw_tick":max(draw_ticks),
             "maximum_battle_draw_ms":max(r["ms"] for r in draw),"frame_p99_ms":values[int(len(values)*.99)],
             "frame_max_ms":values[-1],"frames_over_16_667_ms":sum(v>16.667 for v in values),"first_pokemon_draws":first,"first_pokemon_shadow_draws":first_shadow}
         reports.append(report)
