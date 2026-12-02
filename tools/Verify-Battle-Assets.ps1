@@ -9,6 +9,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $engine = (Resolve-Path (Join-Path $root '../../Phlosion/PhlosionEngine')).Path
+$editor = Join-Path $engine "build/$Configuration/qt-editor/PhlosionQtEditor.exe"
+if (!(Test-Path -LiteralPath $editor -PathType Leaf)) {
+    throw "Missing Qt editor executable: $editor. Build PhlosionQtEditor in $Configuration."
+}
 $output = Join-Path $root "artifacts/battle-assets/$Configuration"
 if ($OutputRoot) { $output = [IO.Path]::GetFullPath($OutputRoot) }
 $matrix = @(
@@ -62,16 +66,17 @@ try {
             $metrics = Join-Path $run 'metrics.json'
             $env:PHLOSION_BACKEND_SCREENSHOT_PATH = $png
             $started = [DateTime]::UtcNow
-            $arguments = @("--project=$root/phlosion.project.json", "--renderer=$api", '--hidden',
-                '--no-auto-reload', '--frames=7', '--fixed-delta=0.016666667',
-                "--asset-preview=$($case.Id)", "--asset-preview-time=$($case.Time)",
+            $time = $case.Time.ToString([Globalization.CultureInfo]::InvariantCulture)
+            $arguments = @("--project=$root/phlosion.project.json", "--renderer=$api",
+                '--frames=7', '--fixed-delta=0.016666667',
+                "--asset-preview=$($case.Id)", "--asset-preview-time=$time",
                 "--state-directory=$run/state", "--metrics-output=$metrics")
             if ($case.ContainsKey('Clip')) { $arguments += "--asset-preview-animation=$($case.Clip)" }
             Push-Location $engine
             try {
                 $ErrorActionPreference = 'Continue'
                 try {
-                    & "$engine/build-presentation/$Configuration/PhlosionEditor.exe" @arguments *> "$run/editor.log"
+                    & $editor @arguments *> "$run/editor.log"
                     $nativeExit = $LASTEXITCODE
                 } finally { $ErrorActionPreference = 'Stop' }
             } finally { Pop-Location }
@@ -80,6 +85,12 @@ try {
                 if (-not (Test-Path -LiteralPath $path) -or (Get-Item -LiteralPath $path).LastWriteTimeUtc -lt $started) {
                     throw "Missing/stale asset evidence: $path"
                 }
+            }
+            $observed = Get-Content -LiteralPath $metrics -Raw | ConvertFrom-Json
+            if ($observed.capture.host -ne 'qt' -or !$observed.asset_preview.ready -or
+                [Math]::Abs($observed.asset_preview.animation_time_seconds - $case.Time) -gt .001 -or
+                ($case.ContainsKey('Clip') -and $observed.asset_preview.animation_index -ne $case.Clip)) {
+                throw "Unexpected preview pose: $($case.Name)/$api. See $metrics"
             }
             Write-Host "PASS $($case.Name)/$api capture"
         }

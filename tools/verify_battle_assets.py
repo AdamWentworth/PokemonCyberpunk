@@ -1,5 +1,6 @@
 """Check rendered battle assets, catalog coverage and native renderer parity."""
 import argparse
+from collections import Counter
 import json
 from pathlib import Path
 
@@ -45,11 +46,23 @@ def verify(root: Path, cases: list[str], apis: list[str]) -> None:
                 assert preview['triangle_count'] > 200 and preview['bone_count'] > 30, (case, api)
                 assert preview['texture_count'] > 0, (case, api)
             image = Image.open(run / 'capture.png').convert('RGB')
-            assert image.size == (1440, 900), (case, api)
-            # This rectangle is the native Inspector image, excluding controls/text.
-            crop = image.crop((1160, 120, 1432, 317))
-            rgb = list(crop.getdata())
-            visible = sum(max(pixel) > 12 for pixel in rgb)
+            qt = metrics['capture'].get('host') == 'qt'
+            if qt:
+                capture = metrics['capture']
+                assert image.size == (capture['viewport_width'], capture['viewport_height']), (case, api)
+                # Qt captures the asset drawable, including its neutral fill.
+                crop = image
+            else:
+                assert image.size == (1440, 900), (case, api)
+                crop = image.crop((1160, 120, 1432, 317))
+            data = crop.tobytes()
+            rgb = list(zip(data[0::3], data[1::3], data[2::3]))
+            if qt:
+                edge = rgb[:crop.width] + rgb[-crop.width:]
+                background = Counter(edge).most_common(1)[0][0]
+                visible = sum(max(abs(a - b) for a, b in zip(pixel, background)) > 12 for pixel in rgb)
+            else:
+                visible = sum(max(pixel) > 12 for pixel in rgb)
             minimum = 1000 if case.startswith('confusion-') else 400 if case not in EFFECTS else 200
             assert visible >= minimum, (case, api, 'missing preview content', visible)
             if case.startswith('bite-'):
@@ -67,7 +80,6 @@ def verify(root: Path, cases: list[str], apis: list[str]) -> None:
                 assert sum(r > b+30 and g > b+20 for r,g,b in rgb) > 100, (case, api, 'missing golden coat')
             if case == 'zigzagoon-shiny':
                 assert sum(r > g+20 and g > b+5 for r,g,b in rgb) > 100, (case, api, 'missing orange coat')
-            data = crop.tobytes()
             difference = compare(reference, data) if reference is not None else None
             if difference:
                 assert difference['mae_8bit'] <= 1.5 and difference['changed_over_8_ratio'] <= .05, (case, api, difference)
