@@ -25,7 +25,7 @@ $matrix = @(
     @{Name='reflect'; Id='vfx/reflect'; Time=1.0},
     @{Name='helping-hand-attack'; Id='vfx/helping-hand-attack'; Time=.7},
     @{Name='helping-hand-special'; Id='vfx/helping-hand-special'; Time=1.0},
-    @{Name='quick-attack'; Id='vfx/quick-attack-damage'; Time=.3},
+    @{Name='quick-attack'; Id='vfx/quick-attack-damage'; Time=.066},
     @{Name='swift-attack'; Id='vfx/swift-attack'; Time=.8},
     @{Name='swift-damage'; Id='vfx/swift-damage'; Time=.5},
     @{Name='swift-combined'; Id='vfx/swift-combined'; Time=1.7},
@@ -53,6 +53,7 @@ $variables = @{
     PHLOSION_EXPLORATION_CASE = 'walk'
     PHLOSION_BACKEND_SCREENSHOT_PATH = ''
     PHLOSION_BACKEND_SCREENSHOT_FRAME = '5'
+    PHLOSION_BACKEND_SCREENSHOT_DEFER = '0'
 }
 $old = @{}
 foreach ($name in $variables.Keys) { $old[$name] = [Environment]::GetEnvironmentVariable($name, 'Process') }
@@ -68,7 +69,7 @@ try {
             $started = [DateTime]::UtcNow
             $time = $case.Time.ToString([Globalization.CultureInfo]::InvariantCulture)
             $arguments = @("--project=$root/phlosion.project.json", "--renderer=$api",
-                '--frames=7', '--fixed-delta=0.016666667',
+                '--hidden', '--viewport-size=272x197', '--frames=7', '--fixed-delta=0.016666667',
                 "--asset-preview=$($case.Id)", "--asset-preview-time=$time",
                 "--state-directory=$run/state", "--metrics-output=$metrics")
             if ($case.ContainsKey('Clip')) { $arguments += "--asset-preview-animation=$($case.Clip)" }
@@ -87,7 +88,9 @@ try {
                 }
             }
             $observed = Get-Content -LiteralPath $metrics -Raw | ConvertFrom-Json
-            if ($observed.capture.host -ne 'qt' -or !$observed.asset_preview.ready -or
+            if ($observed.capture.host -ne 'qt' -or !$observed.capture.hidden -or
+                $observed.capture.viewport_width -ne 272 -or $observed.capture.viewport_height -ne 197 -or
+                !$observed.asset_preview.ready -or
                 [Math]::Abs($observed.asset_preview.animation_time_seconds - $case.Time) -gt .001 -or
                 ($case.ContainsKey('Clip') -and $observed.asset_preview.animation_index -ne $case.Clip)) {
                 throw "Unexpected preview pose: $($case.Name)/$api. See $metrics"
