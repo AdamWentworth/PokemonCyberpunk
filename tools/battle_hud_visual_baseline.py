@@ -4,7 +4,7 @@ The baseline stores only color statistics and difference hashes, never retail
 textures or screenshots. Detailed source-asset and text checks live in
 verify_outskirt_battle_rules.py.
 """
-from project_renderers import APIS, REFERENCE_API
+from project_renderers import APIS
 
 import argparse
 import hashlib
@@ -65,8 +65,7 @@ def compare_signature(actual: dict, expected: dict, label: str) -> None:
                          int(reference["dhash"], 16)).bit_count()
         color_difference = max(abs(a - b) for a, b in
                                zip(signature["mean_rgb"], reference["mean_rgb"]))
-        # Keep the established four-bit and one-level guards. Newly recorded
-        # references are centered on the reviewed three-API native matrix.
+        # Keep the established four-bit and one-level guards.
         assert hash_distance <= 4 and color_difference <= 1.0, (
             label, name, "visual baseline changed", hash_distance,
             round(color_difference, 2))
@@ -82,15 +81,21 @@ def check_visual_baseline(data: bytes, width: int, height: int,
 
 
 def native_reference(signatures: list[dict]) -> dict:
-    """Center the reference on the three qualified native renderers."""
-    assert len(signatures) == 3 and all(value.keys() == signatures[0].keys()
-                                        for value in signatures)
+    """Center the reference on enrolled renderers, with the preferred API first."""
+    assert signatures and all(value.keys() == signatures[0].keys()
+                              for value in signatures)
     result = {}
     for region in signatures[0]:
         hashes = [int(value[region]["dhash"], 16) for value in signatures]
         colors = [value[region]["mean_rgb"] for value in signatures]
+        majority = 0
+        for position in range(64):
+            bit = 1 << position
+            votes = sum(bool(value & bit) for value in hashes)
+            if votes * 2 > len(hashes) or (votes * 2 == len(hashes) and hashes[0] & bit):
+                majority |= bit
         result[region] = {
-            "dhash": f"{((hashes[0] & hashes[1]) | (hashes[0] & hashes[2]) | (hashes[1] & hashes[2])):016x}",
+            "dhash": f"{majority:016x}",
             "mean_rgb": [round((min(channel) + max(channel)) / 2, 2)
                          for channel in zip(*colors)],
         }
