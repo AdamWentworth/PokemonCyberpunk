@@ -46,7 +46,14 @@ int main(int argc,char** argv) try {
     const auto path=std::filesystem::temp_directory_path()/"cyberpunk-station-layout-test.json";
     {std::ofstream f(path);f<<layout.json().dump(2);}
     cyberpunk::editor::StationLayoutEditor editor;editor.bind(path.string());
+    const auto axes=editor.object(0).capabilities;
+    using engine::editor::editorProjectLayoutCanTranslateAxis;
+    CHECK(editorProjectLayoutCanTranslateAxis(axes,0)&&!editorProjectLayoutCanTranslateAxis(axes,1)&&
+          editorProjectLayoutCanTranslateAxis(axes,2));
     engine::editor::EditorProjectLayoutEdit edit;edit.stableId="arena";edit.translation={-8,.3f,-1};
+    auto heightEdit=edit;heightEdit.translation[1]=1;
+    CHECK(!editor.preview(heightEdit,&error));
+    CHECK(editor.draft().arena==layout.arena&&StationLayout::load(path).arena==layout.arena);
     CHECK(editor.preview(edit,&error));CHECK(StationLayout::load(path).arena==layout.arena);
     editor.cancel();CHECK(editor.draft().arena==layout.arena);
     CHECK(editor.preview(edit,&error)&&editor.commit(&error));CHECK(StationLayout::load(path).arena.y==-1);

@@ -8,6 +8,7 @@
 #include <unordered_set>
 namespace cyberpunk::editor {
 namespace {
+constexpr float kLayoutHeight=.3f;
 std::string read(const std::string& path) {
     std::ifstream f(path,std::ios::binary);if(!f) throw std::runtime_error("Cannot read layout: "+path);
     return {std::istreambuf_iterator<char>(f),{}};
@@ -18,6 +19,7 @@ template<class F> bool attempt(std::string* error,F f) {
 }
 void setPosition(field::StationLayout& layout,const engine::editor::EditorProjectLayoutEdit& edit) {
     if(!edit.stableId) throw std::runtime_error("Select a layout object");
+    if(edit.translation[1]!=kLayoutHeight) throw std::runtime_error("Station layout points have a fixed height");
     const glm::vec2 position{edit.translation[0],edit.translation[2]};
     if(!std::isfinite(position.x)||!std::isfinite(position.y)||std::abs(position.x)>150||std::abs(position.y)>150)
         throw std::runtime_error("Keep layout points within 150 metres");
@@ -72,7 +74,7 @@ bool StationLayoutEditor::stageBatch(std::span<const engine::editor::EditorProje
         for(const auto& edit:edits) {
             if(!edit.stableId||!objects.insert(edit.stableId).second)
                 throw std::runtime_error("A layout batch requires distinct object IDs");
-            if(edit.translation[1]!=.3f||edit.rotationDegrees!=std::array<float,3>{}||
+            if(edit.rotationDegrees!=std::array<float,3>{}||
                 edit.scale!=std::array<float,3>{1,1,1}||edit.suppressed)
                 throw std::runtime_error("Station layout batches only move points on the X/Z plane");
             setPosition(candidate,edit);
@@ -145,19 +147,19 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
         "Crossing the edge to the next point opens the world map. Posts mark corners and road edges.";
     o.viewportHint="Drag X or Z. Duplicate a boundary point to insert a midpoint.";
     o.resetLabel="Restore position from scene open";
-    o.capabilities=EditorProjectLayoutTranslate|EditorProjectLayoutReset;
+    o.capabilities=EditorProjectLayoutTranslate|EditorProjectLayoutLockTranslationY|EditorProjectLayoutReset;
     if(!arena&&!field) o.capabilities|=EditorProjectLayoutDuplicate|EditorProjectLayoutDelete;
     o.viewportMask=EditorProjectLayoutViewportScene;
     o.translationSnap={.25f,0,.25f};o.fineTranslationSnap={.05f,0,.05f};
-    o.translation={p.x,.3f,p.y};o.sourceTranslation=o.translation;
+    o.translation={p.x,kLayoutHeight,p.y};o.sourceTranslation=o.translation;
     o.boundsMinimum={p.x-.4f,0,p.y-.4f};o.boundsMaximum={p.x+.4f,1,p.y+.4f};
     if(arena) {o.boundsMinimum={p.x-8,0,p.y-4};o.boundsMaximum={p.x+8,1,p.y+4};}
-    if(arena) o.sourceTranslation={initial_.arena.x,.3f,initial_.arena.y};
-    else if(field) o.sourceTranslation={initial_.fieldCenter.x,.3f,initial_.fieldCenter.y};
+    if(arena) o.sourceTranslation={initial_.arena.x,kLayoutHeight,initial_.arena.y};
+    else if(field) o.sourceTranslation={initial_.fieldCenter.x,kLayoutHeight,initial_.fieldCenter.y};
     else {
         auto original=std::find_if(initial_.boundary.begin(),initial_.boundary.end(),[&](const auto& point){return point.id==draft_.boundary[i-2].id;});
         if(original!=initial_.boundary.end()) {
-            o.sourceTranslation={original->position.x,.3f,original->position.y};
+            o.sourceTranslation={original->position.x,kLayoutHeight,original->position.y};
         } else o.hasOverride=true;
     }
     o.hasOverride|=o.translation!=o.sourceTranslation;
@@ -165,7 +167,7 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
         auto clip=vp_*glm::vec4(at,1);auto ndc=glm::vec3(clip)/clip.w;
         return glm::vec2((ndc.x*.5f+.5f)*width_,(.5f-ndc.y*.5f)*height_);
     };
-    const auto at=glm::vec3(p.x,.3f,p.y);const auto screen=project(at);
+    const auto at=glm::vec3(p.x,kLayoutHeight,p.y);const auto screen=project(at);
     const auto clip=vp_*glm::vec4(at,1);
     o.viewportPosition={screen.x,screen.y};
     o.viewportVisible=width_>0&&height_>0&&clip.w>0&&std::abs(clip.z)<=clip.w&&std::isfinite(screen.x)&&std::isfinite(screen.y);
