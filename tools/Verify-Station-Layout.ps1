@@ -2,16 +2,25 @@
 param(
     [ValidateSet('all','plan','authoring','batch','views','movement')][string]$Stage='all',
     [string]$OutputRoot='artifacts/station-layout-open/native',
+    [string]$BuildDirectory,
+    [string]$VfxLibraryRoot,
     [switch]$LegacyEditor
 )
 $ErrorActionPreference='Stop'
 if ($Stage -in @('authoring','batch') -and $LegacyEditor) { throw 'Station authoring verification requires Qt.' }
+if (($BuildDirectory -or $VfxLibraryRoot) -and $Stage -notin @('plan','authoring','batch')) {
+    throw 'BuildDirectory and VfxLibraryRoot apply to the plan, authoring, and batch stages.'
+}
 $root=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $output=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot)
 New-Item -ItemType Directory -Force -Path $output | Out-Null
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
-$paths=Get-CyberpunkContentPaths -ProjectRoot $root -Configuration RelWithDebInfo -BlockoutRoot (Join-Path $root '.phlosion/outskirt-station/v1')
-Copy-Item -LiteralPath (Join-Path $root 'build/RelWithDebInfo/CyberpunkEditorPlugin.dll') -Destination (Join-Path $paths.PluginDirectory 'CyberpunkEditorPlugin.dll') -Force
+$paths=Get-CyberpunkContentPaths -ProjectRoot $root -Configuration RelWithDebInfo -BlockoutRoot (Join-Path $root '.phlosion/outskirt-station/v1') -VfxLibraryRoot $VfxLibraryRoot
+$build = if ($BuildDirectory) { (Resolve-Path -LiteralPath $BuildDirectory).Path } else { Join-Path $root 'build' }
+$bin = Join-Path $build 'RelWithDebInfo'
+$paths.GamePlugin = Join-Path $bin 'CyberpunkBattleVfx.dll'
+$paths.RulesPlugin = Join-Path $bin 'CyberpunkBattleRules.dll'
+Copy-Item -LiteralPath (Join-Path $bin 'CyberpunkEditorPlugin.dll') -Destination (Join-Path $paths.PluginDirectory 'CyberpunkEditorPlugin.dll') -Force
 
 function Invoke-StationSceneCapture {
     param([string]$Editor, [string[]]$Arguments, [string]$Directory, [int]$ScreenshotFrame)
@@ -40,7 +49,7 @@ function Test-StationTransformBatch {
     $beforeHash = (Get-FileHash -LiteralPath $LayoutCopy).Hash
     $objects = @($Layout.boundary | Select-Object -First 2)
     $edits = @($objects | ForEach-Object {
-        @{object=$_.id;translation=@(($_.position[0]+0.5),0.3,$_.position[1])}
+        @{object=$_.id;translation=@(($_.position[0]+0.5),0.3,$_.position[1]);expect=@{translation=@($_.position[0],0.3,$_.position[1])}}
     })
     $script = Join-Path $Directory 'batch.json'
     $document = @{schema='phlosion-scene-transform-script-v1'; project_id='pokemon-cyberpunk'; scene_id='fixture/scene'}
@@ -56,6 +65,32 @@ function Test-StationTransformBatch {
     if ($nativeExit -ne 1 -or (Get-FileHash -LiteralPath $LayoutCopy).Hash -ne $beforeHash -or
         !(Select-String -LiteralPath $rejectedLog -SimpleMatch 'Scene transform script frame 0')) {
         throw "Invalid station batch did not fail without writing: $rejectedLog"
+    }
+
+    $baseline = Join-Path $Directory 'baseline'
+    $null = Invoke-StationSceneCapture $Editor ($Arguments + '--frames=6') $baseline 2
+    $document.steps = @(
+        @{frame=0;op='preview_batch';edits=$edits},
+        @{frame=3;op='cancel'},
+        @{frame=4;op='inspect';object=$objects[0].id},
+        @{frame=5;op='inspect';object=$objects[1].id}
+    )
+    $document | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $script -Encoding UTF8
+    $preview = Join-Path $Directory 'preview'
+    $metrics = Invoke-StationSceneCapture $Editor ($Arguments + @('--frames=6', "--scene-transform-script=$script")) $preview 2
+    $actual = @($metrics.capture.scene_transform_inspections)
+    if ($metrics.renderer.backend -ne $Api -or $metrics.capture.host -ne 'qt' -or $actual.Count -ne 4 -or
+        (Get-FileHash -LiteralPath $LayoutCopy).Hash -ne $beforeHash -or
+        (Get-FileHash -LiteralPath "$preview/editor.png").Hash -eq (Get-FileHash -LiteralPath "$baseline/editor.png").Hash) {
+        throw "Station batch preview did not render a draft without writing: $preview"
+    }
+    for ($index=0; $index -lt $actual.Count; $index++) {
+        $object = $objects[$index % 2]
+        $x = $object.position[0] + $(if ($index -lt 2) { 0.5 } else { 0 })
+        if ($actual[$index].id -ne $object.id -or $actual[$index].translation[0] -ne $x -or
+            $actual[$index].translation[2] -ne $object.position[1]) {
+            throw "Unexpected station preview state at observation $index in $preview"
+        }
     }
 
     $document.steps = @(
@@ -89,7 +124,7 @@ function Test-StationTransformBatch {
             throw "Station batch did not persist: $LayoutCopy"
         }
     }
-    Write-Output "PASS ${Api}: terminal rejection preserved the layout, then Qt saved and undid/redid two edits together"
+    Write-Output "PASS ${Api}: invalid batch rejected, then Qt previewed, discarded, saved and undid/redid two edits together"
 }
 
 if ($Stage -in @('all','plan','authoring','batch')) {

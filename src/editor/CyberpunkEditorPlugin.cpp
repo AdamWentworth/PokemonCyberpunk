@@ -230,6 +230,11 @@ public:
         layoutEditor_.cancel();
         return false;
     }
+    bool previewLayoutTransforms(std::span<const engine::editor::EditorProjectLayoutEdit> edits,std::string* error) {
+        if(!edits.empty()) return layoutEditor_.stageBatch(edits,error);
+        layoutEditor_.cancel();
+        return true;
+    }
     void cancelLayoutObjectOverride(const char*) override { layoutEditor_.cancel(); }
     bool resetLayoutObjectOverride(const char* id,std::string* error) override { return finishLayoutChange(layoutEditor_.reset(id,error),error); }
     bool duplicateLayoutObject(const char* id,std::string* created,std::string* error) override { return finishLayoutChange(layoutEditor_.insert(id,created,error),error); }
@@ -580,4 +585,8 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSdlGameInputExtension
 PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionApplyEditorSceneTransformsV1(engine::editor::IEditorProjectRuntime* runtime,
     const engine::editor::EditorProjectLayoutEdit* edits,std::size_t count,std::string* error) {
     return static_cast<Runtime*>(runtime)->applyLayoutTransforms({edits,count},error);
+}
+PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionPreviewEditorSceneTransformsV1(engine::editor::IEditorProjectRuntime* runtime,
+    const engine::editor::EditorProjectLayoutEdit* edits,std::size_t count,std::string* error) {
+    return static_cast<Runtime*>(runtime)->previewLayoutTransforms({edits,count},error);
 }

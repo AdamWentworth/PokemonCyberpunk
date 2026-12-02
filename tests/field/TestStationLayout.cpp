@@ -89,6 +89,10 @@ int main(int argc,char** argv) try {
     invalidBatch[1].stableId="arena";
     CHECK(!editor.stageBatch(invalidBatch,&error));
     CHECK(editor.stageBatch(batch,&error)&&readLayoutBytes()==beforeBatch);
+    CHECK(editor.draft().arena==glm::vec2(-8,-1)&&editor.draft().fieldCenter==glm::vec2(-6,-17));
+    editor.cancel();
+    CHECK(editor.draft().json()==layout.json()&&readLayoutBytes()==beforeBatch&&editor.canRedo());
+    CHECK(editor.stageBatch(batch,&error));
     CHECK(editor.commit(&error)&&!editor.canRedo());
     auto grouped=StationLayout::load(path);
     CHECK(grouped.arena==glm::vec2(-8,-1)&&grouped.fieldCenter==glm::vec2(-6,-17));
