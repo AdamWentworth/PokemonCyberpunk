@@ -738,7 +738,7 @@ try {
                 WorkingDirectory = $engineRoot
                 ArgumentList = @($arguments | ForEach-Object { '"' + $_ + '"' })
             }
-            if ($useQt) { $start.WindowStyle = 'Hidden' }
+            if ($useQt) { $start.NoNewWindow = $true }
             Start-Process @start
             return
         }
