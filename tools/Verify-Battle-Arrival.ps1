@@ -61,7 +61,7 @@ try {
             enemy=(Get-FileHash "$root/../../VFX/VFXLibrary/effects/colosseum/pokemon-sendout/poke-ball/double-enemy-native.vfx.json").Hash
           };
           ball_model=$ball;
-          dependencies=(Get-Content build/dependency-revisions.txt -Raw)} |
+          dependencies=[IO.File]::ReadAllText((Join-Path $root 'build/dependency-revisions.txt'))} |
             ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $caseOutput 'manifest.json')
         $captureOptions=@{
             Configuration=$Configuration;BattleRules=$true;Arrival=$true;SkipReport=$true;LegacyEditor=$LegacyEditor
