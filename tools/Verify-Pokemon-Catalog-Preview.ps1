@@ -3,16 +3,20 @@ param(
     [ValidateSet('Debug','RelWithDebInfo')][string]$Configuration = 'RelWithDebInfo',
     [string]$OutputDirectory = 'artifacts/pokemon-catalog-preview',
     [string[]]$Backends = @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1")),
-    [string[]]$Cases = @()
+    [string[]]$Cases = @(),
+    [switch]$LegacyEditor
 )
 
 $ErrorActionPreference = 'Stop'
 $policyReference = @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1"))[0]
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
-$modelSupportRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PokemonModelSupport')).Path
 $catalogRoot = if ($env:PHLOSION_POKEMON_CATALOG_ROOT) { $env:PHLOSION_POKEMON_CATALOG_ROOT } else { 'D:/ProjectData/Phlosion/PokemonModels/cooked' }
-$editor = Join-Path $engineRoot "build-presentation/$Configuration/PhlosionEditor.exe"
+$editor = if ($LegacyEditor) {
+    Join-Path $engineRoot "build-presentation/$Configuration/PhlosionEditor.exe"
+} else {
+    Join-Path $engineRoot "build/$Configuration/qt-editor/PhlosionQtEditor.exe"
+}
 $project = Join-Path $projectRoot 'phlosion.project.json'
 $output = [IO.Path]::GetFullPath([IO.Path]::Combine($projectRoot, $OutputDirectory))
 $layout = Join-Path $projectRoot 'config/editor/material_capture_layout.ini'
@@ -23,15 +27,17 @@ Import-Module (Join-Path $engineRoot 'tools/render/RenderParityImageDiff.psm1') 
 Import-Module (Join-Path $engineRoot 'tools/render/RenderParityContentGuard.psm1') -Force
 
 & (Join-Path $PSScriptRoot 'Attach-Pokemon-Catalog.ps1') -CatalogRoot $catalogRoot | Out-Host
-foreach ($path in @($editor, $project, $layout, $materialProfile,
-        (Join-Path $projectRoot ".phlosion/editor/$Configuration/PokemonModelPreviewPlugin.dll"))) {
+$inputs = @($editor, $project, $materialProfile,
+    (Join-Path $projectRoot ".phlosion/editor/$Configuration/PokemonModelPreviewPlugin.dll"))
+if ($LegacyEditor) { $inputs += $layout }
+foreach ($path in $inputs) {
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
         throw "Missing preview input: $path. Run tools/Launch-Editor.ps1 first."
     }
 }
-if ((Get-FileHash -LiteralPath $materialProfile).Hash -ne
-    (Get-FileHash -LiteralPath (Join-Path $modelSupportRoot 'config/character_materials.json')).Hash) {
-    throw 'Cyberpunk material profile is stale. Run tools/Launch-Editor.ps1 first.'
+$profile = Get-Content -LiteralPath $materialProfile -Raw | ConvertFrom-Json
+if ($profile.id -ne 'pokemon.character-surfaces' -or $profile.version -lt 3 -or !$profile.transparent_families) {
+    throw 'Build the composed Cyberpunk material profile with tools/Launch-Editor.ps1 before verifying.'
 }
 
 $matrix = @(
@@ -115,7 +121,7 @@ try {
             $run = Join-Path $output "$($case.Name)/$backend"
             $state = Join-Path $run 'state'
             New-Item -ItemType Directory -Path $state -Force | Out-Null
-            Copy-Item -LiteralPath $layout -Destination (Join-Path $state 'layout.ini') -Force
+            if ($LegacyEditor) { Copy-Item -LiteralPath $layout -Destination (Join-Path $state 'layout.ini') -Force }
             $image = Join-Path $run 'capture.png'
             $metricsPath = Join-Path $run 'metrics.json'
             foreach ($old in @($image, $metricsPath)) {
@@ -124,11 +130,18 @@ try {
             $env:PHLOSION_BACKEND_SCREENSHOT_PATH = $image
             $env:PHLOSION_BACKEND_SCREENSHOT_FRAME = '5'
             $arguments = @("--project=$project", "--renderer=$backend", '--hidden',
-                '--no-auto-reload', '--frames=7', '--fixed-delta=0.0001',
+                '--frames=7', '--fixed-delta=0.0001',
                 "--state-directory=$state", "--metrics-output=$metricsPath",
                 "--asset-preview=$relativeObject", "--asset-preview-animation=$animation",
                 "--asset-preview-time=$time", '--asset-preview-quality=ultra',
                 '--asset-preview-material-view=composite')
+            if ($LegacyEditor) {
+                $arguments += '--no-auto-reload'
+            } else {
+                # Match the authored three-quarter composition used by the pixel guards.
+                $arguments += @('--viewport-size=890x390', '--asset-preview-yaw=26.99584',
+                    '--asset-preview-elevation=12.32853', '--asset-preview-zoom=1.34042', '--asset-preview-fov=36')
+            }
             if ($case.Lighting) { $arguments += "--asset-preview-lighting=$($case.Lighting)" }
             Push-Location $engineRoot
             try {
@@ -150,7 +163,7 @@ try {
                 throw 'Faint capture wrapped past its terminal pose'
             }
             $assets = @($metrics.project.editor_contents.assets | Where-Object { $_.type -eq 'Character Prefab' })
-            if ($metrics.renderer.backend -ne $backend -or -not $preview.ready -or
+            if ($metrics.renderer.backend -ne $backend -or (!$LegacyEditor -and $metrics.capture.host -ne 'qt') -or -not $preview.ready -or
                 $preview.path -ne $relativeObject -or $preview.vertex_count -le 0 -or
                 $preview.triangle_count -le 0 -or $preview.bone_count -le 0 -or
                 $preview.texture_count -le 0 -or $preview.animation_index -ne $animation -or
@@ -167,17 +180,19 @@ try {
                 throw "Preview or catalog contract mismatch: $($case.Name)/$backend"
             }
             $bitmap = [Drawing.Bitmap]::new($image)
+            $modelImage = Join-Path $run 'model.png'
             try {
-                if ($bitmap.Width -ne 1440 -or $bitmap.Height -ne 900) {
+                $width = if ($LegacyEditor) { 1440 } else { 890 }
+                $height = if ($LegacyEditor) { 900 } else { 390 }
+                if ($bitmap.Width -ne $width -or $bitmap.Height -ne $height) {
                     throw "Unexpected preview capture size: $($case.Name)/$backend"
                 }
-                $crop = $bitmap.Clone(
-                    [Drawing.Rectangle]::new(542, 121, 890, 390),
-                    $bitmap.PixelFormat)
-                try {
-                    $modelImage = Join-Path $run 'model.png'
-                    $crop.Save($modelImage, [Drawing.Imaging.ImageFormat]::Png)
-                } finally { $crop.Dispose() }
+                if ($LegacyEditor) {
+                    $crop = $bitmap.Clone([Drawing.Rectangle]::new(542, 121, 890, 390), $bitmap.PixelFormat)
+                    try { $crop.Save($modelImage, [Drawing.Imaging.ImageFormat]::Png) } finally { $crop.Dispose() }
+                } else {
+                    Copy-Item -LiteralPath $image -Destination $modelImage -Force
+                }
             } finally { $bitmap.Dispose() }
             $guard = [pscustomobject]@{
                 name='visible-model-surface'; x=.42; y=.3; width=.16; height=.4
@@ -194,6 +209,11 @@ try {
                 # retaining the same contrast threshold rather than requiring yellow.
                 $guard.x = .35; $guard.y = .47
                 $guard.width = .15; $guard.height = .23
+            }
+            if (!$LegacyEditor -and $case.Name -eq 'umbreon-gc-damage') {
+                # The recoil pose lowers the face and moves it to the right of center.
+                $guard.x = .455; $guard.y = .425
+                $guard.width = .105; $guard.height = .25
             }
             $content = Test-RenderParityImageContent -ImagePath $modelImage -Guard $guard
             if (-not $content.Passed) {
