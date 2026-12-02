@@ -9,12 +9,14 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($Repetitions -lt 1) { throw 'Repetitions must be positive.' }
 $root = Split-Path -Parent $PSScriptRoot
-$engine = (Resolve-Path -LiteralPath (Join-Path $root '../../Phlosion/PhlosionEngine')).Path
-$editor = Join-Path $engine "build/$Configuration/qt-editor/PhlosionQtEditor.exe"
+. (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
+$paths = Get-CyberpunkContentPaths -ProjectRoot $root -Configuration $Configuration
+$editor = Join-Path $paths.EngineRoot "build/$Configuration/qt-editor/PhlosionQtEditor.exe"
 $plugin = Join-Path $root "build/$Configuration/CyberpunkEditorPlugin.dll"
-$stagedPlugin = Join-Path $root ".phlosion/editor/$Configuration/CyberpunkEditorPlugin.dll"
+$stagedPlugin = Join-Path $paths.PluginDirectory 'CyberpunkEditorPlugin.dll'
 $editorHash = (Get-FileHash -LiteralPath $editor).Hash
 $pluginHash = (Get-FileHash -LiteralPath $plugin).Hash
+$battleVfxHash = (Get-FileHash -LiteralPath $paths.GamePlugin).Hash
 $rendererList = Join-Path $PSScriptRoot 'Get-ProjectRenderers.ps1'
 if ($OnlyRenderer) {
     & $rendererList -Requested $OnlyRenderer
@@ -79,7 +81,9 @@ try {
             if ($location.scene -ne $first.scene -or $prewarm.scene -ne $first.scene -or
                 $location.total_ms -le 0 -or $prewarm.total_ms -le 0 -or
                 $location.total_ms -gt $data.startup.project_runtime_open_ms -or $prewarm.total_ms -gt $data.startup.scene_prewarm_ms -or
-                (Get-FileHash -LiteralPath $stagedPlugin).Hash -ne $pluginHash -or (Get-FileHash -LiteralPath $editor).Hash -ne $editorHash) {
+                (Get-FileHash -LiteralPath $stagedPlugin).Hash -ne $pluginHash -or
+                (Get-FileHash -LiteralPath $editor).Hash -ne $editorHash -or
+                (Get-FileHash -LiteralPath $paths.GamePlugin).Hash -ne $battleVfxHash) {
                 throw "The startup evidence or native build changed during $name. See $log"
             }
             $battlePrefix = '[BattlePerformance] '
@@ -98,7 +102,8 @@ try {
     }
     [ordered]@{
         schema = 'cyberpunk-qt-startup-benchmark-v1'; configuration = $Configuration
-        editor_sha256 = $editorHash; game_plugin_sha256 = $pluginHash; runs = $runs.ToArray()
+        editor_sha256 = $editorHash; game_plugin_sha256 = $pluginHash
+        battle_vfx_plugin_sha256 = $battleVfxHash; runs = $runs.ToArray()
     } | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $output 'report.json')
     Write-Output $output
 } finally {
