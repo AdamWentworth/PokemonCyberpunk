@@ -55,6 +55,13 @@ $cases=[ordered]@{
     'wrong-view-pixels'={param($m,$r)$script:pixelDefect='mirror'}
     'wrong-sensor-pixels'={param($m,$r)$script:pixelDefect='erase-sensor';$script:pixelRow=@($m.captures|Where-Object {$_.case -eq 'trigger-active'})[0]}
 }
+if (($original | ConvertFrom-Json).schema -eq 'phlosion-exploration-matrix-v2') {
+    $cases['wrong-qt-metrics'] = {
+        param($m,$r)
+        $editorRow = @($m.captures | Where-Object { $_.host -eq 'editor' })[0]
+        ChangeJson $editorRow 'metrics' { param($j) $j.capture.host = 'legacy' }
+    }
+}
 foreach($name in $cases.Keys){
     $script:backups=@{};$script:pixelDefect='';$m=$original|ConvertFrom-Json;$row=$m.captures[0];$script:pixelRow=$row
     try{

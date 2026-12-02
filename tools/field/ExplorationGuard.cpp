@@ -200,16 +200,27 @@ void requireArgument(const std::string& command,const std::string& prefix,const 
     check(matches==1,"Missing/duplicate process argument: "+prefix);
 }
 void matrix(const std::filesystem::path& path){
-    const auto m=read(path);const auto root=path.parent_path();const bool supplemental=m.at("schema")=="phlosion-exploration-supplemental-v1";
-    check(supplemental||m.at("schema")=="phlosion-exploration-matrix-v1","Bad matrix schema");
-    check(m.at("failures").empty(),"Producer recorded failures");check(m.at("captures").size()==(supplemental?12:96),"Required capture coverage differs");
+    const auto m=read(path);const auto root=path.parent_path();
+    const auto schema=m.at("schema").get<std::string>();
+    const bool supplemental=schema=="phlosion-exploration-supplemental-v1"||
+        schema=="phlosion-exploration-supplemental-v2";
+    const bool qt=schema=="phlosion-exploration-matrix-v2"||schema=="phlosion-exploration-supplemental-v2";
+    check(supplemental||qt||schema=="phlosion-exploration-matrix-v1","Bad matrix schema");
+    const auto configuration=qt?m.at("configuration").get<std::string>():"Debug";
+    check(configuration=="RelWithDebInfo"||configuration=="Release"||configuration=="Debug","Unknown build configuration");
+    const std::size_t caseCount=supplemental?supplementalCases().size():cases().size();
+    const std::size_t captureCount=caseCount*(supplemental?1:2)*(qt?2:3)*2;
+    check(m.at("failures").empty(),"Producer recorded failures");
+    check(m.at("captures").size()==captureCount,"Required capture coverage differs");
     check(m.at("thresholds")==json{{"normalized_mae",.01},{"normalized_rmse",.08},{"changed_ratio",.05},{"channel_tolerance",8}},"Changed parity thresholds");
-    const std::map<std::string,std::string> names{{"runtime","CyberpunkRuntime.exe"},{"editor","PhlosionEditor.exe"},{"plugin","CyberpunkEditorPlugin.dll"},{"guard","CyberpunkExplorationGuard.exe"}};
+    const std::map<std::string,std::string> names{{"runtime","CyberpunkRuntime.exe"},
+        {"editor",qt?"PhlosionQtEditor.exe":"PhlosionEditor.exe"},
+        {"plugin","CyberpunkEditorPlugin.dll"},{"guard","CyberpunkExplorationGuard.exe"}};
     std::set<std::string> roles;std::map<std::string,json> binaries;for(const auto& b:m.at("binaries")){const std::string role=b.at("role");check(roles.insert(role).second&&names.contains(role),"Duplicate/unknown binary role");const auto binary=hashed(b,{});check(binary.filename()==names.at(role),"Wrong binary path");if(role=="guard")check(binary==runningGuard,"Wrong verification binary");binaries[role]=b;}check(roles.size()==4,"Missing binary provenance");
     const auto descriptor=hashed(m.at("project").at("descriptor"),root);
     const auto stagedPlugin=hashed(m.at("project").at("plugin"),root);
     check(descriptor==std::filesystem::weakly_canonical(root/"project/phlosion.project.json"),"Wrong staged project descriptor path");
-    check(stagedPlugin==std::filesystem::weakly_canonical(root/"project/.phlosion/editor/Debug/CyberpunkEditorPlugin.dll"),"Wrong staged plugin path");
+    check(stagedPlugin==std::filesystem::weakly_canonical(root/"project/.phlosion/editor"/configuration/"CyberpunkEditorPlugin.dll"),"Wrong staged plugin path");
     check(m.at("project").at("plugin").at("sha256")==binaries.at("plugin").at("sha256")&&
           m.at("project").at("plugin").at("bytes")==binaries.at("plugin").at("bytes"),"Staged/build plugin identity differs");
     const auto project=read(descriptor);
@@ -234,8 +245,7 @@ void matrix(const std::filesystem::path& path){
         "tools/field/run_capture_matrix.ps1","tests/field/TestExplorationFixture.cpp",
         "tests/field/test_native_harness.ps1"})
         check(sourcePaths.contains(std::filesystem::weakly_canonical(sourceRoot/required)),std::string("Missing required game source: ")+required);
-    for(const char* required:{"CMakeLists.txt","src/engine/editor/PhlosionEditorMain.cpp","src/engine/editor/EditorShell.cpp",
-        "src/engine/editor/EditorShell.h","src/engine/editor/EditorSdlGameInput.h","src/engine/editor/EditorProjectPlugin.h",
+    for(const char* required:{"CMakeLists.txt","src/engine/editor/EditorSdlGameInput.h","src/engine/editor/EditorProjectPlugin.h",
         "src/engine/editor/EditorProjectPluginProbe.cpp","src/engine/input/InputActions.cpp","src/engine/input/InputActions.h",
         "src/engine/input/SdlActionInput.cpp","src/engine/input/SdlActionInput.h","src/engine/input/SdlGameInput.cpp",
         "src/engine/input/SdlGameInput.h","src/engine/input/SdlInputReplay.cpp","src/engine/input/SdlInputReplay.h",
@@ -243,12 +253,22 @@ void matrix(const std::filesystem::path& path){
         "src/engine/camera/ExplorationCamera.h","src/engine/platform/Window.cpp","src/engine/platform/Window.h",
         "tools/public_asset_fixture/FixtureProcess.psm1","tests/TestEditorSdlExtensionPlugin.cpp"})
         check(sourcePaths.contains(std::filesystem::weakly_canonical(engineRoot/required)),std::string("Missing required engine source: ")+required);
+    const std::vector<const char*> hostSources=qt?std::vector<const char*>{
+        "src/engine/editor/qt/PhlosionQtEditorMain.cpp","src/engine/editor/qt/QtGamePreview.cpp",
+        "src/engine/editor/qt/QtSdlGameInput.cpp","src/engine/editor/qt/QtAutomationMetrics.cpp",
+        "src/engine/editor/EditorAutomationMetrics.h"
+    }:std::vector<const char*>{
+        "src/engine/editor/PhlosionEditorMain.cpp","src/engine/editor/EditorShell.cpp","src/engine/editor/EditorShell.h"
+    };
+    for(const char* required:hostSources)
+        check(sourcePaths.contains(std::filesystem::weakly_canonical(engineRoot/required)),std::string("Missing editor host source: ")+required);
     std::set<std::string> coverage,evidencePaths;std::map<std::string,FixtureImage> baselines;std::map<std::string,json> states;
     std::vector<std::pair<std::string,FixtureImage>> sheet;json results=json::array();
     for(const auto& row:m.at("captures")){
         const std::string name=row.at("case"),host=row.at("host"),api=row.at("api"),aspect=row.at("aspect");
         const auto& catalog=supplemental?supplementalCases():cases();check(std::find(catalog.begin(),catalog.end(),name)!=catalog.end(),"Unknown capture case");
-        check((host=="runtime"||host=="editor")&&(api=="opengl"||api=="vulkan"||api=="d3d12")&&(aspect=="16:9"||aspect=="21:9"),"Unknown host/API/aspect");
+        check((host=="runtime"||host=="editor")&&((!qt&&api=="opengl")||api=="vulkan"||api=="d3d12")&&
+              (aspect=="16:9"||aspect=="21:9"),"Unknown host/API/aspect");
         check(!supplemental||aspect=="16:9","Supplemental ratio differs");
         const std::string key=aspect+"/"+name,label=key+"/"+host+"/"+api;check(coverage.insert(label).second,"Duplicate capture");
         std::cout<<"Checking "<<label<<'\n';
@@ -258,13 +278,19 @@ void matrix(const std::filesystem::path& path){
         const auto stdoutPath=hashed(row.at("stdout"),root),stderrPath=hashed(row.at("stderr"),root);
         const auto stdoutText=textFile(stdoutPath),stderrText=textFile(stderrPath),logs=stdoutText+"\n"+stderrText;
         const auto process=read(hashed(row.at("process"),root));check(process.at("ExitCode")==0&&process.at("TimedOut")==false,"Process failed/timed out");
-        if(host=="editor")requireArgument(process.at("CommandLine"),"--project=","--project="+descriptor.string());
+        const auto command=process.at("CommandLine").get<std::string>();
+        if(host=="editor")requireArgument(command,"--project=","--project="+descriptor.string());
         check(process.at("Stdout")==stdoutText&&process.at("Stderr")==stderrText,"Process/log evidence differs");
-        check(process.at("CommandLine").get<std::string>().find("--input-replay="+script.string())!=std::string::npos,"Wrong input replay path");
-        check(process.at("CommandLine").get<std::string>().find("--frames=164")!=std::string::npos&&process.at("CommandLine").get<std::string>().find("--hidden")!=std::string::npos,"Wrong host capture mode/bounds");
+        requireArgument(command,"--input-replay=","--input-replay="+script.string());
+        requireArgument(command,"--frames=","--frames=164");
+        if(qt&&host=="editor"){
+            requireArgument(command,"--renderer=","--renderer="+api);
+            requireArgument(command,"--game-aspect=","--game-aspect="+aspect);
+            requireArgument(command,"--metrics-output=","--metrics-output="+row.at("metrics").at("path").get<std::string>());
+        }else requireArgument(command,"--hidden","--hidden");
         const auto environment=read(hashed(row.at("environment"),root));
         check(environment.at("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS")=="1"&&environment.at("PHLOSION_EXPLORATION_AUTOMATION")=="1","Wrong isolated replay environment");
-        check(process.at("CommandLine").get<std::string>().find(m.at("binaries")[host=="runtime"?0:1].at("path").get<std::string>())==0,"Wrong launched binary");
+        check(command.starts_with(binaries.at(host).at("path").get<std::string>()+" "),"Wrong launched binary");
         const auto h=read(handshake);check(h.at("width").is_number_integer()&&h.at("height").is_number_integer()&&h.at("render_frame").is_number_integer(),"Malformed capture dimensions/frame");const int width=h.at("width"),height=h.at("height");
         check(width>=64&&height>=64&&width<=4096&&height<=4096,"Invalid surface");check(width*(aspect=="16:9"?9:9)==height*(aspect=="16:9"?16:21),"Aspect is not exact");
         check(h.at("schema")=="phlosion-exploration-v1"&&h.at("host")==host&&h.at("api")==api&&h.at("requested_api")==api&&h.at("frozen")==true,"Wrong host/backend/freeze");
@@ -276,7 +302,7 @@ void matrix(const std::filesystem::path& path){
         std::sregex_iterator it(logs.begin(),logs.end(),pattern),end;check(it!=end,"Missing observed screenshot record");const auto record=*it;check(++it==end,"Extra screenshot records");
         check(record[1].str()==displayName&&std::filesystem::weakly_canonical(record[2].str())==png&&std::stoi(record[3])==row.at("window_width")&&std::stoi(record[4])==row.at("window_height")&&std::stoi(record[5])==160,"Observed screenshot record mismatch");
         check(h.at("render_frame")==160&&row.at("observed_frame")==160&&row.at("requested_frame")==160,"Wrong actual screenshot/render frame");
-        check(h.at("state").at("input_frame")== (host=="editor"?159:160),"Host input/screenshot cadence mismatch");
+        check(h.at("state").at("input_frame")== (!qt&&host=="editor"?159:160),"Host input/screenshot cadence mismatch");
         stateOracle(name,h.at("state"),width,height);traceOracle(trace,h.at("state"),4);
         FixtureImage raw;std::string error;check(loadFixturePng(png.string(),raw,&error),error);
         check(raw.width==row.at("window_width")&&raw.height==row.at("window_height"),"Wrong screenshot dimensions");
@@ -284,6 +310,15 @@ void matrix(const std::filesystem::path& path){
             const auto metrics=read(hashed(row.at("metrics"),root));check(metrics.at("renderer").at("backend")==api,"Editor backend mismatch");
             check(metrics.at("capture").at("frames").get<int>()>=164&&metrics.at("capture").at("viewport_width")==width&&metrics.at("capture").at("viewport_height")==height,"Wrong editor metrics/frame/viewport");
             x=h.at("state").at("viewport")[0];y=h.at("state").at("viewport")[1];
+            if(qt){
+                const auto& capture=metrics.at("capture");
+                check(metrics.at("schema")=="phlosion-editor-baseline-metrics-v1"&&capture.at("host")=="qt"&&
+                      capture.at("frames")==164&&capture.at("build_configuration")==configuration&&
+                      capture.at("scene")=="fixture/scene"&&capture.at("game_preview")=="exploration"&&
+                      metrics.at("renderer").at("cpu_frame_all").at("sample_count")==164,
+                      "Wrong Qt timing capture");
+                check(x==0&&y==0&&raw.width==width&&raw.height==height,"Qt capture must contain the Game drawable");
+            }
         }else check(raw.width==width&&raw.height==height,"Runtime surface mismatch");
         check(x>=0&&y>=0&&x+width<=raw.width&&y+height<=raw.height,"Invalid viewport rectangle");
         auto image=cropFixtureImage(raw,{x,y,width,height});auto content=contentOracle(image,h.at("state"));

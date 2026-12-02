@@ -221,26 +221,28 @@ in the environment/trace/handshake and checked by the guard. It establishes host
 routing under simulated focus, not physical drivers or real OS focus behavior.
 
 ```powershell
-.\tools\preview\run_capture_matrix.ps1 -RunId qualification
+.\tools\field\run_capture_matrix.ps1 -RunId qualification
 ```
 
 The required matrix contains walk, run, wall-blocked, ramp, stairs, trigger-active,
-camera-obstructed, and recovered-reset on both hosts, OpenGL/Vulkan/D3D12, and
-16:9/21:9: 96 captures. Each session freezes explicitly at actual tick 120;
-screenshot frame 160 is verified separately from simulation ticks. Native runs
-are hidden. The guard checks analytic movement/support/camera expectations,
+camera-obstructed, and recovered-reset on the standalone runtime and the Qt
+editor, across D3D12/Vulkan and 16:9/21:9 for 64 captures. The Qt editor and
+game binaries use the same configuration (default `RelWithDebInfo`). Each
+session freezes at simulation tick 120 and captures presented frame 160. The
+runtime runs hidden, and Qt presents its Game drawable without activating the
+window. The guard checks analytic movement/support/camera expectations,
 continuous traces, semantic cross-host state, independent ray–box expected pixel
 content, exact viewport dimensions, unchanged image thresholds, hashes, native
 backend records and complete coverage. Failed attempts remain under ignored
 `artifacts/m2-f/` alongside final logs, manifests, imports and contact sheets.
 
 `-Supplemental` runs steep-slope blocking and ledge-drop recovery at 16:9 on both
-hosts and all three APIs (12 more captures). Run the native negative harness after
-the main matrix; it rejects 27 deliberate evidence/pixel defects and verifies
-pristine recovery:
+hosts and both APIs (8 more captures). Run the native negative harness after
+the main matrix to check that it rejects altered evidence and pixels and
+accepts the restored files.
 
 ```powershell
-.\tests\preview\test_native_harness.ps1 -Manifest artifacts/m2-f/qualification/manifest.json -GuardExe build/Debug/CyberpunkPreviewGuard.exe
+.\tests\field\test_native_harness.ps1 -Manifest artifacts/m2-f/qualification/manifest.json -GuardExe build/RelWithDebInfo/CyberpunkExplorationGuard.exe
 ```
 
 Physical-controller observations and actual character/environment fitting remain

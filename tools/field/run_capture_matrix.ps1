@@ -2,6 +2,8 @@
 param(
     [string]$GameRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
     [string]$EngineRoot = 'D:/Projects/Phlosion/PhlosionEngine',
+    [ValidateSet('Debug','RelWithDebInfo','Release')][string]$Configuration = 'RelWithDebInfo',
+    [string]$OutputRoot,
     [string]$RunId = (Get-Date -Format 'yyyyMMdd-HHmmss'),
     [string[]]$Apis = @(& (Join-Path $PSScriptRoot "../Get-ProjectRenderers.ps1")),
     [string[]]$Cases = @('walk','run','wall-blocked','ramp','stairs','trigger-active','camera-obstructed','recovered-reset'),
@@ -15,13 +17,14 @@ Import-Module (Join-Path $EngineRoot 'tools/public_asset_fixture/FixtureProcess.
 if($RunId -notmatch '^[A-Za-z0-9._-]+$'){throw 'Invalid run ID'}
 $GameRoot=(Resolve-Path -LiteralPath $GameRoot).Path
 $EngineRoot=(Resolve-Path -LiteralPath $EngineRoot).Path
-$run=Join-Path $GameRoot "artifacts/m2-f/$RunId"
+if (!$OutputRoot) { $OutputRoot = Join-Path $GameRoot 'artifacts/m2-f' }
+$run=Join-Path ([IO.Path]::GetFullPath($OutputRoot)) $RunId
 if(Test-Path -LiteralPath $run){throw 'Refusing to reuse an existing run directory'}
 New-Item -ItemType Directory $run | Out-Null
-$gameBin=Join-Path $GameRoot 'build/Debug'
-$engineBin=Join-Path $EngineRoot 'build-presentation/Debug'
+$gameBin=Join-Path $GameRoot "build/$Configuration"
+$engineBin=Join-Path $EngineRoot "build/$Configuration"
 $runtime=Join-Path $gameBin 'CyberpunkRuntime.exe'
-$editor=Join-Path $engineBin 'PhlosionEditor.exe'
+$editor=Join-Path $engineBin 'qt-editor/PhlosionQtEditor.exe'
 $plugin=Join-Path $gameBin 'CyberpunkEditorPlugin.dll'
 $guard=Join-Path $gameBin 'CyberpunkExplorationGuard.exe'
 function Identity([string]$path){$file=Get-Item -LiteralPath $path;return [ordered]@{path=$file.FullName;bytes=[uint64]$file.Length;sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()}}
@@ -30,7 +33,9 @@ $gameSources=@('CMakeLists.txt','tests/field/TestExplorationFixture.cpp','tests/
 $gameSources+=@(Get-ChildItem (Join-Path $GameRoot 'src') -Recurse -File |
     Where-Object Extension -in @('.cpp','.h') | ForEach-Object {$_.FullName})
 $gameSources+=@(Get-ChildItem (Join-Path $GameRoot 'tools/field') -File | ForEach-Object {$_.FullName})
-$engineSources=@('CMakeLists.txt','src/engine/editor/PhlosionEditorMain.cpp','src/engine/editor/EditorShell.cpp','src/engine/editor/EditorShell.h','src/engine/editor/EditorSdlGameInput.h','src/engine/editor/EditorProjectPlugin.h','src/engine/input/InputActions.cpp','src/engine/input/InputActions.h','src/engine/input/SdlActionInput.cpp','src/engine/input/SdlActionInput.h','src/engine/input/SdlGameInput.cpp','src/engine/input/SdlGameInput.h','src/engine/input/SdlInputReplay.cpp','src/engine/input/SdlInputReplay.h','src/engine/collision/CollisionWorld.cpp','src/engine/camera/ExplorationCamera.cpp','tests/TestEditorSdlExtensionPlugin.cpp','src/engine/editor/EditorProjectPluginProbe.cpp','src/engine/collision/CollisionWorld.h','src/engine/camera/ExplorationCamera.h','src/engine/platform/Window.cpp','src/engine/platform/Window.h','tools/public_asset_fixture/FixtureProcess.psm1')
+$engineSources=@('CMakeLists.txt','src/engine/editor/EditorAutomationMetrics.h','src/engine/editor/EditorSdlGameInput.h','src/engine/editor/EditorProjectPlugin.h','src/engine/input/InputActions.cpp','src/engine/input/InputActions.h','src/engine/input/SdlActionInput.cpp','src/engine/input/SdlActionInput.h','src/engine/input/SdlGameInput.cpp','src/engine/input/SdlGameInput.h','src/engine/input/SdlInputReplay.cpp','src/engine/input/SdlInputReplay.h','src/engine/collision/CollisionWorld.cpp','src/engine/camera/ExplorationCamera.cpp','tests/TestEditorSdlExtensionPlugin.cpp','src/engine/editor/EditorProjectPluginProbe.cpp','src/engine/collision/CollisionWorld.h','src/engine/camera/ExplorationCamera.h','src/engine/platform/Window.cpp','src/engine/platform/Window.h','tools/public_asset_fixture/FixtureProcess.psm1')
+$engineSources+=@(Get-ChildItem (Join-Path $EngineRoot 'src/engine/editor/qt') -File |
+    Where-Object Extension -in @('.cpp','.h') | ForEach-Object { "src/engine/editor/qt/$($_.Name)" })
 $sources=@($gameSources | ForEach-Object {if([IO.Path]::IsPathRooted($_)){Identity $_}else{Identity (Join-Path $GameRoot $_)}})
 $sources+=@($engineSources | ForEach-Object {Identity (Join-Path $EngineRoot $_)})
 $scripts=Join-Path $run 'scripts'
@@ -38,7 +43,7 @@ $scriptResult=Invoke-FixtureProcess -FilePath $guard -Arguments @('scripts',$scr
 $scriptResult | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $run 'scripts-process.json')
 if($scriptResult.ExitCode -ne 0){throw $scriptResult.Stderr}
 $project=Join-Path $run 'project'
-$pluginDirectory=Join-Path $project '.phlosion/editor/Debug'
+$pluginDirectory=Join-Path $project ".phlosion/editor/$Configuration"
 New-Item -ItemType Directory -Force $pluginDirectory | Out-Null
 New-Item -ItemType Directory -Force (Join-Path $project 'content') | Out-Null
 Copy-Item -LiteralPath $plugin -Destination $pluginDirectory
@@ -70,7 +75,7 @@ foreach($aspect in $Aspects){foreach($api in $Apis){foreach($case in $Cases){
         $overrides['SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS']='1'
         $overrides['PHLOSION_EXPLORATION_CASE']=$case;$overrides['PHLOSION_EXPLORATION_HANDSHAKE']=$handshake;$overrides['PHLOSION_EXPLORATION_TRACE']=$trace
         if($hostName -eq 'editor'){
-            $exe=$editor;$arguments=@("--project=$descriptor","--renderer=$api",'--hidden',"--state-directory=$state",'--fixed-delta=0.016666667','--frames=164',"--metrics-output=$metrics",'--game-preview=exploration','--play-game-preview',"--input-replay=$script","--game-aspect=$aspect")
+            $exe=$editor;$arguments=@("--project=$descriptor","--renderer=$api","--state-directory=$state",'--fixed-delta=0.016666667','--frames=164',"--metrics-output=$metrics",'--game-preview=exploration','--play-game-preview',"--input-replay=$script","--game-aspect=$aspect")
         }else{
             $exe=$runtime;$arguments=@("--api=$api","--case=$case",'--hidden','--frames=164',"--width=$width","--height=$height","--input-replay=$script","--handshake=$handshake","--trace=$trace")
         }
@@ -99,8 +104,8 @@ foreach($aspect in $Aspects){foreach($api in $Apis){foreach($case in $Cases){
         Write-Host "[Exploration] $label exit=$($result.ExitCode) viewport=${width}x${height}"
     }
 }}}
-$schema=if($Supplemental){'phlosion-exploration-supplemental-v1'}else{'phlosion-exploration-matrix-v1'}
-$manifest=[ordered]@{schema=$schema;baseline=(& git -C $GameRoot rev-parse HEAD|Out-String).Trim();engine_baseline=(& git -C $EngineRoot rev-parse HEAD|Out-String).Trim();source_root=$GameRoot;engine_source_root=$EngineRoot;source_status=@(& git -C $GameRoot status --porcelain);engine_source_status=@(& git -C $EngineRoot status --porcelain);binaries=$binaries;project=@{descriptor=(Identity $descriptor);plugin=(Identity (Join-Path $pluginDirectory 'CyberpunkEditorPlugin.dll'))};sources=$sources;thresholds=@{normalized_mae=.01;normalized_rmse=.08;changed_ratio=.05;channel_tolerance=8};captures=$captures;failures=$failures}
+$schema=if($Supplemental){'phlosion-exploration-supplemental-v2'}else{'phlosion-exploration-matrix-v2'}
+$manifest=[ordered]@{schema=$schema;configuration=$Configuration;baseline=(& git -C $GameRoot rev-parse HEAD|Out-String).Trim();engine_baseline=(& git -C $EngineRoot rev-parse HEAD|Out-String).Trim();source_root=$GameRoot;engine_source_root=$EngineRoot;source_status=@(& git -C $GameRoot status --porcelain);engine_source_status=@(& git -C $EngineRoot status --porcelain);binaries=$binaries;project=@{descriptor=(Identity $descriptor);plugin=(Identity (Join-Path $pluginDirectory 'CyberpunkEditorPlugin.dll'))};sources=$sources;thresholds=@{normalized_mae=.01;normalized_rmse=.08;changed_ratio=.05;channel_tolerance=8};captures=$captures;failures=$failures}
 $manifestPath=Join-Path $run 'manifest.json'
 [IO.File]::WriteAllText($manifestPath,($manifest|ConvertTo-Json -Depth 20),[Text.UTF8Encoding]::new($false))
 if($failures.Count){$failures|ForEach-Object {Write-Host $_};throw "Capture failures: $($failures.Count)"}
