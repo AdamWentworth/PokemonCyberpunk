@@ -22,6 +22,7 @@ function Get-CyberpunkContentPaths {
         [string]$BattleCastRoot = 'D:/ProjectData/Games/PokemonCyberpunk/BattlePreview',
         [string]$FieldUiRoot = 'D:/ProjectData/Games/PokemonCyberpunk/FieldMenus',
         [string]$BlockoutRoot,
+        [string]$VfxLibraryRoot,
         [string]$ModelCatalogRoot = $(if ($env:PHLOSION_POKEMON_CATALOG_ROOT) { $env:PHLOSION_POKEMON_CATALOG_ROOT } else { 'D:/ProjectData/Phlosion/PokemonModels/cooked' })
     )
     # Use PowerShell's location, which can differ from the process working
@@ -31,6 +32,7 @@ function Get-CyberpunkContentPaths {
     }
     $projectPath = FullPath $ProjectRoot
     if (-not $DepotRoot) { $DepotRoot = Join-Path $projectPath '.phlosion/colosseum-runtime/v1' }
+    if (-not $VfxLibraryRoot) { $VfxLibraryRoot = Join-Path $projectPath '../../VFX/VFXLibrary' }
     $depotPath = FullPath $DepotRoot
     $paths = @{
         ProjectRoot = $projectPath
@@ -39,7 +41,7 @@ function Get-CyberpunkContentPaths {
         ModelCatalogRoot = FullPath $ModelCatalogRoot
         ModelProbeRoot = Join-Path $ModelCatalogRoot 'probes'
         EngineRoot = [IO.Path]::GetFullPath((Join-Path $projectPath '../../Phlosion/PhlosionEngine'))
-        VfxLibraryRoot = [IO.Path]::GetFullPath((Join-Path $projectPath '../../VFX/VFXLibrary'))
+        VfxLibraryRoot = FullPath $VfxLibraryRoot
         PluginDirectory = Join-Path $projectPath ".phlosion/editor/$Configuration"
         GamePlugin = Join-Path $projectPath "build/$Configuration/CyberpunkBattleVfx.dll"
         RulesPlugin = Join-Path $projectPath "build/$Configuration/CyberpunkBattleRules.dll"

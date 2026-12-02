@@ -28,7 +28,8 @@ param(
     [string]$OutputOverride = '',
     [string]$OutputRoot = '',
     [string]$DepotRoot,
-    [string]$BattleCastRoot
+    [string]$BattleCastRoot,
+    [string]$VfxLibraryRoot
 )
 $ErrorActionPreference = 'Stop'
 if ($StartupClockOnly -and -not $BattleStartup) {throw '-StartupClockOnly requires -BattleStartup'}
@@ -80,7 +81,7 @@ $editor = if ($LegacyEditor) {
 $gameBin = Join-Path $projectRoot "build/$Configuration"
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
 $rootOptions = @{}
-foreach ($key in @('DepotRoot','BattleCastRoot')) {
+foreach ($key in @('DepotRoot','BattleCastRoot','VfxLibraryRoot')) {
     if ($PSBoundParameters.ContainsKey($key)) { $rootOptions[$key] = $PSBoundParameters[$key] }
 }
 $paths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Configuration @rootOptions

@@ -11,7 +11,7 @@ $prior = [Environment]::GetEnvironmentVariables('Process')
 $project = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../artifacts/path-contract/Games/My Game')).Replace('\','/')
 $paths = Get-CyberpunkContentPaths -ProjectRoot $project -Configuration Release `
     -DepotRoot 'D:/Relocated Source' -BattleCastRoot 'D:/Relocated Cast' `
-    -FieldUiRoot 'D:/Relocated UI' -ModelCatalogRoot 'D:/Relocated Models'
+    -FieldUiRoot 'D:/Relocated UI' -ModelCatalogRoot 'D:/Relocated Models' -VfxLibraryRoot 'D:/Pinned Effects'
 $defaultPaths = Get-CyberpunkContentPaths -ProjectRoot $project
 Check ($defaultPaths.DepotRoot -eq "$project/.phlosion/colosseum-runtime/v1") 'Normal launch reaches into research instead of prepared game content'
 $plain = Get-CyberpunkBattleEnvironment -Paths $paths
@@ -21,6 +21,7 @@ Check ($paths.CastRoot -eq 'D:/Relocated Cast' -and $paths.FieldUiRoot -eq 'D:/R
 Check ($paths.ModelProbeRoot -eq 'D:/Relocated Models/probes') 'Catalog override lost'
 Check ($plain.PHLOSION_BATTLE_POKEMON_PLUGIN -eq "$project/.phlosion/editor/Release/PokemonModelRuntime.dll") 'Plugin configuration/path differs'
 Check ($plain.PHLOSION_BATTLE_WORLD_MATERIAL_PROFILE -eq 'config/render/world_materials.json') 'Project-relative material identity changed'
+Check ($plain.PHLOSION_VFX_LIBRARY_ROOT -eq 'D:/Pinned Effects') 'VFX library override lost'
 Check (-not $plain.ContainsKey('PHLOSION_BATTLE_RULES_PLUGIN')) 'Scripted preview unexpectedly enables rules'
 Check ($rules.PHLOSION_BATTLE_RULES_PLUGIN -eq "$project/build/Release/CyberpunkBattleRules.dll") 'Wrong rules provider'
 Check ($rules.PHLOSION_BATTLE_RULES_JSON -eq "$project/config/scenes/outskirt_willie_battle_rules.json") 'Wrong normal rules'
@@ -36,9 +37,11 @@ foreach ($key in $plain.Keys) { Check ($plain[$key] -eq $rules[$key]) "Rules cha
 Push-Location $PSScriptRoot
 try {
     $relative = Get-CyberpunkContentPaths -ProjectRoot '../' -DepotRoot './unpublished depot' `
-        -BattleCastRoot './unpublished cast' -FieldUiRoot './unpublished UI' -ModelCatalogRoot './unpublished models'
+        -BattleCastRoot './unpublished cast' -FieldUiRoot './unpublished UI' -ModelCatalogRoot './unpublished models' `
+        -VfxLibraryRoot './pinned effects'
     Check ($relative.DepotRoot -eq "$($PSScriptRoot.Replace('\','/'))/unpublished depot") 'Relative root ignored PowerShell location'
     Check ($relative.ModelProbeRoot -eq "$($PSScriptRoot.Replace('\','/'))/unpublished models/probes") 'Relative catalog probe path differs'
+    Check ($relative.VfxLibraryRoot -eq "$($PSScriptRoot.Replace('\','/'))/pinned effects") 'Relative VFX library ignored PowerShell location'
     Check ($relative.PluginDirectory.EndsWith('/.phlosion/editor/RelWithDebInfo')) 'Wrong default configuration'
 } finally { Pop-Location }
 $after = [Environment]::GetEnvironmentVariables('Process')
