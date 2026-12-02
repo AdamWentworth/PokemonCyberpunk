@@ -1,13 +1,9 @@
 #include "editor/StationLayoutEditor.h"
+#include "engine/core/ConditionalFileWrite.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include <fstream>
 #include <stdexcept>
-#ifdef _WIN32
-#define NOMINMAX
-#include <windows.h>
-#endif
-
 namespace cyberpunk::editor {
 namespace {
 std::string read(const std::string& path) {
@@ -33,17 +29,15 @@ std::size_t StationLayoutEditor::index(const std::string& id) const {
 bool StationLayoutEditor::persist(const field::StationLayout& value,std::string* error) {
     return attempt(error,[&] {
         value.validate();
-        if(read(path_)!=disk_) throw std::runtime_error("The layout changed on disk. Reopen the scene before editing it.");
         const auto text=value.json().dump(2)+"\n";
-        const std::filesystem::path destination(path_),temporary=path_+".tmp";
-        { std::ofstream out(temporary,std::ios::binary|std::ios::trunc);out<<text;out.close();
-          if(!out) throw std::runtime_error("Could not write layout; the saved file is unchanged"); }
-#ifdef _WIN32
-        if(!MoveFileExW(temporary.c_str(),destination.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))
-            throw std::runtime_error("Could not replace layout; the saved file is unchanged");
-#else
-        std::filesystem::rename(temporary,destination);
-#endif
+        using engine::files::ConditionalWriteResult;
+        const auto saved=engine::files::writeTextFileIfUnchanged(path_,disk_,text);
+        if(saved==ConditionalWriteResult::Changed)
+            throw std::runtime_error("The layout changed on disk. Reopen the scene before editing it.");
+        if(saved==ConditionalWriteResult::Busy)
+            throw std::runtime_error("Another editor is saving the station layout. Try again.");
+        if(saved!=ConditionalWriteResult::Saved)
+            throw std::runtime_error("Could not save the station layout.");
         disk_=text;
     });
 }

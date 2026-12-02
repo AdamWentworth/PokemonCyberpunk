@@ -5,6 +5,7 @@
 /.vs/
 /.vscode/
 /.phlosion/
+**/.phlosion/write-locks/
 /phlosion.rain-review.project.json
 /assets/
 /content/phlosion/*
