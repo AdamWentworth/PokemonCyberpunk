@@ -37,10 +37,21 @@ param(
     [switch]$ColosseumOutskirt,
     [string]$StationSource,
     [string]$BlockoutSource,
-    [switch]$Detached
+    [switch]$Detached,
+    [string]$QtEditorExecutable,
+    [string[]]$QtEditorArguments = @()
 )
 
 $ErrorActionPreference = 'Stop'
+$useQt = $PSBoundParameters.ContainsKey('QtEditorExecutable')
+if ($useQt) {
+    if (!$QtEditorExecutable -or !(Test-Path -LiteralPath $QtEditorExecutable -PathType Leaf)) {
+        throw "Missing Qt editor executable: $QtEditorExecutable"
+    }
+    $QtEditorExecutable = (Resolve-Path -LiteralPath $QtEditorExecutable).Path
+} elseif ($QtEditorArguments.Count) {
+    throw '-QtEditorArguments requires -QtEditorExecutable'
+}
 if ($ProbeSceneSwitch -and (!$Probe -or $OutskirtBlockout)) { throw '-ProbeSceneSwitch requires -Probe and a station/reference location' }
 if ($ProbeRainComparisons -and (!$Probe -or $OutskirtBlockout -or $ProbeSceneSwitch)) { throw '-ProbeRainComparisons requires -Probe and cannot combine with blockout or -ProbeSceneSwitch' }
 if ($RainComparison -and ($OutskirtBlockout -or $ColosseumOutskirt)) { throw '-RainComparison uses the recreated station' }
@@ -110,7 +121,8 @@ $engineBuild = Join-Path $engineRoot 'build-presentation'
 $engineBin = Join-Path $engineBuild $Configuration
 $gameBuild = Join-Path $projectRoot 'build'
 $project = Join-Path $projectRoot 'phlosion.project.json'
-$editor = Join-Path $engineBin 'PhlosionEditor.exe'
+$editor = if ($useQt) { $QtEditorExecutable } else { Join-Path $engineBin 'PhlosionEditor.exe' }
+$engineBin = Split-Path -Parent $editor
 $editorPlugin = Join-Path $gameBuild "$Configuration/CyberpunkEditorPlugin.dll"
 $modelPreviewPlugin = Join-Path $gameBuild "$Configuration/PokemonModelPreviewPlugin.dll"
 $modelRuntimePlugin = Join-Path $gameBuild "$Configuration/PokemonModelRuntime.dll"
@@ -367,13 +379,17 @@ foreach ($actor in $cast.actors) {
         }
     }
 }
-$usingPublishedBuild = & (Join-Path $PSScriptRoot 'Test-PublishedEditorBuild.ps1') -ProjectRoot $projectRoot -EngineRoot $engineRoot -Configuration $Configuration
+$usingPublishedBuild = if ($useQt) { $false } else {
+    & (Join-Path $PSScriptRoot 'Test-PublishedEditorBuild.ps1') -ProjectRoot $projectRoot -EngineRoot $engineRoot -Configuration $Configuration
+}
 if (-not $SkipBuild -and -not $usingPublishedBuild) {
-    if (-not (Test-Path -LiteralPath (Join-Path $engineBuild 'CMakeCache.txt') -PathType Leaf)) {
-        throw "Configure the engine's build-presentation directory first: $engineBuild"
+    if (!$useQt) {
+        if (-not (Test-Path -LiteralPath (Join-Path $engineBuild 'CMakeCache.txt') -PathType Leaf)) {
+            throw "Configure the engine's build-presentation directory first: $engineBuild"
+        }
+        & cmake --build $engineBuild --config $Configuration --target PhlosionEditor
+        if ($LASTEXITCODE -ne 0) { throw 'Engine editor build failed' }
     }
-    & cmake --build $engineBuild --config $Configuration --target PhlosionEditor
-    if ($LASTEXITCODE -ne 0) { throw 'Engine editor build failed' }
     if (-not (Test-Path -LiteralPath (Join-Path $gameBuild 'CMakeCache.txt') -PathType Leaf)) {
         if (-not $env:VCPKG_ROOT) { throw 'Set VCPKG_ROOT to configure the game adapter' }
         & cmake -S $projectRoot -B $gameBuild -G 'Visual Studio 18 2026' -A x64 `
@@ -551,7 +567,8 @@ try {
         [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_PATH', $screenshot.Replace('\', '/'), 'Process')
         [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_FRAME', '5', 'Process')
         [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_AUDIO_OUTPUT', '0', 'Process')
-        $arguments += @('--hidden', '--fixed-delta=0.016666667', '--frames=6',
+        if (!$useQt) { $arguments += '--hidden' }
+        $arguments += @('--fixed-delta=0.016666667', '--frames=6',
             "--state-directory=$(Join-Path $output 'state')")
         if ($ProbeSceneSwitch -or $ProbeRainComparisons) {
             # Switching stops Play. Start in the same Scene view so GPU resource
@@ -683,9 +700,15 @@ try {
             [Environment]::SetEnvironmentVariable($name, $null, 'Process')
         }
         [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_AUDIO_OUTPUT', '1', 'Process')
+        if ($useQt) { $arguments += $QtEditorArguments }
         if ($Detached) {
-            Start-Process -FilePath $editor -WorkingDirectory $engineRoot `
-                -ArgumentList ($arguments | ForEach-Object { '"' + $_ + '"' })
+            $start = @{
+                FilePath = $editor
+                WorkingDirectory = $engineRoot
+                ArgumentList = @($arguments | ForEach-Object { '"' + $_ + '"' })
+            }
+            if ($useQt) { $start.WindowStyle = 'Hidden' }
+            Start-Process @start
             return
         }
         $ErrorActionPreference = 'Continue'
