@@ -28,6 +28,7 @@ param(
     [int]$FrameOverride = 0,
     [string]$OutputOverride = '',
     [string]$OutputRoot = '',
+    [string]$BuildDirectory,
     [string]$DepotRoot,
     [string]$BattleCastRoot,
     [string]$VfxLibraryRoot
@@ -89,13 +90,18 @@ $editor = if ($LegacyEditor) {
 } else {
     Join-Path $engineRoot "build/$Configuration/qt-editor/PhlosionQtEditor.exe"
 }
-$gameBin = Join-Path $projectRoot "build/$Configuration"
+$build = if ($BuildDirectory) { (Resolve-Path -LiteralPath $BuildDirectory).Path } else { Join-Path $projectRoot 'build' }
+$gameBin = Join-Path $build $Configuration
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
 $rootOptions = @{}
 foreach ($key in @('DepotRoot','BattleCastRoot','VfxLibraryRoot')) {
     if ($PSBoundParameters.ContainsKey($key)) { $rootOptions[$key] = $PSBoundParameters[$key] }
 }
 $paths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Configuration @rootOptions
+if ($BuildDirectory) {
+    $paths.GamePlugin = Join-Path $gameBin 'CyberpunkBattleVfx.dll'
+    $paths.RulesPlugin = Join-Path $gameBin 'CyberpunkBattleRules.dll'
+}
 $depot = $paths.DepotRoot
 $output = Join-Path $projectRoot $(if ($Confusion) { 'artifacts/outskirt-confusion' } elseif ($PacedBattle) { 'artifacts/outskirt-bite-pacing' } elseif ($OnlyPhase -in @('bite-lethal', 'bite-faint')) { 'artifacts/outskirt-bite-lethal' } elseif ($StatusViewport) { "artifacts/outskirt-battle-rules-$StatusViewport" } elseif ($M2Scene) { 'artifacts/outskirt-m2-scene' } elseif ($Gamepad) { 'artifacts/outskirt-battle-rules-gamepad' } elseif ($BattleRules) { 'artifacts/outskirt-battle-rules' } else { 'artifacts/outskirt-encounter' })
 if ($BattleCompletion) { $output = Join-Path $projectRoot 'artifacts/outskirt-battle-completion' }
@@ -180,6 +186,9 @@ $builtEditorPlugin = "$gameBin/CyberpunkEditorPlugin.dll"
 $stagedEditorPlugin = "$projectRoot/.phlosion/editor/$Configuration/CyberpunkEditorPlugin.dll"
 if ((Get-FileHash -LiteralPath $builtEditorPlugin).Hash -ne
     (Get-FileHash -LiteralPath $stagedEditorPlugin).Hash) {
+    if ($BuildDirectory) {
+        throw "The staged editor plugin must match the selected build ($builtEditorPlugin)."
+    }
     throw 'Staged exploration editor plugin is stale; run tools/Launch-Editor.ps1 before verifying'
 }
 $previous = @{}

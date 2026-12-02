@@ -51,5 +51,6 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& = O
                                                 const StationLayout* unsavedLayout = nullptr);
 void addOutskirtSurfaceCollision(collision::CollisionWorld& world,
                                 const std::vector<std::string>& names, const std::string& environmentPath = {}, const environment::OutdoorProfile* profile = nullptr);
-inline constexpr float fixedDelta = 1.0f / 60;
+inline constexpr double fixedDeltaSeconds = 1.0 / 60.0;
+inline constexpr float fixedDelta = static_cast<float>(fixedDeltaSeconds);
 } // namespace cyberpunk::field

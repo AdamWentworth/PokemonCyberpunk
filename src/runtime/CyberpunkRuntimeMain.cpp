@@ -191,7 +191,8 @@ int main(int argc,char** argv) {
                 cyberpunk::battle::presentation::BattlePerformance frameTrace("host-frame", frame+1);
                 ++frame; const auto now=std::chrono::steady_clock::now();
                 const double elapsed=std::chrono::duration<double>(now-previous).count();
-                double delta=(replay || (battle && a.hidden)) ? 1.0 / 60.0 : elapsed;
+                constexpr auto tickSeconds = cyberpunk::field::fixedDeltaSeconds;
+                double delta=(replay || (battle && a.hidden)) ? tickSeconds : elapsed;
                 bool worldChanged = frame == 1;
                 if (worldChanged && !replay && !a.hidden) delta = 0;
                 previous=now;
@@ -258,7 +259,7 @@ int main(int argc,char** argv) {
                 if(context.playing&&!context.paused&&!graphicsMenu.isOpen()) {
                     accumulator+=delta;int ticks=0;
                     const int catchupLimit=battle?120:4;
-                    while(accumulator+1e-12>=1.0/60.0&&ticks<catchupLimit) {
+                    while(accumulator+1e-12>=tickSeconds&&ticks<catchupLimit) {
                         const float shelter=session && session->indoors()?1.f: battle?battle->weatherShelter():
                             presentation && session?presentation->weatherShelter(session->cameraPose().position):0.f;
                         const auto stormWind=worldEnvironment.windMetresPerSecond();
@@ -267,8 +268,8 @@ int main(int argc,char** argv) {
                             presentation && session?presentation->weatherAudioFrame(session->cameraPose(),session->indoors(),acousticWind):cyberpunk::environment::WeatherAudioFrame{};
                         worldEnvironment.setWeatherObserver({acousticFrame.position.x,acousticFrame.position.y,acousticFrame.position.z},
                             acousticFrame.indoors,cyberpunk::settings::graphicsSettings().particleLighting);
-                        worldEnvironment.advance(1.0/60.0,engine::editor::gameInputEnabled(context));
-                        weatherAudio.advance(1.0/60.0,worldEnvironment.snapshot(),shelter,engine::editor::gameInputEnabled(context),worldEnvironment.rainSnapshot().profile.audio,acousticFrame);
+                        worldEnvironment.advance(tickSeconds,engine::editor::gameInputEnabled(context));
+                        weatherAudio.advance(tickSeconds,worldEnvironment.snapshot(),shelter,engine::editor::gameInputEnabled(context),worldEnvironment.rainSnapshot().profile.audio,acousticFrame);
                         if (encounter) {
                             const bool changed = encounter->tick({0,0,width,height});
                             battle = encounter->activeBattle();
@@ -277,7 +278,7 @@ int main(int argc,char** argv) {
                                 worldChanged=true;accumulator=0;break;
                             }
                         } else session->tick();
-                        accumulator=std::max(0.0,accumulator-1.0/60.0);++ticks;
+                        accumulator=std::max(0.0,accumulator-tickSeconds);++ticks;
                     }
                     if(ticks==4&&!battle)accumulator=0;
                 }
@@ -287,9 +288,9 @@ int main(int argc,char** argv) {
                 if (replay && !battle && frame < drawFrom) { renderer.endFrame(); continue; }
                 renderer.beginWorldSceneColorPass(width,height);
                 const auto environment = worldEnvironment.snapshot((replay || a.hidden) ? 0 :
-                    std::clamp(accumulator,0.0,1.0/60.0),engine::editor::gameInputEnabled(context));
+                    std::clamp(accumulator,0.0,tickSeconds),engine::editor::gameInputEnabled(context));
                 const auto rain = worldEnvironment.rainSnapshot((replay || a.hidden) ? 0 :
-                    std::clamp(accumulator,0.0,1.0/60.0),engine::editor::gameInputEnabled(context));
+                    std::clamp(accumulator,0.0,tickSeconds),engine::editor::gameInputEnabled(context));
                 if(encounter && encounter->prewarmView(renderer,width,height,environment,rain)) {
                     renderer.endWorldSceneColorPass();
                     renderer.beginWorldSceneColorPass(width,height);
@@ -307,7 +308,7 @@ int main(int argc,char** argv) {
                     continue; // The next frame starts playback from this completed snapshot.
                 }
                 if(battle)battle->draw(renderer,encounter->ticks(),width,height,true,
-                    (replay || a.hidden) ? 0.0 : std::clamp(accumulator,0.0,1.0/60.0),environment,rain);
+                    (replay || a.hidden) ? 0.0 : std::clamp(accumulator,0.0,tickSeconds),environment,rain);
                 else presentation->draw(renderer,*session,width,height,environment,rain);
                 if(!battle)session->drawFieldMenuWorld(renderer,width,height);
                 const auto temporalPath=engine::env::get("PHLOSION_TEMPORAL_READBACK_PATH").value_or("");

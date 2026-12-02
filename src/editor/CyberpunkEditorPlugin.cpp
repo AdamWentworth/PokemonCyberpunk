@@ -301,8 +301,9 @@ public:
             presentation_ && session_?presentation_->weatherAudioFrame(session_->cameraPose(),session_->indoors(),acousticWind):cyberpunk::environment::WeatherAudioFrame{};
         worldEnvironment_->setWeatherObserver({acousticFrame.position.x,acousticFrame.position.y,acousticFrame.position.z},
             acousticFrame.indoors,cyberpunk::settings::graphicsSettings().particleLighting);
-        worldEnvironment_->advance(dt,environmentActive_);
-        weatherAudio_->advance(dt,worldEnvironment_->snapshot(),shelter,environmentActive_,worldEnvironment_->rainSnapshot().profile.audio,acousticFrame);
+        constexpr auto tickSeconds = cyberpunk::field::fixedDeltaSeconds;
+        worldEnvironment_->advance(tickSeconds,environmentActive_);
+        weatherAudio_->advance(tickSeconds,worldEnvironment_->snapshot(),shelter,environmentActive_,worldEnvironment_->rainSnapshot().profile.audio,acousticFrame);
         if (encounter_) {
             if (encounter_->tick(battleViewport_)) {
                 presentation_->invalidateMotionHistory();
