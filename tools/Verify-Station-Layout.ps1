@@ -69,7 +69,7 @@ if ($Stage -in @('all','plan')) {
         }
     } finally {Pop-Location;foreach($key in $saved.Keys) {[Environment]::SetEnvironmentVariable($key,$saved[$key],'Process')}}
 }
-$common=@{OutskirtStation=$true;OnlyPreset='noon';OnlyAspect='16x9';RainStyle='hybrid-experiment';CameraPitch=.18}
+$common=@{OutskirtStation=$true;OnlyPreset='noon';OnlyAspect='16x9';RainStyle='hybrid-experiment';CameraPitch=.18;LegacyEditor=$LegacyEditor}
 if($Stage -in @('all','views')) {
     & "$PSScriptRoot/Verify-SkyWeather.ps1" @common -OutputRoot "$output/field"
     & "$PSScriptRoot/Verify-SkyWeather.ps1" @common -Battle -OutputRoot "$output/battle"

@@ -81,4 +81,4 @@ for group in ('field', 'battle', 'exit', 'east'):
 
 (root / 'verification.json').write_text(json.dumps(dict(status='pass', layout=layout, captures=reports,
     editor_plans=plans), indent=2) + '\n')
-print(f'PASS {len(reports)} field/battle/traversal captures and 3 editor plans; independent spawns, road/perimeter exits, resource health and API/host image parity')
+print(f'PASS {len(reports)} field/battle/traversal captures and {len(plans)} editor plans')

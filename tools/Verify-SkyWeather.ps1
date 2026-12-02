@@ -12,6 +12,8 @@ param(
     [ValidateSet('current','cp2077','cp2077-v2','cp2077-v3','cp2077-v4','hybrid-experiment')][string]$RainStyle = 'current',
     [switch]$SkipIntermediateDraws,
     [string]$RuntimeExecutable = '',
+    [string]$EditorExecutable = '',
+    [switch]$LegacyEditor,
     [string]$EditorProjectFile = '',
     [string]$OutputRoot = '',
     [switch]$Calibration,
@@ -92,7 +94,17 @@ $paths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Con
 if (!$RuntimeExecutable) { $RuntimeExecutable=Join-Path $projectRoot "build/$Configuration/CyberpunkRuntime.exe" }
 if (!$EditorProjectFile) { $EditorProjectFile=Join-Path $projectRoot 'phlosion.project.json' }
 if ($OnlyHost -ne 'editor') { $RuntimeExecutable=(Resolve-Path -LiteralPath $RuntimeExecutable).Path }
-if ($OnlyHost -ne 'runtime') { $EditorProjectFile=(Resolve-Path -LiteralPath $EditorProjectFile).Path }
+if ($OnlyHost -ne 'runtime') {
+    if (!$EditorExecutable) {
+        $EditorExecutable = Join-Path $paths.EngineRoot $(if ($LegacyEditor) {
+            "build-presentation/$Configuration/PhlosionEditor.exe"
+        } else {
+            "build/$Configuration/qt-editor/PhlosionQtEditor.exe"
+        })
+    }
+    $EditorExecutable = (Resolve-Path -LiteralPath $EditorExecutable).Path
+    $EditorProjectFile = (Resolve-Path -LiteralPath $EditorProjectFile).Path
+}
 if ($BlockoutEncounter) {
     if (!$OutskirtBlockout) { throw '-BlockoutEncounter requires -OutskirtBlockout' }
     $paths.EncounterScene = (Resolve-Path -LiteralPath $BlockoutEncounter).Path
@@ -114,12 +126,20 @@ if (-not $ReplayPath) {
     $ReplayPath = Join-Path $output $replayName
     if ($Battle) {
         $replay = Get-Content (Join-Path $projectRoot 'tests/outskirt_encounter_controls_replay.json') -Raw | ConvertFrom-Json
-        $replay.events = @($replay.events | Where-Object { $_.frame -lt 70 })
+        # This capture walks into the encounter. The controller probe in the
+        # controls replay can open the field menu when the device is selected.
+        $replay.events = @($replay.events | Where-Object { $_.type -eq 'key' -and $_.frame -lt 70 })
         $replay | ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 -LiteralPath $ReplayPath
     } else { '{"schema":"phlosion-sdl-replay-v1","events":[]}' | Set-Content -LiteralPath $ReplayPath }
 }
 $ReplayPath = (Resolve-Path -LiteralPath $ReplayPath).Path
 $inputs = Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules:(!$ScriptedBattle)
+$inputs.PHLOSION_FIELD_UI_ROOT = if ($env:PHLOSION_FIELD_UI_ROOT) { $env:PHLOSION_FIELD_UI_ROOT } else { $paths.FieldUiRoot }
+$inputs.PHLOSION_FIELD_PROFILE_JSON = if ($env:PHLOSION_FIELD_PROFILE_JSON) {
+    $env:PHLOSION_FIELD_PROFILE_JSON
+} else {
+    Join-Path $projectRoot 'config/scenes/outskirt_field_menu.json'
+}
 if ($OutdoorProfilePath) { $inputs.PHLOSION_OUTDOOR_PROFILE_JSON = (Resolve-Path -LiteralPath $OutdoorProfilePath).Path }
 if ($RulesOverride) { $inputs.PHLOSION_BATTLE_RULES_JSON = (Resolve-Path -LiteralPath $RulesOverride).Path }
 $inputs.PHLOSION_EXPLORATION_CASE = if ($Calibration -or $SkyOnly) { 'walk' } else { 'outskirt-encounter' }
@@ -185,6 +205,7 @@ $inputs.PHLOSION_OUTSKIRT_INTERIOR_ROOT = if ($Interior) { $paths.InteriorRoot }
 $inputs.PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM = if ($SkipIntermediateDraws) { [string][Math]::Max(0,$CaptureFrame-4) } else { '0' }
 # Battle draw skipping uses time since encounter activation, not the host capture frame.
 $inputs.PHLOSION_BATTLE_CAPTURE_FAST_FORWARD_UNTIL = '0'
+$inputs.PHLOSION_BACKEND_SCREENSHOT_DEFER = '0'
 $names = @($inputs.Keys) + @('PHLOSION_WORLD_ENVIRONMENT','PHLOSION_EXPLORATION_API',
     'PHLOSION_EXPLORATION_HANDSHAKE','PHLOSION_BACKEND_SCREENSHOT_PATH','PHLOSION_BACKEND_SCREENSHOT_FRAME')
 $previous = @{}
@@ -201,7 +222,7 @@ try {
             $label="$aspect-$preset-$api-$hostName"
             $env:PHLOSION_WEATHER_AUDIO_CAPTURE = if ($CaptureWeatherAudio) { Join-Path $output "$label.wav" } else { $null }
             $png=Join-Path $output "$label.png"; $state=Join-Path $output "$label.json"; $log=Join-Path $output "$label.log"
-            $frame=$CaptureFrame+[int]($hostName -eq 'editor')
+            $frame=$CaptureFrame+[int]($hostName -eq 'editor' -and $LegacyEditor)
             $width=if ($Performance -or $FullHdCapture) { 1920 } elseif ($aspect -eq '21x9') { 840 } else { 832 }; $height=if ($Performance -or $FullHdCapture) { 1080 } elseif ($aspect -eq '21x9') { 360 } else { 468 }
             $env:PHLOSION_WORLD_ENVIRONMENT=$preset
             $env:PHLOSION_EXPLORATION_API=$api
@@ -215,9 +236,13 @@ try {
                     & $RuntimeExecutable "--api=$api" "--case=$($inputs.PHLOSION_EXPLORATION_CASE)" '--hidden' `
                         "--frames=$($frame+1)" "--width=$width" "--height=$height" "--input-replay=$ReplayPath" "--handshake=$state" *> $log
                 } else {
-                    & "$($paths.EngineRoot)/build-presentation/$Configuration/PhlosionEditor.exe" "--project=$EditorProjectFile" "--renderer=$api" '--hidden' `
-                        "--state-directory=$output/editor-state-$label" '--fixed-delta=0.016666667' "--frames=$($frame+1)" '--scene=fixture/scene' '--game-preview=exploration' '--play-game-preview' `
-                        "--game-aspect=$($aspect.Replace('x',':'))" "--input-replay=$ReplayPath" *> $log
+                    $editorArguments = @("--project=$EditorProjectFile", "--renderer=$api", '--hidden',
+                        "--state-directory=$output/editor-state-$label", '--fixed-delta=0.016666667',
+                        "--frames=$($frame+1)", '--scene=fixture/scene', '--game-preview=exploration',
+                        '--play-game-preview', "--game-aspect=$($aspect.Replace('x',':'))")
+                    if (!$LegacyEditor) { $editorArguments += "--viewport-size=$($width)x$height" }
+                    if ($ReplayPath) { $editorArguments += "--input-replay=$ReplayPath" }
+                    & $EditorExecutable @editorArguments *> $log
                 }
                 $nativeExit=$LASTEXITCODE
             } finally { $ErrorActionPreference='Stop' }
