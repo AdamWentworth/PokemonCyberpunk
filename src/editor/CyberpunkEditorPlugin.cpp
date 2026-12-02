@@ -27,6 +27,12 @@
 
 namespace {
 using namespace engine;
+using LoadClock = std::chrono::steady_clock;
+
+double loadMilliseconds(LoadClock::time_point first, LoadClock::time_point last) {
+    return std::chrono::duration<double, std::milli>(last - first).count();
+}
+
 bool battleNavigationEnabled(const engine::editor::EditorSdlGameInputContext& c) {
     return c.windowFocused && c.activeGameViewport && c.viewportFocused &&
            !c.textEditing && c.viewport.width > 0 && c.viewport.height > 0;
@@ -39,6 +45,7 @@ public:
     bool open(const engine::editor::EditorProjectOpenContext& context,std::string* outError) override {
         try {
         engine::assets::ResourceBankScope assetPreparation(assetBank_);
+        traceEditorLoad_ = env::flagEnabled("PHLOSION_EDITOR_LOAD_TIMINGS");
         assetPreview_.configure(env::get("PHLOSION_VFX_LIBRARY_ROOT").value_or(""),
             env::get("PHLOSION_COLOSSEUM_MODEL_ROOT").value_or(""));
         worldEnvironment_.emplace(cyberpunk::environment::configuredWorldEnvironment());
@@ -98,12 +105,25 @@ public:
         return loadLocation(context.sceneId ? context.sceneId : "",error);
     }
     void prewarm(IRenderBackend& renderer,const engine::editor::EditorProjectCameraContext&) override {
+        const auto started = loadTimestamp();
         auto profile=renderer.worldMaterialProfile();
         cyberpunk::settings::configureGraphicsMaterialProfile(profile);
         renderer.setWorldMaterialProfile(profile);
         renderer.prewarmWorldRenderAssets();
+        const auto worldReady = loadTimestamp();
         if(presentation_)presentation_->prewarmAtmosphere(renderer);
+        const auto atmosphereReady = loadTimestamp();
         if(encounter_)encounter_->prewarm(renderer);
+        if (traceEditorLoad_) {
+            const auto ready = LoadClock::now();
+            const nlohmann::json report{
+                {"scene", activeScene_}, {"world_render_assets_ms", loadMilliseconds(started, worldReady)},
+                {"atmosphere_ms", loadMilliseconds(worldReady, atmosphereReady)},
+                {"encounter_ms", loadMilliseconds(atmosphereReady, ready)},
+                {"total_ms", loadMilliseconds(started, ready)}
+            };
+            std::cout << "[Cyberpunk Editor] Scene prewarm timing " << report.dump() << '\n' << std::flush;
+        }
     }
     void prepareFrame(IRenderBackend& renderer) override {
         dynamic_cast<IWorldDirectionalShadow&>(renderer).prewarmWorldSunShadows(cyberpunk::settings::graphicsSettings().sunShadows);
@@ -470,8 +490,13 @@ private:
         if (!stream) throw std::runtime_error("Cannot write editor location trace");
         stream<<sample.dump()<<'\n';
     }
+    LoadClock::time_point loadTimestamp() const {
+        return traceEditorLoad_ ? LoadClock::now() : LoadClock::time_point{};
+    }
+
     bool loadLocation(const std::string& id,std::string* error,const cyberpunk::field::StationLayout* unsavedLayout=nullptr) {
         try {
+            const auto started = loadTimestamp();
             engine::assets::ResourceBankScope assetPreparation(assetBank_);
             assetBank_.trim();
             const auto& location=locations_.at("locations").at(id);
@@ -499,10 +524,13 @@ private:
             inputs.storyRoot=location.value("story_root","");
             inputs.interior=location.value("interior","");
             inputs.interiorRoot=location.value("interior_root","");
+            const auto sessionStarted = loadTimestamp();
             auto session=std::make_unique<cyberpunk::field::ExplorationSession>(
                 cyberpunk::field::loadOutskirtEncounterScene(inputs,unsavedLayout),automation_);
             session->setTrace(env::get("PHLOSION_EXPLORATION_TRACE").value_or(""));
+            const auto sessionReady = loadTimestamp();
             auto presentation=std::make_unique<cyberpunk::field::presentation::ExplorationPresentation>(true,session->encounterScene(),rainStyle);
+            const auto presentationReady = loadTimestamp();
             auto battleInputs=cyberpunk::battle::presentation::BattleConstructionInputs::fromEnvironment();
             battleInputs.fieldPath=location.at("battle").get<std::string>();
             battleInputs.outdoorProfile=session->encounterScene()->outdoorProfile;
@@ -510,6 +538,7 @@ private:
             battleInputs.rainStyle=rainStyle;
             auto encounter=std::make_unique<cyberpunk::battle::BattleEncounter>(session.get(),
                 env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1",battleInputs);
+            const auto encounterReady = loadTimestamp();
             auto audio=std::make_unique<cyberpunk::environment::WeatherAudio>(
                 env::get("PHLOSION_WEATHER_AUDIO_OUTPUT").value_or(env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1"))!="0",audioStyle);
             auto locationName=location.value("display_name",id=="fixture/scene" ? "Outskirt Stand" : "Outskirt Stand (Colosseum reference)");
@@ -538,6 +567,16 @@ private:
             battleViewport_={0,0,0,0};
             locationDraws_=0;
             if (error) error->clear();
+            if (traceEditorLoad_) {
+                const auto ready = LoadClock::now();
+                const nlohmann::json report{
+                    {"scene", activeScene_}, {"field_session_ms", loadMilliseconds(sessionStarted, sessionReady)},
+                    {"field_presentation_ms", loadMilliseconds(sessionReady, presentationReady)},
+                    {"encounter_ms", loadMilliseconds(presentationReady, encounterReady)},
+                    {"finalize_ms", loadMilliseconds(encounterReady, ready)}, {"total_ms", loadMilliseconds(started, ready)}
+                };
+                std::cout << "[Cyberpunk Editor] Location load timing " << report.dump() << '\n' << std::flush;
+            }
             return true;
         } catch(const std::exception& exception) {
             if (error) *error=exception.what();
@@ -561,6 +600,7 @@ private:
     bool environmentActive_=false;
     bool gameTimeReset_=false;
     bool traceBattleClock_=false;
+    bool traceEditorLoad_=false;
     std::unique_ptr<cyberpunk::field::ExplorationSession> session_;
     std::unique_ptr<cyberpunk::field::presentation::ExplorationPresentation> presentation_;
     std::unique_ptr<cyberpunk::battle::BattleEncounter> encounter_;
