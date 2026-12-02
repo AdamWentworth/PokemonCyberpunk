@@ -13,5 +13,4 @@ param(
     [switch]$Detached
 )
 $ErrorActionPreference = 'Stop'
-$PSBoundParameters['Renderer'] = $Renderer
 & (Join-Path $PSScriptRoot 'Launch-Editor.ps1') -ColosseumOutskirt @PSBoundParameters

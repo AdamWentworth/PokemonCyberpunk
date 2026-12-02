@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import zipfile
 
-def publish(project, engine, output, configuration):
+def publish(project, engine, output, configuration, editor_host="qt"):
     git = shutil.which("git") or "C:/Program Files/Git/cmd/git.exe"
     def command(root, *args):
         return subprocess.check_output([git, "-C", str(root), *args], text=True).strip()
@@ -24,27 +24,44 @@ def publish(project, engine, output, configuration):
         if command(root, "status", "--porcelain=v1", "--untracked-files=normal"):
             raise RuntimeError("Commit/integrate source before publication: " + name)
         revisions[name] = command(root, "rev-parse", "HEAD")
-    for build in (engine / "build-presentation", project / "build"):
+    engine_build = engine / ("build" if editor_host == "qt" else "build-presentation")
+    for build in (engine_build, project / "build"):
         cache = (build / "CMakeCache.txt").read_text(encoding="utf-8")
         if "PHLOSION_WARNINGS_AS_ERRORS:BOOL=ON" not in cache:
             raise RuntimeError("Qualify the build with warnings-as-errors first: " + str(build))
+        if build == engine_build and editor_host == "qt" and "PHLOSION_BUILD_QT_EDITOR_PROTOTYPE:BOOL=ON" not in cache:
+            raise RuntimeError("Enable PhlosionQtEditor before qualifying the Qt build")
     selected = set()
     def add(root, path):
         if not path.is_file():
             raise FileNotFoundError(path)
         selected.add((root, path.relative_to(repositories[root]).as_posix()))
-    for name in ("PhlosionEditor.exe", "PhlosionModelPreviewPlugin.dll"):
-        add("engine", engine / "build-presentation" / configuration / name)
+    engine_bin = engine_build / configuration
+    if editor_host == "qt":
+        engine_bin /= "qt-editor"
+        suffix = "d" if configuration == "Debug" else ""
+        for name in ("PhlosionQtEditor.exe", f"Qt6Core{suffix}.dll", f"Qt6Gui{suffix}.dll",
+                     f"Qt6Widgets{suffix}.dll", f"platforms/qwindows{suffix}.dll",
+                     f"SDL2{suffix}.dll", "dxcompiler.dll", "dxil.dll"):
+            add("engine", engine_bin / name)
+    else:
+        for name in ("PhlosionEditor.exe", "PhlosionModelPreviewPlugin.dll"):
+            add("engine", engine_bin / name)
     for name in ("CyberpunkRuntime.exe", "CyberpunkEditorPlugin.dll", "CyberpunkBattleVfx.dll",
                  "CyberpunkBattleRules.dll", "PokemonModelRuntime.dll", "PokemonModelPreviewPlugin.dll"):
         add("game", project / "build" / configuration / name)
-    for key, directory in (("engine", engine / "build-presentation" / configuration),
+    if editor_host == "qt":
+        libraries = json.loads(Path(__file__).with_name("editor_build_libraries.json").read_text(encoding="utf-8"))
+        for name in libraries["Debug" if configuration == "Debug" else "Release"]:
+            add("game", project / "build" / configuration / name)
+    for key, directory in (("engine", engine_bin),
                            ("game", project / "build" / configuration)):
         for file in directory.glob("*.dll"):
             add(key, file)
-    for file in (engine / "build-presentation/generated/vulkan").glob("*.spv"):
+    shaders = engine_build / "generated/vulkan"
+    for file in shaders.glob("*.spv"):
         add("engine", file)
-    add("engine", engine / "build-presentation/generated/vulkan/debug.vert.spv")
+    add("engine", shaders / "debug.vert.spv")
     for directory in ("world", "rain", "dust"):
         source = project / ".phlosion/materials" / directory
         if not source.is_dir():
@@ -55,6 +72,8 @@ def publish(project, engine, output, configuration):
     add("game", project / "config/render/world_materials.json")
     receipt = {"schema": "cyberpunk-editor-build-v1", "configuration": configuration,
                "built_on": platform.node(), "revisions": revisions, "files": []}
+    if editor_host == "qt":
+        receipt.update(schema="cyberpunk-editor-build-v2", editor_host="qt")
     output.parent.mkdir(parents=True, exist_ok=True)
     # Refuse to replace an earlier publication or qualification artifact.
     with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as archive:
@@ -74,7 +93,8 @@ if __name__ == "__main__":
     parser.add_argument("--engine", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--configuration", choices=("RelWithDebInfo", "Release", "Debug"), default="RelWithDebInfo")
+    parser.add_argument("--editor-host", choices=("qt", "legacy"), default="qt")
     args = parser.parse_args()
     project = args.project.resolve()
     engine = (args.engine or project.parent.parent / "Phlosion/PhlosionEngine").resolve()
-    publish(project, engine, args.output.resolve(), args.configuration)
+    publish(project, engine, args.output.resolve(), args.configuration, args.editor_host)

@@ -19,12 +19,13 @@ if ($RainStyle -eq 'cp2077-v4') { & "$PSScriptRoot/Prepare-Cp2077-RainV4.ps1" -V
 elseif ($RainStyle -eq 'cp2077-v3') { & "$PSScriptRoot/Prepare-Cp2077-RainV3.ps1" -VerifyOnly }
 Write-Host "Rain comparison: $RainStyle; weather audio: $Audio. CP2077 is an experimental source-derived reconstruction."
 $options = @{
-    RainStyle=$RainStyle; Renderer=$Renderer; Configuration=$Configuration
+    RainStyle=$RainStyle; Configuration=$Configuration
     RainAudio=$(if ($Audio -eq 'current') { 'current' } else { 'cp2077' })
     EnvironmentPreset=$EnvironmentPreset; WeatherPreset=$WeatherPreset
     RainPreset=$(if ($WeatherPreset -eq 'cycle') { 'cycle' } else { 'heavy' })
     MuteWeatherAudio=($Audio -eq 'muted'); OutskirtBlockout=[bool]$OutskirtBlockout
     SkipBuild=[bool]$SkipBuild; Detached=[bool]$Detached; Probe=[bool]$Probe
 }
+if ($PSBoundParameters.ContainsKey('Renderer')) { $options.Renderer = $Renderer }
 if ($ProbeOutputRoot) { $options.ProbeOutputRoot=$ProbeOutputRoot }
 & "$PSScriptRoot/Launch-Editor.ps1" @options

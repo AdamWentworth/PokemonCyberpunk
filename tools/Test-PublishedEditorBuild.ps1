@@ -2,17 +2,39 @@
 param(
     [Parameter(Mandatory=$true)][string]$ProjectRoot,
     [Parameter(Mandatory=$true)][string]$EngineRoot,
-    [Parameter(Mandatory=$true)][string]$Configuration
+    [Parameter(Mandatory=$true)][string]$Configuration,
+    [switch]$Resolve,
+    [ValidateSet('any','qt','legacy')][string]$RequestedHost = 'any'
 )
 $ErrorActionPreference = 'Stop'
 $receiptPath = Join-Path $ProjectRoot ".phlosion/editor-build-$Configuration.json"
-if (!(Test-Path -LiteralPath $receiptPath)) { return $false }
+if (!(Test-Path -LiteralPath $receiptPath -PathType Leaf)) {
+    if (!$Resolve) { return $false }
+    return
+}
 $receipt = Get-Content -LiteralPath $receiptPath -Raw | ConvertFrom-Json
 function Fail-Build([string]$Reason) {
-    throw "The published editor build is stale or incomplete: $Reason. Publish a matching build from build worker before launching."
+    throw "The published editor build is stale or incomplete: $Reason. Publish a matching build from the build machine before launching."
 }
-if ($receipt.schema -ne 'cyberpunk-editor-build-v1' -or $receipt.configuration -ne $Configuration) {
+if ($receipt.configuration -ne $Configuration) {
     Fail-Build 'invalid receipt'
+}
+if ($receipt.schema -eq 'cyberpunk-editor-build-v1') {
+    $editorHost = 'legacy'
+    $buildDirectory = 'build-presentation'
+    $editorBin = "$buildDirectory/$Configuration"
+    $editorRelative = "$editorBin/PhlosionEditor.exe"
+} elseif ($receipt.schema -eq 'cyberpunk-editor-build-v2' -and $receipt.editor_host -eq 'qt') {
+    $editorHost = 'qt'
+    $buildDirectory = 'build'
+    $editorBin = "$buildDirectory/$Configuration/qt-editor"
+    $editorRelative = "$editorBin/PhlosionQtEditor.exe"
+} else {
+    Fail-Build 'invalid receipt'
+}
+if ($RequestedHost -ne 'any' -and $RequestedHost -ne $editorHost) {
+    if (!$Resolve) { return $false }
+    return
 }
 $projectsRoot = [IO.Path]::GetFullPath((Join-Path $ProjectRoot '../..'))
 $repositories = @{ game=$ProjectRoot; engine=$EngineRoot }
@@ -29,8 +51,8 @@ foreach ($name in $repositories.Keys) {
     if ($LASTEXITCODE -ne 0 -or $dirty) { Fail-Build "unpublished source changes in $name" }
 }
 $required = @(
-    "engine/build-presentation/$Configuration/PhlosionEditor.exe",
-    "engine/build-presentation/generated/vulkan/debug.vert.spv",
+    "engine/$editorRelative",
+    "engine/$buildDirectory/generated/vulkan/debug.vert.spv",
     "game/build/$Configuration/CyberpunkRuntime.exe",
     "game/build/$Configuration/CyberpunkEditorPlugin.dll",
     "game/build/$Configuration/CyberpunkBattleVfx.dll",
@@ -39,6 +61,17 @@ $required = @(
     "game/build/$Configuration/PokemonModelPreviewPlugin.dll",
     'game/config/render/world_materials.json'
 )
+if ($editorHost -eq 'qt') {
+    $suffix = if ($Configuration -eq 'Debug') { 'd' } else { '' }
+    $required += @(
+        "engine/$editorBin/Qt6Core$suffix.dll", "engine/$editorBin/Qt6Gui$suffix.dll",
+        "engine/$editorBin/Qt6Widgets$suffix.dll", "engine/$editorBin/platforms/qwindows$suffix.dll",
+        "engine/$editorBin/SDL2$suffix.dll", "engine/$editorBin/dxcompiler.dll", "engine/$editorBin/dxil.dll"
+    )
+    $libraries = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'editor_build_libraries.json') -Raw | ConvertFrom-Json
+    $gameLibraries = if ($Configuration -eq 'Debug') { $libraries.Debug } else { $libraries.Release }
+    $required += @($gameLibraries | ForEach-Object { "game/build/$Configuration/$_" })
+}
 $seen = @{}
 foreach ($file in $receipt.files) {
     if ($file.root -notin @('engine','game') -or [IO.Path]::IsPathRooted($file.path) -or
@@ -57,5 +90,12 @@ foreach ($file in $receipt.files) {
     }
 }
 foreach ($key in $required) { if (!$seen.ContainsKey($key)) { Fail-Build "missing receipt entry $key" } }
-Write-Host "Using verified $Configuration editor build from $($receipt.built_on)."
+Write-Host "Using verified $Configuration $editorHost editor build from $($receipt.built_on)."
+if ($Resolve) {
+    return [pscustomobject]@{
+        EditorHost = $editorHost
+        EditorPath = Join-Path $EngineRoot $editorRelative
+        EngineBuild = Join-Path $EngineRoot $buildDirectory
+    }
+}
 return $true

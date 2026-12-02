@@ -1,0 +1,14 @@
+{
+  "Release": [
+    "SDL2.dll", "SDL2_ttf.dll", "fastgltf.dll", "ktx.dll",
+    "freetype.dll", "libpng16.dll", "zlib1.dll",
+    "brotlicommon.dll", "brotlidec.dll", "bz2.dll",
+    "simdjson.dll", "zstd.dll", "dxcompiler.dll", "dxil.dll"
+  ],
+  "Debug": [
+    "SDL2d.dll", "SDL2_ttfd.dll", "fastgltf.dll", "ktx.dll",
+    "freetyped.dll", "libpng16d.dll", "zlibd1.dll",
+    "brotlicommon.dll", "brotlidec.dll", "bz2d.dll",
+    "simdjson.dll", "zstd.dll", "dxcompiler.dll", "dxil.dll"
+  ]
+}

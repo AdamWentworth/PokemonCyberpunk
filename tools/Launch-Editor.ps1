@@ -38,19 +38,22 @@ param(
     [string]$StationSource,
     [string]$BlockoutSource,
     [switch]$Detached,
+    [switch]$LegacyEditor,
     [string]$QtEditorExecutable,
     [string[]]$QtEditorArguments = @()
 )
 
 $ErrorActionPreference = 'Stop'
-$useQt = $PSBoundParameters.ContainsKey('QtEditorExecutable')
-if ($useQt) {
+$projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$customQtEditor = $PSBoundParameters.ContainsKey('QtEditorExecutable')
+if ($LegacyEditor -and ($customQtEditor -or $QtEditorArguments.Count)) {
+    throw '-LegacyEditor cannot be combined with Qt editor options'
+}
+if ($customQtEditor) {
     if (!$QtEditorExecutable -or !(Test-Path -LiteralPath $QtEditorExecutable -PathType Leaf)) {
         throw "Missing Qt editor executable: $QtEditorExecutable"
     }
     $QtEditorExecutable = (Resolve-Path -LiteralPath $QtEditorExecutable).Path
-} elseif ($QtEditorArguments.Count) {
-    throw '-QtEditorArguments requires -QtEditorExecutable'
 }
 if ($ProbeSceneSwitch -and (!$Probe -or $OutskirtBlockout)) { throw '-ProbeSceneSwitch requires -Probe and a station/reference location' }
 if ($ProbeRainComparisons -and (!$Probe -or $OutskirtBlockout -or $ProbeSceneSwitch)) { throw '-ProbeRainComparisons requires -Probe and cannot combine with blockout or -ProbeSceneSwitch' }
@@ -66,7 +69,6 @@ function Copy-StagedFile([string]$Source, [string]$Destination) {
         throw "Could not update staged editor input $Destination. Close the running Phlosion Editor and retry. $($_.Exception.Message)"
     }
 }
-$projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 & (Join-Path $PSScriptRoot 'Get-ProjectRenderers.ps1') -Requested @($Renderer)
 if ($Renderer -eq 'auto' -and $Probe) { $Renderer = @(& (Join-Path $PSScriptRoot 'Get-ProjectRenderers.ps1'))[0] }
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
@@ -116,13 +118,26 @@ $engineRoot = (Resolve-Path -LiteralPath $paths.EngineRoot).Path
 $vfxLibraryRoot = (Resolve-Path -LiteralPath $paths.VfxLibraryRoot).Path
 $FieldUiRoot = $paths.FieldUiRoot
 $ModelCatalogRoot = $paths.ModelCatalogRoot
-& (Join-Path $PSScriptRoot 'Attach-Pokemon-Catalog.ps1') -CatalogRoot $ModelCatalogRoot
-$engineBuild = Join-Path $engineRoot 'build-presentation'
-$engineBin = Join-Path $engineBuild $Configuration
+$defaultQtEditorPath = Join-Path $engineRoot "build/$Configuration/qt-editor/PhlosionQtEditor.exe"
+$publishedBuild = if (!$customQtEditor -or $QtEditorExecutable -eq [IO.Path]::GetFullPath($defaultQtEditorPath)) {
+    $requestedHost = if ($LegacyEditor) { 'legacy' } elseif ($customQtEditor -or $QtEditorArguments.Count) { 'qt' } else { 'any' }
+    & (Join-Path $PSScriptRoot 'Test-PublishedEditorBuild.ps1') -ProjectRoot $projectRoot -EngineRoot $engineRoot `
+        -Configuration $Configuration -Resolve -RequestedHost $requestedHost
+}
+$useQt = !$LegacyEditor -and $publishedBuild.EditorHost -ne 'legacy'
+$engineBuild = if ($publishedBuild) { $publishedBuild.EngineBuild }
+    else { Join-Path $engineRoot $(if ($useQt) { 'build' } else { 'build-presentation' }) }
 $gameBuild = Join-Path $projectRoot 'build'
 $project = Join-Path $projectRoot 'phlosion.project.json'
-$editor = if ($useQt) { $QtEditorExecutable } else { Join-Path $engineBin 'PhlosionEditor.exe' }
+$editor = if ($publishedBuild) { $publishedBuild.EditorPath }
+    elseif ($customQtEditor) { $QtEditorExecutable }
+    elseif ($useQt) { $defaultQtEditorPath }
+    else { Join-Path $engineBuild "$Configuration/PhlosionEditor.exe" }
 $engineBin = Split-Path -Parent $editor
+if ($useQt -and $SkipBuild -and !(Test-Path -LiteralPath $editor -PathType Leaf)) {
+    throw "Missing Qt editor executable: $editor. Build PhlosionQtEditor in $Configuration or use -LegacyEditor."
+}
+& (Join-Path $PSScriptRoot 'Attach-Pokemon-Catalog.ps1') -CatalogRoot $ModelCatalogRoot
 $editorPlugin = Join-Path $gameBuild "$Configuration/CyberpunkEditorPlugin.dll"
 $modelPreviewPlugin = Join-Path $gameBuild "$Configuration/PokemonModelPreviewPlugin.dll"
 $modelRuntimePlugin = Join-Path $gameBuild "$Configuration/PokemonModelRuntime.dll"
@@ -379,16 +394,19 @@ foreach ($actor in $cast.actors) {
         }
     }
 }
-$usingPublishedBuild = if ($useQt) { $false } else {
-    & (Join-Path $PSScriptRoot 'Test-PublishedEditorBuild.ps1') -ProjectRoot $projectRoot -EngineRoot $engineRoot -Configuration $Configuration
-}
-if (-not $SkipBuild -and -not $usingPublishedBuild) {
-    if (!$useQt) {
-        if (-not (Test-Path -LiteralPath (Join-Path $engineBuild 'CMakeCache.txt') -PathType Leaf)) {
+if (-not $SkipBuild -and -not $publishedBuild) {
+    if (!$customQtEditor) {
+        $cache = Join-Path $engineBuild 'CMakeCache.txt'
+        $target = if ($useQt) { 'PhlosionQtEditor' } else { 'PhlosionEditor' }
+        if ($useQt -and (!(Test-Path -LiteralPath $cache -PathType Leaf) -or
+            !(Select-String -LiteralPath $cache -Pattern '^PHLOSION_BUILD_QT_EDITOR_PROTOTYPE:BOOL=(ON|TRUE|YES|1)$' -Quiet))) {
+            throw "Configure the Qt editor in $engineRoot with cmake --preset vs2026-qt -DQt6_ROOT=<MSVC x64 Qt kit>."
+        }
+        if (!(Test-Path -LiteralPath $cache -PathType Leaf)) {
             throw "Configure the engine's build-presentation directory first: $engineBuild"
         }
-        & cmake --build $engineBuild --config $Configuration --target PhlosionEditor
-        if ($LASTEXITCODE -ne 0) { throw 'Engine editor build failed' }
+        & cmake --build $engineBuild --config $Configuration --target $target
+        if ($LASTEXITCODE -ne 0) { throw "Engine editor build failed: $target" }
     }
     if (-not (Test-Path -LiteralPath (Join-Path $gameBuild 'CMakeCache.txt') -PathType Leaf)) {
         if (-not $env:VCPKG_ROOT) { throw 'Set VCPKG_ROOT to configure the game adapter' }
@@ -416,18 +434,8 @@ New-Item -ItemType Directory -Path $pluginDirectory -Force | Out-Null
 Copy-StagedFile $editorPlugin (Join-Path $pluginDirectory 'CyberpunkEditorPlugin.dll')
 Copy-StagedFile $modelPreviewPlugin (Join-Path $pluginDirectory 'PokemonModelPreviewPlugin.dll')
 Copy-StagedFile $modelRuntimePlugin (Join-Path $pluginDirectory 'PokemonModelRuntime.dll')
-$previewRuntimeLibraries = if ($Configuration -eq 'Debug') { @(
-    'SDL2d.dll', 'SDL2_ttfd.dll', 'fastgltf.dll', 'ktx.dll',
-    'freetyped.dll', 'libpng16d.dll', 'zlibd1.dll',
-    'brotlicommon.dll', 'brotlidec.dll', 'bz2d.dll',
-    'simdjson.dll', 'zstd.dll'
-) } else { @(
-    'SDL2.dll', 'SDL2_ttf.dll', 'fastgltf.dll', 'ktx.dll',
-    'freetype.dll', 'libpng16.dll', 'zlib1.dll',
-    'brotlicommon.dll', 'brotlidec.dll', 'bz2.dll',
-    'simdjson.dll', 'zstd.dll'
-) }
-$previewRuntimeLibraries += @('dxcompiler.dll', 'dxil.dll')
+$editorLibraries = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'editor_build_libraries.json') -Raw | ConvertFrom-Json
+$previewRuntimeLibraries = if ($Configuration -eq 'Debug') { $editorLibraries.Debug } else { $editorLibraries.Release }
 foreach ($name in $previewRuntimeLibraries) {
     $source = Join-Path $gameBuild "$Configuration/$name"
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
@@ -447,7 +455,7 @@ foreach ($name in $previewRuntimeLibraries) {
 }
 
 $inputs = Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules
-if ($usingPublishedBuild) {
+if ($publishedBuild) {
     $inputs.PHLOSION_VULKAN_SHADER_DIR = Join-Path $engineBuild 'generated/vulkan'
 }
 $inputs.PHLOSION_EDITOR_LOCATIONS_JSON = $null
@@ -627,6 +635,8 @@ try {
             $expectedScenes = @($initialScene,$otherScene,$initialScene,$otherScene,$initialScene)
             if ($samples.Count -ne 5) { throw "Expected five rendered locations: $locationTrace" }
             $stationProfile = Get-Content (Join-Path $stationRoot 'profile.json') -Raw | ConvertFrom-Json
+            $stationRectangles = @($stationProfile.fixtures | Where-Object { $_.rectangle }).Count
+            $stationBounce = $null
             for ($i=0; $i -lt 5; ++$i) {
                 $sample=$samples[$i]; $isStation=$expectedScenes[$i] -eq 'fixture/scene'
                 if ($sample.scene -ne $expectedScenes[$i] -or $sample.api -ne $Renderer -or
@@ -642,17 +652,34 @@ try {
                     throw "Station geometry mismatch: $locationTrace"
                 }
                 $rectangles=@($sample.environment.rect_lights)
+                # The engine packs 16 rectangles with four light rows and three finite-source rows per slot.
+                if ($rectangles.Count -ne (16 * 7)) { throw "Unexpected rectangle-light layout: $locationTrace" }
                 $sourceCount=0
                 for ($slot=0; $slot -lt 16; ++$slot) {
-                    if ($rectangles.Count -eq 64 -and $rectangles[4*$slot][3] -gt 0) { ++$sourceCount }
+                    if ($rectangles[4*$slot][3] -gt 0) { ++$sourceCount }
                 }
-                if ($rectangles.Count -ne 64 -or $sourceCount -ne $(if ($isStation) {@($stationProfile.fixtures | Where-Object { $_.rectangle }).Count} else {0})) {
+                if ($sourceCount -ne $(if ($isStation) {$stationRectangles} else {0})) {
                     throw "Scene retained stale or missing rectangular lights: $locationTrace"
                 }
                 $bounce=$sample.environment.diffuse_bounce
-                if ($bounce.probes -ne $(if ($isStation) {32} else {0}) -or
-                    $bounce.sources -ne $sourceCount -or (!$isStation -and $bounce.enabled)) {
-                    throw "Scene retained stale or missing diffuse transport: $locationTrace"
+                if ($bounce.method -ne 'prepared-surface-six-axis-tetra' -or $bounce.enabled -ne $isStation) {
+                    throw "Unexpected diffuse transport binding: $locationTrace"
+                }
+                if ($isStation) {
+                    if ($bounce.scene_identity -notmatch '^[0-9a-f]{16}$' -or $bounce.probes -le 0 -or
+                        $bounce.bricks -le 0 -or $bounce.surfels -le 0 -or $bounce.terrain_cells -le 0 -or
+                        $bounce.immutable_bytes -le 0 -or $bounce.working_bytes -le 0) {
+                        throw "Station diffuse transport is incomplete: $locationTrace"
+                    }
+                    $observedBounce = $bounce | ConvertTo-Json -Compress
+                    if ($null -ne $stationBounce -and $observedBounce -cne $stationBounce) {
+                        throw "Station diffuse transport changed after revisiting: $locationTrace"
+                    }
+                    $stationBounce = $observedBounce
+                } elseif ($bounce.scene_identity -ne '' -or $bounce.probes -ne 0 -or $bounce.bricks -ne 0 -or
+                    $bounce.surfels -ne 0 -or $bounce.terrain_cells -ne 0 -or
+                    $bounce.immutable_bytes -ne 0 -or $bounce.working_bytes -ne 0) {
+                    throw "Reference scene retained station diffuse transport: $locationTrace"
                 }
                 $observedStyle = if ($sample.precipitation.style) { $sample.precipitation.style } else { 'current' }
                 if ($sample.comparison -or $observedStyle -ne $RainStyle -or
