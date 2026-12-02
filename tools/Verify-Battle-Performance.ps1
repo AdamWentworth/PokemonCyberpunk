@@ -6,7 +6,8 @@ param(
     [switch]$ImmediateTrace,
     [ValidateSet('','legacy','noon','dawn','sunset','night')][string]$EnvironmentPreset='',
     [ValidateSet('','clear','cloudy','overcast','cycle')][string]$WeatherPreset='',
-    [switch]$DiagnosticCpu
+    [switch]$DiagnosticCpu,
+    [switch]$LegacyEditor
 )
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/..").Path
@@ -22,14 +23,19 @@ try {
     $env:PHLOSION_BATTLE_PERFORMANCE_DIAGNOSTICS=if($DiagnosticCpu){'1'}else{'0'}
     New-Item -ItemType Directory -Path $Output -Force | Out-Null
     $binaries=@{}
+    $editor=if ($LegacyEditor) {
+        "../../Phlosion/PhlosionEngine/build-presentation/$Configuration/PhlosionEditor.exe"
+    } else {
+        "../../Phlosion/PhlosionEngine/build/$Configuration/qt-editor/PhlosionQtEditor.exe"
+    }
     foreach($binary in @("build/$Configuration/CyberpunkRuntime.exe",
         ".phlosion/editor/$Configuration/CyberpunkEditorPlugin.dll",
         ".phlosion/editor/$Configuration/PokemonModelRuntime.dll",
-        "build/$Configuration/CyberpunkBattleVfx.dll",
-        "../../Phlosion/PhlosionEngine/build-presentation/$Configuration/PhlosionEditor.exe")) {
+        "build/$Configuration/CyberpunkBattleVfx.dll",$editor)) {
         $binaries[$binary]=(Get-FileHash -Algorithm SHA256 -LiteralPath $binary).Hash.ToLowerInvariant()
     }
     @{captured_utc=[DateTime]::UtcNow.ToString('o');configuration=$Configuration;reentry=[bool]$Reentry;
+      editor_host=$(if ($LegacyEditor) { 'legacy' } else { 'qt' });
       deferred_trace=(!$ImmediateTrace);cpu_diagnostics=[bool]$DiagnosticCpu;weather=$env:PHLOSION_WORLD_WEATHER;
       binaries=$binaries;dependencies=(Get-Content build/dependency-revisions.txt -Raw)} |
         ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $Output 'manifest.json')
@@ -48,7 +54,7 @@ try {
         $inputReplay | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 $replay
         $frame=1830
     }
-    & "$PSScriptRoot/Verify-Outskirt-Encounter.ps1" -Configuration $Configuration -BattleRules -Arrival -SkipReport `
+    & "$PSScriptRoot/Verify-Outskirt-Encounter.ps1" -Configuration $Configuration -BattleRules -Arrival -SkipReport -LegacyEditor:$LegacyEditor `
         -NoFastForward -OnlyAspect 16x9 -OnlyPhase resolving -RulesOverride config/scenes/outskirt_willie_battle_rules.json `
         -ReplayOverride $replay -FrameOverride $frame -OutputOverride $Output
     $ErrorActionPreference='Continue'

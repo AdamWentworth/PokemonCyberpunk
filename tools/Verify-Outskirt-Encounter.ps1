@@ -16,6 +16,7 @@ param(
     [ValidateSet('compact', 'expanded')][string]$StatusViewport = '',
     [switch]$RuntimeOnly,
     [switch]$EditorOnly,
+    [switch]$LegacyEditor,
     [switch]$SkipReport,
     [ValidateRange(2,65)][int]$CaptureWarmupTicks = 8,
     [switch]$NoFastForward,
@@ -71,7 +72,11 @@ if ($EditorOnly -and -not $BattleRules) { throw '-EditorOnly requires -BattleRul
 if ($EditorOnly -and $RuntimeOnly) { throw 'Choose one capture host' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
-$engineBin = Join-Path $engineRoot "build-presentation/$Configuration"
+$editor = if ($LegacyEditor) {
+    Join-Path $engineRoot "build-presentation/$Configuration/PhlosionEditor.exe"
+} else {
+    Join-Path $engineRoot "build/$Configuration/qt-editor/PhlosionQtEditor.exe"
+}
 $gameBin = Join-Path $projectRoot "build/$Configuration"
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
 $rootOptions = @{}
@@ -89,6 +94,8 @@ $inputs.PHLOSION_BATTLE_SKIP_ARRIVAL = if ($Arrival) { '0' } else { '1' }
 $inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
 $inputs.PHLOSION_BATTLE_CAPTURE_WITHOUT_OVERLAY = '0'
 $inputs.SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS = '1'
+$inputs.PHLOSION_FIELD_UI_ROOT = $paths.FieldUiRoot
+$inputs.PHLOSION_FIELD_PROFILE_JSON = Join-Path $projectRoot 'config/scenes/outskirt_field_menu.json'
 if ($AudioOutput) { $inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '1' }
 if ($SceneOverride) { $inputs.PHLOSION_BATTLE_SCENE_JSON = [IO.Path]::GetFullPath($SceneOverride) }
 if ($OutputOverride) { $output = [IO.Path]::GetFullPath($OutputOverride) }
@@ -115,13 +122,15 @@ $inputs.PHLOSION_BATTLE_POKEMON_ROOT = $inputs.PHLOSION_BATTLE_POKEMON_ROOT.Repl
 $inputs.PHLOSION_BATTLE_POKEMON_PLUGIN = $inputs.PHLOSION_BATTLE_POKEMON_PLUGIN.Replace('\', '/')
 $inputs.PHLOSION_BATTLE_VFX_PLUGIN = $inputs.PHLOSION_BATTLE_VFX_PLUGIN.Replace('\', '/')
 $inputs.PHLOSION_VFX_LIBRARY_ROOT = ([IO.Path]::GetFullPath($inputs.PHLOSION_VFX_LIBRARY_ROOT)).Replace('\', '/')
+$hosts = if ($PacedBattle -or $BattleStartup -or $EditorOnly) { @('editor') } elseif ($StatusViewport -or $RuntimeOnly) { @('runtime') } else { @('runtime', 'editor') }
 $needed = @(
-    "$gameBin/CyberpunkRuntime.exe", "$engineBin/PhlosionEditor.exe",
     "$gameBin/CyberpunkEditorPlugin.dll",
     "$projectRoot/.phlosion/editor/$Configuration/CyberpunkEditorPlugin.dll",
     "$projectRoot/phlosion.project.json", "$projectRoot/tests/outskirt_encounter_replay.json",
     "$projectRoot/config/render/world_materials.json"
 )
+if ('editor' -in $hosts) { $needed += $editor }
+if ('runtime' -in $hosts) { $needed += "$gameBin/CyberpunkRuntime.exe" }
 $needed += @($inputs.Values | Where-Object {
     $_ -match '^[A-Za-z]:[/\\]' -and $_ -match '\.(glb|json|png|dll)$'
 })
@@ -166,7 +175,6 @@ try {
     New-Item -ItemType Directory -Path $output -Force | Out-Null
     $aspects = if ($StatusViewport) { @('16x9') } elseif ($OnlyAspect) { @($OnlyAspect) } else { @('16x9', '21x9') }
     $apis = if ($OnlyRenderer) { @($OnlyRenderer) } else { @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1")) }
-    $hosts = if ($PacedBattle -or $BattleStartup -or $EditorOnly) { @('editor') } elseif ($StatusViewport -or $RuntimeOnly) { @('runtime') } else { @('runtime', 'editor') }
     $phases = if ($Confusion) { if ($OnlyPhase) { @($OnlyPhase) } else { @('confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery') } } elseif ($PacedBattle) { if ($OnlyPhase) { @($OnlyPhase) } else { @('bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery') } } elseif ($OnlyPhase) { @($OnlyPhase) } elseif ($M2Scene) {
         @('m2-idle', 'm2-walk', 'm2-walk-step-before', 'm2-walk-step-up',
             'm2-run', 'm2-step-before', 'm2-step-up',
@@ -259,10 +267,24 @@ try {
                         $env:PHLOSION_OUTSKIRT_ENCOUNTER_JSON = Join-Path $output 'near-willie.json'
                     }
                 }
+                $editorReplayPath = $replayPath
+                # Arrival's snapshot adds a Game clock reset frame in Qt, so
+                # its editor captures use the original replay indices.
+                if ('editor' -in $hosts -and !$LegacyEditor -and !$Arrival) {
+                    # Qt's one-based replay starts at zero-based render frame 0.
+                    # Shift the scripted events to preserve the matrix's render frames.
+                    $qtReplay = Get-Content -LiteralPath $replayPath -Raw | ConvertFrom-Json
+                    foreach ($event in $qtReplay.events) { $event.frame += 1 }
+                    $editorReplayPath = Join-Path $output "$phase-qt-replay.json"
+                    $qtReplay | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath $editorReplayPath
+                }
                 foreach ($api in $apis) {
                     foreach ($hostName in $hosts) {
                         $frame = $frameByPhase[$phase] + [int]($hostName -eq 'editor' -and -not ($PacedBattle -or $BattleStartup))
-                        if ($FrameOverride) { $frame = $FrameOverride + [int]($hostName -eq 'editor') }
+                        if ($FrameOverride) {
+                            $frame = $FrameOverride + [int]($hostName -eq 'editor')
+                            if ($Arrival -and $LegacyEditor -and $hostName -eq 'editor') { $frame++ }
+                        }
                         # Pair resolving frames with their identical scene before the HUD.
                         # This isolates panel opacity from lighting and particles underneath it.
                         $variants = if ($BattleRules -and -not $FrameOverride -and $phase -in @(
@@ -298,11 +320,18 @@ try {
                                         "--frames=$($frame+1)" "--width=$width" "--height=$height" `
                                         "--input-replay=$replayPath" "--handshake=$handshake" *> $log
                                 } else {
-                                    & "$engineBin/PhlosionEditor.exe" "--project=$projectRoot/phlosion.project.json" "--renderer=$api" '--hidden' `
-                                        "--state-directory=$output/editor-state-$api-$aspect" $(if ($PacedBattle) { '--fixed-delta=0.05' } elseif (-not $BattleStartup) { '--fixed-delta=0.016666667' }) `
-                                        "--frames=$($frame+1)" $(if ($PacedBattle -or ($BattleStartup -and $phase -ne 'startup-transition')) { '--game-preview=battle' } else { '--game-preview=exploration' }) '--play-game-preview' `
-                                        "--game-aspect=$($aspect.Replace('x', ':'))" `
-                                        "--input-replay=$replayPath" *> $log
+                                    $preview = if ($PacedBattle -or ($BattleStartup -and $phase -ne 'startup-transition')) { 'battle' } else { 'exploration' }
+                                    $editorArgs = @("--project=$projectRoot/phlosion.project.json", "--renderer=$api", '--hidden',
+                                        "--state-directory=$output/editor-state-$api-$aspect", "--frames=$($frame+1)",
+                                        "--game-preview=$preview", '--play-game-preview', "--game-aspect=$($aspect.Replace('x', ':'))",
+                                        "--input-replay=$editorReplayPath")
+                                    if ($PacedBattle) { $editorArgs += '--fixed-delta=0.05' }
+                                    elseif (!$BattleStartup) { $editorArgs += '--fixed-delta=0.016666667' }
+                                    if (!$LegacyEditor) {
+                                        $editorArgs += "--viewport-size=${width}x${height}"
+                                        if ($BattleStartup) { $editorArgs += '--real-time-replay' }
+                                    }
+                                    & $editor @editorArgs *> $log
                                 }
                                 $nativeExitCode = $LASTEXITCODE
                             } finally { $ErrorActionPreference = 'Stop' }
@@ -412,8 +441,12 @@ if ($BattleStartup -and -not $SkipReport) {
           $OnlyPhase -notin @('result', 'battle-returned')) {
     $reportArgs = @($output)
     if ($OnlyPhase) { $reportArgs += @('--phases', $OnlyPhase) }
-    & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_battle_rules.py') @reportArgs
-    if ($LASTEXITCODE -ne 0) { throw 'Interactive battle parity verification failed' }
+    $ErrorActionPreference = 'Continue'
+    try {
+        & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_battle_rules.py') @reportArgs
+        $verifyExit = $LASTEXITCODE
+    } finally { $ErrorActionPreference = 'Stop' }
+    if ($verifyExit -ne 0) { throw 'Interactive battle parity verification failed' }
 } elseif ($Controls) {
     foreach ($aspect in $aspects) {
         foreach ($api in $apis) {

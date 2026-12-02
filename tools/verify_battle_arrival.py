@@ -12,6 +12,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CASES = json.loads((ROOT / 'tests/fixtures/battle_arrival_cases.json').read_text())
 SOURCE = json.loads((ROOT / 'config/scenes/outskirt_battle_opening.json').read_text())
 BALL = json.loads((ROOT / 'config/assets/battle_pokeball.json').read_text())
+TRANSITION = SOURCE['transition']['updateTicks']
+CAMERA_START = TRANSITION[SOURCE['transition']['holdUpdates'] - 1]
+OPENING_DURATION = CAMERA_START + SOURCE['cameraEnd']
 LAUNCH = (1043, 1239, 506, 702)
 
 
@@ -23,6 +26,8 @@ def verify(root, names, probe, only_aspect=None):
     totals=[]
     for name in names:
         case = CASES[name]
+        manifest = root / name / 'manifest.json'
+        legacy_editor = manifest.is_file() and json.loads(manifest.read_text(encoding='utf-8-sig')).get('editor_host') == 'legacy'
         combinations = product([only_aspect] if only_aspect else ASPECTS, APIS, HOSTS) if case.get('matrix') and not probe else [(only_aspect or '16x9',REFERENCE_API,'runtime')]
         report, images, states, ball_regions = [], {}, {}, {}
         for aspect, api, host in combinations:
@@ -34,27 +39,28 @@ def verify(root, names, probe, only_aspect=None):
             assert f'[ParityContract][{DISPLAY[api]}] PASS' in log, label
             assert not any(x in log for x in ('VUID-', 'Validation Error', 'DEVICE_REMOVED')), label
             assert (state['width'],state['height'])==ASPECTS[aspect], label
-            assert state['render_frame']==case.get('frame',case['tick']+45)+(host=='editor'), label
+            frame_offset = (2 if legacy_editor else 1) if host == 'editor' else 0
+            assert state['render_frame'] == case.get('frame', case['tick'] + 45) + frame_offset, label
             if name=='returned':
                 assert state['mode']=='overworld' and state['last_outcome']=='aborted', label
                 report.append({'capture':label,'returned':True})
                 continue
             assert state['mode']=='battle', label
             b=state['battle']; t=case['tick']; a=b['arrival']
-            assert b['tick']==t and a['duration_ticks']==1445 and a['transition_end']==161, label
-            assert a['active']==(t<1445), label
+            assert b['tick']==t and a['duration_ticks']==OPENING_DURATION and a['transition_end']==TRANSITION[-1], label
+            assert a['active']==(t<OPENING_DURATION), label
             assert a['ball_model']==dict(source='scarlet-violet',identity=BALL['identity'],
                                          vertices=733,triangles=1026,surface_maps=4), label
             assert b['rules']['history']==[] and b['rules']['current_action'] is None, label
             assert not b['battle_menu']['blocks_gameplay'], label
             for i, throw in ((4, 1002), (5, 465)):
                 trainer=b['actors'][i]
-                throwing=t<1445 and 0<=t-throw<70
+                throwing=t<OPENING_DURATION and 0<=t-throw<70
                 assert (trainer['animation_clip']==2)==throwing, (label,i)
                 expected=(t-throw)/60 if throwing else t/60+i*.17
                 close([trainer['animation_time']],[expected])
-            if t<1445:
-                sample=SOURCE['camera'][max(0,t-101)]
+            if t<OPENING_DURATION:
+                sample=SOURCE['camera'][max(0,t-CAMERA_START)]
                 close(b['camera']['position'], [v*.1 for v in sample[:3]])
                 close(b['camera']['target'], [v*.1 for v in sample[3:6]])
                 close([b['camera']['fov']],[sample[6]])

@@ -39,7 +39,8 @@ SCREENS = {"command": "command", "command-idle": "command", "second-command": "c
            "opponent-bite": "resolving",
            "opponent-bite-attack": "resolving", "opponent-bite-damage": "resolving",
            "next-turn": "command"}
-FACE_ROOT = Path("D:/Projects/Research/Pokemon/Colosseum/BattleHud/colosseum_faces")
+RESEARCH_ROOT = Path("D:/Projects/Research/Pokemon/Colosseum")
+FACE_ROOT = RESEARCH_ROOT / "BattleHud/colosseum_faces"
 FACES = ("umbreon", "espeon", "zigzagoon", "poochyena")
 FONT_ROOT = Path("D:/Projects/Research/Pokemon/Colosseum/BattleHud/status_reference_font")
 COMMAND_ROOT = Path("D:/Projects/Research/Pokemon/Colosseum/BattleHud/retail_fonts/font1")
@@ -246,13 +247,21 @@ def check_full_hp_edges(data: bytes, width: int, height: int,
             width, height, index, "full HP right edge darkened", edge, inside)
 
 
+def font_source_path(recorded_path: str) -> Path:
+    path = Path(recorded_path)
+    published_root = Path("D:/ProjectData/Research/PokemonColosseum")
+    if path.is_relative_to(published_root) and not path.is_file():
+        return RESEARCH_ROOT / path.relative_to(published_root)
+    return path
+
+
 def check_retail_font(root: Path, font_id: int, expected_hash: str) -> set[str]:
     manifest = json.loads((root / "manifest.json").read_text())
     assert manifest["font_id"] == font_id
     assert manifest["source_sha1"] == "870e8b9693ca780782d80f22a6a4572d8ba9458f"
-    assert hashlib.sha1(Path(manifest["source"]).read_bytes()).hexdigest() == \
+    assert hashlib.sha1(font_source_path(manifest["source"]).read_bytes()).hexdigest() == \
         manifest["source_sha1"]
-    assert hashlib.sha256(Path(manifest["source_rel"]).read_bytes()).hexdigest() == \
+    assert hashlib.sha256(font_source_path(manifest["source_rel"]).read_bytes()).hexdigest() == \
         manifest["source_rel_sha256"] == \
         "0c89e679305f5e84eff3c774b542120c727ff350a0841cfc516235b3556df69e"
     assert manifest["encoding"] == "I4 alpha, original GameCube message glyphs"
