@@ -9,7 +9,7 @@ import sys
 from verify_outskirt_encounter import APIS, ASPECTS, HOSTS, compare, content, pixels
 from verify_outskirt_battle_rules import content as battle_content, load_face_references, load_status_font
 
-PHASES = {"result": 1850, "battle-returned": 1857}
+PHASES = {"result": 3290, "battle-returned": 3306}
 
 
 def main(root: Path) -> None:
@@ -31,6 +31,7 @@ def main(root: Path) -> None:
             assert rules["screen"] == "result" and rules["outcome"] == "victory", label
             assert not rules["complete"] and rules["party"][2]["hp"] == 0 and \
                 rules["party"][3]["hp"] == 0, label
+            assert state["battle"]["status_visible"] == [True, True, False, False], label
         else:
             assert state["mode"] == "overworld" and state["last_outcome"] == "victory", label
         viewport = state["exploration"]["viewport"] if host == "editor" else [0, 0, *ASPECTS[aspect]]

@@ -203,7 +203,7 @@ try {
         'move-idle-return' = 1860;
         target = 72; 'target-second' = 75; resolving = 185;
         'bite-attack' = 249; 'bite-damage-start' = 263; 'bite-damage' = 291; 'bite-lethal' = 291; 'bite-faint' = 550;
-        'opponent-bite' = 679; 'opponent-bite-attack' = 820; 'opponent-bite-damage' = 862; 'next-turn' = 1240;
+        'opponent-bite' = 679; 'opponent-bite-attack' = 820; 'opponent-bite-damage' = 862; 'next-turn' = 1850;
         'bite-pace-windup' = 50; 'bite-pace-overlap' = 84; 'bite-pace-attack' = 86;
         'bite-pace-damage-start' = 88; 'bite-pace-damage-onset' = 96;
         'bite-pace-impact' = 102; 'bite-pace-damage-tail' = 114; 'bite-pace-recovery' = 140;
@@ -212,7 +212,7 @@ try {
         'confusion-recoil' = 350; 'confusion-recovery' = 380;
         'confusion-return' = 575; 'confusion-reaction-last' = 613;
         'confusion-reaction-end' = 614; 'confusion-handoff' = 616;
-        result = 1850; 'battle-returned' = 1857;
+        result = 3290; 'battle-returned' = 3306;
         'm2-idle' = 5; 'm2-walk' = 45; 'm2-run' = 25;
         'm2-walk-step-before' = 70; 'm2-walk-step-up' = 75;
         'm2-step-before' = 36; 'm2-step-up' = 38;

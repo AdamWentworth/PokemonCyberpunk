@@ -17,7 +17,7 @@ from verify_outskirt_encounter import APIS, ASPECTS, BATTLE_IMPORTS, DISPLAY, HO
 PHASES = {"command": 52, "move": 57, "move-second": 60, "target": 72,
           "target-second": 75,
           "resolving": 185, "bite-attack": 249, "bite-damage": 291,
-          "next-turn": 1240}
+          "next-turn": 1850}
 EXTRA_PHASES = {"command-idle": 280, "second-command": 63, "opponent-bite": 679,
                 "opponent-bite-attack": 820, "opponent-bite-damage": 862,
                 "bite-damage-start": 263,
@@ -104,7 +104,7 @@ def status_atlas() -> Image.Image:
 
 
 def check_status_name(data: bytes, width: int, height: int,
-                      name: str, index: int, advances: list[int]) -> None:
+                      name: str, index: int, advances: list[int], visible: bool = True) -> None:
     """Match every visible status-name glyph, including the lower-row S and P."""
     scale = min(1, height / 480, width / 640)
     source_x = (37, 13, 378, 402)[index]
@@ -128,7 +128,7 @@ def check_status_name(data: bytes, width: int, height: int,
                 if alpha > 170:
                     glyph_expected.add((left + col, top + row))
         expected.update(glyph_expected)
-        if index in (1, 3) and char in "SP":
+        if visible and index in (1, 3) and char in "SP":
             white = 0
             for col, row in glyph_expected:
                 red, green, blue = data[(row * width + col) * 3:
@@ -149,13 +149,13 @@ def check_status_name(data: bytes, width: int, height: int,
                 actual.add((col, row))
     best = max(len({(x + dx, y + dy) for x, y in expected} & actual)
                for dx in (-1, 0, 1) for dy in (-1, 0, 1))
-    assert best >= .85 * len(expected) and best >= .85 * len(actual), (
-        width, height, name, "status name mask differs", best,
-        len(expected), len(actual))
+    matches = best >= .85 * len(expected) and best >= .85 * len(actual)
+    assert matches == visible, (width, height, name, "status name visibility or mask differs",
+                                visible, best, len(expected), len(actual))
 
 
 def check_status_text_fit(data: bytes, width: int, height: int,
-                          advances: list[int]) -> list[int]:
+                          advances: list[int], visible_count: int = 4) -> list[int]:
     """Check real name, symbol, level and HP pixels against retail text fields."""
     scale = min(1, height / 480, width / 640)
 
@@ -183,7 +183,10 @@ def check_status_text_fit(data: bytes, width: int, height: int,
 
     gender_ink = []
     for index, name in enumerate(STATUS_NAMES):
-        check_status_name(data, width, height, name, index, advances)
+        visible = index < visible_count
+        check_status_name(data, width, height, name, index, advances, visible)
+        if not visible:
+            continue
         source_x = (37, 13, 378, 402)[index]
         origin_x = source_x * scale if index < 2 else width - (640 - source_x) * scale
         origin_y = (48 if index in (0, 2) else 114) * scale
@@ -408,7 +411,8 @@ def content(data: bytes, width: int, height: int,
     portrait_errors = []
     frame_metal = []
     exp_fill = []
-    gender_ink = check_status_text_fit(data, width, height, font_advances)
+    visible_count = 2 if screen == "result" else 4
+    gender_ink = check_status_text_fit(data, width, height, font_advances, visible_count)
     if hp_values:
         check_full_hp_edges(data, width, height, hp_values)
     for index in range(4):
@@ -432,12 +436,16 @@ def content(data: bytes, width: int, height: int,
         comparisons = [compare(bytes(channel for rgb in candidate for channel in rgb),
                                expected) for candidate in candidates]
         best = min(range(len(comparisons)), key=lambda choice: comparisons[choice]["mae_8bit"])
+        comparison = comparisons[best]
+        if index >= visible_count:
+            assert comparison["mae_8bit"] > 5, (
+                width, height, FACES[index], "fainted portrait remains visible", comparison)
+            continue
         face = candidates[best]
         distinct = len({(red // 16, green // 16, blue // 16)
                         for red, green, blue in face})
         assert distinct > 45, (width, height, index, distinct)
         portraits.append(distinct)
-        comparison = comparisons[best]
         # D3D12's bilinear sampling differs slightly at fractional sprite scales.
         assert comparison["mae_8bit"] <= 5, (
             width, height, FACES[index], "portrait orientation/source", comparison)
