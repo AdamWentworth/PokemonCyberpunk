@@ -6,6 +6,7 @@ param(
     [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-wes-start', 'move-idle-wes-zoom', 'move-idle-orbit', 'move-idle-return', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage', 'next-turn', 'result', 'battle-returned', 'bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery', 'confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery', 'confusion-return', 'confusion-reaction-last', 'confusion-reaction-end', 'confusion-handoff', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
     [switch]$Controls,
     [switch]$BattleRules,
+    [switch]$BattleCompletion,
     [switch]$Arrival,
     [switch]$Confusion,
     [switch]$PacedBattle,
@@ -32,6 +33,16 @@ param(
     [string]$VfxLibraryRoot
 )
 $ErrorActionPreference = 'Stop'
+if ($BattleCompletion) {
+    if ($BattleStartup -or $Controls -or $PacedBattle -or $Confusion -or $Gamepad -or $M2Scene -or
+        $StatusViewport -or $Arrival -or $LegacyEditor -or ($OnlyPhase -and $OnlyPhase -notin @('result', 'battle-returned'))) {
+        throw '-BattleCompletion uses the Qt keyboard replay for result and battle-returned'
+    }
+    if (-not $SkipReport -and ($OnlyPhase -or $OnlyAspect -or $OnlyRenderer -or $EditorOnly -or $RuntimeOnly)) {
+        throw 'The completion report requires both phases, aspects, renderers, and hosts. Use -SkipReport for a partial capture.'
+    }
+    $BattleRules = $true
+}
 if ($StartupClockOnly -and -not $BattleStartup) {throw '-StartupClockOnly requires -BattleStartup'}
 if ($Arrival -and (-not $BattleRules -or -not $FrameOverride -or -not $SkipReport)) {
     throw 'Use Verify-Battle-Arrival.ps1 for opening captures, or provide custom frame/rules/replay/output and SkipReport.'
@@ -87,6 +98,7 @@ foreach ($key in @('DepotRoot','BattleCastRoot','VfxLibraryRoot')) {
 $paths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Configuration @rootOptions
 $depot = $paths.DepotRoot
 $output = Join-Path $projectRoot $(if ($Confusion) { 'artifacts/outskirt-confusion' } elseif ($PacedBattle) { 'artifacts/outskirt-bite-pacing' } elseif ($OnlyPhase -in @('bite-lethal', 'bite-faint')) { 'artifacts/outskirt-bite-lethal' } elseif ($StatusViewport) { "artifacts/outskirt-battle-rules-$StatusViewport" } elseif ($M2Scene) { 'artifacts/outskirt-m2-scene' } elseif ($Gamepad) { 'artifacts/outskirt-battle-rules-gamepad' } elseif ($BattleRules) { 'artifacts/outskirt-battle-rules' } else { 'artifacts/outskirt-encounter' })
+if ($BattleCompletion) { $output = Join-Path $projectRoot 'artifacts/outskirt-battle-completion' }
 if ($OutputRoot) { $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot) }
 $inputs = Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules:$BattleRules
 $inputs.PHLOSION_EXPLORATION_CASE = 'outskirt-encounter'
@@ -116,10 +128,10 @@ if ($PacedBattle -or $BattleStartup) { $inputs.PHLOSION_EXPLORATION_CASE = 'outs
 if ($BattleStartup) {
     if (-not $OutputRoot) {$output = Join-Path $projectRoot 'artifacts/battle-startup'}
     $inputs.PHLOSION_BATTLE_STARTUP_TRACE = '1'
-    if (-not $StartupClockOnly) {
-        $inputs.PHLOSION_WORLD_ENVIRONMENT = 'legacy'
-        $inputs.PHLOSION_WORLD_WEATHER = 'clear'
-    }
+}
+if ($BattleCompletion -or ($BattleStartup -and -not $StartupClockOnly)) {
+    $inputs.PHLOSION_WORLD_ENVIRONMENT = 'legacy'
+    $inputs.PHLOSION_WORLD_WEATHER = 'clear'
 }
 $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON = $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON.Replace('\', '/')
 $inputs.PHLOSION_BATTLE_SCENE_JSON = $inputs.PHLOSION_BATTLE_SCENE_JSON.Replace('\', '/')
@@ -188,6 +200,8 @@ try {
             'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')
     } elseif ($Gamepad) {
         @('next-turn')
+    } elseif ($BattleCompletion) {
+        @('result', 'battle-returned')
     } elseif ($BattleRules) {
         @('command', 'move', 'move-second', 'target', 'target-second',
             'resolving', 'bite-attack', 'bite-damage', 'next-turn')
@@ -222,6 +236,23 @@ try {
         'm2-analog-slow' = 25; 'm2-analog-walk' = 25;
         'm2-analog-blend' = 25; 'm2-analog-run' = 25 }
     $replay = if ($Confusion) { 'outskirt_confusion_replay.json' } elseif ($PacedBattle) { 'outskirt_battle_paced_replay.json' } elseif ($Gamepad) { 'outskirt_battle_rules_gamepad_replay.json' } elseif ($BattleRules) { 'outskirt_battle_rules_replay.json' } elseif ($Controls) { 'outskirt_encounter_controls_replay.json' } else { 'outskirt_encounter_replay.json' }
+    $editorReplayOffset = if ($BattleCompletion) { 2 } else { 1 }
+    if ($BattleCompletion -and 'runtime' -in $hosts) {
+        # Give standalone the two field renders Qt performs while entering Play.
+        # Pause before movement so both hosts still run the same simulation ticks.
+        $runtimeReplay = Get-Content -LiteralPath "$projectRoot/tests/$replay" -Raw | ConvertFrom-Json
+        $runtimeReplay.events = @(
+            $runtimeReplay.events | Where-Object frame -lt 8
+            @{ frame = 8; type = 'state'; paused = $true }
+            @{ frame = 10; type = 'state'; paused = $false }
+            foreach ($event in $runtimeReplay.events | Where-Object frame -ge 8) {
+                $event.frame += $editorReplayOffset
+                $event
+            }
+        )
+        $completionRuntimeReplay = Join-Path $output 'completion-runtime-replay.json'
+        $runtimeReplay | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath $completionRuntimeReplay
+    }
     if ($BattleStartup) {
         $phases = @('startup-loaded', 'startup-running', 'startup-restarted', 'startup-transition')
         $frameByPhase['startup-loaded'] = 2
@@ -273,19 +304,23 @@ try {
                     }
                 }
                 $editorReplayPath = $replayPath
+                $runtimeReplayPath = if ($BattleCompletion) { $completionRuntimeReplay } else { $replayPath }
                 # Arrival's snapshot adds a Game clock reset frame in Qt, so
                 # its editor captures use the original replay indices.
                 if ('editor' -in $hosts -and !$LegacyEditor -and !$Arrival) {
                     # Qt's one-based replay starts at zero-based render frame 0.
                     # Shift the scripted events to preserve the matrix's render frames.
                     $qtReplay = Get-Content -LiteralPath $replayPath -Raw | ConvertFrom-Json
-                    foreach ($event in $qtReplay.events) { $event.frame += 1 }
+                    foreach ($event in $qtReplay.events) { $event.frame += $editorReplayOffset }
                     $editorReplayPath = Join-Path $output "$phase-qt-replay.json"
                     $qtReplay | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath $editorReplayPath
                 }
                 foreach ($api in $apis) {
                     foreach ($hostName in $hosts) {
-                        $frame = $frameByPhase[$phase] + [int]($hostName -eq 'editor' -and -not ($PacedBattle -or $BattleStartup))
+                        $frameOffset = if ($BattleCompletion) { $editorReplayOffset } else {
+                            [int]($hostName -eq 'editor' -and -not ($PacedBattle -or $BattleStartup))
+                        }
+                        $frame = $frameByPhase[$phase] + $frameOffset
                         if ($FrameOverride) {
                             $frame = $FrameOverride + [int]($hostName -eq 'editor')
                             if ($Arrival -and $LegacyEditor -and $hostName -eq 'editor') { $frame++ }
@@ -310,8 +345,9 @@ try {
                             $fastForward = if (-not $NoFastForward -and $BattleRules -and ($Confusion -or $PacedBattle -or $phase -in @('resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage', 'next-turn', 'result', 'battle-returned') -or $phase -eq 'command-idle' -or
                                 $phase -like 'move-orbit-*' -or $phase -like 'move-idle-*')) {
                                 # Encounter replays enter battle at runtime frame 45;
-                                # the editor has one startup render before replay.
-                                $battleTick = $frame - 45 - [int]($hostName -eq 'editor')
+                                # account for the render offset before advancing battle ticks.
+                                $battleOffset = if ($BattleCompletion) { $frameOffset } else { [int]($hostName -eq 'editor') }
+                                $battleTick = $frame - 45 - $battleOffset
                                 if ($PacedBattle) { [Math]::Max(0, $frame - 65) }
                                 else { [Math]::Max(0, $battleTick - $CaptureWarmupTicks) }
                             } else { 0 }
@@ -323,7 +359,7 @@ try {
                                 if ($hostName -eq 'runtime') {
                                     & "$gameBin/CyberpunkRuntime.exe" "--api=$api" '--case=outskirt-encounter' '--hidden' `
                                         "--frames=$($frame+1)" "--width=$width" "--height=$height" `
-                                        "--input-replay=$replayPath" "--handshake=$handshake" *> $log
+                                        "--input-replay=$runtimeReplayPath" "--handshake=$handshake" *> $log
                                 } else {
                                     $preview = if ($PacedBattle -or ($BattleStartup -and $phase -ne 'startup-transition')) { 'battle' } else { 'exploration' }
                                     $editorArgs = @("--project=$projectRoot/phlosion.project.json", "--renderer=$api", '--hidden',
@@ -442,6 +478,9 @@ if ($BattleStartup -and -not $SkipReport) {
     } else {
         'PASS gamepad command, move, target, and turn resolution'
     })
+} elseif ($BattleCompletion -and -not $SkipReport) {
+    & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_battle_completion.py') $output --aligned-replay
+    if ($LASTEXITCODE -ne 0) { throw 'Battle completion parity verification failed' }
 } elseif ($BattleRules -and -not ($SkipReport -or $StatusViewport -or $RuntimeOnly -or $EditorOnly -or $OnlyRenderer -or $OnlyAspect) -and
           $OnlyPhase -notin @('result', 'battle-returned')) {
     $reportArgs = @($output)
