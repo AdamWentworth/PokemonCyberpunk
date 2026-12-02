@@ -78,10 +78,11 @@ if ($M2Scene -and $OnlyPhase -and $OnlyPhase -notlike 'm2-*') {
 if ($StatusViewport -and (-not $BattleRules -or $OnlyPhase -ne 'command' -or $OnlyAspect)) {
     throw '-StatusViewport requires -BattleRules -OnlyPhase command without -OnlyAspect'
 }
-if ($RuntimeOnly -and -not $BattleRules) { throw '-RuntimeOnly requires -BattleRules' }
 if ($AudioOutput -and -not $BattleRules) { throw '-AudioOutput requires -BattleRules' }
 if ($OnlyPhase -in @('bite-lethal', 'bite-faint') -and -not $BattleRules) { throw 'Lethal Bite phases require -BattleRules' }
-if ($EditorOnly -and -not $BattleRules) { throw '-EditorOnly requires -BattleRules' }
+if (($RuntimeOnly -or $EditorOnly) -and -not ($BattleRules -or $M2Scene)) {
+    throw 'Single-host captures require -BattleRules or -M2Scene'
+}
 if ($EditorOnly -and $RuntimeOnly) { throw 'Choose one capture host' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
