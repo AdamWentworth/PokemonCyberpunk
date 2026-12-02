@@ -3,7 +3,7 @@ param(
     [ValidateSet('Debug', 'RelWithDebInfo', 'Release')][string]$Configuration = 'Debug',
     [ValidateSet('vulkan', 'd3d12')][string]$OnlyRenderer = '',
     [ValidateSet('16x9', '21x9')][string]$OnlyAspect = '',
-    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-wes-start', 'move-idle-wes-zoom', 'move-idle-orbit', 'move-idle-return', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage', 'next-turn', 'result', 'battle-returned', 'bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery', 'confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery', 'confusion-return', 'confusion-reaction-last', 'confusion-reaction-end', 'confusion-handoff', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
+    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-wes-start', 'move-idle-wes-zoom', 'move-idle-orbit', 'move-idle-return', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage', 'next-turn', 'result', 'battle-returned', 'bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery', 'confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery', 'confusion-return', 'confusion-reaction-last', 'confusion-reaction-end', 'confusion-handoff', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-step-before', 'm2-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
     [switch]$Controls,
     [switch]$BattleRules,
     [switch]$BattleCompletion,
@@ -135,9 +135,14 @@ if ($BattleStartup) {
     if (-not $OutputRoot) {$output = Join-Path $projectRoot 'artifacts/battle-startup'}
     $inputs.PHLOSION_BATTLE_STARTUP_TRACE = '1'
 }
-if ($BattleCompletion -or ($BattleStartup -and -not $StartupClockOnly)) {
+$alignFieldStartup = $M2Scene -and !$LegacyEditor
+if ($BattleCompletion -or $alignFieldStartup -or ($BattleStartup -and -not $StartupClockOnly)) {
     $inputs.PHLOSION_WORLD_ENVIRONMENT = 'legacy'
     $inputs.PHLOSION_WORLD_WEATHER = 'clear'
+}
+if ($alignFieldStartup) {
+    $inputs.PHLOSION_DISABLE_SCREEN_REFLECTIONS = '1'
+    $inputs.PHLOSION_DISABLE_LOCAL_REFLECTIONS = '1'
 }
 $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON = $inputs.PHLOSION_OUTSKIRT_ENCOUNTER_JSON.Replace('\', '/')
 $inputs.PHLOSION_BATTLE_SCENE_JSON = $inputs.PHLOSION_BATTLE_SCENE_JSON.Replace('\', '/')
@@ -245,7 +250,7 @@ try {
         'm2-analog-slow' = 25; 'm2-analog-walk' = 25;
         'm2-analog-blend' = 25; 'm2-analog-run' = 25 }
     $replay = if ($Confusion) { 'outskirt_confusion_replay.json' } elseif ($PacedBattle) { 'outskirt_battle_paced_replay.json' } elseif ($Gamepad) { 'outskirt_battle_rules_gamepad_replay.json' } elseif ($BattleRules) { 'outskirt_battle_rules_replay.json' } elseif ($Controls) { 'outskirt_encounter_controls_replay.json' } else { 'outskirt_encounter_replay.json' }
-    $editorReplayOffset = if ($BattleCompletion) { 2 } else { 1 }
+    $editorReplayOffset = if ($BattleCompletion -or $alignFieldStartup) { 2 } else { 1 }
     if ($BattleCompletion -and 'runtime' -in $hosts) {
         # Give standalone the two field renders Qt performs while entering Play.
         # Pause before movement so both hosts still run the same simulation ticks.
@@ -314,6 +319,20 @@ try {
                 }
                 $editorReplayPath = $replayPath
                 $runtimeReplayPath = if ($BattleCompletion) { $completionRuntimeReplay } else { $replayPath }
+                if ($alignFieldStartup -and 'runtime' -in $hosts) {
+                    # Qt prewarms two connected views and resets its fixed clock after each.
+                    # Keep the standalone tick on frame 1 and hold frames 2 and 3.
+                    $standaloneReplay = Get-Content -LiteralPath $replayPath -Raw | ConvertFrom-Json
+                    $shiftedEvents = @($standaloneReplay.events | ForEach-Object { $_.frame += $editorReplayOffset; $_ })
+                    $standaloneReplay.events = @(
+                        @{ frame = 2; type = 'state'; paused = $true }
+                        $shiftedEvents | Where-Object frame -lt 4
+                        @{ frame = 4; type = 'state'; paused = $false }
+                        $shiftedEvents | Where-Object frame -ge 4
+                    )
+                    $runtimeReplayPath = Join-Path $output "$phase-standalone-replay.json"
+                    $standaloneReplay | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath $runtimeReplayPath
+                }
                 # Arrival's snapshot adds a Game clock reset frame in Qt, so
                 # its editor captures use the original replay indices.
                 if ('editor' -in $hosts -and !$LegacyEditor -and !$Arrival) {
@@ -326,7 +345,7 @@ try {
                 }
                 foreach ($api in $apis) {
                     foreach ($hostName in $hosts) {
-                        $frameOffset = if ($BattleCompletion) { $editorReplayOffset } else {
+                        $frameOffset = if ($BattleCompletion -or $alignFieldStartup) { $editorReplayOffset } else {
                             [int]($hostName -eq 'editor' -and -not ($PacedBattle -or $BattleStartup))
                         }
                         $frame = $frameByPhase[$phase] + $frameOffset
@@ -454,13 +473,14 @@ if ($BattleStartup -and -not $SkipReport) {
 } elseif ($StatusViewport -and -not ($SkipReport -or $OnlyRenderer)) {
     & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_battle_rules.py') $output '--status-viewport' $StatusViewport
     if ($LASTEXITCODE -ne 0) { throw 'Resized battle status verification failed' }
-} elseif ($M2Scene -and -not ($SkipReport -or $OnlyRenderer -or $OnlyAspect)) {
-    if ($OnlyPhase) {
-        & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_m2_scene.py') $output $OnlyPhase
-    } else {
-        & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_m2_scene.py') $output
+} elseif ($M2Scene) {
+    if (-not ($SkipReport -or $OnlyRenderer -or $OnlyAspect -or $RuntimeOnly -or $EditorOnly)) {
+        $reportArgs = @($output)
+        if ($OnlyPhase) { $reportArgs += $OnlyPhase }
+        if ($alignFieldStartup) { $reportArgs += '--aligned-replay' }
+        & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_m2_scene.py') @reportArgs
+        if ($LASTEXITCODE -ne 0) { throw 'Outskirt M2 scene verification failed' }
     }
-    if ($LASTEXITCODE -ne 0) { throw 'Outskirt M2 scene verification failed' }
 } elseif ($Gamepad) {
     foreach ($aspect in $aspects) {
         foreach ($api in $apis) {

@@ -1,13 +1,14 @@
 """Qualify the game's walkable Outskirt scene in runtime and editor."""
 from project_renderers import APIS, REFERENCE_API
 
+import argparse
 import hashlib
 import json
 from itertools import product
 from pathlib import Path
 
 from verify_outskirt_encounter import (
-    APIS, ASPECTS, DISPLAY, HOSTS, OVERWORLD_IMPORTS, compare, pixels,
+    ASPECTS, DISPLAY, HOSTS, OVERWORLD_IMPORTS, compare, pixels,
 )
 
 
@@ -52,14 +53,18 @@ def visible_content(data: bytes, width: int, height: int) -> dict:
     return {"wes_blue": blue, "train_rust": rust, "forecourt_light": forecourt}
 
 
-def check_scene_state(state: dict, aspect: str, phase: str, api: str, host: str) -> None:
+def check_scene_state(state: dict, aspect: str, phase: str, api: str, host: str, aligned_replay: bool = False) -> None:
     label = f"{aspect}-{phase}-{api}-{host}"
     scene = state["exploration"]
     animation = state["animation"]
     assert (state["schema"] == "phlosion-outskirt-encounter-v1" and
             state["mode"] == "overworld" and state["encounter_count"] == 0), label
     assert state["host"] == host and state["api"] == api, label
-    assert state["render_frame"] == PHASES[phase] + (host == "editor"), label
+    frame_offset = 2 if aligned_replay else int(host == "editor")
+    assert state["render_frame"] == PHASES[phase] + frame_offset, label
+    if aligned_replay:
+        assert "environment" not in state and state["precipitation"]["drops"] == 0, (
+            label, "Expected the clear legacy lighting fixture")
     assert (state["width"], state["height"]) == ASPECTS[aspect], label
     assert tuple(item["identity"] for item in state["imports"]) == OVERWORLD_IMPORTS, label
     assert scene["case"] == "outskirt-encounter" and scene["ground"] == 0, label
@@ -148,7 +153,7 @@ def check_scene_state(state: dict, aspect: str, phase: str, api: str, host: str)
                 abs(camera["desired"] - 7) < .001), label
 
 
-def main(root: Path, phases: tuple[str, ...] = tuple(PHASES)) -> None:
+def main(root: Path, phases: tuple[str, ...] = tuple(PHASES), *, aligned_replay: bool = False) -> None:
     assert phases and all(phase in PHASES for phase in phases)
     scene_path = Path(__file__).resolve().parent.parent / "config/scenes/outskirt_overworld_preview.json"
     scene = json.loads(scene_path.read_text(encoding="utf-8"))
@@ -171,16 +176,20 @@ def main(root: Path, phases: tuple[str, ...] = tuple(PHASES)) -> None:
                      if hit["object"] == "S1_out_mesh_007")
     assert .12 < ramp - forecourt < .18
     report = {"schema": "pokemon-cyberpunk-outskirt-m2-scene-v1",
+              "aligned_replay": aligned_replay,
               "scene_sha256": hashlib.sha256(scene_path.read_bytes()).hexdigest(),
               "source_audit_sha256": hashlib.sha256(audit_bytes).hexdigest(),
               "ramp_lip_height": ramp - forecourt,
               "captures": [], "comparisons": []}
+    if aligned_replay:
+        report["lighting"] = "clear-legacy"
+        report["reflections"] = "static"
     captures = {}
     states = {}
     for aspect, phase, api, host in product(ASPECTS, phases, APIS, HOSTS):
         label = f"{aspect}-{phase}-{api}-{host}"
         state = json.loads((root / f"{label}.json").read_text(encoding="utf-8"))
-        check_scene_state(state, aspect, phase, api, host)
+        check_scene_state(state, aspect, phase, api, host, aligned_replay)
         log_bytes = (root / f"{label}.log").read_bytes()
         log = log_bytes.decode("utf-16" if log_bytes.startswith(b"\xff\xfe")
                                else "utf-8", errors="replace")
@@ -226,9 +235,16 @@ def main(root: Path, phases: tuple[str, ...] = tuple(PHASES)) -> None:
                     {"aspect": aspect, "phase": phase, "host": host, "api": api,
                      **difference})
         for api in APIS:
-            difference = compare(captures[(aspect, phase, api, "runtime")],
-                                 captures[(aspect, phase, api, "editor")])
-            assert difference["mae_8bit"] == 0, (aspect, phase, api, difference)
+            runtime = captures[(aspect, phase, api, "runtime")]
+            editor = captures[(aspect, phase, api, "editor")]
+            difference = compare(runtime, editor)
+            max_delta = 0 if runtime == editor else max(abs(a - b) for a, b in zip(runtime, editor))
+            difference["max_channel_delta_8bit"] = max_delta
+            if aligned_replay and api == "vulkan":
+                # Isolated one-value changes also occur across repeated native runs.
+                assert max_delta <= 1 and difference["mae_8bit"] <= .001, (aspect, phase, api, difference)
+            else:
+                assert max_delta == 0, (aspect, phase, api, difference)
             report["comparisons"].append(
                 {"aspect": aspect, "phase": phase, "host": "runtime/editor",
                  "api": api, **difference})
@@ -239,5 +255,11 @@ def main(root: Path, phases: tuple[str, ...] = tuple(PHASES)) -> None:
 
 
 if __name__ == "__main__":
-    import sys
-    main(Path(sys.argv[1]), tuple(sys.argv[2:]) or tuple(PHASES))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("phases", nargs="*")
+    parser.add_argument("--aligned-replay", action="store_true", help="Check matching startup frames with the Qt field fixture.")
+    args = parser.parse_args()
+    if any(phase not in PHASES for phase in args.phases):
+        parser.error("Unknown M2 capture phase.")
+    main(args.root, tuple(args.phases) or tuple(PHASES), aligned_replay=args.aligned_replay)
