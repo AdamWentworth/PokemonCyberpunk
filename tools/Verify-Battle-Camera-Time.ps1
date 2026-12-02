@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Debug', 'RelWithDebInfo', 'Release')][string]$Configuration = 'Debug',
+    [ValidateSet('Debug', 'RelWithDebInfo', 'Release')][string]$Configuration = 'RelWithDebInfo',
     [ValidateSet('vulkan','d3d12')][string]$Renderer = (@(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1")))[0],
     [ValidateSet('first-turn','second-turn','opponent','reset','subframe','starter','umbreon-damage')][string]$Case = 'first-turn',
     [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')][string]$OutputSubdir,
@@ -10,6 +10,7 @@ param(
     [double]$ResetAtSourceTick = 340,
     [switch]$DrawCapture,
     [switch]$PlanOnly,
+    [switch]$LegacyEditor,
     [switch]$SkipReport
 )
 $ErrorActionPreference = 'Stop'
@@ -22,6 +23,8 @@ if ($Case -ne 'starter' -and @($Moves | Where-Object { $_ -notin @('bite','confu
 }
 $projectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $engineRoot = (Resolve-Path (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
+. (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
+$paths = Get-CyberpunkContentPaths -ProjectRoot $projectRoot -Configuration $Configuration
 $depot = 'D:/Projects/Research/Pokemon/Colosseum'
 $output = Join-Path $projectRoot "artifacts/battle-camera-time/$Renderer"
 if ($OutputSubdir) { $output = Join-Path $output $OutputSubdir }
@@ -69,10 +72,14 @@ $inputs = @{
     PHLOSION_BATTLE_SKIP_ARRIVAL = '1'
     PHLOSION_EXPLORATION_API = $Renderer
     PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
+    PHLOSION_WEATHER_AUDIO_OUTPUT = '0'
+    PHLOSION_FIELD_UI_ROOT = $paths.FieldUiRoot
+    PHLOSION_FIELD_PROFILE_JSON = Join-Path $projectRoot 'config/scenes/outskirt_field_menu.json'
     # This probe checks native simulation/sampling. The visual matrix separately
     # draws every affected phase on all APIs; no screenshots are claimed here.
     PHLOSION_BATTLE_CAPTURE_FAST_FORWARD_UNTIL = '2147483647'
     PHLOSION_BACKEND_SCREENSHOT_PATH = $null
+    PHLOSION_BACKEND_SCREENSHOT_DEFER = '0'
 }
 if ($Case -eq 'second-turn') {
     $rules = Get-Content -LiteralPath $inputs.PHLOSION_BATTLE_RULES_JSON -Raw | ConvertFrom-Json
@@ -195,6 +202,11 @@ foreach ($move in $Moves) {
                 }
             }
             $replay = Join-Path $output "$move-$rate-$trial-replay.json"
+            if (!$LegacyEditor) {
+                # This plan indexes presented frames. Qt dispatches replay
+                # frame zero before the first Game render.
+                foreach ($event in $events) { $event.frame += 1 }
+            }
             @{schema='phlosion-sdl-replay-v1';events=$events} |
                 ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 $replay
             foreach ($point in $points) {
@@ -212,14 +224,20 @@ foreach ($move in $Moves) {
     }
 }
 $manifestData = @{schema='cyberpunk-camera-time-v2';renderer=$Renderer;case=$Case;draw_capture=[bool]$DrawCapture;
-    sample_clock=$(if ($Case -eq 'subframe') { 'battle' } else { 'resolution' });records=$records}
+    sample_clock=$(if ($Case -eq 'subframe') { 'battle' } else { 'resolution' });
+    editor_host=$(if ($LegacyEditor) {'legacy'} else {'qt'}); records=$records}
 if ($Case -eq 'reset') { $manifestData.reset_at_source_tick = $ResetAtSourceTick }
 if ($PlanOnly) {
     $manifestData | ConvertTo-Json -Depth 8 | Set-Content -Encoding UTF8 (Join-Path $output 'plan.json')
     Write-Host "Planned $($records.Count) captures in $output; no native processes launched"
     return
 }
-$editor = "$engineRoot/build-presentation/$Configuration/PhlosionEditor.exe"
+$editor = if ($LegacyEditor) {
+    Join-Path $engineRoot "build-presentation/$Configuration/PhlosionEditor.exe"
+} else {
+    Join-Path $engineRoot "build/$Configuration/qt-editor/PhlosionQtEditor.exe"
+}
+if (!(Test-Path -LiteralPath $editor -PathType Leaf)) { throw "Build the requested editor first. Expected $editor" }
 foreach ($name in @('CyberpunkEditorPlugin.dll','PokemonModelRuntime.dll')) {
     if (-not (Test-Path "$projectRoot/.phlosion/editor/$Configuration/$name")) {
         throw "Stage the current editor/provider with tools/Launch-Editor.ps1: missing $name"
@@ -254,10 +272,11 @@ try {
             $started = [DateTime]::UtcNow
             $ErrorActionPreference = 'Continue'
             try {
-                & $editor "--project=$projectRoot/phlosion.project.json" "--renderer=$Renderer" '--hidden' `
-                    "--state-directory=$output/editor-state" "--fixed-delta=$delta" "--frames=$($record.render_frame+1)" `
-                    '--game-preview=battle' '--play-game-preview' '--game-aspect=16:9' `
-                    "--input-replay=$($record.replay)" *> (Join-Path $output "$label.log")
+                $arguments = @("--project=$projectRoot/phlosion.project.json", "--renderer=$Renderer", '--hidden',
+                    "--state-directory=$output/editor-state", "--fixed-delta=$delta", "--frames=$($record.render_frame+1)",
+                    '--game-preview=battle', '--play-game-preview', '--game-aspect=16:9', "--input-replay=$($record.replay)")
+                if (!$LegacyEditor) { $arguments += '--viewport-size=832x468' }
+                & $editor @arguments *> (Join-Path $output "$label.log")
                 $nativeExitCode = $LASTEXITCODE
             } finally { $ErrorActionPreference = 'Stop' }
             if ($nativeExitCode -ne 0) { throw "$label exited $nativeExitCode; inspect its log" }
