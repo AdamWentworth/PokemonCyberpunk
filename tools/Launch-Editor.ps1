@@ -552,7 +552,11 @@ try {
         else { (Get-Content -LiteralPath $project -Raw | ConvertFrom-Json).startup_scene.scene_id }
     $previewId = if ($ColosseumOutskirt) { 'colosseum-exploration' } else { 'exploration' }
     if ($sceneId.StartsWith('rain/')) { $previewId = $sceneId }
-    $arguments = @("--project=$project", "--renderer=$Renderer", "--game-preview=$previewId",
+    $arguments = @("--project=$project")
+    if (!$useQt -or $Probe -or $PSBoundParameters.ContainsKey('Renderer')) {
+        $arguments += "--renderer=$Renderer"
+    }
+    $arguments += @("--game-preview=$previewId",
         '--play-game-preview', "--game-aspect=$GameAspect", "--scene=$sceneId")
     if ($Probe) {
         $aspectName = $GameAspect.Replace(':', 'x')
