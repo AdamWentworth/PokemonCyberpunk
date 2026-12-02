@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet('all','plan','views','movement')][string]$Stage='all',
-    [string]$OutputRoot='artifacts/station-layout-open/native'
+    [string]$OutputRoot='artifacts/station-layout-open/native',
+    [switch]$LegacyEditor
 )
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
@@ -11,6 +12,14 @@ New-Item -ItemType Directory -Force -Path $output | Out-Null
 $paths=Get-CyberpunkContentPaths -ProjectRoot $root -Configuration RelWithDebInfo -BlockoutRoot (Join-Path $root '.phlosion/outskirt-station/v1')
 Copy-Item -LiteralPath (Join-Path $root 'build/RelWithDebInfo/CyberpunkEditorPlugin.dll') -Destination (Join-Path $paths.PluginDirectory 'CyberpunkEditorPlugin.dll') -Force
 if ($Stage -in @('all','plan')) {
+    $editor = if ($LegacyEditor) {
+        Join-Path $paths.EngineRoot 'build-presentation/RelWithDebInfo/PhlosionEditor.exe'
+    } else {
+        Join-Path $paths.EngineRoot 'build/RelWithDebInfo/qt-editor/PhlosionQtEditor.exe'
+    }
+    if (!(Test-Path -LiteralPath $editor -PathType Leaf)) { throw "Build the requested editor first. Expected $editor" }
+    $layout = Get-Content -LiteralPath (Join-Path $root 'config/scenes/outskirt_station_layout.json') -Raw | ConvertFrom-Json
+    $expectedHandles = 2 + @($layout.boundary).Count
     $inputs=Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules
     $inputs.PHLOSION_EXPLORATION_CASE='outskirt-encounter'
     $inputs.PHLOSION_EXPLORATION_AUTOMATION='1'
@@ -26,6 +35,7 @@ if ($Stage -in @('all','plan')) {
     $inputs.PHLOSION_FIELD_PROFILE_JSON=Join-Path $root 'config/scenes/outskirt_field_menu.json'
     $inputs.PHLOSION_BACKEND_SCREENSHOT_FRAME='5'
     $inputs.PHLOSION_BACKEND_SCREENSHOT_PATH=''
+    $inputs.PHLOSION_BACKEND_SCREENSHOT_DEFER='0'
     $saved=@{}
     Push-Location $paths.EngineRoot
     try {
@@ -34,12 +44,27 @@ if ($Stage -in @('all','plan')) {
             $dir=Join-Path $output "plan-$api"
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
             $env:PHLOSION_BACKEND_SCREENSHOT_PATH=Join-Path $dir 'editor.png'
-            & "$($paths.EngineRoot)/build-presentation/RelWithDebInfo/PhlosionEditor.exe" "--project=$root/phlosion.project.json" "--renderer=$api" '--hidden' '--scene=fixture/scene' '--frames=7' '--fixed-delta=0.016666667' "--state-directory=$dir/state" "--metrics-output=$dir/metrics.json" *> "$dir/editor.log"
-            if($LASTEXITCODE -ne 0) {throw "Layout plan failed: $dir/editor.log"}
+            $arguments = @("--project=$root/phlosion.project.json", "--renderer=$api", '--hidden', '--scene=fixture/scene',
+                '--frames=7', '--fixed-delta=0.016666667', "--state-directory=$dir/state", "--metrics-output=$dir/metrics.json")
+            if (!$LegacyEditor) { $arguments += '--viewport-size=1280x720' }
+            $started = [DateTime]::UtcNow
+            try {
+                $ErrorActionPreference = 'Continue'
+                & $editor @arguments *> "$dir/editor.log"
+                $nativeExit = $LASTEXITCODE
+            } finally { $ErrorActionPreference = 'Stop' }
+            if ($nativeExit -ne 0) { throw "Layout plan exited $nativeExit. See $dir/editor.log" }
+            foreach ($file in 'editor.png', 'metrics.json') {
+                $artifact = Get-Item -LiteralPath (Join-Path $dir $file) -ErrorAction SilentlyContinue
+                if (!$artifact -or $artifact.LastWriteTimeUtc -lt $started) { throw "Missing or stale layout evidence: $dir/$file" }
+            }
             $metrics=Get-Content -Raw "$dir/metrics.json" | ConvertFrom-Json
             $objects=@($metrics.project.editor_contents.layout_objects)
-            $expectedHandles=2+@((Get-Content -Raw (Join-Path $root 'config/scenes/outskirt_station_layout.json') | ConvertFrom-Json).boundary).Count
-            if($objects.Count -ne $expectedHandles -or @($objects | Where-Object { -not $_.viewport_visible }).Count) {throw "Layout handles missing: $dir/metrics.json"}
+            if ($metrics.renderer.backend -ne $api -or !$metrics.capture.hidden -or
+                (!$LegacyEditor -and $metrics.capture.host -ne 'qt') -or $objects.Count -ne $expectedHandles -or
+                @($objects | Where-Object { !$_.viewport_visible -or $_.viewport_mask -ne 1 }).Count) {
+                throw "Unexpected editor host or layout handles: $dir/metrics.json"
+            }
             Write-Output "PASS ${api}: overhead scene with $expectedHandles editable handles"
         }
     } finally {Pop-Location;foreach($key in $saved.Keys) {[Environment]::SetEnvironmentVariable($key,$saved[$key],'Process')}}

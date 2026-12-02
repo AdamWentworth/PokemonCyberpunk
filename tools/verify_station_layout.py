@@ -20,10 +20,11 @@ for api in APIS:
     assert all(h['viewport_visible'] and h['viewport_mask'] == 1 for h in handles)
     assert handles[0]['id'] == 'arena'
     assert handles[1]['id'] == 'field'
-    # The fixed dock layout places the plan in the center of the captured window.
     # Check rendered guides, not just handles: depth occlusion can hide the former.
     w, h = metrics['capture']['width'], metrics['capture']['height']
-    picture = pixels(directory / 'editor.png', [int(w*.21), int(h*.15), int(w*.58), int(h*.58)])
+    region = ([0, 0, w, h] if metrics['capture'].get('host') == 'qt'
+              else [int(w*.21), int(h*.15), int(w*.58), int(h*.58)])
+    picture = pixels(directory / 'editor.png', region)
     rgb = list(zip(picture[0::3], picture[1::3], picture[2::3]))
     pink = sum(r > g*1.18 and b > g*1.18 and min(r,b) > 150 for r,g,b in rgb)
     cyan = sum(g > r*1.3 and b > r*1.3 and min(g,b) > 160 for r,g,b in rgb)
