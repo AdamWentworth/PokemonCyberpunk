@@ -65,8 +65,35 @@ int main(int argc,char** argv) try {
     CHECK(StationLayout::load(path).playerSpawn()==glm::vec3(-5,.9f,-17));
     CHECK(StationLayout::load(path).arena==layout.arena);
     CHECK(editor.undo(&error));
+    const auto readLayoutBytes=[&] {
+        std::ifstream f(path,std::ios::binary);
+        return std::string{std::istreambuf_iterator<char>(f),{}};
+    };
+    const auto beforeBatch=readLayoutBytes();
+    std::array<engine::editor::EditorProjectLayoutEdit,2> batch;
+    batch[0].stableId="arena";batch[0].translation={-8,.3f,-1};
+    batch[1].stableId="field";batch[1].translation={-6,.3f,-17};
+    auto invalidBatch=batch;
+    invalidBatch[1].translation[0]=150;
+    CHECK(!editor.stageBatch(invalidBatch,&error));
+    CHECK(readLayoutBytes()==beforeBatch&&editor.draft().json()==layout.json());
+    CHECK(editor.canRedo());
+    invalidBatch=batch;
+    invalidBatch[1].stableId="arena";
+    CHECK(!editor.stageBatch(invalidBatch,&error));
+    CHECK(editor.stageBatch(batch,&error)&&readLayoutBytes()==beforeBatch);
+    CHECK(editor.commit(&error)&&!editor.canRedo());
+    auto grouped=StationLayout::load(path);
+    CHECK(grouped.arena==glm::vec2(-8,-1)&&grouped.fieldCenter==glm::vec2(-6,-17));
+    CHECK(editor.undo(&error)&&readLayoutBytes()==beforeBatch);
+    CHECK(editor.redo(&error)&&StationLayout::load(path).json()==grouped.json());
+    CHECK(editor.undo(&error)&&readLayoutBytes()==beforeBatch);
     cyberpunk::editor::StationLayoutEditor reopened;reopened.bind(path.string());CHECK(reopened.count()==8);
     {std::ofstream f(path);f<<layout.json().dump(4);}
+    const auto external=readLayoutBytes();
+    CHECK(editor.stageBatch(batch,&error)&&!editor.commit(&error));
+    CHECK(readLayoutBytes()==external&&editor.draft().json()==layout.json());
+    CHECK(editor.canRedo());
     edit.stableId="arena";edit.translation={-8,.3f,-1};CHECK(editor.preview(edit,&error));CHECK(!editor.commit(&error));
     CHECK(error.find("changed on disk")!=std::string::npos);
     std::filesystem::remove(path);

@@ -20,7 +20,7 @@ OutskirtSceneInputs OutskirtSceneInputs::fromEnvironment() {
         env::get("PHLOSION_OUTSKIRT_INTERIOR_JSON").value_or(""),
         env::get("PHLOSION_OUTSKIRT_INTERIOR_ROOT").value_or("")};
 }
-OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inputs) {
+OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inputs,const StationLayout* unsavedLayout) {
     require(!inputs.encounter.empty(), "Outskirt encounter requires a scene path");
     std::ifstream file(inputs.encounter);
     require(bool(file), "Cannot read Outskirt encounter scene: " + inputs.encounter);
@@ -46,8 +46,10 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inp
                                    {edge[1][0].get<float>(),edge[1][1].get<float>()}});
     }
     const auto layoutPath=stationLayoutPath(inputs.encounter);
+    require(!unsavedLayout||!layoutPath.empty(), "The active location no longer has a station layout");
     if(!layoutPath.empty()) {
-        result.layout=StationLayout::load(layoutPath);result.layoutPath=layoutPath.string();
+        result.layout=unsavedLayout?*unsavedLayout:StationLayout::load(layoutPath);
+        result.layoutPath=layoutPath.string();
         result.playerSpawn=result.layout->playerSpawn();result.willieSpawn=result.layout->willieSpawn();
         result.exitEdges=result.layout->exits();
     }

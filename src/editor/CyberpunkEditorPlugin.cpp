@@ -224,6 +224,12 @@ public:
     bool setLayoutObjectOverride(const engine::editor::EditorProjectLayoutEdit& e,std::string* error) override {
         return layoutEditor_.preview(e,error)&&commitLayoutObjectOverride(e.stableId,error);
     }
+    bool applyLayoutTransforms(std::span<const engine::editor::EditorProjectLayoutEdit> edits,std::string* error) {
+        if(!layoutEditor_.stageBatch(edits,error)) return false;
+        if(loadLocation(activeScene_,error,&layoutEditor_.draft())) return true;
+        layoutEditor_.cancel();
+        return false;
+    }
     void cancelLayoutObjectOverride(const char*) override { layoutEditor_.cancel(); }
     bool resetLayoutObjectOverride(const char* id,std::string* error) override { return finishLayoutChange(layoutEditor_.reset(id,error),error); }
     bool duplicateLayoutObject(const char* id,std::string* created,std::string* error) override { return finishLayoutChange(layoutEditor_.insert(id,created,error),error); }
@@ -273,15 +279,11 @@ public:
     void updateAssetPreview(float seconds) override { assetPreview_.update(seconds); }
     void renderAssetPreview(const engine::editor::EditorProjectRenderContext& context) override { assetPreview_.render(context); }
     void resetGamePreview() override {
-        graphicsMenu_.cancel();
-        rainControls_.reset();weatherControls_.close();
+        resetPreviewControls();
         worldEnvironment_->reset();
         weatherAudio_->reset();
-        gameTimeReset_ = true;
-        if (encounter_) {
-            encounter_->resetPreview();
-            cameraUpdateTime_={};
-        } else session_->reset();
+        if (encounter_) encounter_->resetPreview();
+        else session_->reset();
     }
     void fixedUpdateGamePreview(float dt) override {
         if(graphicsMenu_.isOpen()){weatherAudio_->suspend();return;}
@@ -428,6 +430,12 @@ public:
             (!battle()->usesRules() || engine::editor::gameInputEnabled(c)));
     }
 private:
+    void resetPreviewControls() {
+        graphicsMenu_.cancel();
+        rainControls_.reset();weatherControls_.close();
+        gameTimeReset_=true;
+        if(encounter_) cameraUpdateTime_={};
+    }
     bool finishLayoutChange(bool success,std::string* error) {
         if(!success) return false;
         if(loadLocation(activeScene_,error)) return true;
@@ -456,7 +464,7 @@ private:
         if (!stream) throw std::runtime_error("Cannot write editor location trace");
         stream<<sample.dump()<<'\n';
     }
-    bool loadLocation(const std::string& id,std::string* error) {
+    bool loadLocation(const std::string& id,std::string* error,const cyberpunk::field::StationLayout* unsavedLayout=nullptr) {
         try {
             engine::assets::ResourceBankScope assetPreparation(assetBank_);
             assetBank_.trim();
@@ -486,7 +494,7 @@ private:
             inputs.interior=location.value("interior","");
             inputs.interiorRoot=location.value("interior_root","");
             auto session=std::make_unique<cyberpunk::field::ExplorationSession>(
-                cyberpunk::field::loadOutskirtEncounterScene(inputs),automation_);
+                cyberpunk::field::loadOutskirtEncounterScene(inputs,unsavedLayout),automation_);
             session->setTrace(env::get("PHLOSION_EXPLORATION_TRACE").value_or(""));
             auto presentation=std::make_unique<cyberpunk::field::presentation::ExplorationPresentation>(true,session->encounterScene(),rainStyle);
             auto battleInputs=cyberpunk::battle::presentation::BattleConstructionInputs::fromEnvironment();
@@ -498,7 +506,14 @@ private:
                 env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1",battleInputs);
             auto audio=std::make_unique<cyberpunk::environment::WeatherAudio>(
                 env::get("PHLOSION_WEATHER_AUDIO_OUTPUT").value_or(env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1"))!="0",audioStyle);
-            layoutEditor_.bind(session->encounterScene()->layoutPath);
+            auto locationName=location.value("display_name",id=="fixture/scene" ? "Outskirt Stand" : "Outskirt Stand (Colosseum reference)");
+            auto loadedId=id;
+            world.reset();audio->reset();encounter->resetPreview();
+            const auto& layoutPath=session->encounterScene()->layoutPath;
+            if(unsavedLayout) {
+                if(!layoutEditor_.savesTo(layoutPath)) throw std::runtime_error("The station layout path changed. Reopen the location before editing it.");
+                if(!layoutEditor_.commit(error)) return false;
+            } else layoutEditor_.bind(layoutPath);
             if(id!=activeScene_) layoutEditor_.planView=!comparison;
             // Keep the current scene usable if any replacement input fails to load.
             encounter_.reset();
@@ -509,9 +524,9 @@ private:
             encounter_=std::move(encounter);
             weatherAudio_=std::move(audio);worldEnvironment_=std::move(world);
             comparison_=comparison;comparisonSource_=std::move(source);
-            activeScene_=id;
-            locationName_=location.value("display_name",id=="fixture/scene" ? "Outskirt Stand" : "Outskirt Stand (Colosseum reference)");
-            resetGamePreview();
+            activeScene_=std::move(loadedId);
+            locationName_=std::move(locationName);
+            resetPreviewControls();
             selected_=false;
             environmentActive_=false;
             battleViewport_={0,0,0,0};
@@ -562,3 +577,7 @@ const engine::editor::EditorSdlGameInputExtension extension{1,sizeof(engine::edi
 }
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorProjectPluginContract* phlosionEditorProjectPluginContract(){return &contract;}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSdlGameInputExtension* phlosionEditorSdlGameInput(){return &extension;}
+PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionApplyEditorSceneTransformsV1(engine::editor::IEditorProjectRuntime* runtime,
+    const engine::editor::EditorProjectLayoutEdit* edits,std::size_t count,std::string* error) {
+    return static_cast<Runtime*>(runtime)->applyLayoutTransforms({edits,count},error);
+}

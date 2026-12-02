@@ -1,11 +1,11 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('all','plan','authoring','views','movement')][string]$Stage='all',
+    [ValidateSet('all','plan','authoring','batch','views','movement')][string]$Stage='all',
     [string]$OutputRoot='artifacts/station-layout-open/native',
     [switch]$LegacyEditor
 )
 $ErrorActionPreference='Stop'
-if ($Stage -eq 'authoring' -and $LegacyEditor) { throw 'Station authoring verification requires Qt.' }
+if ($Stage -in @('authoring','batch') -and $LegacyEditor) { throw 'Station authoring verification requires Qt.' }
 $root=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $output=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot)
 New-Item -ItemType Directory -Force -Path $output | Out-Null
@@ -34,7 +34,65 @@ function Invoke-StationSceneCapture {
     Get-Content -LiteralPath "$Directory/metrics.json" -Raw | ConvertFrom-Json
 }
 
-if ($Stage -in @('all','plan','authoring')) {
+function Test-StationTransformBatch {
+    param([string]$Terminal, [string]$Project, [string]$Editor, [string[]]$Arguments,
+        [string]$Directory, [string]$LayoutCopy, $Layout, [string]$Api)
+    $beforeHash = (Get-FileHash -LiteralPath $LayoutCopy).Hash
+    $objects = @($Layout.boundary | Select-Object -First 2)
+    $edits = @($objects | ForEach-Object {
+        @{object=$_.id;translation=@(($_.position[0]+0.5),0.3,$_.position[1])}
+    })
+    $script = Join-Path $Directory 'batch.json'
+    $document = @{schema='phlosion-scene-transform-script-v1'; project_id='pokemon-cyberpunk'; scene_id='fixture/scene'}
+    $document.steps = @(@{frame=0;op='apply_batch';edits=@($edits[0],
+        @{object=$edits[1].object;translation=@(150,0.3,150)})})
+    $document | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $script -Encoding UTF8
+    $rejectedLog = Join-Path $Directory 'rejected.log'
+    try {
+        $ErrorActionPreference = 'Continue'
+        & $Terminal "--project=$Project" --scene=fixture/scene "--script=$script" --write *> $rejectedLog
+        $nativeExit = $LASTEXITCODE
+    } finally { $ErrorActionPreference = 'Stop' }
+    if ($nativeExit -ne 1 -or (Get-FileHash -LiteralPath $LayoutCopy).Hash -ne $beforeHash -or
+        !(Select-String -LiteralPath $rejectedLog -SimpleMatch 'Scene transform script frame 0')) {
+        throw "Invalid station batch did not fail without writing: $rejectedLog"
+    }
+
+    $document.steps = @(
+        @{frame=0;op='apply_batch';edits=$edits},
+        @{frame=1;op='inspect';object=$objects[0].id},
+        @{frame=2;op='inspect';object=$objects[1].id},
+        @{frame=3;op='undo'},
+        @{frame=4;op='inspect';object=$objects[0].id},
+        @{frame=5;op='inspect';object=$objects[1].id},
+        @{frame=6;op='redo'},
+        @{frame=7;op='inspect';object=$objects[0].id},
+        @{frame=8;op='inspect';object=$objects[1].id}
+    )
+    $document | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $script -Encoding UTF8
+    $metrics = Invoke-StationSceneCapture $Editor ($Arguments + @('--frames=10', "--scene-transform-script=$script")) $Directory 8
+    $actual = @($metrics.capture.scene_transform_inspections)
+    if ($metrics.renderer.backend -ne $Api -or $metrics.capture.host -ne 'qt' -or $actual.Count -ne 6) {
+        throw "Missing station batch evidence: $Directory/metrics.json"
+    }
+    for ($index=0; $index -lt $actual.Count; $index++) {
+        $object = $objects[$index % 2]
+        $x = $object.position[0] + $(if ($index -in 2,3) { 0 } else { 0.5 })
+        if ($actual[$index].id -ne $object.id -or $actual[$index].translation[0] -ne $x -or
+            $actual[$index].translation[2] -ne $object.position[1]) {
+            throw "Unexpected station batch state at observation $index in $Directory"
+        }
+    }
+    $savedLayout = Get-Content -LiteralPath $LayoutCopy -Raw | ConvertFrom-Json
+    for ($index=0; $index -lt $objects.Count; $index++) {
+        if ($savedLayout.boundary[$index].position[0] -ne $edits[$index].translation[0]) {
+            throw "Station batch did not persist: $LayoutCopy"
+        }
+    }
+    Write-Output "PASS ${Api}: terminal rejection preserved the layout, then Qt saved and undid/redid two edits together"
+}
+
+if ($Stage -in @('all','plan','authoring','batch')) {
     $editor = if ($LegacyEditor) {
         Join-Path $paths.EngineRoot 'build-presentation/RelWithDebInfo/PhlosionEditor.exe'
     } else {
@@ -69,7 +127,7 @@ if ($Stage -in @('all','plan','authoring')) {
             $arguments = @("--project=$root/phlosion.project.json", "--renderer=$api", '--hidden', '--scene=fixture/scene',
                 '--fixed-delta=0.016666667')
             if (!$LegacyEditor) { $arguments += '--viewport-size=1280x720' }
-            if ($Stage -ne 'authoring') {
+            if ($Stage -notin @('authoring','batch')) {
                 $env:PHLOSION_EDITOR_LOCATIONS_JSON = $inputs.PHLOSION_EDITOR_LOCATIONS_JSON
                 $dir = Join-Path $output "plan-$api"
                 $metrics = Invoke-StationSceneCapture $editor ($arguments + '--frames=7') $dir 5
@@ -83,7 +141,7 @@ if ($Stage -in @('all','plan','authoring')) {
             }
             if ($LegacyEditor -or $Stage -eq 'plan') { continue }
 
-            $dir = Join-Path $output "authoring-$api"
+            $dir = Join-Path $output "$(if ($Stage -eq 'batch') {'batch'} else {'authoring'})-$api"
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
             $layoutCopy = Join-Path $dir 'station-layout.json'
             Copy-Item -LiteralPath $layoutPath -Destination $layoutCopy -Force
@@ -95,6 +153,15 @@ if ($Stage -in @('all','plan','authoring')) {
             $encounter | ConvertTo-Json -Depth 20 | Set-Content -Encoding UTF8 -LiteralPath $location.encounter
             $env:PHLOSION_EDITOR_LOCATIONS_JSON = Join-Path $dir 'locations.json'
             $locations | ConvertTo-Json -Depth 20 | Set-Content -Encoding UTF8 -LiteralPath $env:PHLOSION_EDITOR_LOCATIONS_JSON
+
+            if ($Stage -eq 'batch') {
+                $terminal = Join-Path $paths.EngineRoot 'build/RelWithDebInfo/PhlosionSceneEdit.exe'
+                Test-StationTransformBatch $terminal "$root/phlosion.project.json" $editor $arguments $dir $layoutCopy $layout $api
+                if ((Get-FileHash -LiteralPath $layoutPath).Hash -ne $layoutHash) {
+                    throw "The source station layout changed: $layoutPath"
+                }
+                continue
+            }
 
             $point = $layout.boundary[0]
             $beforeX = $point.position[0]

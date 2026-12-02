@@ -47,7 +47,8 @@ struct OutskirtSceneInputs {
     std::string encounter, environment, castRoot, profile, story, storyRoot, interior, interiorRoot;
     static OutskirtSceneInputs fromEnvironment();
 };
-OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& = OutskirtSceneInputs::fromEnvironment());
+OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& = OutskirtSceneInputs::fromEnvironment(),
+                                                const StationLayout* unsavedLayout = nullptr);
 void addOutskirtSurfaceCollision(collision::CollisionWorld& world,
                                 const std::vector<std::string>& names, const std::string& environmentPath = {}, const environment::OutdoorProfile* profile = nullptr);
 inline constexpr float fixedDelta = 1.0f / 60;

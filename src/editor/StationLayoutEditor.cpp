@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <fstream>
 #include <stdexcept>
+#include <string_view>
+#include <unordered_set>
 namespace cyberpunk::editor {
 namespace {
 std::string read(const std::string& path) {
@@ -13,6 +15,20 @@ std::string read(const std::string& path) {
 template<class F> bool attempt(std::string* error,F f) {
     try { f();if(error) error->clear();return true; }
     catch(const std::exception& e) { if(error) *error=e.what();return false; }
+}
+void setPosition(field::StationLayout& layout,const engine::editor::EditorProjectLayoutEdit& edit) {
+    if(!edit.stableId) throw std::runtime_error("Select a layout object");
+    const glm::vec2 position{edit.translation[0],edit.translation[2]};
+    if(!std::isfinite(position.x)||!std::isfinite(position.y)||std::abs(position.x)>150||std::abs(position.y)>150)
+        throw std::runtime_error("Keep layout points within 150 metres");
+    const std::string_view id(edit.stableId);
+    if(id=="arena") layout.arena=position;
+    else if(id=="field") layout.fieldCenter=position;
+    else {
+        const auto point=std::ranges::find_if(layout.boundary,[id](const auto& point){return point.id==id;});
+        if(point==layout.boundary.end()) throw std::runtime_error("Select a boundary point first");
+        point->position=position;
+    }
 }
 }
 void StationLayoutEditor::bind(const std::string& path) {
@@ -29,7 +45,7 @@ std::size_t StationLayoutEditor::index(const std::string& id) const {
 bool StationLayoutEditor::persist(const field::StationLayout& value,std::string* error) {
     return attempt(error,[&] {
         value.validate();
-        const auto text=value.json().dump(2)+"\n";
+        auto text=value.json().dump(2)+"\n";
         using engine::files::ConditionalWriteResult;
         const auto saved=engine::files::writeTextFileIfUnchanged(path_,disk_,text);
         if(saved==ConditionalWriteResult::Changed)
@@ -38,25 +54,40 @@ bool StationLayoutEditor::persist(const field::StationLayout& value,std::string*
             throw std::runtime_error("Another editor is saving the station layout. Try again.");
         if(saved!=ConditionalWriteResult::Saved)
             throw std::runtime_error("Could not save the station layout.");
-        disk_=text;
+        disk_=std::move(text);
     });
 }
 bool StationLayoutEditor::preview(const engine::editor::EditorProjectLayoutEdit& edit,std::string* error) {
     return attempt(error,[&] {
-        if(!available()||!edit.stableId) throw std::runtime_error("No station layout is active");
-        glm::vec2 p{edit.translation[0],edit.translation[2]};
-        if(!std::isfinite(p.x)||!std::isfinite(p.y)||std::abs(p.x)>150||std::abs(p.y)>150)
-            throw std::runtime_error("Keep layout points within 150 metres");
-        if(std::string(edit.stableId)=="arena") draft_.arena=p;
-        else if(std::string(edit.stableId)=="field") draft_.fieldCenter=p;
-        else draft_.boundary[index(edit.stableId)].position=p;
+        if(!available()) throw std::runtime_error("No station layout is active");
+        setPosition(draft_,edit);
+    });
+}
+bool StationLayoutEditor::stageBatch(std::span<const engine::editor::EditorProjectLayoutEdit> edits,std::string* error) {
+    return attempt(error,[&] {
+        if(!available()) throw std::runtime_error("No station layout is active");
+        if(draft_.json()!=saved_.json()) throw std::runtime_error("Finish or cancel the current layout preview first");
+        auto candidate=saved_;
+        std::unordered_set<std::string_view> objects;
+        for(const auto& edit:edits) {
+            if(!edit.stableId||!objects.insert(edit.stableId).second)
+                throw std::runtime_error("A layout batch requires distinct object IDs");
+            if(edit.translation[1]!=.3f||edit.rotationDegrees!=std::array<float,3>{}||
+                edit.scale!=std::array<float,3>{1,1,1}||edit.suppressed)
+                throw std::runtime_error("Station layout batches only move points on the X/Z plane");
+            setPosition(candidate,edit);
+        }
+        candidate.validate();
+        draft_=std::move(candidate);
     });
 }
 bool StationLayoutEditor::commit(std::string* error) {
     if(draft_.json()==saved_.json()) return true;
-    if(!persist(draft_,error)) {cancel();return false;}
-    undo_.push_back(saved_);if(undo_.size()>64) undo_.erase(undo_.begin());
-    redo_.clear();saved_=draft_;return true;
+    auto next=draft_;
+    undo_.push_back(saved_);
+    if(!persist(next,error)) {undo_.pop_back();cancel();return false;}
+    if(undo_.size()>64) undo_.erase(undo_.begin());
+    redo_.clear();saved_=std::move(next);return true;
 }
 bool StationLayoutEditor::reset(const char* id,std::string* error) {
     if(!attempt(error,[&] {

@@ -1,7 +1,7 @@
 #pragma once
 #include "game/field/StationLayout.h"
 #include "engine/editor/EditorProjectPlugin.h"
-#include <functional>
+#include <span>
 
 namespace cyberpunk::editor {
 class StationLayoutEditor {
@@ -11,6 +11,8 @@ public:
     std::size_t count() const { return available()?draft_.boundary.size()+2:0; }
     engine::editor::EditorProjectLayoutObject object(std::size_t) const;
     bool preview(const engine::editor::EditorProjectLayoutEdit&,std::string*);
+    bool stageBatch(std::span<const engine::editor::EditorProjectLayoutEdit>,std::string*);
+    bool savesTo(const std::string& path) const { return available() && path_==path; }
     bool commit(std::string*);
     void cancel() { draft_=saved_; }
     bool reset(const char*,std::string*);
