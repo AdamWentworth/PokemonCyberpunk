@@ -82,6 +82,25 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
         std::stoi(*inputs.captureFastForwardUntil) : -1;
     captureWithoutOverlay_ = inputs.automation.value_or("0") == "1" &&
         inputs.captureWithoutOverlay.value_or("0") == "1";
+    const auto& rulesPath = inputs.rulesPlugin;
+    const auto& rulesConfig = inputs.rulesConfig;
+    require(static_cast<bool>(rulesPath) == static_cast<bool>(rulesConfig),
+            "Battle rules need both plugin and JSON config");
+    nlohmann::json initialRules;
+    std::vector<const char*> moveIds;
+    bool movesLoading = false;
+    if (rulesPath) {
+        plugins_.loadRules(*rulesPath, *rulesConfig);
+        initialRules = rulesState();
+        moveIds.assign(battle::utilityEffectIds.begin(), battle::utilityEffectIds.end());
+        for (const auto& member : initialRules.at("party"))
+            for (const auto& entry : member.at("moves"))
+                if (const auto* move = battle::findMovePresentation(entry.at("id").get<std::string>());
+                    move && std::none_of(moveIds.begin(), moveIds.end(),
+                        [&](std::string_view id) { return id == move->id; }))
+                    moveIds.push_back(move->id.data());
+        movesLoading = vfxPlugin_.beginPrewarmMoves(moveIds);
+    }
     if(inputs.layout) {
         arenaOffset_=inputs.layout->arenaOffset();
         boundary_=std::make_unique<cyberpunk::field::presentation::StationBoundary>(*inputs.layout);
@@ -100,25 +119,12 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
     animation_ = std::make_unique<BattleAnimation>(*assets_);
     audio_.prepare();
     for (const auto& actor:assets_->actors()) audio_.preloadCry(actor.cryFile);
-    const auto rulesPath = inputs.rulesPlugin;
-    const auto rulesConfig = inputs.rulesConfig;
-    require(static_cast<bool>(rulesPath) == static_cast<bool>(rulesConfig),
-            "Battle rules need both plugin and JSON config");
     if (rulesPath) {
-        plugins_.loadRules(*rulesPath, *rulesConfig);
-        const auto initialRules = rulesState();
         display_.prepare(inputs, initialRules);
         BattlePerformance moveTrace("load-moves");
-        std::vector<const char*> moveIds(battle::utilityEffectIds.begin(), battle::utilityEffectIds.end());
-        for (const auto& member : initialRules.at("party"))
-            for (const auto& entry : member.at("moves"))
-                if (const auto* move = battle::findMovePresentation(entry.at("id").get<std::string>());
-                    move && std::none_of(moveIds.begin(), moveIds.end(),
-                        [&](std::string_view id) { return id == move->id; }))
-                    moveIds.push_back(move->id.data());
         {
-            BattlePerformance vfxTrace("load-move-vfx");
-            const auto loaded = vfxPlugin_.prewarmMoves(moveIds);
+            BattlePerformance vfxTrace(movesLoading ? "finish-move-vfx" : "load-move-vfx");
+            const auto loaded = movesLoading ? vfxPlugin_.finishPrewarmMoves() : vfxPlugin_.prewarmMoves(moveIds);
             if (loaded != moveIds.size())
                 throw std::runtime_error("Could not prewarm move VFX: " + std::string(moveIds.at(loaded)));
         }

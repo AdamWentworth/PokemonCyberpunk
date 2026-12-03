@@ -35,6 +35,13 @@ BattleVfxPlugin::BattleVfxPlugin(const std::string& path) {
         prewarmMoves_ = reinterpret_cast<PrewarmBattleVfxMoves>(
             SDL_LoadFunction(library_, "phlosionBattleVfxPrewarmMoves"));
         if (!prewarmMoves_) SDL_ClearError();
+        if (!engine::env::flagEnabled("PHLOSION_BATTLE_VFX_INLINE_PREWARM")) {
+            beginPrewarmMoves_ = reinterpret_cast<BeginBattleVfxPrewarm>(
+                SDL_LoadFunction(library_, "phlosionBattleVfxBeginPrewarmMoves"));
+            finishPrewarmMoves_ = reinterpret_cast<FinishBattleVfxPrewarm>(
+                SDL_LoadFunction(library_, "phlosionBattleVfxFinishPrewarmMoves"));
+            if (!beginPrewarmMoves_ || !finishPrewarmMoves_) SDL_ClearError();
+        }
     }
 }
 
@@ -117,6 +124,14 @@ std::size_t BattleVfxPlugin::prewarmMoves(std::span<const char* const> ids) {
     for (std::size_t i = 0; i < ids.size(); ++i)
         if (!prewarmMove(ids[i])) return i;
     return ids.size();
+}
+
+bool BattleVfxPlugin::beginPrewarmMoves(std::span<const char* const> ids) {
+    return beginPrewarmMoves_ && finishPrewarmMoves_ && beginPrewarmMoves_(api_.context, ids.data(), ids.size());
+}
+
+std::size_t BattleVfxPlugin::finishPrewarmMoves() {
+    return finishPrewarmMoves_(api_.context);
 }
 
 std::vector<BattleMoveAudioCue> BattleVfxPlugin::moveAudio(const char* id,int phase) const {

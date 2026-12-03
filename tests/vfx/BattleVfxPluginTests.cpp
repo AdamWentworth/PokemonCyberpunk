@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <iostream>
 #include <limits>
+#include <memory>
 #include <source_location>
 #include <stdexcept>
 #include <vector>
@@ -23,6 +24,8 @@ extern "C" bool phlosionBattleVfxPluginCreate(
     cyberpunk::battle::presentation::BattleVfxPluginApi* out) noexcept;
 extern "C" std::size_t phlosionBattleVfxPrewarmMoves(
     void* context, const char* const* ids, std::size_t count) noexcept;
+extern "C" bool phlosionBattleVfxBeginPrewarmMoves(void*, const char* const*, std::size_t) noexcept;
+extern "C" std::size_t phlosionBattleVfxFinishPrewarmMoves(void*) noexcept;
 
 namespace {
 class RecordingBackend final : public IRenderBackend {
@@ -107,6 +110,26 @@ int main() try {
         const char* unknown[]{"stat-down-red", "missing-move"};
         require(phlosionBattleVfxPrewarmMoves(api.context, unknown, std::size(unknown)) == 1);
         require(api.visitMoveAudio(api.context, unknown[0], 0, nullptr, acceptCue));
+
+        BattleVfxPluginApi async{};
+        require(phlosionBattleVfxPluginCreate(battleVfxPluginAbi, &async));
+        const std::unique_ptr<void, decltype(async.destroy)> adapter(async.context, async.destroy);
+        setRoot(scratch.string().c_str());
+        require(phlosionBattleVfxBeginPrewarmMoves(async.context, batch, std::size(batch)));
+        require(!phlosionBattleVfxBeginPrewarmMoves(async.context, batch, std::size(batch)));
+        require(!async.visitMoveAudio(async.context, batch[0], 0, nullptr, acceptCue));
+        require(phlosionBattleVfxFinishPrewarmMoves(async.context) == 1);
+        require(!async.visitMoveAudio(async.context, batch[0], 0, nullptr, acceptCue));
+        setRoot(libraryRoot->c_str());
+        std::string move = "stat-down-red";
+        const char* retry[]{move.c_str(), "confusion", move.c_str()};
+        require(phlosionBattleVfxBeginPrewarmMoves(async.context, retry, std::size(retry)));
+        move.assign(200, 'x');
+        require(phlosionBattleVfxFinishPrewarmMoves(async.context) == std::size(retry));
+        require(async.visitMoveAudio(async.context, batch[0], 0, nullptr, acceptCue));
+        require(async.visitMoveAudio(async.context, batch[1], 0, nullptr, acceptCue));
+        const char* pending[]{"bite"};
+        require(phlosionBattleVfxBeginPrewarmMoves(async.context, pending, std::size(pending)));
     }
     require(api.prewarmMove(api.context, "bite"));
     require(api.prewarmMove(api.context, "confusion"));

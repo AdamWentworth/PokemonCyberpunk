@@ -6,11 +6,13 @@ param(
     [int]$Repetitions = 2,
     [string]$OutputRoot = '',
     [string]$QtEditorExecutable = '',
-    [switch]$SerialBattleVfx
+    [switch]$SerialBattleVfx,
+    [switch]$InlineBattleVfx
 )
 
 $ErrorActionPreference = 'Stop'
 if ($Repetitions -lt 1) { throw 'Repetitions must be positive.' }
+if ($SerialBattleVfx -and $InlineBattleVfx) { throw 'Choose one Battle VFX timing configuration.' }
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
 $paths = Get-CyberpunkContentPaths -ProjectRoot $root -Configuration $Configuration
@@ -52,6 +54,7 @@ $traceSettings = @{
     PHLOSION_BATTLE_PERFORMANCE_DEFERRED = '1'
     PHLOSION_BATTLE_PERFORMANCE_DIAGNOSTICS = '0'
     PHLOSION_BATTLE_VFX_SERIAL_PREWARM = if ($SerialBattleVfx) { '1' } else { '0' }
+    PHLOSION_BATTLE_VFX_INLINE_PREWARM = if ($InlineBattleVfx) { '1' } else { '0' }
 }
 $previousTrace = @{}
 $runs = [System.Collections.Generic.List[object]]::new()
@@ -114,7 +117,8 @@ try {
         editor_sha256 = $editorHash; game_plugin_sha256 = $pluginHash
         battle_vfx_plugin_sha256 = $battleVfxHash
         graphics_quality = $(if ($GraphicsQuality) { $GraphicsQuality } else { 'saved' })
-        serial_battle_vfx = $SerialBattleVfx.IsPresent; runs = $runs.ToArray()
+        serial_battle_vfx = $SerialBattleVfx.IsPresent; inline_battle_vfx = $InlineBattleVfx.IsPresent
+        runs = $runs.ToArray()
     } | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $output 'report.json')
     Write-Output $output
 } finally {

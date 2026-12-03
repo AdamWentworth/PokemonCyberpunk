@@ -77,6 +77,10 @@ using CreateBattleVfxPlugin = bool (*)(std::uint32_t, BattleVfxPluginApi*) noexc
 // Optional export for ABI 22 modules. Returns the count on success or the
 // index of a rejected move. Older modules provide the single-move operation.
 using PrewarmBattleVfxMoves = std::size_t (*)(void*, const char* const*, std::size_t) noexcept;
+// Optional paired exports. Begin copies the request for background parsing.
+// Finish prepares textures and publishes on the owning thread.
+using BeginBattleVfxPrewarm = bool (*)(void*, const char* const*, std::size_t) noexcept;
+using FinishBattleVfxPrewarm = std::size_t (*)(void*) noexcept;
 
 class BattleVfxPlugin {
 public:
@@ -102,6 +106,8 @@ public:
     bool spawnMove(const char* id, int phase, float x, float y, float z, float yaw, float scale);
     bool prewarmMove(const char* id);
     std::size_t prewarmMoves(std::span<const char* const> ids);
+    bool beginPrewarmMoves(std::span<const char* const> ids);
+    std::size_t finishPrewarmMoves();
     std::vector<BattleMoveAudioCue> moveAudio(const char* id,int phase) const;
     bool stopMove(const char* id, int phase);
     std::size_t activeMoveCount(const char* id, int phase) const noexcept;
@@ -112,6 +118,8 @@ private:
     void* library_ = nullptr;
     BattleVfxPluginApi api_{};
     PrewarmBattleVfxMoves prewarmMoves_ = nullptr;
+    BeginBattleVfxPrewarm beginPrewarmMoves_ = nullptr;
+    FinishBattleVfxPrewarm finishPrewarmMoves_ = nullptr;
 };
 
 } // namespace cyberpunk::battle::presentation

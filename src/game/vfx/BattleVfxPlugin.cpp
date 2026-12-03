@@ -17,6 +17,7 @@
 #include <atomic>
 #include <cmath>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <new>
 #include <iostream>
@@ -295,38 +296,66 @@ public:
     }
 
     std::size_t prewarmMoves(std::span<const char* const> ids) {
-        struct PendingEffect {
-            std::size_t moveIndex;
-            const char* manifest;
-            EffectPtr* destination;
-            std::optional<vfxlibrary::Effect> source;
-        };
+        return publishMoves(loadMoveSources(planMoves(ids)));
+    }
 
-        auto nextCache = effects_;
-        std::unordered_set<std::string_view> seen;
+    bool beginPrewarmMoves(std::span<const char* const> ids) {
+        if (pendingMoves_.valid()) return false;
+        auto batch = planMoves(ids);
+        if (batch.pending.empty()) return false;
+        pendingMoves_ = std::async(std::launch::async, loadMoveSources, std::move(batch));
+        return true;
+    }
+
+    std::size_t finishPrewarmMoves() {
+        return pendingMoves_.valid() ? publishMoves(pendingMoves_.get()) : 0;
+    }
+
+private:
+    using EffectPtr = std::shared_ptr<vfx::portable::PortableEffect>;
+
+    struct PendingEffect {
+        std::size_t moveIndex;
+        std::string moveId;
+        std::size_t phase;
+        std::filesystem::path path;
+        std::optional<vfxlibrary::Effect> source;
+    };
+
+    struct MoveBatch {
+        std::size_t result;
         std::vector<PendingEffect> pending;
+    };
+
+    MoveBatch planMoves(std::span<const char* const> ids) const {
+        const auto root = engine::env::get("PHLOSION_VFX_LIBRARY_ROOT");
+        const auto packagesRoot = std::filesystem::path(root.value_or("")) / "effects/colosseum";
+        MoveBatch batch{ids.size(), {}};
+        std::unordered_set<std::string_view> seen;
         for (std::size_t i = 0; i < ids.size(); ++i) {
             const auto* id = ids[i];
-            if (!id) return i;
+            if (!id) return {i, {}};
             if (!seen.insert(id).second) continue;
             const auto packages = cyberpunk::battle::battleEffectPackages(id);
-            if (!packages) return i;
-            auto& effects = nextCache[id];
-            for (std::size_t phase = 0; phase < packages->size(); ++phase)
-                if ((*packages)[phase] && !effects[phase])
-                    pending.push_back({i, (*packages)[phase], &effects[phase], std::nullopt});
+            if (!packages) return {i, {}};
+            const auto cached = effects_.find(id);
+            for (std::size_t phase = 0; phase < packages->size(); ++phase) {
+                if ((*packages)[phase] && (cached == effects_.end() || !cached->second[phase])) {
+                    batch.pending.push_back({i, id, phase, packagesRoot / id / (*packages)[phase], std::nullopt});
+                }
+            }
         }
-        if (pending.empty()) return ids.size();
+        if (!root && !batch.pending.empty()) return {batch.pending.front().moveIndex, {}};
+        return batch;
+    }
 
-        const auto root = engine::env::get("PHLOSION_VFX_LIBRARY_ROOT");
-        if (!root) return pending.front().moveIndex;
-        const auto packages = std::filesystem::path(*root) / "effects/colosseum";
+    static MoveBatch loadMoveSources(MoveBatch batch) {
         std::atomic_size_t next{0};
         const auto load = [&] {
-            for (auto i = next.fetch_add(1); i < pending.size(); i = next.fetch_add(1)) {
-                auto& item = pending[i];
+            for (auto i = next.fetch_add(1); i < batch.pending.size(); i = next.fetch_add(1)) {
+                auto& item = batch.pending[i];
                 try {
-                    item.source.emplace(vfxlibrary::load(packages / ids[item.moveIndex] / item.manifest));
+                    item.source.emplace(vfxlibrary::load(item.path));
                 } catch (...) {
                     // Inspect failures in request order after both loaders finish.
                 }
@@ -334,25 +363,32 @@ public:
         };
         {
             std::jthread worker;
-            if (pending.size() > 1) {
+            if (batch.pending.size() > 1) {
                 try { worker = std::jthread(load); }
                 catch (const std::system_error&) { /* The caller can load the batch alone. */ }
             }
             load();
         }
+        return batch;
+    }
 
+    std::size_t publishMoves(MoveBatch batch) {
+        if (batch.pending.empty()) return batch.result;
         // Texture preparation and publication stay on the calling thread.
         // A failed package leaves the live cache available for a retry.
-        for (auto& item : pending) {
+        auto nextCache = effects_;
+        for (auto& item : batch.pending) {
             if (!item.source) return item.moveIndex;
             try {
-                *item.destination = prepareMoveEffect(ids[item.moveIndex], std::move(*item.source));
+                auto& effect = nextCache[item.moveId][item.phase];
+                if (!effect) effect = prepareMoveEffect(item.moveId, std::move(*item.source));
             } catch (...) { return item.moveIndex; }
         }
         effects_.swap(nextCache);
-        return ids.size();
+        return batch.result;
     }
 
+public:
     cyberpunk::battle::presentation::BattleEnvironmentColor sampleMoveEnvironment(
         const char* id, int phase, double timeMs, bool enabled) const {
         cyberpunk::battle::presentation::BattleEnvironmentColor result;
@@ -381,8 +417,6 @@ public:
     }
 
 private:
-    using EffectPtr = std::shared_ptr<vfx::portable::PortableEffect>;
-
     bool loadMoveEffect(const char* id, int phase) {
         const auto packages=cyberpunk::battle::battleEffectPackages(id);
         if (!packages || !(*packages)[phase]) return false;
@@ -420,6 +454,7 @@ private:
     std::vector<std::shared_ptr<PulseState>> states_;
     std::unordered_map<std::string, std::array<EffectPtr, 2>> effects_;
     std::vector<std::shared_ptr<PortableState>> portableStates_;
+    std::future<MoveBatch> pendingMoves_;
 };
 
 bool spawnBite(void* context, int phase, float x, float y, float z,
@@ -552,6 +587,19 @@ BATTLE_VFX_EXPORT std::size_t phlosionBattleVfxPrewarmMoves(
     void* context, const char* const* ids, std::size_t count) noexcept {
     if (!context || !ids) return 0;
     try { return static_cast<BattleVfxAdapter*>(context)->prewarmMoves({ids, count}); }
+    catch (...) { return 0; }
+}
+
+BATTLE_VFX_EXPORT bool phlosionBattleVfxBeginPrewarmMoves(
+    void* context, const char* const* ids, std::size_t count) noexcept {
+    if (!context || !ids) return false;
+    try { return static_cast<BattleVfxAdapter*>(context)->beginPrewarmMoves({ids, count}); }
+    catch (...) { return false; }
+}
+
+BATTLE_VFX_EXPORT std::size_t phlosionBattleVfxFinishPrewarmMoves(void* context) noexcept {
+    if (!context) return 0;
+    try { return static_cast<BattleVfxAdapter*>(context)->finishPrewarmMoves(); }
     catch (...) { return 0; }
 }
 
