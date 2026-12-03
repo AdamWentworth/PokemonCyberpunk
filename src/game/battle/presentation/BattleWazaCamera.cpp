@@ -314,10 +314,16 @@ std::pair<float, float> nativeMixInterval(
 float nativeFov(const BattleWazaNativeCameraParams& p, float radius,
                 std::pair<float, float> mix, BattleWazaCameraRandom& random) {
     const float span = std::max(.75f * p.sizeEstimate, p.verticalSize);
+    // Round the angle to float after the double-precision calculation.
+    // atan2f can round differently across standard libraries.
+    const auto angle = [radius](float extent) {
+        return static_cast<float>(std::atan2(static_cast<double>(extent),
+                                             static_cast<double>(radius)));
+    };
     const float low = std::clamp(57.295780181884766f *
-        (2.0f * std::atan2(.5f * span, radius)), 15.0f, 85.0f);
+        (2.0f * angle(.5f * span)), 15.0f, 85.0f);
     const float high = std::clamp(57.295780181884766f *
-        (2.0f * std::atan2(2.0f * span, radius)), 15.0f, 85.0f);
+        (2.0f * angle(2.0f * span)), 15.0f, 85.0f);
     const float blend = nativeRange(mix.first, mix.second, random);
     return std::fma(blend, high - low, low);
 }
