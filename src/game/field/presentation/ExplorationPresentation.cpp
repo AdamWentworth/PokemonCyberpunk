@@ -54,7 +54,7 @@ glm::mat4 viewProjection(const camera::ExplorationCameraPose& p,int width,int he
     camera.setPosition(p.position); camera.lookAt(p.lookTarget,p.up); return camera.getProjectionMatrix()*camera.getViewMatrix();
 }
 ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk::field::OutskirtEncounterScene* encounter,
-    cyberpunk::environment::RainStyle rainStyle)
+    cyberpunk::environment::RainStyle rainStyle,std::shared_ptr<const cyberpunk::environment::OutdoorRainCover> existingRainCover)
     : faceMovement_(encounter != nullptr), outskirtMode_(outskirt) {
     cyberpunk::battle::presentation::BattlePerformance loadTrace("load-exploration");
     const auto calibration=env::get("PHLOSION_ENVIRONMENT_CALIBRATION").value_or("0");
@@ -87,7 +87,11 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
         }
         require(loadGltfSceneAsset(*environment, outskirt_, &error, cyberpunk::environment::outdoorSceneLoadOptions(*environment,profile)), error);
         atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*outskirt_);
-        { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-rain"); rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*outskirt_,atmosphereBackdropNodes_,profile,rainStyle); }
+        {
+            cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-rain");
+            rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(
+                *outskirt_,atmosphereBackdropNodes_,profile,rainStyle,std::move(existingRainCover));
+        }
         fixtures_.bind(*outskirt_,rain_->profile());
         wind_.bind(*outskirt_);
         { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-diffuse"); diffuse_.bind(*outskirt_,rain_->profile()); }

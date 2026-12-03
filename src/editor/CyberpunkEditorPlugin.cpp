@@ -569,7 +569,8 @@ private:
                 cyberpunk::field::loadOutskirtEncounterScene(inputs,unsavedLayout),automation_);
             session->setTrace(env::get("PHLOSION_EXPLORATION_TRACE").value_or(""));
             const auto sessionReady = loadTimestamp();
-            auto presentation=std::make_unique<cyberpunk::field::presentation::ExplorationPresentation>(true,session->encounterScene(),rainStyle);
+            auto presentation=std::make_unique<cyberpunk::field::presentation::ExplorationPresentation>(
+                true,session->encounterScene(),rainStyle,presentation_?presentation_->rainCover():nullptr);
             const auto presentationReady = loadTimestamp();
             auto battleInputs=cyberpunk::battle::presentation::BattleConstructionInputs::fromEnvironment();
             battleInputs.fieldPath=location.at("battle").get<std::string>();

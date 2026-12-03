@@ -26,7 +26,8 @@ glm::mat4 viewProjection(const camera::ExplorationCameraPose& pose, int width, i
 class ExplorationPresentation {
 public:
     explicit ExplorationPresentation(bool outskirt = false, const cyberpunk::field::OutskirtEncounterScene* encounter = nullptr,
-        cyberpunk::environment::RainStyle rainStyle=cyberpunk::environment::configuredRainStyle());
+        cyberpunk::environment::RainStyle rainStyle=cyberpunk::environment::configuredRainStyle(),
+        std::shared_ptr<const cyberpunk::environment::OutdoorRainCover> existingRainCover = {});
     ~ExplorationPresentation();
     void draw(IRenderBackend& renderer, const cyberpunk::field::ExplorationSession& session, int width, int height,
         const cyberpunk::environment::WorldEnvironmentSnapshot& environment = {},
