@@ -18,7 +18,7 @@ from verify_outskirt_encounter import ASPECTS, pixels
 
 BASELINE = Path(__file__).resolve().parent.parent / "tests/battle_hud_visual_baseline.json"
 PHASES = ("command", "command-idle", "move", "move-second", "target", "target-second",
-          "resolving", "bite-attack", "bite-damage", "next-turn",
+          "resolving", "bite-attack", "bite-damage-onset", "bite-damage", "next-turn",
           "move-orbit-start", "move-orbit-middle", "move-orbit-far",
           "move-orbit-return", "move-idle-dolly", "move-idle-wes-start",
           "move-idle-wes-zoom",

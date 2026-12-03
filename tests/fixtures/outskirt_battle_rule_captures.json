@@ -1,0 +1,32 @@
+{
+  "default_frames": {
+    "command": 52,
+    "move": 57,
+    "move-second": 60,
+    "target": 72,
+    "target-second": 75,
+    "resolving": 251,
+    "bite-attack": 315,
+    "bite-damage-onset": 351,
+    "bite-damage": 369,
+    "next-turn": 1895
+  },
+  "additional_frames": {
+    "command-idle": 280,
+    "second-command": 63,
+    "opponent-bite": 993,
+    "opponent-bite-attack": 1134,
+    "opponent-bite-damage": 1170,
+    "bite-damage-start": 329,
+    "move-orbit-start": 58,
+    "move-orbit-middle": 150,
+    "move-orbit-far": 300,
+    "move-orbit-return": 440,
+    "move-idle-dolly": 1100,
+    "move-idle-wes-start": 1460,
+    "move-idle-wes-zoom": 1510,
+    "move-idle-orbit": 620,
+    "move-idle-return": 1860
+  },
+  "gamepad_next_turn_frame": 1850
+}

@@ -8,7 +8,7 @@ from itertools import product
 from pathlib import Path
 
 from verify_outskirt_battle_rules import (BITE_CAMERA_PROGRAMS,
-    bite_attack_visible_pixels, bite_visible_pixels, native_move_eye)
+    bite_attack_visible_pixels, bite_effect_pixel_floor, bite_visible_pixels, native_move_eye)
 from verify_outskirt_encounter import ASPECTS, DISPLAY, compare, pixels
 
 
@@ -122,9 +122,7 @@ def verify(root: Path, aspects: list[str], apis: list[str], phases: list[str],
         viewport = state["viewport"]
         assert viewport[2:] == list(ASPECTS[aspect]), label
         image = pixels(root / f"{label}.png", viewport)
-        # The camera keeps its vertical field of view across aspect ratios.
-        # Compare projected area at the same reference height.
-        minimum_effect_pixels = 250 * (viewport[3] / ASPECTS["16x9"][1]) ** 2
+        minimum_effect_pixels = bite_effect_pixel_floor(viewport[3])
         if phase == "bite-pace-overlap":
             assert bite_attack_visible_pixels(image, *ASPECTS[aspect]) > minimum_effect_pixels, label
             assert bite_attack_visible_pixels(image, *ASPECTS[aspect], lower=True) > minimum_effect_pixels, label

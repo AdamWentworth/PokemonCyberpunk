@@ -3,7 +3,7 @@ param(
     [ValidateSet('Debug', 'RelWithDebInfo', 'Release')][string]$Configuration = 'Debug',
     [ValidateSet('vulkan', 'd3d12')][string]$OnlyRenderer = '',
     [ValidateSet('16x9', '21x9')][string]$OnlyAspect = '',
-    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-wes-start', 'move-idle-wes-zoom', 'move-idle-orbit', 'move-idle-return', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage', 'next-turn', 'result', 'battle-returned', 'bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery', 'confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery', 'confusion-return', 'confusion-reaction-last', 'confusion-reaction-end', 'confusion-handoff', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-step-before', 'm2-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
+    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-wes-start', 'move-idle-wes-zoom', 'move-idle-orbit', 'move-idle-return', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage-onset', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage', 'next-turn', 'result', 'battle-returned', 'bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery', 'confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery', 'confusion-return', 'confusion-reaction-last', 'confusion-reaction-end', 'confusion-handoff', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-step-before', 'm2-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
     [switch]$Controls,
     [switch]$BattleRules,
     [switch]$BattleCompletion,
@@ -85,6 +85,9 @@ if (($RuntimeOnly -or $EditorOnly) -and -not ($BattleRules -or $M2Scene)) {
 }
 if ($EditorOnly -and $RuntimeOnly) { throw 'Choose one capture host' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$battleRuleCaptures = if ($BattleRules) {
+    Get-Content -LiteralPath "$projectRoot/tests/fixtures/outskirt_battle_rule_captures.json" -Raw | ConvertFrom-Json
+}
 $bitePacing = if ($PacedBattle) {
     Get-Content -LiteralPath "$projectRoot/tests/fixtures/bite_pacing.json" -Raw | ConvertFrom-Json
 }
@@ -140,6 +143,9 @@ if ($BattleStartup) {
     $inputs.PHLOSION_BATTLE_STARTUP_TRACE = '1'
 }
 $alignFieldStartup = $M2Scene -and !$LegacyEditor
+$alignBattleStartup = $BattleRules -and
+    -not ($LegacyEditor -or $BattleStartup -or $PacedBattle -or $BattleCompletion -or
+          $Confusion -or $Gamepad -or $Arrival -or $StatusViewport -or $ReplayOverride)
 if ($BattleCompletion -or $alignFieldStartup -or ($BattleStartup -and -not $StartupClockOnly)) {
     $inputs.PHLOSION_WORLD_ENVIRONMENT = 'legacy'
     $inputs.PHLOSION_WORLD_WEATHER = 'clear'
@@ -221,21 +227,13 @@ try {
     } elseif ($BattleCompletion) {
         @('result', 'battle-returned')
     } elseif ($BattleRules) {
-        @('command', 'move', 'move-second', 'target', 'target-second',
-            'resolving', 'bite-attack', 'bite-damage', 'next-turn')
+        @($battleRuleCaptures.default_frames.PSObject.Properties.Name)
     } elseif ($Controls) {
         @('cancelled', 'gamepad', 'skipped')
     } else { @('too-far', 'near', 'battle', 'impact', 'returned') }
     $frameByPhase = @{ 'too-far' = 8; near = 44; battle = 50; impact = 140; returned = 201;
         cancelled = 75; gamepad = 85; skipped = 95;
-        command = 52; 'command-idle' = 280; 'second-command' = 63; move = 57; 'move-second' = 60;
-        'move-orbit-start' = 58; 'move-orbit-middle' = 150; 'move-orbit-far' = 300; 'move-orbit-return' = 440;
-        'move-idle-dolly' = 1100; 'move-idle-wes-start' = 1460;
-        'move-idle-wes-zoom' = 1510; 'move-idle-orbit' = 620;
-        'move-idle-return' = 1860;
-        target = 72; 'target-second' = 75; resolving = 185;
-        'bite-attack' = 249; 'bite-damage-start' = 263; 'bite-damage' = 291; 'bite-lethal' = 291; 'bite-faint' = 550;
-        'opponent-bite' = 679; 'opponent-bite-attack' = 820; 'opponent-bite-damage' = 862; 'next-turn' = 1850;
+        'bite-lethal' = 291; 'bite-faint' = 550;
         'confusion-lead' = 105; 'confusion-attack' = 190; 'confusion-preimpact' = 308;
         'confusion-hit-onset' = 323; 'confusion-damage' = 330; 'confusion-launch' = 334;
         'confusion-recoil' = 350; 'confusion-recovery' = 380;
@@ -250,6 +248,14 @@ try {
         'm2-mouse-camera' = 20; 'm2-gamepad-camera' = 25;
         'm2-analog-slow' = 25; 'm2-analog-walk' = 25;
         'm2-analog-blend' = 25; 'm2-analog-run' = 25 }
+    if ($BattleRules) {
+        foreach ($frames in @($battleRuleCaptures.default_frames, $battleRuleCaptures.additional_frames)) {
+            foreach ($phase in $frames.PSObject.Properties) {
+                $frameByPhase[$phase.Name] = $phase.Value
+            }
+        }
+    }
+    if ($Gamepad) { $frameByPhase['next-turn'] = $battleRuleCaptures.gamepad_next_turn_frame }
     if ($PacedBattle) {
         $actionStart = if ($LegacyEditor) { $bitePacing.action_start_tick.legacy } else { $bitePacing.action_start_tick.qt }
         foreach ($phase in $bitePacing.phases.PSObject.Properties) {
@@ -328,6 +334,21 @@ try {
                 }
                 $editorReplayPath = $replayPath
                 $runtimeReplayPath = if ($BattleCompletion) { $completionRuntimeReplay } else { $replayPath }
+                if ($alignBattleStartup -and 'runtime' -in $hosts) {
+                    # Qt presents the loading frame before the field clock advances.
+                    # Keep the original input indices and align the standalone clock.
+                    $standaloneReplay = Get-Content -LiteralPath $replayPath -Raw | ConvertFrom-Json
+                    if (@($standaloneReplay.events | Where-Object frame -lt 2).Count) {
+                        throw "Cannot pause the startup tick in $replayPath because it contains frame-one input."
+                    }
+                    $standaloneReplay.events = @(
+                        @{ frame = 1; type = 'state'; paused = $true }
+                        @{ frame = 2; type = 'state'; paused = $false }
+                        $standaloneReplay.events
+                    )
+                    $runtimeReplayPath = Join-Path $output "$phase-standalone-replay.json"
+                    $standaloneReplay | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath $runtimeReplayPath
+                }
                 if ($alignFieldStartup -and 'runtime' -in $hosts) {
                     # Qt prewarms two connected views and resets its fixed clock after each.
                     # Keep the standalone tick on frame 1 and hold frames 2 and 3.
@@ -365,7 +386,7 @@ try {
                         # Pair resolving frames with their identical scene before the HUD.
                         # This isolates panel opacity from lighting and particles underneath it.
                         $variants = if ($BattleRules -and -not $FrameOverride -and $phase -in @(
-                            'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage',
+                            'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage-onset', 'bite-damage',
                             'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage')) {
                             @('', '-background')
                         } else { @('') }
@@ -379,7 +400,7 @@ try {
                             [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_HANDSHAKE', $handshake.Replace('\', '/'), 'Process')
                             [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_PATH', $png.Replace('\', '/'), 'Process')
                             [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_FRAME', "$frame", 'Process')
-                            $fastForward = if (-not $NoFastForward -and $BattleRules -and ($Confusion -or $PacedBattle -or $phase -in @('resolving', 'bite-attack', 'bite-damage-start', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage', 'next-turn', 'result', 'battle-returned') -or $phase -eq 'command-idle' -or
+                            $fastForward = if (-not $NoFastForward -and $BattleRules -and ($Confusion -or $PacedBattle -or $phase -in @('resolving', 'bite-attack', 'bite-damage-start', 'bite-damage-onset', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage', 'next-turn', 'result', 'battle-returned') -or $phase -eq 'command-idle' -or
                                 $phase -like 'move-orbit-*' -or $phase -like 'move-idle-*')) {
                                 # Encounter replays enter battle at runtime frame 45;
                                 # account for the render offset before advancing battle ticks.
