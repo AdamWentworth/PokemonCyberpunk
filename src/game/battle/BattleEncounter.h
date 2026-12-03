@@ -18,6 +18,9 @@ public:
         const environment::RainPresentation& rain) {
         return field_ && !active_ && battle_.prewarmView(renderer,width,height,environment,rain);
     }
+    void replaceStationBoundary(std::unique_ptr<field::presentation::StationBoundary> boundary) noexcept {
+        battle_.replaceStationBoundary(std::move(boundary));
+    }
     cyberpunk::battle::presentation::BattlePresentation* activeBattle() noexcept { return active_ ? &battle_ : nullptr; }
     const cyberpunk::battle::presentation::BattlePresentation* activeBattle() const noexcept { return active_ ? &battle_ : nullptr; }
     bool tick(std::array<int, 4> viewport);

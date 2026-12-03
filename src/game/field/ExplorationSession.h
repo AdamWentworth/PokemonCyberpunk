@@ -39,6 +39,7 @@ public:
     const std::string& caseName() const { return case_; }
     const camera::ExplorationCameraSettings& settings() const { return rig_.settings(); }
     const OutskirtEncounterScene* encounterScene() const { return encounterScene_ ? &*encounterScene_ : nullptr; }
+    void setStationMarkerPosts(std::vector<StationLayoutPoint> posts) noexcept;
     float requestedMotionAmount() const { return requestedMotionAmount_; }
     bool canInteract() const;
     bool takeEncounterRequest();

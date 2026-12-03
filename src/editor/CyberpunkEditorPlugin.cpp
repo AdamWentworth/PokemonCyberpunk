@@ -285,13 +285,23 @@ public:
         return true;
     }
     void cancelLayoutObjectOverride(const char*) override { layoutEditor_.cancel(); }
-    bool resetLayoutObjectOverride(const char* id,std::string* error) override { return finishLayoutChange(layoutEditor_.reset(id,error),error); }
-    bool duplicateLayoutObject(const char* id,std::string* created,std::string* error) override { return finishLayoutChange(layoutEditor_.insert(id,created,error),error); }
-    bool deleteLayoutObject(const char* id,std::string* error) override { return finishLayoutChange(layoutEditor_.remove(id,error),error); }
+    bool resetLayoutObjectOverride(const char* id,std::string* error) override {
+        return layoutEditor_.stageReset(id,error)&&saveLayoutDraft(error);
+    }
+    bool duplicateLayoutObject(const char* id,std::string* created,std::string* error) override {
+        if(created) created->clear();
+        std::string duplicate;
+        if(!layoutEditor_.stageDuplicate(id,&duplicate,error)||!saveLayoutDraft(error)) return false;
+        if(created) *created=std::move(duplicate);
+        return true;
+    }
+    bool deleteLayoutObject(const char* id,std::string* error) override {
+        return layoutEditor_.stageRemove(id,error)&&saveLayoutDraft(error);
+    }
     bool canUndoSceneEdit() const noexcept override { return layoutEditor_.canUndo(); }
     bool canRedoSceneEdit() const noexcept override { return layoutEditor_.canRedo(); }
-    bool undoSceneEdit(std::string* error) override { return finishLayoutChange(layoutEditor_.undo(error),error); }
-    bool redoSceneEdit(std::string* error) override { return finishLayoutChange(layoutEditor_.redo(error),error); }
+    bool undoSceneEdit(std::string* error) override { return layoutEditor_.stageHistory(false,error)&&saveLayoutDraft(error); }
+    bool redoSceneEdit(std::string* error) override { return layoutEditor_.stageHistory(true,error)&&saveLayoutDraft(error); }
     bool layoutOverlayVisible() const noexcept override { return layoutEditor_.overlay; }
     void setLayoutOverlayVisible(bool visible) override { layoutEditor_.overlay=visible; }
     bool graphicsControls() const noexcept { return encounterMode_||battleMode_||(session_&&session_->caseName()=="outskirt"); }
@@ -525,9 +535,38 @@ private:
 
     bool saveLayoutDraft(std::string* error) {
         if(!layoutEditor_.hasDraft()) { if(error) error->clear();return true; }
+        const auto* current=session_?session_->encounterScene():nullptr;
+        if(layoutEditor_.onlyMarkerPostsChanged() && current && current->layout && layoutEditor_.savesTo(current->layoutPath))
+            return saveMarkerDraft(error);
         if(loadLocation(activeScene_,error,&layoutEditor_.draft())) return true;
         layoutEditor_.cancel();
         return false;
+    }
+
+    bool saveMarkerDraft(std::string* error) {
+        const auto began=loadTimestamp();
+        try {
+            const auto& draft=layoutEditor_.draft();
+            auto fieldPosts=draft.markerPosts;
+            const bool pendingBattle=pendingEncounter_ && pendingEncounter_->layout.has_value();
+            auto pendingPosts=pendingBattle?draft.markerPosts:std::vector<cyberpunk::field::StationLayoutPoint>{};
+            auto battleBoundary=encounter_?std::make_unique<cyberpunk::field::presentation::StationBoundary>(draft):nullptr;
+            if(!layoutEditor_.commit(error)) return false;
+            session_->setStationMarkerPosts(std::move(fieldPosts));
+            if(pendingBattle) pendingEncounter_->layout->markerPosts=std::move(pendingPosts);
+            if(encounter_) encounter_->replaceStationBoundary(std::move(battleBoundary));
+            locationDraws_=0;
+        } catch(const std::exception& exception) {
+            layoutEditor_.cancel();
+            if(error) *error=exception.what();
+            return false;
+        }
+        if(traceEditorLoad_) {
+            const nlohmann::json report{{"scene",activeScene_},{"battle_reused",bool(encounter_)},
+                {"marker_posts",layoutEditor_.draft().markerPosts.size()},{"total_ms",loadMilliseconds(began,LoadClock::now())}};
+            std::cout<<"[Cyberpunk Editor] Station marker save timing "<<report.dump()<<'\n'<<std::flush;
+        }
+        return true;
     }
 
     static std::unique_ptr<cyberpunk::battle::BattleEncounter> createEncounter(cyberpunk::field::ExplorationSession& session,
@@ -541,12 +580,6 @@ private:
         rainControls_.reset();weatherControls_.close();
         gameTimeReset_=true;
         if(encounter_) cameraUpdateTime_={};
-    }
-    bool finishLayoutChange(bool success,std::string* error) {
-        if(!success) return false;
-        if(loadLocation(activeScene_,error)) return true;
-        // Loading is transactional. Restore the previous file if replacement construction fails.
-        std::string ignored;layoutEditor_.undo(&ignored);return false;
     }
     void traceLocation(IRenderBackend& renderer) {
         if (!automation_ || !locations_.is_object()) return;

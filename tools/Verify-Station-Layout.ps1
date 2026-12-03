@@ -137,7 +137,9 @@ if ($Stage -in @('all','plan','authoring','batch')) {
     $layoutPath = Join-Path $root 'config/scenes/outskirt_station_layout.json'
     $layout = Get-Content -LiteralPath $layoutPath -Raw | ConvertFrom-Json
     $layoutHash = (Get-FileHash -LiteralPath $layoutPath).Hash
-    $expectedHandles = 2 + @($layout.boundary).Count
+    $requiredVisible = 2 + @($layout.boundary).Count
+    $expectedIds = @('arena','field') + @($layout.boundary | ForEach-Object id) +
+        @($layout.marker_posts | Where-Object { $_ } | ForEach-Object id)
     $inputs=Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules
     $inputs.PHLOSION_EXPLORATION_CASE='outskirt-encounter'
     $inputs.PHLOSION_EXPLORATION_AUTOMATION='1'
@@ -168,11 +170,13 @@ if ($Stage -in @('all','plan','authoring','batch')) {
                 $metrics = Invoke-StationSceneCapture $editor ($arguments + '--frames=7') $dir 5
                 $objects = @($metrics.project.editor_contents.layout_objects)
                 if ($metrics.renderer.backend -ne $api -or !$metrics.capture.hidden -or
-                    (!$LegacyEditor -and $metrics.capture.host -ne 'qt') -or $objects.Count -ne $expectedHandles -or
-                    @($objects | Where-Object { !$_.viewport_visible -or $_.viewport_mask -ne 1 }).Count) {
+                    (!$LegacyEditor -and $metrics.capture.host -ne 'qt') -or $objects.Count -ne $expectedIds.Count -or
+                    @(Compare-Object $expectedIds @($objects | ForEach-Object id) -SyncWindow 0).Count -or
+                    @($objects | Where-Object { $_.viewport_mask -ne 1 }).Count -or
+                    @($objects | Select-Object -First $requiredVisible | Where-Object { !$_.viewport_visible }).Count) {
                     throw "Unexpected editor host or layout handles: $dir/metrics.json"
                 }
-                Write-Output "PASS ${api}: overhead scene with $expectedHandles editable handles"
+                Write-Output "PASS ${api}: overhead scene with $($expectedIds.Count) editable handles"
             }
             if ($LegacyEditor -or $Stage -eq 'plan') { continue }
 

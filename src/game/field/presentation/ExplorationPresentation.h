@@ -102,6 +102,7 @@ private:
     float wesCyclePhase_ = 0.0f;
     bool faceMovement_ = false;
     std::unique_ptr<StationBoundary> boundary_;
+    std::vector<StationLayoutPoint> initialMarkerPosts_;
     std::optional<StationLayout> boundaryDraft_;
     std::unique_ptr<StationBoundary> previewBoundary_;
     render::WorldResourceScopeId previewBoundaryScope_ = 0;

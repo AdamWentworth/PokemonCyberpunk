@@ -64,11 +64,11 @@ std::string addMarkerPost(field::StationLayout& layout,glm::vec2 position) {
 }
 }
 void StationLayoutEditor::bind(const std::string& path) {
-    if(path.empty()) { path_.clear();undo_.clear();redo_.clear();return; }
+    if(path.empty()) { path_.clear();undo_.clear();redo_.clear();change_=Change::Edit;return; }
     const auto bytes=read(path);
     if(path==path_&&bytes==disk_) return;
     const auto parsed=field::StationLayout::parse(nlohmann::json::parse(bytes));
-    path_=path;disk_=bytes;draft_=saved_=initial_=parsed;undo_.clear();redo_.clear();
+    path_=path;disk_=bytes;draft_=saved_=initial_=parsed;undo_.clear();redo_.clear();change_=Change::Edit;
 }
 std::size_t StationLayoutEditor::index(const std::string& id) const {
     for(std::size_t i=0;i<draft_.boundary.size();++i) if(draft_.boundary[i].id==id) return i;
@@ -95,10 +95,17 @@ bool StationLayoutEditor::preview(const engine::editor::EditorProjectLayoutEdit&
         setPosition(draft_,edit);
     });
 }
+void StationLayoutEditor::requireCleanDraft() const {
+    if(!available()) throw std::runtime_error("No station layout is active");
+    if(hasDraft()) throw std::runtime_error("Finish or cancel the current layout preview first");
+}
+bool StationLayoutEditor::onlyMarkerPostsChanged() const {
+    return available() && draft_.markerPosts!=saved_.markerPosts && draft_.boundary==saved_.boundary &&
+        draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter;
+}
 bool StationLayoutEditor::stageBatch(std::span<const engine::editor::EditorProjectLayoutEdit> edits,std::string* error) {
     return attempt(error,[&] {
-        if(!available()) throw std::runtime_error("No station layout is active");
-        if(hasDraft()) throw std::runtime_error("Finish or cancel the current layout preview first");
+        requireCleanDraft();
         auto candidate=saved_;
         std::unordered_set<std::string_view> objects;
         for(const auto& edit:edits) {
@@ -116,8 +123,7 @@ bool StationLayoutEditor::stageBatch(std::span<const engine::editor::EditorProje
 bool StationLayoutEditor::stageMarkerPost(std::string* created,std::string* error,std::optional<glm::vec2> position) {
     if(created) created->clear();
     return attempt(error,[&] {
-        if(!available()) throw std::runtime_error("No station layout is active");
-        if(hasDraft()) throw std::runtime_error("Finish or cancel the current layout preview first");
+        requireCleanDraft();
         const auto at=position?*position:nearbyMarkerPosition(draft_,draft_.fieldCenter+glm::vec2(2.25f,-2));
         auto id=addMarkerPost(draft_,at);
         if(created) *created=std::move(id);
@@ -126,13 +132,18 @@ bool StationLayoutEditor::stageMarkerPost(std::string* created,std::string* erro
 bool StationLayoutEditor::commit(std::string* error) {
     if(!hasDraft()) { if(error) error->clear();return true; }
     auto next=draft_;
-    undo_.push_back(saved_);
-    if(!persist(next,error)) {undo_.pop_back();cancel();return false;}
+    auto& history=change_==Change::Undo?redo_:undo_;
+    history.push_back(saved_);
+    if(!persist(next,error)) {history.pop_back();cancel();return false;}
+    if(change_==Change::Undo) undo_.pop_back();
+    else if(change_==Change::Redo) redo_.pop_back();
+    else redo_.clear();
     if(undo_.size()>64) undo_.erase(undo_.begin());
-    redo_.clear();saved_=std::move(next);return true;
+    saved_=std::move(next);change_=Change::Edit;return true;
 }
-bool StationLayoutEditor::reset(const char* id,std::string* error) {
-    if(!attempt(error,[&] {
+bool StationLayoutEditor::stageReset(const char* id,std::string* error) {
+    return attempt(error,[&] {
+        requireCleanDraft();
         if(!id) throw std::runtime_error("Select a layout object");
         if(std::string(id)=="arena") draft_.arena=initial_.arena;
         else if(std::string(id)=="field") draft_.fieldCenter=initial_.fieldCenter;
@@ -147,17 +158,18 @@ bool StationLayoutEditor::reset(const char* id,std::string* error) {
             if(it==initial_.boundary.end()) throw std::runtime_error("Use Undo or Delete for newly added points");
             draft_.boundary[i]=*it;
         }
-    })) return false;
-    return commit(error);
+    });
 }
-bool StationLayoutEditor::insert(const char* id,std::string* created,std::string* error) {
-    std::string newId;
-    if(!attempt(error,[&] {
+bool StationLayoutEditor::stageDuplicate(const char* id,std::string* created,std::string* error) {
+    if(created) created->clear();
+    return attempt(error,[&] {
+        requireCleanDraft();
         const std::string_view selected=id?id:"";
         if(auto post=std::ranges::find(draft_.markerPosts,selected,&field::StationLayoutPoint::id);
            post!=draft_.markerPosts.end()) {
             const auto position=nearbyMarkerPosition(draft_,post->position+glm::vec2(1,0));
-            newId=addMarkerPost(draft_,position);
+            auto newId=addMarkerPost(draft_,position);
+            if(created) *created=std::move(newId);
             return;
         }
         auto i=index(std::string(selected));auto p=draft_.boundary[i];
@@ -168,30 +180,26 @@ bool StationLayoutEditor::insert(const char* id,std::string* created,std::string
                std::ranges::find(draft_.markerPosts,p.id,&field::StationLayoutPoint::id)==draft_.markerPosts.end()) break;
         }
         draft_.boundary.insert(draft_.boundary.begin()+i+1,p);
-        newId=std::move(p.id);
-    })) return false;
-    if(!commit(error)) return false;
-    if(created) *created=std::move(newId);
-    return true;
+        if(created) *created=std::move(p.id);
+    });
 }
-bool StationLayoutEditor::remove(const char* id,std::string* error) {
-    if(!attempt(error,[&] {
+bool StationLayoutEditor::stageRemove(const char* id,std::string* error) {
+    return attempt(error,[&] {
+        requireCleanDraft();
         const std::string_view selected=id?id:"";
         if(auto post=std::ranges::find(draft_.markerPosts,selected,&field::StationLayoutPoint::id);
            post!=draft_.markerPosts.end()) draft_.markerPosts.erase(post);
         else draft_.boundary.erase(draft_.boundary.begin()+index(std::string(selected)));
-    })) return false;
-    return commit(error);
+    });
 }
-bool StationLayoutEditor::undo(std::string* error) {
-    if(undo_.empty()) return false;
-    if(!persist(undo_.back(),error)) return false;
-    redo_.push_back(saved_);saved_=draft_=undo_.back();undo_.pop_back();return true;
-}
-bool StationLayoutEditor::redo(std::string* error) {
-    if(redo_.empty()) return false;
-    if(!persist(redo_.back(),error)) return false;
-    undo_.push_back(saved_);saved_=draft_=redo_.back();redo_.pop_back();return true;
+bool StationLayoutEditor::stageHistory(bool redo,std::string* error) {
+    return attempt(error,[&] {
+        requireCleanDraft();
+        const auto& history=redo?redo_:undo_;
+        if(history.empty()) throw std::runtime_error(redo?"There is no layout edit to redo":"There is no layout edit to undo");
+        draft_=history.back();
+        change_=redo?Change::Redo:Change::Undo;
+    });
 }
 void StationLayoutEditor::project(const glm::mat4& vp,int width,int height) { vp_=vp;width_=width;height_=height; }
 std::optional<glm::vec2> StationLayoutEditor::dropPosition(const engine::editor::EditorSceneAssetDrop& drop) const {

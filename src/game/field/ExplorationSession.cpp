@@ -7,6 +7,7 @@
 #include <glm/gtc/quaternion.hpp>
 #include <algorithm>
 #include <array>
+#include <cassert>
 #include <fstream>
 #include <stdexcept>
 #include <unordered_set>
@@ -112,6 +113,11 @@ ExplorationSession::ExplorationSession(std::string name, bool automation,
         require(interiorWorld_->createCharacter(playerSettings,room.insideSpawn,interiorPlayerId_,&error),error);
     }
 }
+void ExplorationSession::setStationMarkerPosts(std::vector<StationLayoutPoint> posts) noexcept {
+    assert(encounterScene_ && encounterScene_->layout);
+    encounterScene_->layout->markerPosts=std::move(posts);
+}
+
 void ExplorationSession::setTrace(const std::string& path) {
     if (!path.empty()) { trace_.open(path); if (!trace_) throw std::runtime_error("Cannot write exploration trace"); record("open"); }
 }

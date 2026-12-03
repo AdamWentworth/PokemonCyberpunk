@@ -178,12 +178,27 @@ BattlePresentation::~BattlePresentation() {
     release();
 }
 
+void BattlePresentation::releaseBoundaryScope() noexcept {
+    if(boundaryScope_) {
+        if(!scopes_->requestWorldResourceScopeRelease(boundaryScope_)) std::terminate();
+        boundaryScope_=0;
+    }
+}
+
+void BattlePresentation::replaceStationBoundary(std::unique_ptr<field::presentation::StationBoundary> boundary) noexcept {
+    releaseBoundaryScope();
+    boundary_=std::move(boundary);
+    ++boundaryRevision_;
+    invalidateMotionHistory();
+}
+
 void BattlePresentation::release() {
     if(auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(scopes_))
         for(std::uint64_t view=1;view<=motionViews_.size();++view)
             surface->releaseWorldTemporalView(std::uint64_t(scope_)*8+view);
     prewarmed_=false;prewarmedViews_=0;
     menus_.reset();
+    releaseBoundaryScope();
     if (scopes_ && scope_) {
         if (!scopes_->requestWorldResourceScopeRelease(scope_)) std::terminate();
         scope_ = 0;
@@ -830,6 +845,10 @@ bool BattlePresentation::prewarmView(IRenderBackend& renderer,int width,int heig
 void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tick,int width,int height,
                               double presentationRemainderSeconds,bool prewarming) {
     engine::render::RenderPhaseScope viewPhase(renderer,"battle-view");
+    if(boundary_ && boundaryRevision_ && !boundaryScope_) {
+        boundaryScope_=scopes_->createWorldResourceScope(1024ull*1024ull);
+        require(boundaryScope_!=0,"Could not create the updated station boundary scope");
+    }
     framePreparation_={};frameCollection_={};
     const auto settingsRevision=cyberpunk::settings::graphicsPreferences().revision();
     if(graphicsRevision_!=settingsRevision) {invalidateMotionHistory();graphicsRevision_=settingsRevision;}
@@ -906,7 +925,13 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     const auto baseOptions = options;
     const auto cachedExcluded=cyberpunk::environment::outskirtCachedSceneExclusions(
         *assets_->field(),assets_->fieldPose(),atmosphereBackdropNodes_,cyberpunk::settings::graphicsSettings().geometry);
-    const auto sceneRevision=prepareGltfSceneContentRevision(*assets_->field(),assets_->fieldPose(),cachedExcluded);
+    auto sceneRevision=prepareGltfSceneContentRevision(*assets_->field(),assets_->fieldPose(),cachedExcluded);
+    if(boundaryRevision_) {
+        render::WorldShadowContent hash;
+        hash.add(sceneRevision.generation);
+        hash.add(boundaryRevision_);
+        sceneRevision.generation=hash.value;
+    }
     ++framePreparation_[0];
     GltfSceneViewFamily family(&collectionScheduler_);
     std::size_t collectedField=0;
@@ -1156,7 +1181,12 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     if (!prewarming) foliage_->draw(renderer,scope_,environment_,glm::make_vec3(options.cameraPosition.data()),glm::make_vec3(options.cameraForward.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass,motion);
     }
     if(casters==render::WorldShadowCasters::Static)return;
-    if(boundary_) {auto boundaryOptions=options;boundaryOptions.motionObject=2;boundary_->draw(renderer,boundaryOptions);}
+    if(boundary_) {
+        auto boundaryOptions=options;
+        boundaryOptions.motionObject=2;
+        if(boundaryScope_) boundaryOptions.resourceScope=boundaryScope_;
+        boundary_->draw(renderer,boundaryOptions);
+    }
     engine::render::RenderCpuPhaseScope actorPhase(renderer,"actors");
     options.excludedNodes = {};
     options.emissiveFactors = {};
@@ -1225,8 +1255,9 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             render::WorldShadowContent hash;
             hash.add(family.shadowContentRevision(dynamicObjects,render::worldShadowCasterProjection(view)));
             if(foliage_)hash.add(foliage_->shadowRevision(environment_,glm::make_vec3(baseOptions.cameraPosition.data()),render::worldShadowCasterProjection(view).data()));
-            // The boundary belongs to this scene owner and is immutable after construction.
+            // Track replacements of the station mesh separately from its owning scene.
             hash.add(scope_);
+            if(boundaryRevision_) hash.add(boundaryRevision_);
             for(const auto& actor:nativeActors) {
                 const auto& f=actor.frame;hash.add(actor.resourceRevision);
                 hash.bytes(f.phloPath,std::strlen(f.phloPath));hash.bytes(f.animation,std::strlen(f.animation));

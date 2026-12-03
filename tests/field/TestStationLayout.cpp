@@ -12,6 +12,7 @@ int main(int argc,char** argv) try {
     using namespace cyberpunk::field;
     CHECK(argc==2);
     auto layout=StationLayout::load(argv[1]);
+    layout.markerPosts.clear();
     CHECK(layout.arena==glm::vec2(-8,-2));CHECK(layout.exits().size()==layout.boundary.size());
     CHECK(layout.playerSpawn()==glm::vec3(-7,.9f,-17));
     CHECK(!layout.contains(layout.arena)&&layout.contains(layout.fieldCenter,1));
@@ -48,6 +49,8 @@ int main(int argc,char** argv) try {
     const auto path=std::filesystem::temp_directory_path()/"cyberpunk-station-layout-test.json";
     {std::ofstream f(path);f<<layout.json().dump(2);}
     cyberpunk::editor::StationLayoutEditor editor;editor.bind(path.string());
+    const auto undo=[&] {return editor.stageHistory(false,&error)&&editor.commit(&error);};
+    const auto redo=[&] {return editor.stageHistory(true,&error)&&editor.commit(&error);};
     const auto axes=editor.object(0).capabilities;
     using engine::editor::editorProjectLayoutCanTranslateAxis;
     CHECK(editorProjectLayoutCanTranslateAxis(axes,0)&&!editorProjectLayoutCanTranslateAxis(axes,1)&&
@@ -57,24 +60,24 @@ int main(int argc,char** argv) try {
     CHECK(!editor.preview(heightEdit,&error));
     CHECK(editor.draft().arena==layout.arena&&StationLayout::load(path).arena==layout.arena);
     CHECK(editor.preview(edit,&error));CHECK(StationLayout::load(path).arena==layout.arena);
-    CHECK(!editor.postsDraft());
+    CHECK(!editor.postsDraft()&&!editor.onlyMarkerPostsChanged());
     editor.cancel();CHECK(editor.draft().arena==layout.arena);
     CHECK(editor.preview(edit,&error)&&editor.commit(&error));CHECK(StationLayout::load(path).arena.y==-1);
     CHECK(StationLayout::load(path).playerSpawn()==layout.playerSpawn());
-    CHECK(editor.undo(&error)&&StationLayout::load(path).arena==layout.arena);
-    CHECK(editor.redo(&error)&&StationLayout::load(path).arena.y==-1);
-    CHECK(editor.undo(&error));
-    std::string created;CHECK(editor.insert("north-west",&created,&error));
+    CHECK(undo()&&StationLayout::load(path).arena==layout.arena);
+    CHECK(redo()&&StationLayout::load(path).arena.y==-1);
+    CHECK(undo());
+    std::string created;CHECK(editor.stageDuplicate("north-west",&created,&error)&&editor.commit(&error));
     CHECK(editor.count()==9&&StationLayout::load(path).boundary.size()==7);
     CHECK(StationLayout::load(path).boxes().size()==12);
-    CHECK(editor.remove(created.c_str(),&error)&&editor.count()==8);
+    CHECK(editor.stageRemove(created.c_str(),&error)&&editor.commit(&error)&&editor.count()==8);
     edit.translation={-8,.3f,-7};CHECK(editor.preview(edit,&error));CHECK(!editor.commit(&error));
     CHECK(editor.draft().arena==layout.arena&&StationLayout::load(path).arena==layout.arena);
     edit.stableId="field";edit.translation={-6,.3f,-17};
     CHECK(editor.preview(edit,&error)&&editor.commit(&error));
     CHECK(StationLayout::load(path).playerSpawn()==glm::vec3(-5,.9f,-17));
     CHECK(StationLayout::load(path).arena==layout.arena);
-    CHECK(editor.undo(&error));
+    CHECK(undo());
     const auto readLayoutBytes=[&] {
         std::ifstream f(path,std::ios::binary);
         return std::string{std::istreambuf_iterator<char>(f),{}};
@@ -105,9 +108,9 @@ int main(int argc,char** argv) try {
     CHECK(editor.commit(&error)&&!editor.canRedo());
     auto grouped=StationLayout::load(path);
     CHECK(grouped.arena==glm::vec2(-8,-1)&&grouped.fieldCenter==glm::vec2(-6,-17));
-    CHECK(editor.undo(&error)&&readLayoutBytes()==beforeBatch);
-    CHECK(editor.redo(&error)&&StationLayout::load(path).json()==grouped.json());
-    CHECK(editor.undo(&error)&&readLayoutBytes()==beforeBatch);
+    CHECK(undo()&&readLayoutBytes()==beforeBatch);
+    CHECK(redo()&&StationLayout::load(path).json()==grouped.json());
+    CHECK(undo()&&readLayoutBytes()==beforeBatch);
     cyberpunk::editor::StationLayoutEditor reopened;reopened.bind(path.string());CHECK(reopened.count()==8);
 
     const auto overhead=glm::ortho(-16.f,16.f,-8.f,8.f,.1f,200.f)*
@@ -122,7 +125,7 @@ int main(int argc,char** argv) try {
     editor.cancel();
 
     CHECK(editor.stageMarkerPost(&created,&error)&&created=="marker-post-1");
-    CHECK(editor.postsDraft()&&editor.count()==9&&readLayoutBytes()==beforeBatch);
+    CHECK(editor.postsDraft()&&editor.onlyMarkerPostsChanged()&&editor.count()==9&&readLayoutBytes()==beforeBatch);
     editor.cancel();CHECK(!editor.postsDraft()&&editor.count()==8);
     CHECK(editor.stageMarkerPost(&created,&error)&&editor.commit(&error));
     const auto withMarker=StationLayout::load(path);
@@ -141,21 +144,23 @@ int main(int argc,char** argv) try {
     CHECK(editor.preview(markerMove,&error)&&editor.postsDraft());
     CHECK(StationLayout::load(path)==withMarker);
     CHECK(editor.commit(&error)&&StationLayout::load(path).markerPosts.front().position==glm::vec2(-6,-19.5f));
-    CHECK(editor.undo(&error)&&StationLayout::load(path)==withMarker);
-    CHECK(editor.undo(&error)&&readLayoutBytes()==beforeBatch);
-    CHECK(editor.redo(&error)&&StationLayout::load(path)==withMarker);
+    CHECK(undo()&&StationLayout::load(path)==withMarker);
+    CHECK(undo()&&readLayoutBytes()==beforeBatch);
+    CHECK(redo()&&StationLayout::load(path)==withMarker);
     std::string duplicate;
-    CHECK(editor.insert(created.c_str(),&duplicate,&error)&&duplicate!=created);
+    CHECK(editor.stageDuplicate(created.c_str(),&duplicate,&error)&&editor.commit(&error)&&duplicate!=created);
     CHECK(StationLayout::load(path).markerPosts.size()==2);
-    CHECK(editor.remove(duplicate.c_str(),&error)&&StationLayout::load(path)==withMarker);
-    CHECK(editor.remove(created.c_str(),&error)&&readLayoutBytes()==beforeBatch);
-    CHECK(editor.undo(&error)&&StationLayout::load(path)==withMarker);
-    CHECK(editor.undo(&error)&&StationLayout::load(path).markerPosts.size()==2);
-    CHECK(editor.undo(&error)&&StationLayout::load(path)==withMarker);
-    CHECK(editor.undo(&error)&&readLayoutBytes()==beforeBatch&&editor.canRedo());
+    CHECK(editor.stageRemove(duplicate.c_str(),&error)&&editor.commit(&error)&&StationLayout::load(path)==withMarker);
+    CHECK(editor.stageRemove(created.c_str(),&error)&&editor.commit(&error)&&readLayoutBytes()==beforeBatch);
+    CHECK(undo()&&StationLayout::load(path)==withMarker);
+    CHECK(undo()&&StationLayout::load(path).markerPosts.size()==2);
+    CHECK(undo()&&StationLayout::load(path)==withMarker);
+    CHECK(undo()&&readLayoutBytes()==beforeBatch&&editor.canRedo());
 
     {std::ofstream f(path);f<<layout.json().dump(4);}
     const auto external=readLayoutBytes();
+    CHECK(editor.stageHistory(true,&error)&&editor.onlyMarkerPostsChanged()&&readLayoutBytes()==external);
+    CHECK(!editor.commit(&error)&&editor.canRedo()&&!editor.hasDraft()&&readLayoutBytes()==external);
     CHECK(editor.stageBatch(batch,&error)&&!editor.commit(&error));
     CHECK(readLayoutBytes()==external&&editor.draft().json()==layout.json());
     CHECK(editor.canRedo());

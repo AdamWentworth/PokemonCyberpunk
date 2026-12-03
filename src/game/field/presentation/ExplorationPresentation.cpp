@@ -60,7 +60,10 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
     const auto calibration=env::get("PHLOSION_ENVIRONMENT_CALIBRATION").value_or("0");
     calibration_=calibration=="1" || calibration=="sky";
     calibrationSkyOnly_=calibration=="sky";
-    if(encounter && encounter->layout) boundary_=std::make_unique<StationBoundary>(*encounter->layout);
+    if(encounter && encounter->layout) {
+        boundary_=std::make_unique<StationBoundary>(*encounter->layout);
+        initialMarkerPosts_=encounter->layout->markerPosts;
+    }
     if (outskirtMode_ || calibration_) atmosphere_=std::make_unique<render::AtmosphereSky>();
     if (outskirtMode_) {
         const auto environment = encounter ? std::optional<std::string>(encounter->environmentPath) : engine::env::get("PHLOSION_OUTSKIRT_ENVIRONMENT_GLB");
@@ -350,6 +353,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if(outskirt_)require(scopes_->bindWorldResourceAssetGroup(scope_,outskirt_->generation,1024ull*1024ull*1024ull),
             "Could not bind exploration immutable asset group"); }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
+    const auto* stationScene=s.encounterScene();
+    if(!boundaryDraft && stationScene && stationScene->layout && stationScene->layout->markerPosts!=initialMarkerPosts_)
+        boundaryDraft=&*stationScene->layout;
     updateBoundaryPreview(boundaryDraft);
     if (previewBoundary_ && !previewBoundaryScope_) {
         // The bounded draft mesh has its own lifetime, so successive drags do
@@ -444,7 +450,13 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         };
         const auto cachedExcluded=cyberpunk::environment::outskirtCachedSceneExclusions(
             *outskirt_,outskirtPose_,atmosphereBackdropNodes_,cyberpunk::settings::graphicsSettings().geometry);
-        const auto sceneRevision=prepareGltfSceneContentRevision(*outskirt_,outskirtPose_,cachedExcluded);
+        auto sceneRevision=prepareGltfSceneContentRevision(*outskirt_,outskirtPose_,cachedExcluded);
+        if(boundaryRevision_) {
+            render::WorldShadowContent hash;
+            hash.add(sceneRevision.generation);
+            hash.add(boundaryRevision_);
+            sceneRevision.generation=hash.value;
+        }
         ++framePreparation_[0];
         struct PreparedActor {
             std::shared_ptr<const GltfSceneAsset> asset;

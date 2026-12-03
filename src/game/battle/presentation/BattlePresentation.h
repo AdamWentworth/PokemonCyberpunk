@@ -57,6 +57,7 @@ public:
               const cyberpunk::environment::WorldEnvironmentSnapshot& environment = {},
               const cyberpunk::environment::RainPresentation& rain = {}, unsigned motionView = 0);
     void drawOverlay(IRenderBackend& renderer, int width, int height) const;
+    void replaceStationBoundary(std::unique_ptr<field::presentation::StationBoundary> boundary) noexcept;
     void reset();
     void setFieldState(const nlohmann::json& state);
     void cancel();
@@ -117,6 +118,7 @@ private:
     bool captureWithoutOverlay_ = false;
     int captureFastForwardUntil_ = -1;
     void ensureScope(IRenderBackend& renderer);
+    void releaseBoundaryScope() noexcept;
     void drawScene(IRenderBackend& renderer, int hostTick, int tick, int width, int height,
                    double presentationRemainderSeconds, bool prewarming = false);
     bool prewarmed_ = false;
@@ -191,6 +193,8 @@ private:
     int automationActionTick_ = -1;
     IWorldResourceScope* scopes_ = nullptr;
     render::WorldResourceScopeId scope_ = 0;
+    render::WorldResourceScopeId boundaryScope_ = 0;
+    std::uint64_t boundaryRevision_ = 0;
     std::array<std::uint32_t,3> framePreparation_{};
     std::array<std::uint32_t,4> frameSpecialized_{}; // native records/draws, trail records/draws
     render::gltf::scene::GltfSceneCollectionStats frameCollection_{};

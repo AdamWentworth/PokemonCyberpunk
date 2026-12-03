@@ -9,6 +9,10 @@ from verify_sky_weather_clock import log_text, rows
 root = Path(sys.argv[1])
 project = Path(__file__).resolve().parents[1]
 layout = json.loads((project / 'config/scenes/outskirt_station_layout.json').read_text())
+if not layout.get('marker_posts'):
+    layout.pop('marker_posts', None)
+boundary_ids = ['arena', 'field', *(entry['id'] for entry in layout['boundary'])]
+marker_ids = [entry['id'] for entry in layout.get('marker_posts', [])]
 expected = {(api, host) for api in APIS for host in ('runtime', 'editor')}
 reports = []
 plans = []
@@ -16,10 +20,9 @@ for api in APIS:
     directory = root / f'plan-{api}'
     metrics = json.loads((directory / 'metrics.json').read_text())
     handles = metrics['project']['editor_contents']['layout_objects']
-    assert len(handles) == len(layout['boundary']) + 2
-    assert all(h['viewport_visible'] and h['viewport_mask'] == 1 for h in handles)
-    assert handles[0]['id'] == 'arena'
-    assert handles[1]['id'] == 'field'
+    assert [handle['id'] for handle in handles] == boundary_ids + marker_ids, api
+    assert all(handle['viewport_mask'] == 1 for handle in handles), api
+    assert all(handle['viewport_visible'] for handle in handles[:len(boundary_ids)]), api
     # Check rendered guides, not just handles: depth occlusion can hide the former.
     w, h = metrics['capture']['width'], metrics['capture']['height']
     region = ([0, 0, w, h] if metrics['capture'].get('host') == 'qt'
@@ -44,10 +47,12 @@ for group in ('field', 'battle', 'exit', 'east'):
         assert actual.keys() == layout.keys() and actual['schema'] == layout['schema'], path
         for key in ('arena_center', 'field_center'):
             assert len(actual[key]) == 2 and max(abs(a-b) for a,b in zip(actual[key],layout[key])) < 1e-5, (path,key)
-        assert len(actual['boundary']) == len(layout['boundary']), path
-        for found,wanted in zip(actual['boundary'],layout['boundary']):
-            assert found['id'] == wanted['id'] and len(found['position']) == 2, path
-            assert max(abs(a-b) for a,b in zip(found['position'],wanted['position'])) < 1e-5, (path,found['id'])
+        for key in ('boundary', 'marker_posts'):
+            found_points, wanted_points = actual.get(key, []), layout.get(key, [])
+            assert len(found_points) == len(wanted_points), (path, key)
+            for found, wanted in zip(found_points, wanted_points):
+                assert found['id'] == wanted['id'] and len(found['position']) == 2, path
+                assert max(abs(a-b) for a,b in zip(found['position'],wanted['position'])) < 1e-5, (path,found['id'])
         assert len(field['world_map']['exit_edges']) == len(layout['boundary'])
         assert state['mode'] == ('battle' if group == 'battle' else 'overworld'), path
         if group == 'battle':
