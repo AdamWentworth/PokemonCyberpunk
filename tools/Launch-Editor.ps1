@@ -12,6 +12,7 @@ param(
     [string]$BattleCastRoot,
     [string]$FieldUiRoot,
     [string]$ModelCatalogRoot,
+    [string]$VfxLibraryRoot,
     [ValidateSet("legacy", "noon", "dawn", "sunset", "night", "cycle")]
     [string]$EnvironmentPreset = "cycle",
     [double]$WorldHour = -1,
@@ -62,7 +63,7 @@ if ($DetachedLogDirectory -and (!$Detached -or $Probe)) {
 if ($DetachedLogDirectory) {
     $DetachedLogDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DetachedLogDirectory)
 }
-if ($LegacyEditor -and ($customQtEditor -or $QtEditorArguments.Count)) {
+if ($LegacyEditor -and ($customQtEditor -or $QtEditorArguments.Count -or $OpenSceneView)) {
     throw '-LegacyEditor cannot be combined with Qt editor options'
 }
 if ($customQtEditor) {
@@ -119,7 +120,7 @@ if ($DepotRoot -and -not (Test-Path -LiteralPath (Join-Path $DepotRoot 'publicat
 }
 $rootOptions = @{}
 $referenceSkipOpening = $SkipOpening.IsPresent
-foreach ($key in @('DepotRoot','BattleCastRoot','FieldUiRoot','ModelCatalogRoot')) {
+foreach ($key in @('DepotRoot','BattleCastRoot','FieldUiRoot','ModelCatalogRoot','VfxLibraryRoot')) {
     if ($PSBoundParameters.ContainsKey($key)) { $rootOptions[$key] = $PSBoundParameters[$key] }
 }
 if (@($OutskirtStation, $OutskirtBlockout, $ColosseumOutskirt | Where-Object { $_ }).Count -gt 1) {
@@ -151,7 +152,9 @@ $FieldUiRoot = $paths.FieldUiRoot
 $ModelCatalogRoot = $paths.ModelCatalogRoot
 $defaultQtEditorPath = Join-Path $engineRoot "build/$Configuration/qt-editor/PhlosionQtEditor.exe"
 $publishedBuild = if (!$customQtEditor -or $QtEditorExecutable -eq [IO.Path]::GetFullPath($defaultQtEditorPath)) {
-    $requestedHost = if ($LegacyEditor) { 'legacy' } elseif ($customQtEditor -or $QtEditorArguments.Count) { 'qt' } else { 'any' }
+    $requestedHost = if ($LegacyEditor) { 'legacy' }
+        elseif ($customQtEditor -or $QtEditorArguments.Count -or $OpenSceneView -or $ExportPreparedEnvironment) { 'qt' }
+        else { 'any' }
     & (Join-Path $PSScriptRoot 'Test-PublishedEditorBuild.ps1') -ProjectRoot $projectRoot -EngineRoot $engineRoot `
         -Configuration $Configuration -Resolve -RequestedHost $requestedHost
 }

@@ -7,6 +7,7 @@ param(
     [int]$Repetitions = 2,
     [string]$OutputRoot = '',
     [string]$QtEditorExecutable = '',
+    [string]$VfxLibraryRoot,
     [switch]$SerialBattleVfx,
     [switch]$InlineBattleVfx,
     [switch]$SeparateRainCover,
@@ -18,7 +19,7 @@ if ($Repetitions -lt 1) { throw 'Repetitions must be positive.' }
 if ($SerialBattleVfx -and $InlineBattleVfx) { throw 'Choose one Battle VFX timing configuration.' }
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
-$paths = Get-CyberpunkContentPaths -ProjectRoot $root -Configuration $Configuration
+$paths = Get-CyberpunkContentPaths -ProjectRoot $root -Configuration $Configuration -VfxLibraryRoot $VfxLibraryRoot
 $editor = if ($QtEditorExecutable) {
     (Resolve-Path -LiteralPath $QtEditorExecutable).Path
 } else {
@@ -77,6 +78,7 @@ try {
             $workspace = Join-Path $output "$name-workspace"
             $options = @{
                 Configuration = $Configuration; SkipBuild = $true; Renderer = $api; QtEditorExecutable = $editor
+                VfxLibraryRoot = $paths.VfxLibraryRoot
                 GraphicsQuality = $GraphicsQuality
                 EnvironmentPreset = 'noon'; WeatherPreset = 'clear'; MuteWeatherAudio = $true
                 OpenSceneView = $View -eq 'Scene'
@@ -130,6 +132,7 @@ try {
         schema = 'cyberpunk-qt-startup-benchmark-v1'; configuration = $Configuration
         editor_sha256 = $editorHash; game_plugin_sha256 = $pluginHash
         battle_vfx_plugin_sha256 = $battleVfxHash
+        vfx_library_root = $paths.VfxLibraryRoot
         view = $View; eager_battle_preparation = $EagerBattlePreparation.IsPresent
         graphics_quality = $(if ($GraphicsQuality) { $GraphicsQuality } else { 'saved' })
         serial_battle_vfx = $SerialBattleVfx.IsPresent; inline_battle_vfx = $InlineBattleVfx.IsPresent
