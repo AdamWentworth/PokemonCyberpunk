@@ -24,8 +24,10 @@ def verify(config: dict, library: Path) -> int:
                 raise ValueError(f"{name}: package escapes effect library")
             # Bind to the Git LF representation on every checkout.
             data = package.read_bytes().replace(b"\r\n", b"\n")
-            if hashlib.sha256(data).hexdigest() != resource["sha256"]:
-                raise ValueError(f"{name}: regenerate sequence binding for changed package")
+            digest = hashlib.sha256(data).hexdigest()
+            if digest != resource["sha256"]:
+                raise ValueError(f"{name}: regenerate sequence binding for changed package {relative.as_posix()}. "
+                                 f"Expected {resource['sha256']}, found {digest}.")
             duration = json.loads(data)["durationMs"]
             if duration != resource["duration_ms"] or ticks != math.ceil(duration * .06):
                 raise ValueError(f"{name}: prepared package clock drift")
