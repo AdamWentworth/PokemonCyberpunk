@@ -3,12 +3,14 @@ param(
     [ValidateSet('Debug', 'RelWithDebInfo', 'Release')][string]$Configuration = 'RelWithDebInfo',
     [ValidateSet('', 'd3d12', 'vulkan')][string]$OnlyRenderer = '',
     [ValidateSet('', 'low', 'medium', 'high', 'ultra')][string]$GraphicsQuality = '',
+    [ValidateSet('Game', 'Scene')][string]$View = 'Game',
     [int]$Repetitions = 2,
     [string]$OutputRoot = '',
     [string]$QtEditorExecutable = '',
     [switch]$SerialBattleVfx,
     [switch]$InlineBattleVfx,
-    [switch]$SeparateRainCover
+    [switch]$SeparateRainCover,
+    [switch]$EagerBattlePreparation
 )
 
 $ErrorActionPreference = 'Stop'
@@ -57,6 +59,7 @@ $traceSettings = @{
     PHLOSION_BATTLE_VFX_SERIAL_PREWARM = if ($SerialBattleVfx) { '1' } else { '0' }
     PHLOSION_BATTLE_VFX_INLINE_PREWARM = if ($InlineBattleVfx) { '1' } else { '0' }
     PHLOSION_FORCE_SEPARATE_RAIN_COVER = if ($SeparateRainCover) { '1' } else { '0' }
+    PHLOSION_CYBERPUNK_EAGER_BATTLE_PREPARATION = if ($EagerBattlePreparation) { '1' } else { '0' }
 }
 $previousTrace = @{}
 $runs = [System.Collections.Generic.List[object]]::new()
@@ -76,6 +79,7 @@ try {
                 Configuration = $Configuration; SkipBuild = $true; Renderer = $api; QtEditorExecutable = $editor
                 GraphicsQuality = $GraphicsQuality
                 EnvironmentPreset = 'noon'; WeatherPreset = 'clear'; MuteWeatherAudio = $true
+                OpenSceneView = $View -eq 'Scene'
                 QtEditorArguments = @('--hidden', '--viewport-size=1280x720', '--frames=8', '--fixed-delta=0.016666667',
                     "--metrics-output=$metrics", "--state-directory=$workspace")
             }
@@ -86,12 +90,15 @@ try {
             $first = $data.startup.first_present
             if ($data.schema -ne 'phlosion-editor-baseline-metrics-v1' -or !$data.capture.hidden -or
                 $data.project.id -ne 'pokemon-cyberpunk' -or $data.renderer.backend -ne $api -or
-                $first.view -ne 'Game' -or $first.scene -ne 'fixture/scene' -or $first.width -ne 1280 -or
+                $first.view -ne $View -or $first.scene -ne 'fixture/scene' -or $first.width -ne 1280 -or
                 $first.height -ne 720 -or $first.elapsed_ms -le 0 -or $first.elapsed_ms -gt $clock.Elapsed.TotalMilliseconds) {
                 throw "Unexpected project or first-frame timing. See $metrics"
             }
             $location = Read-EditorTiming $log '[Cyberpunk Editor] Location load timing '
             $prewarm = Read-EditorTiming $log '[Cyberpunk Editor] Scene prewarm timing '
+            $gamePreparation = if ($location.battle_deferred -and $View -eq 'Game') {
+                Read-EditorTiming $log '[Cyberpunk Editor] Game preparation timing '
+            }
             if ($location.scene -ne $first.scene -or $prewarm.scene -ne $first.scene -or
                 $location.total_ms -le 0 -or $prewarm.total_ms -le 0 -or
                 $location.total_ms -gt $data.startup.project_runtime_open_ms -or $prewarm.total_ms -gt $data.startup.scene_prewarm_ms -or
@@ -103,21 +110,27 @@ try {
             $battlePrefix = '[BattlePerformance] '
             $battleTimings = @(Get-Content -LiteralPath $log | Where-Object { $_.StartsWith($battlePrefix) } |
                 ForEach-Object { $_.Substring($battlePrefix.Length) | ConvertFrom-Json } | Where-Object tick -eq -1)
-            if (-not ($battleTimings | Where-Object stage -eq 'load-battle')) {
-                throw "The startup did not report battle preparation timings. See $log"
+            $cookedBattle = [bool]($battleTimings | Where-Object stage -eq 'load-battle')
+            if ($cookedBattle -ne ($View -eq 'Game' -or $EagerBattlePreparation) -or
+                [bool]$location.battle_deferred -eq $EagerBattlePreparation -or
+                ($gamePreparation -and ($gamePreparation.scene -ne $first.scene -or $gamePreparation.total_ms -le 0 -or
+                 $gamePreparation.total_ms -gt $data.startup.game_preview_start_ms))) {
+                throw "The startup did not report the expected battle preparation. See $log"
             }
             $runs.Add([ordered]@{
                 renderer = $api; repetition = $repetition; launcher_and_run_ms = $clock.Elapsed.TotalMilliseconds
                 startup = $data.startup; location = $location; prewarm = $prewarm; battle_timings = $battleTimings
+                game_preparation = $gamePreparation
                 gpu = $data.renderer.gpu_name
             })
-            Write-Host ('{0} run {1} submitted the first Game frame in {2:F2} s.' -f $api, $repetition, ($first.elapsed_ms / 1000))
+            Write-Host ('{0} run {1} submitted the first {2} frame in {3:F2} s.' -f $api, $repetition, $View, ($first.elapsed_ms / 1000))
         }
     }
     [ordered]@{
         schema = 'cyberpunk-qt-startup-benchmark-v1'; configuration = $Configuration
         editor_sha256 = $editorHash; game_plugin_sha256 = $pluginHash
         battle_vfx_plugin_sha256 = $battleVfxHash
+        view = $View; eager_battle_preparation = $EagerBattlePreparation.IsPresent
         graphics_quality = $(if ($GraphicsQuality) { $GraphicsQuality } else { 'saved' })
         serial_battle_vfx = $SerialBattleVfx.IsPresent; inline_battle_vfx = $InlineBattleVfx.IsPresent
         separate_rain_cover = $SeparateRainCover.IsPresent

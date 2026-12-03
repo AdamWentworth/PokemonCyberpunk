@@ -227,7 +227,34 @@ public:
         if(session_ && session_->caseName()=="outskirt")return {"exploration","Outskirt Stand (provisional)","Samples",status(),"fixture/scene"};
         return {"exploration","Public exploration course","Samples",status(),"fixture/scene"};
     }
-    bool initializeGamePreview(const engine::editor::EditorProjectGamePreviewContext&,std::string*) override {ready_=true;return true;}
+    bool initializeGamePreview(const engine::editor::EditorProjectGamePreviewContext& context,std::string* error) override {
+        try {
+            if (pendingEncounter_) {
+                if (!context.renderer) throw std::runtime_error("Battle preparation needs the Game renderer.");
+                engine::assets::ResourceBankScope resources(assetBank_);
+                const auto started=loadTimestamp();
+                auto encounter=createEncounter(*session_,*pendingEncounter_);
+                const auto constructed=loadTimestamp();
+                encounter->prewarm(*context.renderer);
+                encounter->resetPreview();
+                encounter_=std::move(encounter);
+                pendingEncounter_.reset();
+                if (traceEditorLoad_) {
+                    const auto finished=loadTimestamp();
+                    const nlohmann::json report{
+                        {"scene",activeScene_}, {"construction_ms",loadMilliseconds(started,constructed)},
+                        {"prewarm_ms",loadMilliseconds(constructed,finished)}, {"total_ms",loadMilliseconds(started,finished)}};
+                    std::cout<<"[Cyberpunk Editor] Game preparation timing "<<report.dump()<<'\n'<<std::flush;
+                }
+            }
+            if (error) error->clear();
+            ready_=true;
+            return true;
+        } catch (const std::exception& exception) {
+            if (error) *error=std::string("Could not prepare the battle. ")+exception.what();
+            return false;
+        }
+    }
     bool selectGamePreview(const char* id,std::string* error) override {
         const std::string requested=id ? id : "";
         if (locations_.is_object()) {
@@ -463,6 +490,12 @@ public:
             (!battle()->usesRules() || engine::editor::gameInputEnabled(c)));
     }
 private:
+    static std::unique_ptr<cyberpunk::battle::BattleEncounter> createEncounter(cyberpunk::field::ExplorationSession& session,
+        const cyberpunk::battle::presentation::BattleConstructionInputs& inputs) {
+        return std::make_unique<cyberpunk::battle::BattleEncounter>(&session,
+            env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1",inputs);
+    }
+
     void resetPreviewControls() {
         graphicsMenu_.cancel();
         rainControls_.reset();weatherControls_.close();
@@ -544,14 +577,15 @@ private:
             battleInputs.layout=session->encounterScene()->layout;
             battleInputs.rainStyle=rainStyle;
             battleInputs.rainCover=presentation->rainCover();
-            auto encounter=std::make_unique<cyberpunk::battle::BattleEncounter>(session.get(),
-                env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1",battleInputs);
+            const bool eagerBattle=env::flagEnabled("PHLOSION_CYBERPUNK_EAGER_BATTLE_PREPARATION");
+            auto encounter=eagerBattle ? createEncounter(*session,battleInputs) : nullptr;
             const auto encounterReady = loadTimestamp();
             auto audio=std::make_unique<cyberpunk::environment::WeatherAudio>(
                 env::get("PHLOSION_WEATHER_AUDIO_OUTPUT").value_or(env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1"))!="0",audioStyle);
             auto locationName=location.value("display_name",id=="fixture/scene" ? "Outskirt Stand" : "Outskirt Stand (Colosseum reference)");
             auto loadedId=id;
-            world.reset();audio->reset();encounter->resetPreview();
+            world.reset();audio->reset();
+            if (encounter) encounter->resetPreview();
             const auto& layoutPath=session->encounterScene()->layoutPath;
             if(unsavedLayout) {
                 if(!layoutEditor_.savesTo(layoutPath)) throw std::runtime_error("The station layout path changed. Reopen the location before editing it.");
@@ -565,6 +599,9 @@ private:
             session_=std::move(session);
             presentation_=std::move(presentation);
             encounter_=std::move(encounter);
+            pendingEncounter_.reset();
+            if (!eagerBattle) pendingEncounter_.emplace(std::move(battleInputs));
+            ready_=false;
             weatherAudio_=std::move(audio);worldEnvironment_=std::move(world);
             comparison_=comparison;comparisonSource_=std::move(source);
             activeScene_=std::move(loadedId);
@@ -580,6 +617,7 @@ private:
                 const nlohmann::json report{
                     {"scene", activeScene_}, {"field_session_ms", loadMilliseconds(sessionStarted, sessionReady)},
                     {"field_presentation_ms", loadMilliseconds(sessionReady, presentationReady)},
+                    {"battle_deferred", !eagerBattle},
                     {"encounter_ms", loadMilliseconds(presentationReady, encounterReady)},
                     {"finalize_ms", loadMilliseconds(encounterReady, ready)}, {"total_ms", loadMilliseconds(started, ready)}
                 };
@@ -612,6 +650,7 @@ private:
     std::unique_ptr<cyberpunk::field::ExplorationSession> session_;
     std::unique_ptr<cyberpunk::field::presentation::ExplorationPresentation> presentation_;
     std::unique_ptr<cyberpunk::battle::BattleEncounter> encounter_;
+    std::optional<cyberpunk::battle::presentation::BattleConstructionInputs> pendingEncounter_;
     cyberpunk::battle::presentation::BattlePresentation* battle() const noexcept {
         return encounter_ ? encounter_->activeBattle() : nullptr;
     }

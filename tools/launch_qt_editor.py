@@ -107,9 +107,10 @@ def main():
     parser.add_argument("--projects-directory", type=Path)
     parser.add_argument("--export-environment", type=Path, help="Save the prepared project bindings without launching Qt")
     parser.add_argument("--foreground", action="store_true", help="Print editor output and return its exit code")
+    parser.add_argument("--scene-view", action="store_true", help="Open the Scene viewport and wait for Play")
     args = parser.parse_args()
     if args.export_environment:
-        if args.editor_executable or args.state_directory or args.projects_directory or args.foreground:
+        if args.editor_executable or args.state_directory or args.projects_directory or args.foreground or args.scene_view:
             parser.error("--export-environment prepares the project without launching Qt.")
         try:
             destination = args.export_environment.resolve()
@@ -131,7 +132,9 @@ def main():
     try:
         environment = launch_environment(args.configuration)
         command = [str(editor), f"--project={PROJECT / 'phlosion.project.json'}", "--show-open-error",
-                   f"--state-directory={state}", "--play-game-preview", "--game-aspect=16:9"]
+                   f"--state-directory={state}", "--game-aspect=16:9"]
+        if not args.scene_view:
+            command.append("--play-game-preview")
         if args.projects_directory:
             command.append(f"--projects-directory={args.projects_directory.resolve()}")
         if args.foreground:

@@ -40,6 +40,7 @@ param(
     [switch]$Detached,
     [string]$DetachedLogDirectory,
     [string]$ExportPreparedEnvironment,
+    [switch]$OpenSceneView,
     [switch]$LegacyEditor,
     [string]$QtEditorExecutable,
     [string[]]$QtEditorArguments = @()
@@ -51,6 +52,7 @@ $customQtEditor = $PSBoundParameters.ContainsKey('QtEditorExecutable')
 if ($ExportPreparedEnvironment -and ($Probe -or $Detached -or $LegacyEditor)) {
     throw '-ExportPreparedEnvironment prepares the Qt project without launching it.'
 }
+if ($OpenSceneView -and $Probe) { throw 'Use -OpenSceneView for normal editor launches.' }
 $preparedEnvironmentPath = if ($ExportPreparedEnvironment) {
     $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ExportPreparedEnvironment)
 }
@@ -602,7 +604,8 @@ try {
     if (!$useQt -or $Probe -or $PSBoundParameters.ContainsKey('Renderer')) {
         $arguments += "--renderer=$Renderer"
     }
-    $arguments += @('--play-game-preview', "--game-aspect=$GameAspect")
+    if (!$OpenSceneView) { $arguments += '--play-game-preview' }
+    $arguments += "--game-aspect=$GameAspect"
     if (!$useQt -or $Probe -or $ColosseumOutskirt -or $RainComparison -or $OutskirtBlockout -or
         $PSBoundParameters['OutskirtStation'] -or $StationSource -or $customEnvironment) {
         $sceneId = if ($ColosseumOutskirt) { 'outskirt/colosseum' }
