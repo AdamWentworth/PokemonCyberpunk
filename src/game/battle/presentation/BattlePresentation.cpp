@@ -82,16 +82,21 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
         std::stoi(*inputs.captureFastForwardUntil) : -1;
     captureWithoutOverlay_ = inputs.automation.value_or("0") == "1" &&
         inputs.captureWithoutOverlay.value_or("0") == "1";
+    if(inputs.layout) {
+        arenaOffset_=inputs.layout->arenaOffset();
+        boundary_=std::make_unique<cyberpunk::field::presentation::StationBoundary>(*inputs.layout);
+    }
+    assets_ = std::make_unique<BattleAssets>(inputs, plugins_, cameraDirector_);
     const auto& rulesPath = inputs.rulesPlugin;
     const auto& rulesConfig = inputs.rulesConfig;
     require(static_cast<bool>(rulesPath) == static_cast<bool>(rulesConfig),
             "Battle rules need both plugin and JSON config");
-    nlohmann::json initialRules;
     std::vector<const char*> moveIds;
     bool movesLoading = false;
     if (rulesPath) {
         plugins_.loadRules(*rulesPath, *rulesConfig);
-        initialRules = rulesState();
+        const auto initialRules = rulesState();
+        display_.prepare(inputs, initialRules);
         moveIds.assign(battle::utilityEffectIds.begin(), battle::utilityEffectIds.end());
         for (const auto& member : initialRules.at("party"))
             for (const auto& entry : member.at("moves"))
@@ -101,11 +106,6 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
                     moveIds.push_back(move->id.data());
         movesLoading = vfxPlugin_.beginPrewarmMoves(moveIds);
     }
-    if(inputs.layout) {
-        arenaOffset_=inputs.layout->arenaOffset();
-        boundary_=std::make_unique<cyberpunk::field::presentation::StationBoundary>(*inputs.layout);
-    }
-    assets_ = std::make_unique<BattleAssets>(inputs, plugins_, cameraDirector_);
     atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*assets_->field());
     { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-battle-rain"); rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*assets_->field(),atmosphereBackdropNodes_,
         inputs.outdoorProfile ? &*inputs.outdoorProfile : nullptr,inputs.rainStyle,inputs.rainCover); }
@@ -120,7 +120,6 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
     audio_.prepare();
     for (const auto& actor:assets_->actors()) audio_.preloadCry(actor.cryFile);
     if (rulesPath) {
-        display_.prepare(inputs, initialRules);
         BattlePerformance moveTrace("load-moves");
         {
             BattlePerformance vfxTrace(movesLoading ? "finish-move-vfx" : "load-move-vfx");
