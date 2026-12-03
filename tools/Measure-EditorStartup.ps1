@@ -2,8 +2,10 @@
 param(
     [ValidateSet('Debug', 'RelWithDebInfo', 'Release')][string]$Configuration = 'RelWithDebInfo',
     [ValidateSet('', 'd3d12', 'vulkan')][string]$OnlyRenderer = '',
+    [ValidateSet('', 'low', 'medium', 'high', 'ultra')][string]$GraphicsQuality = '',
     [int]$Repetitions = 2,
     [string]$OutputRoot = '',
+    [string]$QtEditorExecutable = '',
     [switch]$SerialBattleVfx
 )
 
@@ -12,7 +14,11 @@ if ($Repetitions -lt 1) { throw 'Repetitions must be positive.' }
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
 $paths = Get-CyberpunkContentPaths -ProjectRoot $root -Configuration $Configuration
-$editor = Join-Path $paths.EngineRoot "build/$Configuration/qt-editor/PhlosionQtEditor.exe"
+$editor = if ($QtEditorExecutable) {
+    (Resolve-Path -LiteralPath $QtEditorExecutable).Path
+} else {
+    Join-Path $paths.EngineRoot "build/$Configuration/qt-editor/PhlosionQtEditor.exe"
+}
 $plugin = Join-Path $root "build/$Configuration/CyberpunkEditorPlugin.dll"
 $stagedPlugin = Join-Path $paths.PluginDirectory 'CyberpunkEditorPlugin.dll'
 $editorHash = (Get-FileHash -LiteralPath $editor).Hash
@@ -63,6 +69,7 @@ try {
             $workspace = Join-Path $output "$name-workspace"
             $options = @{
                 Configuration = $Configuration; SkipBuild = $true; Renderer = $api; QtEditorExecutable = $editor
+                GraphicsQuality = $GraphicsQuality
                 EnvironmentPreset = 'noon'; WeatherPreset = 'clear'; MuteWeatherAudio = $true
                 QtEditorArguments = @('--hidden', '--viewport-size=1280x720', '--frames=8', '--fixed-delta=0.016666667',
                     "--metrics-output=$metrics", "--state-directory=$workspace")
@@ -106,6 +113,7 @@ try {
         schema = 'cyberpunk-qt-startup-benchmark-v1'; configuration = $Configuration
         editor_sha256 = $editorHash; game_plugin_sha256 = $pluginHash
         battle_vfx_plugin_sha256 = $battleVfxHash
+        graphics_quality = $(if ($GraphicsQuality) { $GraphicsQuality } else { 'saved' })
         serial_battle_vfx = $SerialBattleVfx.IsPresent; runs = $runs.ToArray()
     } | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $output 'report.json')
     Write-Output $output
