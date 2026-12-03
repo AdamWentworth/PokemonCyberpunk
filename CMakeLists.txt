@@ -9,6 +9,11 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+if (UNIX)
+    # The game's modules link static engine and asset libraries on Linux.
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
+
 get_filename_component(_engine_default
     "${CMAKE_CURRENT_SOURCE_DIR}/../../Phlosion/PhlosionEngine" ABSOLUTE)
 set(PHLOSION_ENGINE_ROOT "${_engine_default}" CACHE PATH "PhlosionEngine source checkout")
