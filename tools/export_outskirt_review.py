@@ -1,0 +1,217 @@
+"""Export a relocatable Windows review build of the authored Outskirt Stand."""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import shutil
+import tempfile
+
+from asset_packages import PROJECT, contained, digest_text, read_lock, read_manifest, sha
+from verify_move_sequences import verify as verify_move_sequences
+
+
+STATION = ".phlosion/outskirt-station/v1"
+STATION_LAYOUT = "config/scenes/outskirt_station_layout.json"
+RUNTIME_NAME = "CyberpunkRuntime.exe"
+LAUNCHER = "Play Outskirt Stand.cmd"
+INVENTORY = "review-inventory.json"
+PUBLICATIONS = (
+    "outskirt-station-v1", "outskirt-indirect-v1", "outskirt-foliage-v1", "outskirt-vegetation-v1",
+    "colosseum-runtime-v1", "cp2077-rain-v1", "cp2077-rain-v4", "cp2077-rain-audio-v1",
+    "wet-surfaces-v1", "cp2077-sandstorm-v1", "colosseum-cries-v1", "scene-shaders-v1",
+)
+COLOSSEUM_ASSETS = ("BattleCast/", "BattleHud/", "Wes/jacket/output/")
+VFX_GROUPS = (
+    "battle-entry", "pokemon-sendout/poke-ball", "pokemon-sendout/trainer-throw",
+    "pokemon-recall/poke-ball", "rain-dance", "sandstorm",
+    "stat-down-red", "stat-down-green", "item-recovery", "stat-up-gray",
+)
+CONTENT_PATHS = (
+    "PHLOSION_OUTDOOR_PROFILE_JSON", "PHLOSION_OUTSKIRT_ENCOUNTER_JSON", "PHLOSION_OUTSKIRT_ENVIRONMENT_GLB",
+    "PHLOSION_OUTSKIRT_BATTLE_GLB", "PHLOSION_OUTSKIRT_WES_GLB", "PHLOSION_COLOSSEUM_MODEL_ROOT",
+    "PHLOSION_BATTLE_SCENE_JSON", "PHLOSION_BATTLE_RULES_JSON", "PHLOSION_FIELD_PROFILE_JSON",
+    "PHLOSION_BATTLE_HUD_PNG", "PHLOSION_BATTLE_PORTRAIT_DIR", "PHLOSION_BATTLE_FONT_PNG",
+    "PHLOSION_BATTLE_COMMAND_FONT_PNG", "PHLOSION_BATTLE_COMMAND_FRAME_PNG",
+    "PHLOSION_BATTLE_PORTRAIT_FRAME_PNG", "PHLOSION_BATTLE_MESSAGE_FONT_PNG", "PHLOSION_BATTLE_MOVE_FONT_PNG",
+    "PHLOSION_BATTLE_MOVE_TYPE_PNG", "PHLOSION_BATTLE_STATUS_DETAILS_PNG",
+)
+RUNTIME_MODULES = ("PHLOSION_BATTLE_VFX_PLUGIN", "PHLOSION_BATTLE_RULES_PLUGIN", "PHLOSION_BATTLE_POKEMON_PLUGIN")
+PRESENTATION_SETTINGS = (
+    "PHLOSION_WORLD_ENVIRONMENT", "PHLOSION_WORLD_HOUR", "PHLOSION_WORLD_CYCLE_SECONDS",
+    "PHLOSION_WORLD_WEATHER", "PHLOSION_WORLD_WEATHER_SEED", "PHLOSION_WORLD_WEATHER_CYCLE_SECONDS",
+    "PHLOSION_RAIN_PRESET", "PHLOSION_RAIN_STYLE", "PHLOSION_WEATHER_AUDIO_STYLE", "CYBERPUNK_GRAPHICS_QUALITY",
+)
+
+
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def copy_file(stage, source, name, expected=None):
+    destination = contained(stage, name)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists():
+        if sha(destination) != (expected or sha(source)):
+            raise ValueError(f"Conflicting sources for {name}")
+        return
+    shutil.copyfile(source, destination)
+    if expected is not None and sha(destination) != expected:
+        raise ValueError(f"The prepared file changed or failed verification: {source}")
+
+
+def copy_tree(stage, source, name, *, suffix=None):
+    source = source.resolve(strict=True)
+    if not source.is_dir():
+        raise ValueError(f"Expected an asset directory: {source}")
+    count = 0
+    for path in source.rglob("*"):
+        if path.is_file() and (suffix is None or path.suffix.lower() == suffix):
+            relative = path.relative_to(source).as_posix()
+            copy_file(stage, contained(source, relative), f"{name}/{relative}")
+            count += 1
+    if count == 0:
+        raise ValueError(f"No runtime files below {source}")
+
+
+def stage_publications(stage):
+    entries = {entry["id"]: entry for entry in read_lock()}
+    for name in PUBLICATIONS:
+        entry = entries[name]
+        source = contained(PROJECT, entry["target"])
+        manifest = read_manifest(source / f"publication-{name}.json", entry)
+        for file in manifest["files"]:
+            relative = file["path"]
+            if name != "colosseum-runtime-v1" or relative.startswith(COLOSSEUM_ASSETS):
+                copy_file(stage, contained(source, relative), f"{entry['target']}/{relative}", file["sha256"])
+
+
+def stage_vfx(stage, library, rules):
+    document = read_json(rules)
+    moves = [name for name in document["sequence_programs"] if name != "struggle"]
+    for group in (*moves, *VFX_GROUPS):
+        relative = f"effects/colosseum/{group}"
+        copy_tree(stage, contained(library, relative), f"vfx/{relative}")
+
+
+def launcher(stage, paths, settings):
+    paths = {**paths, "PHLOSION_BATTLE_POKEMON_ROOT": "."}
+    settings = {**settings, "PHLOSION_OUTSKIRT_LOCATION": "station",
+                "PHLOSION_BATTLE_WORLD_MATERIAL_PROFILE": "config/render/world_materials.json",
+                "PHLOSION_EXPLORATION_API": "d3d12", "CYBERPUNK_GRAPHICS_SETTINGS_PATH": "review-graphics.json",
+                "PHLOSION_BATTLE_AUDIO_OUTPUT": "1", "PHLOSION_WEATHER_AUDIO_OUTPUT": "1"}
+    lines = ["@echo off", "setlocal DisableDelayedExpansion", 'pushd "%~dp0" || exit /b 1',
+             'set "PATH=%SystemRoot%\\System32;%SystemRoot%"', 'set "PHLOSION_VULKAN_SHADER_DIR="',
+             'set "PHLOSION_OUTSKIRT_STORY_JSON="', 'set "PHLOSION_OUTSKIRT_INTERIOR_JSON="',
+             'set "PHLOSION_MODEL_PROBE_ROOT="', 'set "PHLOSION_EDITOR_LOCATIONS_JSON="']
+    for name, value in sorted({**settings, **paths}.items()):
+        if not re.fullmatch(r"[A-Za-z0-9_. /-]+", value):
+            raise ValueError(f"Unsupported review setting: {name}")
+        prefix = "%~dp0" if name in paths else ""
+        lines.append(f'set "{name}={prefix}{value}"')
+    lines += [f'".\\{RUNTIME_NAME}" --case=outskirt-encounter %*', 'set "result=%errorlevel%"',
+              "popd", "exit /b %result%"]
+    (stage / LAUNCHER).write_text("\n".join(lines) + "\n", encoding="ascii", newline="\r\n")
+
+
+def stage_review(stage, inputs, layout):
+    if (inputs.get("PHLOSION_OUTSKIRT_LOCATION") != "station" or
+            Path(inputs["PHLOSION_OUTSKIRT_ENCOUNTER_JSON"]).resolve() != contained(PROJECT, f"{STATION}/encounter.json")):
+        raise ValueError("Export a prepared environment for the normal Outskirt Stand location")
+    if read_json(layout).get("schema") != "cyberpunk-station-layout-v1":
+        raise ValueError(f"Expected an Outskirt station layout: {layout}")
+
+    stage_publications(stage)
+    copy_tree(stage, PROJECT / "config", "config")
+    copy_tree(stage, PROJECT / "content/phlosion", "content/phlosion")
+    copy_tree(stage, PROJECT / "content/audio/weather", "content/audio/weather")
+    copy_tree(stage, PROJECT / ".phlosion/weather/rain-dance/v1", ".phlosion/weather/rain-dance/v1")
+    copy_tree(stage, PROJECT / ".phlosion/materials", ".phlosion/materials")
+    ball_descriptor = PROJECT / "config/assets/battle_pokeball.json"
+    ball = read_json(ball_descriptor)
+    ball_path = (ball_descriptor.parent / ball["model"]).resolve(strict=True)
+    copy_file(stage, ball_path, ball_path.relative_to(PROJECT).as_posix(), ball["sha256"])
+    shutil.copyfile(layout, contained(stage, STATION_LAYOUT))
+
+    model_runtime = Path(inputs["PHLOSION_BATTLE_POKEMON_PLUGIN"]).resolve(strict=True)
+    runtime_directory = model_runtime.parent
+    copy_file(stage, runtime_directory / RUNTIME_NAME, RUNTIME_NAME)
+    for source in runtime_directory.glob("*.dll"):
+        if not source.name.startswith(".live-") and source.name not in ("CyberpunkEditorPlugin.dll", "PokemonModelPreviewPlugin.dll"):
+            copy_file(stage, source, source.name)
+    shaders = Path(inputs["PHLOSION_BATTLE_VFX_PLUGIN"]).resolve(strict=True).parents[1] / "phlosion-engine/generated/vulkan"
+    copy_tree(stage, shaders, "shaders/vulkan", suffix=".spv")
+
+    project_paths = {}
+    for name in CONTENT_PATHS:
+        relative = (PROJECT / inputs[name]).resolve(strict=True).relative_to(PROJECT).as_posix()
+        if not contained(stage, relative).exists():
+            raise ValueError(f"The review is missing {name} at {relative}")
+        project_paths[name] = relative
+    for name in RUNTIME_MODULES:
+        source = Path(inputs[name]).resolve(strict=True)
+        copy_file(stage, source, source.name)
+        project_paths[name] = source.name
+
+    for name, relative in (("PHLOSION_BATTLE_CAST_ROOT", "battle-cast"), ("PHLOSION_FIELD_UI_ROOT", "field-ui")):
+        copy_tree(stage, Path(inputs[name]), relative)
+        project_paths[name] = relative
+    stage_vfx(stage, Path(inputs["PHLOSION_VFX_LIBRARY_ROOT"]), PROJECT / project_paths["PHLOSION_BATTLE_RULES_JSON"])
+    project_paths["PHLOSION_VFX_LIBRARY_ROOT"] = "vfx"
+    verify_move_sequences(read_json(stage / project_paths["PHLOSION_BATTLE_RULES_JSON"]), stage / "vfx")
+    launcher(stage, project_paths, {name: str(inputs[name]) for name in PRESENTATION_SETTINGS if inputs.get(name) is not None})
+
+
+def inventory(stage):
+    return {file.relative_to(stage).as_posix(): sha(file)
+            for file in sorted(stage.rglob("*")) if file.is_file() and file.name != INVENTORY}
+
+
+def export(output, prepared, layout):
+    output = output.resolve()
+    if output.exists():
+        raise FileExistsError(f"Choose a new review folder: {output}")
+    inputs = read_json(prepared)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".outskirt-review-", dir=output.parent) as temporary:
+        stage = Path(temporary) / "build"
+        stage.mkdir()
+        stage_review(stage, inputs, layout)
+        document = {"schema": "cyberpunk-outskirt-review-v1", "files": inventory(stage)}
+        (stage / INVENTORY).write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+        stage.rename(output)
+    return len(document["files"])
+
+
+def verify(directory):
+    document = read_json(directory / INVENTORY)
+    files = document["files"]
+    required = {RUNTIME_NAME, LAUNCHER, STATION_LAYOUT, "shaders/vulkan/debug.vert.spv"}
+    if document.get("schema") != "cyberpunk-outskirt-review-v1" or not isinstance(files, dict) or not required <= files.keys():
+        raise ValueError("Invalid Outskirt review inventory")
+    for name, digest in files.items():
+        path = contained(directory, name)
+        if not digest_text(digest) or not path.is_file() or sha(path) != digest:
+            raise ValueError(f"Missing or changed review file: {name}")
+    return len(files)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    command = parser.add_subparsers(dest="command", required=True)
+    create = command.add_parser("export")
+    create.add_argument("--environment", type=Path, required=True, help="Output from Launch-Editor.ps1 -ExportPreparedEnvironment")
+    create.add_argument("--layout", type=Path, default=PROJECT / STATION_LAYOUT, help="Optional saved station layout to include")
+    create.add_argument("--output", type=Path, required=True, help="New folder for the review build")
+    check = command.add_parser("verify")
+    check.add_argument("directory", type=Path)
+    args = parser.parse_args()
+    try:
+        if args.command == "export":
+            files = export(args.output, args.environment, args.layout)
+            print(f"Exported {files} files to {args.output.resolve()}")
+        else:
+            files = verify(args.directory.resolve())
+            print(f"Verified {files} review files")
+    except (OSError, ValueError, KeyError) as error:
+        parser.exit(1, f"Outskirt review: {error}\n")
