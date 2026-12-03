@@ -8,6 +8,7 @@ param(
     [string]$OutputRoot = '',
     [string]$QtEditorExecutable = '',
     [string]$VfxLibraryRoot,
+    [switch]$PhaseCpuTime,
     [switch]$SerialBattleVfx,
     [switch]$InlineBattleVfx,
     [switch]$SeparateRainCover,
@@ -56,7 +57,7 @@ $traceSettings = @{
     PHLOSION_EDITOR_LOAD_TIMINGS = '1'
     PHLOSION_BATTLE_PERFORMANCE_TRACE = '1'
     PHLOSION_BATTLE_PERFORMANCE_DEFERRED = '1'
-    PHLOSION_BATTLE_PERFORMANCE_DIAGNOSTICS = '0'
+    PHLOSION_BATTLE_PERFORMANCE_DIAGNOSTICS = if ($PhaseCpuTime) { '1' } else { '0' }
     PHLOSION_BATTLE_VFX_SERIAL_PREWARM = if ($SerialBattleVfx) { '1' } else { '0' }
     PHLOSION_BATTLE_VFX_INLINE_PREWARM = if ($InlineBattleVfx) { '1' } else { '0' }
     PHLOSION_FORCE_SEPARATE_RAIN_COVER = if ($SeparateRainCover) { '1' } else { '0' }
@@ -133,6 +134,7 @@ try {
         editor_sha256 = $editorHash; game_plugin_sha256 = $pluginHash
         battle_vfx_plugin_sha256 = $battleVfxHash
         vfx_library_root = $paths.VfxLibraryRoot
+        phase_cpu_time = $PhaseCpuTime.IsPresent
         view = $View; eager_battle_preparation = $EagerBattlePreparation.IsPresent
         graphics_quality = $(if ($GraphicsQuality) { $GraphicsQuality } else { 'saved' })
         serial_battle_vfx = $SerialBattleVfx.IsPresent; inline_battle_vfx = $InlineBattleVfx.IsPresent

@@ -144,9 +144,15 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
         const auto library = inputs.vfxLibraryRoot;
         require(library.has_value(), "Battle opening requires VFXLibrary");
         BattlePerformance arrivalTrace("load-arrival");
-        arrival_ = std::make_unique<BattleArrival>(
-            fs::path(*inputs.castScene).parent_path() / "outskirt_battle_opening.json", *library,arenaOffset_);
-        assets_->prepareArrivalBindings();
+        {
+            BattlePerformance sequenceTrace("load-arrival-sequence");
+            arrival_ = std::make_unique<BattleArrival>(
+                fs::path(*inputs.castScene).parent_path() / "outskirt_battle_opening.json", *library, arenaOffset_);
+        }
+        {
+            BattlePerformance bindingsTrace("prepare-arrival-bindings");
+            assets_->prepareArrivalBindings();
+        }
     }
     if (inputs.automation.value_or("0") == "1") {
         cameraProbe_ = inputs.cameraProbe.value_or("0") == "1";
@@ -776,17 +782,23 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
     { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("prepare-battle-rain"); rain_->prewarm(renderer,scope_); }
     { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("prepare-battle-surfaces"); surfaces_->prewarm(renderer,scope_); }
     { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("prepare-battle-foliage"); foliage_->prewarm(renderer,scope_); }
-    auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
-    require(shadows != nullptr, "Directional-shadow renderer required");
-    shadows->prewarmWorldDirectionalShadow(2048);
-    auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
-    require(localShadows != nullptr, "Local-shadow renderer required");
-    localShadows->prewarmWorldLocalShadows();
-    shadows->prewarmWorldSunShadows(cyberpunk::settings::graphicsSettings().sunShadows);
-    const auto previousCamera=cameraPose_;
-    cameraPose_=arrival_ ? arrival_->camera(0,16.0f/9.0f) : battleFloorCameraPose(0,16.0f/9.0f,arenaOffset_);
-    drawScene(renderer,0,0,640,360,0,true);
-    cameraPose_=previousCamera;
+    {
+        BattlePerformance shadowTrace("prepare-battle-shadows");
+        auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(&renderer);
+        require(shadows != nullptr, "Directional-shadow renderer required");
+        shadows->prewarmWorldDirectionalShadow(2048);
+        auto* localShadows = dynamic_cast<IWorldLocalShadow*>(&renderer);
+        require(localShadows != nullptr, "Local-shadow renderer required");
+        localShadows->prewarmWorldLocalShadows();
+        shadows->prewarmWorldSunShadows(cyberpunk::settings::graphicsSettings().sunShadows);
+    }
+    {
+        BattlePerformance openingTrace("prepare-battle-opening-draw");
+        const auto previousCamera = cameraPose_;
+        cameraPose_ = arrival_ ? arrival_->camera(0, 16.0f / 9.0f) : battleFloorCameraPose(0, 16.0f / 9.0f, arenaOffset_);
+        drawScene(renderer, 0, 0, 640, 360, 0, true);
+        cameraPose_ = previousCamera;
+    }
     prewarmed_=true;
 }
 
