@@ -66,7 +66,7 @@ function Copy-StagedFile([string]$Source, [string]$Destination) {
     try {
         Copy-Item -LiteralPath $Source -Destination $Destination -Force
     } catch {
-        throw "Could not update staged editor input $Destination. Close the running Phlosion Editor and retry. $($_.Exception.Message)"
+        throw "Could not update staged editor input $Destination. Close the editor or standalone game using it and retry. $($_.Exception.Message)"
     }
 }
 & (Join-Path $PSScriptRoot 'Get-ProjectRenderers.ps1') -Requested @($Renderer)
@@ -434,6 +434,10 @@ New-Item -ItemType Directory -Path $pluginDirectory -Force | Out-Null
 Copy-StagedFile $editorPlugin (Join-Path $pluginDirectory 'CyberpunkEditorPlugin.dll')
 Copy-StagedFile $modelPreviewPlugin (Join-Path $pluginDirectory 'PokemonModelPreviewPlugin.dll')
 Copy-StagedFile $modelRuntimePlugin (Join-Path $pluginDirectory 'PokemonModelRuntime.dll')
+$standaloneRuntime = Join-Path $gameBuild "$Configuration/CyberpunkRuntime.exe"
+if (Test-Path -LiteralPath $standaloneRuntime -PathType Leaf) {
+    Copy-StagedFile $standaloneRuntime (Join-Path $pluginDirectory 'CyberpunkRuntime.exe')
+}
 $editorLibraries = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'editor_build_libraries.json') -Raw | ConvertFrom-Json
 $previewRuntimeLibraries = if ($Configuration -eq 'Debug') { $editorLibraries.Debug } else { $editorLibraries.Release }
 foreach ($name in $previewRuntimeLibraries) {

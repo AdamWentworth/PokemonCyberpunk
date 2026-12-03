@@ -95,6 +95,9 @@ int main(int argc,char** argv) {
     const auto startupBegin=std::chrono::steady_clock::now();
     try {
         Arguments a;
+        if (const auto renderer = engine::env::get("PHLOSION_EXPLORATION_API"); renderer && !renderer->empty()) {
+            a.api = *renderer;
+        }
         for(int i=1;i<argc;++i) {
             const std::string v=argv[i]; auto value=[&](const char* prefix){return v.substr(std::strlen(prefix));};
             if(v.starts_with("--api="))a.api=value("--api=");

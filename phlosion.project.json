@@ -34,6 +34,18 @@
   "startup_scene": {
     "scene_id": "fixture/scene"
   },
+  "play_configurations": [
+    {
+      "id": "outskirt-standalone",
+      "display_name": "Outskirt Stand",
+      "executable": ".phlosion/editor/{config}/CyberpunkRuntime.exe",
+      "linux_executable": ".phlosion/editor/{config}/CyberpunkRuntime",
+      "arguments": ["--case=outskirt-encounter"],
+      "environment": {
+        "PHLOSION_EXPLORATION_API": "{renderer}"
+      }
+    }
+  ],
   "environments": [
     {
       "asset_id": "outskirt/colosseum-environment",
