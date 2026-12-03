@@ -205,8 +205,11 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "$<TARGET_FILE:CyberpunkEditorPlugin>"
             "$<TARGET_FILE:PokemonModelPreviewPlugin>"
             "$<TARGET_FILE:PokemonModelRuntime>"
+            "$<TARGET_FILE:CyberpunkBattleVfx>"
+            "$<TARGET_FILE:CyberpunkBattleRules>"
             "${_editor_stage}"
         DEPENDS CyberpunkEditorPlugin PokemonModelPreviewPlugin PokemonModelRuntime
+            CyberpunkBattleVfx CyberpunkBattleRules
         VERBATIM)
 endif()
 if(MSVC)

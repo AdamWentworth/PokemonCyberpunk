@@ -76,7 +76,10 @@ BattlePokeBall::BattlePokeBall(const std::filesystem::path& manifest) {
     require(config.at("schema")=="cyberpunk.battle-pokeball/v1","unsupported manifest");
     const auto path=(manifest.parent_path()/config.at("model").get<std::string>()).lexically_normal();
     std::string error;
-    require(loadGltfSceneAsset(path.string(),model_,&error),error+" (restore the private model depot)");
+    if (!loadGltfSceneAsset(path.string(),model_,&error)) {
+        throw std::runtime_error("SV battle ball: could not load " + path.string() + ": " +
+                                 error + " (restore the private model depot)");
+    }
     require(model_->sourceIdentity==config.at("identity").get<std::string>(),"model identity differs from publication");
     require(model_->stats.vertexCount==733 && model_->stats.indexCount==3078 &&
         model_->materials.size()==1 && model_->primitives.size()==2,"model topology changed");
@@ -84,7 +87,8 @@ BattlePokeBall::BattlePokeBall(const std::filesystem::path& manifest) {
     require(material.hasBaseColorMap && material.hasNormalMap && material.hasMetallicRoughnessMap &&
         material.hasOcclusionMap && material.baseColor.width==512 && material.normal.width==512,
         "missing source surface maps");
-    require(sampleGltfScenePose(model_,0,kBindPoseClip,pose_,&error),error);
+    const auto poseReady=sampleGltfScenePose(model_,0,kBindPoseClip,pose_,&error);
+    require(poseReady,error);
 }
 
 vfxlibrary::Effect BattlePokeBall::replace(vfxlibrary::Effect effect,std::size_t group) {
