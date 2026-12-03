@@ -11,6 +11,8 @@
 #include <optional>
 #include <string>
 
+namespace cyberpunk::environment { struct OutdoorRainCover; }
+
 namespace cyberpunk::battle::presentation {
 
 // Snapshot the launcher contract at construction, using the existing environment
@@ -19,6 +21,7 @@ struct BattleConstructionInputs {
     std::optional<cyberpunk::field::StationLayout> layout;
     cyberpunk::environment::RainStyle rainStyle=cyberpunk::environment::configuredRainStyle();
     std::optional<cyberpunk::environment::OutdoorProfile> outdoorProfile;
+    std::shared_ptr<const cyberpunk::environment::OutdoorRainCover> rainCover;
     std::optional<std::string> fieldPath;
     std::optional<std::string> wesPath;
     std::optional<std::string> castScene;

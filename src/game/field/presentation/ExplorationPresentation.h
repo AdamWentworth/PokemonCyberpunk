@@ -36,6 +36,9 @@ public:
     void prewarmAtmosphere(IRenderBackend& renderer);
     nlohmann::json environmentState() const;
     nlohmann::json rainState() const { return rain_?rain_->state():nlohmann::json(); }
+    std::shared_ptr<const cyberpunk::environment::OutdoorRainCover> rainCover() const {
+        return rain_ ? rain_->cover() : nullptr;
+    }
     nlohmann::json surfaceState() const { return surfaces_?surfaces_->state(lastEnvironment_):nlohmann::json(); }
     float weatherShelter(glm::vec3 camera) const { return rain_ && rain_->query(camera+glm::vec3(0,.05f,0),{0,96,0})?1.f:0.f; }
     cyberpunk::environment::WeatherAudioFrame weatherAudioFrame(const camera::ExplorationCameraPose& pose,bool indoors,glm::vec3 wind={}) const {

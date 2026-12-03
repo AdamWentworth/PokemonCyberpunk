@@ -9,38 +9,69 @@
 #include "engine/core/Environment.h"
 #include <algorithm>
 #include <stdexcept>
+#include <thread>
 
 #include "game/battle/presentation/BattlePerformance.h"
 
 namespace cyberpunk::environment {
-OutdoorRain::OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset& asset,
-    std::span<const int> excludedNodes, const OutdoorProfile* inputProfile, RainStyle style)
-    : style_(style), profile_(inputProfile ? std::optional<OutdoorProfile>(*inputProfile) : std::nullopt) {
-    if(style==RainStyle::HybridExperiment) hybrid_=RainHybridExperiment::load(
-        std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT))/"config/environment/rain_hybrid_experiment.json");
-    if (const auto* profile=this->profile()) validateOutdoorProfileGeometry(*profile,asset.sourceIdentity);
+namespace {
+struct RainCoverSource {
+    std::uint64_t assetGeneration;
+    std::thread::id owner;
+    float minAltitude;
+    std::vector<int> exclusions;
+    std::optional<std::set<std::string>> spreadMaterials;
+
+    bool operator==(const RainCoverSource&) const = default;
+};
+
+RainCoverSource rainCoverSource(const engine::render::gltf::scene::GltfSceneAsset& asset,
+    std::span<const int> excludedNodes, const OutdoorProfile* profile, const RainHybridExperiment* hybrid) {
+    if (profile) validateOutdoorProfileGeometry(*profile,asset.sourceIdentity);
     std::vector<int> coverExclusions(excludedNodes.begin(),excludedNodes.end());
     // Alternate visual LODs are not extra physical surfaces. Keep the base
     // geometry for stable shelter, impact and puddle queries at every distance.
     for(const auto& group:asset.lodGroups)
         for(std::size_t level=1;level<group.nodes.size();++level)
             coverExclusions.push_back(group.nodes[level]);
-    const auto* coverProfile=profile();
-    const float minAltitude=coverProfile?coverProfile->rainCoverMinAltitude:0;
-    if (const auto* profile=this->profile()) for (const auto& name:profile->rainCoverExcludedNodes) {
+    if (profile) for (const auto& name:profile->rainCoverExcludedNodes) {
         const auto node=std::find_if(asset.nodes.begin(),asset.nodes.end(),[&](const auto& n){return n.name==name;});
         if (node==asset.nodes.end()) throw std::runtime_error("Rain cover exclusion node missing: "+name);
         coverExclusions.push_back(static_cast<int>(node-asset.nodes.begin()));
     }
+    std::sort(coverExclusions.begin(),coverExclusions.end());
+    coverExclusions.erase(std::unique(coverExclusions.begin(),coverExclusions.end()),coverExclusions.end());
+    return {asset.generation,std::this_thread::get_id(),profile?profile->rainCoverMinAltitude:0,
+        std::move(coverExclusions),hybrid?std::optional(hybrid->spreadMaterials):std::nullopt};
+}
+}
+
+struct OutdoorRainCover {
+    explicit OutdoorRainCover(RainCoverSource input) : source(std::move(input)) {}
+
+    RainCoverSource source;
+    engine::collision::CollisionWorld world;
+    nlohmann::json surfaceRules=nlohmann::json::object();
+    std::size_t triangles=0;
+    std::size_t degenerateTriangles=0;
+};
+
+namespace {
+std::shared_ptr<const OutdoorRainCover> buildRainCover(const engine::render::gltf::scene::GltfSceneAsset& asset,
+    RainCoverSource source) {
+    auto cover=std::make_shared<OutdoorRainCover>(std::move(source));
+    const auto& exclusions=cover->source.exclusions;
+    const auto& spreadMaterials=cover->source.spreadMaterials;
+    const float minAltitude=cover->source.minAltitude;
     std::array<std::vector<glm::vec3>,2> surfaceVertices;
     std::array<std::vector<std::uint32_t>,2> surfaceIndices;
     for (const auto& primitive : asset.primitives) {
         if (primitive.skinIndex>=0 || primitive.nodeIndex<0 ||
-            std::find(coverExclusions.begin(),coverExclusions.end(),primitive.nodeIndex)!=coverExclusions.end()) continue;
+            std::binary_search(exclusions.begin(),exclusions.end(),primitive.nodeIndex)) continue;
         // Blended and cutout cards cannot stand in for solid roof geometry.
         if (primitive.materialIndex>=0 && asset.materials.at(primitive.materialIndex).alphaMode!=0) continue;
         const auto material=primitive.materialIndex>=0?asset.materials.at(primitive.materialIndex).name:std::string{};
-        const unsigned response=hybrid_&&hybrid_->spread(material)?1:0;
+        const unsigned response=spreadMaterials&&spreadMaterials->contains(material)?1:0;
         auto& vertices=surfaceVertices[response];auto& indices=surfaceIndices[response];
         const auto& transform=asset.nodes.at(primitive.nodeIndex).defaultGlobal;
         const auto offset=static_cast<std::uint32_t>(vertices.size());
@@ -56,23 +87,42 @@ OutdoorRain::OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset& asse
             // in the collision codec. They remain rendered, but cannot form a
             // reliable rain-catching surface at this world's metre scale.
             if (glm::dot(normal,normal)<=std::max(1.e-12f,longestEdgeSquared*minAltitude*minAltitude)) {
-                ++degenerateTriangles_;continue;
+                ++cover->degenerateTriangles;continue;
             }
             indices.insert(indices.end(),{a,b,c});
-            if(hybrid_) {
-                auto& record=surfaceRules_[material.empty()?"<unnamed>":material];
+            if(spreadMaterials) {
+                auto& record=cover->surfaceRules[material.empty()?"<unnamed>":material];
                 if(record.is_null()) record={{"response",response?"spread":"cp2077"},{"triangles",0}};
                 record["triangles"]=record["triangles"].get<std::size_t>()+1;
             }
         }
     }
-    triangles_=(surfaceIndices[0].size()+surfaceIndices[1].size())/3;
-    if (!triangles_) throw std::runtime_error("Outdoor rain needs solid scene cover geometry");
+    cover->triangles=(surfaceIndices[0].size()+surfaceIndices[1].size())/3;
+    if (!cover->triangles) throw std::runtime_error("Outdoor rain needs solid scene cover geometry");
     for(unsigned response=0;response<2;++response) if(!surfaceIndices[response].empty()) {
         engine::collision::ColliderId id;std::string error;
         engine::collision::StaticColliderDesc desc;desc.userData=response;
-        if (!cover_.addTriangleMesh(desc,surfaceVertices[response],surfaceIndices[response],id,&error))
+        if (!cover->world.addTriangleMesh(desc,surfaceVertices[response],surfaceIndices[response],id,&error))
             throw std::runtime_error("Outdoor rain cover: "+error);
+    }
+    return cover;
+}
+}
+
+OutdoorRain::OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset& asset,
+    std::span<const int> excludedNodes, const OutdoorProfile* inputProfile, RainStyle style,
+    std::shared_ptr<const OutdoorRainCover> existingCover)
+    : style_(style), profile_(inputProfile ? std::optional<OutdoorProfile>(*inputProfile) : std::nullopt) {
+    if(style==RainStyle::HybridExperiment) hybrid_=RainHybridExperiment::load(
+        std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT))/"config/environment/rain_hybrid_experiment.json");
+    auto source=rainCoverSource(asset,excludedNodes,profile(),hybrid_?&*hybrid_:nullptr);
+    // A shared decoded generation covers sidecar buffers as well as the glTF
+    // document. Plain assets without a published generation always build cover.
+    if (existingCover && source.assetGeneration && source==existingCover->source &&
+        !engine::env::flagEnabled("PHLOSION_FORCE_SEPARATE_RAIN_COVER")) {
+        cover_=std::move(existingCover);
+    } else {
+        cover_=buildRainCover(asset,std::move(source));
     }
     if(style==RainStyle::Cp2077V2 || style==RainStyle::Cp2077V3 || style==RainStyle::Cp2077V4 || hybrid_) {
         const auto package=style==configuredRainStyle()&&!hybrid_ ? configuredCp2077RainV2Package() :
@@ -101,7 +151,7 @@ void OutdoorRain::prepareDust(){
 }
 std::optional<engine::render::RainHit> OutdoorRain::query(glm::vec3 origin,glm::vec3 displacement) const {
     std::optional<engine::collision::Hit> hit;std::string error;
-    if (!cover_.rayCast(origin,displacement,hit,{},&error))
+    if (!cover_->world.rayCast(origin,displacement,hit,{},&error))
         throw std::runtime_error("Outdoor rain query: "+error);
     if (!hit) return {};
     return engine::render::RainHit{hit->point,hit->normal,hit->fraction,0,!hybrid_||hit->collider.userData==1};
@@ -289,7 +339,7 @@ nlohmann::json OutdoorRain::state() const {
             {"boxes",sceneFogBoxes_},{"particles",sceneFogParticles_},{"near_and_distant",true},{"legacy_local_haze",false}};
         result["environment_profile"]=profile?profile->id:"legacy";
         result["enabled"]=!engine::env::flagEnabled("PHLOSION_DISABLE_RAIN");
-        result["cover_triangles"]=triangles_;result["review_layer_mask"]=reviewMask_;
+        result["cover_triangles"]=cover_->triangles;result["review_layer_mask"]=reviewMask_;
         if(hybrid_) {
             result["style"]="hybrid-experiment";
             result["falling_rain"]="cp2077-v4";
@@ -301,7 +351,7 @@ nlohmann::json OutdoorRain::state() const {
             result["solid_impacts"]=stats_.solidImpacts;result["water_impacts"]=waterStats_.waterImpacts;
             result["spray_quads"]=stats_.sprayQuads;result["glow_quads"]=stats_.glowQuads;result["mist_quads"]=stats_.mistQuads;
             result["r7_streaks_drawn"]=false;
-            result["surface_rules"]=surfaceRules_;
+            result["surface_rules"]=cover_->surfaceRules;
             result["impact_atlas"]="cyberpunk-hybrid-contact-v1";
             result["impact_model"]="sampled-surface-contacts/v3";
             result["impact_lighting"]={{"prepared",!impactLighting_.texture.empty()},{"tiles",impactLighting_.tiles},{"texels",impactLighting_.texels},{"joined_batches",3},{"shared_opaque_depth",impactLighting_.sharedDepth},{"particle_light_filter",true}};
@@ -341,8 +391,8 @@ nlohmann::json OutdoorRain::state() const {
         {"mist_slices_per_volume",16},{"spray_slices_per_volume",8},{"mist_wind_fraction",1./64},
         {"contacts",contacts},
         {"band_drops",stats_.bandDrops},{"streak_atlas","cyberpunk-rain-dance-streak-v1"},
-        {"queries",stats_.queries},{"cover_triangles",triangles_},
-        {"degenerate_triangles",degenerateTriangles_},
+        {"queries",stats_.queries},{"cover_triangles",cover_->triangles},
+        {"degenerate_triangles",cover_->degenerateTriangles},
         {"max_drops",engine::render::RainVolume::maxDrops},{"max_impacts",engine::render::RainVolume::maxImpacts},
         {"max_impact_quads",engine::render::RainVolume::maxImpactQuads},
         {"max_spray_quads",engine::render::RainVolume::maxSprayQuads},

@@ -108,7 +108,7 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
     assets_ = std::make_unique<BattleAssets>(inputs, plugins_, cameraDirector_);
     atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*assets_->field());
     { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-battle-rain"); rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(*assets_->field(),atmosphereBackdropNodes_,
-        inputs.outdoorProfile ? &*inputs.outdoorProfile : nullptr,inputs.rainStyle); }
+        inputs.outdoorProfile ? &*inputs.outdoorProfile : nullptr,inputs.rainStyle,inputs.rainCover); }
     fixtures_.bind(*assets_->field(),rain_->profile());
     wind_.bind(*assets_->field());
     { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-battle-diffuse"); diffuse_.bind(*assets_->field(),rain_->profile()); }

@@ -167,8 +167,10 @@ int main(int argc,char** argv) {
             std::unique_ptr<cyberpunk::battle::BattleEncounter> encounter;
             if (battleMode || encounterMode) {
                 engine::render::ShaderPreparationScope trace("startup", "battle-assets-prewarm");
+                auto inputs=cyberpunk::battle::presentation::BattleConstructionInputs::fromEnvironment();
+                if (presentation) inputs.rainCover=presentation->rainCover();
                 encounter = std::make_unique<cyberpunk::battle::BattleEncounter>(session.get(),
-                    !a.hidden || engine::env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("0") == "1");
+                    !a.hidden || engine::env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("0") == "1",inputs);
                 encounter->prewarm(renderer);
             }
             auto worldEnvironment=cyberpunk::environment::configuredWorldEnvironment();

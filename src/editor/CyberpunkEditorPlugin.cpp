@@ -84,9 +84,12 @@ public:
             presentation_=std::make_unique<cyberpunk::field::presentation::ExplorationPresentation>(
                 session_->caseName()=="outskirt" || encounterMode_, session_->encounterScene());
         }
-        if(battleMode_ || encounterMode_)
+        if(battleMode_ || encounterMode_) {
+            auto inputs=cyberpunk::battle::presentation::BattleConstructionInputs::fromEnvironment();
+            if(presentation_) inputs.rainCover=presentation_->rainCover();
             encounter_=std::make_unique<cyberpunk::battle::BattleEncounter>(session_.get(),
-                env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1");
+                env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1",inputs);
+        }
         if(outError)outError->clear();
         return true;
         } catch(const std::exception& exception) {
@@ -540,6 +543,7 @@ private:
             battleInputs.outdoorProfile=session->encounterScene()->outdoorProfile;
             battleInputs.layout=session->encounterScene()->layout;
             battleInputs.rainStyle=rainStyle;
+            battleInputs.rainCover=presentation->rainCover();
             auto encounter=std::make_unique<cyberpunk::battle::BattleEncounter>(session.get(),
                 env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1",battleInputs);
             const auto encounterReady = loadTimestamp();

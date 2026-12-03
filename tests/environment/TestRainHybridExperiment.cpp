@@ -101,10 +101,17 @@ int main(int argc,char** argv) try {
     input("PHLOSION_BATTLE_POKEMON_ROOT",root.string());
     input("PHLOSION_CP2077_RAIN_ROOT",oldRainRoot);
     input("PHLOSION_RAIN_STYLE",oldStyle);
+    asset.generation=1;
     OutdoorRain outdoor(asset,{},nullptr,RainStyle::HybridExperiment);
     auto hit=outdoor.query({0,10,0},{0,-20,0});CHECK(hit && hit->spawnImpact && std::abs(hit->point.y-3)<.001f);
     hit=outdoor.query({5,10,0},{0,-20,0});CHECK(hit && !hit->spawnImpact && std::abs(hit->point.y)<.001f);
     CHECK(outdoor.state()["surface_rules"].size()==2);
+    OutdoorRain sameRules(asset,{},nullptr,RainStyle::HybridExperiment,outdoor.cover());
+    OutdoorRain differentRules(asset,{},nullptr,RainStyle::Current,outdoor.cover());
+    CHECK(sameRules.cover()==outdoor.cover() && differentRules.cover()!=outdoor.cover());
+    CHECK(sameRules.state()["surface_rules"]==outdoor.state()["surface_rules"]);
+    hit=sameRules.query({5,10,0},{0,-20,0});CHECK(hit && !hit->spawnImpact);
+    hit=differentRules.query({5,10,0},{0,-20,0});CHECK(hit && hit->spawnImpact);
 
     WorldEnvironmentLighting e;e.enabled=true;e.rainIntensity=1;e.ambientRadiance={.3f,.3f,.3f};e.precipitationSeed=417;
     const auto haze=outdoor.presentationEnvironment(e);

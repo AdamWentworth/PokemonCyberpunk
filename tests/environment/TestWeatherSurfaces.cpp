@@ -98,6 +98,26 @@ int main(int argc,char** argv) try {
         CHECK(physical.state()["cover_triangles"]==2);
         scene.lodGroups.clear();
     }
+    {
+        scene.generation=1;
+        const std::array excluded{1};
+        const std::array duplicateExclusions{1,1};
+        OutdoorRain field(scene,excluded);
+        OutdoorRain battle(scene,duplicateExclusions,nullptr,RainStyle::Current,field.cover());
+        CHECK(battle.cover()==field.cover());
+        const auto hit=battle.query({0,5,0},{0,-10,0});
+        CHECK(hit && std::abs(hit->point.y)<1e-5f);
+
+        OutdoorRain changedExclusions(scene,{},nullptr,RainStyle::Current,field.cover());
+        CHECK(changedExclusions.cover()!=field.cover());
+        const auto roof=changedExclusions.query({0,5,0},{0,-10,0});
+        CHECK(roof && std::abs(roof->point.y-3)<1e-5f);
+
+        ++scene.generation;
+        OutdoorRain reloaded(scene,excluded,nullptr,RainStyle::Current,field.cover());
+        CHECK(reloaded.cover()!=field.cover());
+        scene.generation=0;
+    }
     if(!preparedSurfaces) {
         std::cout<<"PASS wetness accumulation/drying, render packet and physical LOD cover\n";
         return 0;

@@ -12,6 +12,7 @@
 #include "engine/render/RainVolume.h"
 #include "engine/render/gltf/GltfSceneAsset.h"
 #include <nlohmann/json.hpp>
+#include <memory>
 #include "engine/render/WeatherShelter.h"
 
 namespace cyberpunk::environment {
@@ -26,10 +27,13 @@ inline std::uint64_t outdoorResourceBudget(RainStyle style=configuredRainStyle()
     return base+16ull*1024ull*1024ull+(raster?maps+engine::render::worldPrecipitationLightingByteLimit:0);
 }
 class OutdoorSurfaces;
+struct OutdoorRainCover;
 class OutdoorRain {
 public:
     OutdoorRain(const engine::render::gltf::scene::GltfSceneAsset&,std::span<const int> excludedNodes,
-        const OutdoorProfile* profile = configuredOutdoorProfile(), RainStyle style=configuredRainStyle());
+        const OutdoorProfile* profile = configuredOutdoorProfile(), RainStyle style=configuredRainStyle(),
+        std::shared_ptr<const OutdoorRainCover> existingCover = {});
+    std::shared_ptr<const OutdoorRainCover> cover() const { return cover_; }
     std::uint64_t resourceBudget() const { return outdoorResourceBudget(style_); }
     const OutdoorProfile* profile() const { return profile_ ? &*profile_ : nullptr; }
     void prewarm(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope) {
@@ -81,9 +85,8 @@ private:
     engine::render::WorldRainMap rainMap_;
     RainStyle style_;
     std::optional<RainHybridExperiment> hybrid_;
-    nlohmann::json surfaceRules_=nlohmann::json::object();
     std::optional<OutdoorProfile> profile_;
-    engine::collision::CollisionWorld cover_;
+    std::shared_ptr<const OutdoorRainCover> cover_;
     engine::render::RainVolume rain_;
     std::unique_ptr<engine::render::RainVolume> waterRain_;
     RainSurfaceImpacts surfaceImpacts_;
@@ -93,8 +96,6 @@ private:
     std::unique_ptr<Cp2077RainV2> cp2077v2_;
     RainPresentation lastRain_;
     engine::render::RainVolumeStats stats_;
-    std::size_t triangles_ = 0;
-    std::size_t degenerateTriangles_ = 0;
     engine::render::WorldPrecipitationLightingResult sceneFogLighting_;
     std::uint64_t sceneFogFrame_=~std::uint64_t{0},sceneFogView_=0;
     std::size_t sceneFogParticles_=0,sceneFogBoxes_=0;

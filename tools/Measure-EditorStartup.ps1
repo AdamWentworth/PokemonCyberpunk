@@ -7,7 +7,8 @@ param(
     [string]$OutputRoot = '',
     [string]$QtEditorExecutable = '',
     [switch]$SerialBattleVfx,
-    [switch]$InlineBattleVfx
+    [switch]$InlineBattleVfx,
+    [switch]$SeparateRainCover
 )
 
 $ErrorActionPreference = 'Stop'
@@ -55,6 +56,7 @@ $traceSettings = @{
     PHLOSION_BATTLE_PERFORMANCE_DIAGNOSTICS = '0'
     PHLOSION_BATTLE_VFX_SERIAL_PREWARM = if ($SerialBattleVfx) { '1' } else { '0' }
     PHLOSION_BATTLE_VFX_INLINE_PREWARM = if ($InlineBattleVfx) { '1' } else { '0' }
+    PHLOSION_FORCE_SEPARATE_RAIN_COVER = if ($SeparateRainCover) { '1' } else { '0' }
 }
 $previousTrace = @{}
 $runs = [System.Collections.Generic.List[object]]::new()
@@ -118,6 +120,7 @@ try {
         battle_vfx_plugin_sha256 = $battleVfxHash
         graphics_quality = $(if ($GraphicsQuality) { $GraphicsQuality } else { 'saved' })
         serial_battle_vfx = $SerialBattleVfx.IsPresent; inline_battle_vfx = $InlineBattleVfx.IsPresent
+        separate_rain_cover = $SeparateRainCover.IsPresent
         runs = $runs.ToArray()
     } | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $output 'report.json')
     Write-Output $output
