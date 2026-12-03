@@ -39,6 +39,7 @@ param(
     [string]$BlockoutSource,
     [switch]$Detached,
     [string]$DetachedLogDirectory,
+    [string]$ExportPreparedEnvironment,
     [switch]$LegacyEditor,
     [string]$QtEditorExecutable,
     [string[]]$QtEditorArguments = @()
@@ -47,6 +48,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $customQtEditor = $PSBoundParameters.ContainsKey('QtEditorExecutable')
+if ($ExportPreparedEnvironment -and ($Probe -or $Detached -or $LegacyEditor)) {
+    throw '-ExportPreparedEnvironment prepares the Qt project without launching it.'
+}
+$preparedEnvironmentPath = if ($ExportPreparedEnvironment) {
+    $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ExportPreparedEnvironment)
+}
 if ($DetachedLogDirectory -and (!$Detached -or $Probe)) {
     throw '-DetachedLogDirectory requires a detached editor launch.'
 }
@@ -74,6 +81,21 @@ function Copy-StagedFile([string]$Source, [string]$Destination) {
         Copy-Item -LiteralPath $Source -Destination $Destination -Force
     } catch {
         throw "Could not update staged editor input $Destination. Close the editor or standalone game using it and retry. $($_.Exception.Message)"
+    }
+}
+function Write-PreparedJson([string]$Destination, $Value) {
+    $parent = Split-Path -LiteralPath $Destination
+    [void][IO.Directory]::CreateDirectory($parent)
+    $temporary = Join-Path $parent ([IO.Path]::GetRandomFileName())
+    try {
+        [IO.File]::WriteAllText($temporary, ($Value | ConvertTo-Json -Depth 8) + "`n", [Text.UTF8Encoding]::new($false))
+        if ([IO.File]::Exists($Destination)) {
+            [IO.File]::Replace($temporary, $Destination, [NullString]::Value)
+        } else {
+            [IO.File]::Move($temporary, $Destination)
+        }
+    } finally {
+        if ([IO.File]::Exists($temporary)) { [IO.File]::Delete($temporary) }
     }
 }
 & (Join-Path $PSScriptRoot 'Get-ProjectRenderers.ps1') -Requested @($Renderer)
@@ -493,7 +515,11 @@ if (!$OutskirtBlockout) {
             }
         }
     }
-    $catalogPath = Join-Path $projectRoot '.phlosion/editor/outskirt-locations.json'
+    $catalogPath = if ($preparedEnvironmentPath) {
+        [IO.Path]::ChangeExtension($preparedEnvironmentPath, '.locations.json')
+    } else {
+        Join-Path $projectRoot '.phlosion/editor/outskirt-locations.json'
+    }
     $rainComparisons = Get-Content -LiteralPath (Join-Path $projectRoot 'config/scenes/rain_comparisons.json') -Raw | ConvertFrom-Json
     if ($rainComparisons.schema -ne 'cyberpunk-rain-comparisons-v1') { throw 'Unexpected rain comparison catalog' }
     if ($RainComparison -or $ProbeRainComparisons) {
@@ -515,7 +541,7 @@ if (!$OutskirtBlockout) {
         [IO.File]::WriteAllText($project, ($reviewProject | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
     }
     if ($RainComparison -and $RainComparison -notin @($rainComparisons.scenes.id)) { throw "Unknown rain comparison: $RainComparison" }
-    [IO.File]::WriteAllText($catalogPath, ($locations | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+    Write-PreparedJson $catalogPath $locations
     $inputs.PHLOSION_EDITOR_LOCATIONS_JSON = $catalogPath
 }
 $inputs.PHLOSION_OUTSKIRT_STORY_JSON = if ($SkipOpening) { $null } else { $paths.StoryScene }
@@ -553,6 +579,13 @@ $inputs.PHLOSION_WEATHER_AUDIO_CAPTURE = $null
 $inputs.PHLOSION_WEATHER_AUDIO_OUTPUT = if ($Probe -or $MuteWeatherAudio) { '0' } else { '1' }
 $inputs.PHLOSION_WORLD_WEATHER_CYCLE_SECONDS = $WeatherCycleSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_WORLD_WEATHER_SEED = $WeatherSeed.ToString([Globalization.CultureInfo]::InvariantCulture)
+if ($preparedEnvironmentPath) {
+    $inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
+    $inputs.PHLOSION_WEATHER_AUDIO_OUTPUT = '0'
+    Write-PreparedJson $preparedEnvironmentPath $inputs
+    Write-Host "Prepared project environment saved to $preparedEnvironmentPath"
+    return
+}
 $names = @($inputs.Keys) + @('PHLOSION_EXPLORATION_AUTOMATION', 'PHLOSION_EXPLORATION_HANDSHAKE',
     'PHLOSION_BACKEND_SCREENSHOT_PATH', 'PHLOSION_BACKEND_SCREENSHOT_FRAME', 'PHLOSION_BATTLE_AUDIO_OUTPUT')
 $previous = @{}

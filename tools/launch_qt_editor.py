@@ -15,7 +15,19 @@ def input_root(name, default):
     return Path(os.environ.get(name) or default).expanduser().resolve()
 
 
-def launch_environment(configuration):
+def write_json(path, value):
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            json.dump(value, stream, indent=2, default=str)
+            stream.write("\n")
+            stream.close()
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def project_environment(configuration, *, catalog=None):
     publication = PROJECT / ".phlosion"
     staged = publication / "editor" / configuration
     depot = publication / "colosseum-runtime/v1"
@@ -54,25 +66,17 @@ def launch_environment(configuration):
 
     locations = {"schema": "cyberpunk-editor-locations-v1",
                  "locations": {"fixture/scene": station_location, "outskirt/colosseum": reference_location}}
-    catalog = staged / "outskirt-locations.json"
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=staged, delete=False) as stream:
-        temporary = Path(stream.name)
-        try:
-            json.dump(locations, stream, default=str)
-            stream.close()
-            temporary.replace(catalog)
-        finally:
-            temporary.unlink(missing_ok=True)
+    catalog = catalog or staged / "outskirt-locations.json"
+    write_json(catalog, locations)
 
     paths.update(Outdoor=station_location["environment"], Field=station_location["battle"],
                  EncounterScene=station_location["encounter"])
-    environment = os.environ.copy()
-    for name, default in {
+    defaults = {
         "PHLOSION_WORLD_ENVIRONMENT": "cycle", "PHLOSION_WORLD_WEATHER": "cycle",
         "PHLOSION_RAIN_PRESET": "cycle", "PHLOSION_RAIN_STYLE": "hybrid-experiment",
         "PHLOSION_WEATHER_AUDIO_STYLE": "cp2077",
-    }.items():
-        environment.setdefault(name, default)
+    }
+    environment = {name: os.environ.get(name, default) for name, default in defaults.items()}
     bindings = {name: paths[key] for name, key in layout["battle"].items()}
     bindings.update(
         PHLOSION_EDITOR_LOCATIONS_JSON=catalog,
@@ -91,14 +95,34 @@ def launch_environment(configuration):
     return environment
 
 
+def launch_environment(configuration):
+    return {**os.environ, **project_environment(configuration)}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--editor-executable", type=Path, required=True)
+    parser.add_argument("--editor-executable", type=Path)
     parser.add_argument("--configuration", choices=("", "Debug", "RelWithDebInfo", "Release", "MinSizeRel"), required=True)
-    parser.add_argument("--state-directory", type=Path, required=True)
+    parser.add_argument("--state-directory", type=Path)
     parser.add_argument("--projects-directory", type=Path)
+    parser.add_argument("--export-environment", type=Path, help="Save the prepared project bindings without launching Qt")
     parser.add_argument("--foreground", action="store_true", help="Print editor output and return its exit code")
     args = parser.parse_args()
+    if args.export_environment:
+        if args.editor_executable or args.state_directory or args.projects_directory or args.foreground:
+            parser.error("--export-environment prepares the project without launching Qt.")
+        try:
+            destination = args.export_environment.resolve()
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            environment = project_environment(args.configuration, catalog=destination.with_suffix(".locations.json"))
+            environment.update(PHLOSION_BATTLE_AUDIO_OUTPUT="0", PHLOSION_WEATHER_AUDIO_OUTPUT="0")
+            write_json(destination, environment)
+            print(f"Prepared project environment saved to {destination}")
+            return 0
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"Could not prepare the Cyberpunk environment. {error}\n")
+    if not args.editor_executable or not args.state_directory:
+        parser.error("Launching Qt requires --editor-executable and --state-directory.")
     editor = args.editor_executable.resolve()
     state = args.state_directory.resolve()
     if not editor.is_file() or not os.access(editor, os.X_OK):
