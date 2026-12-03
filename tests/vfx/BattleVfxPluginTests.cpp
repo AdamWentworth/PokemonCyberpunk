@@ -10,6 +10,8 @@
 #include <cstdint>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <limits>
 #include <source_location>
@@ -19,6 +21,8 @@
 extern "C" bool phlosionBattleVfxPluginCreate(
     std::uint32_t requestedAbi,
     cyberpunk::battle::presentation::BattleVfxPluginApi* out) noexcept;
+extern "C" std::size_t phlosionBattleVfxPrewarmMoves(
+    void* context, const char* const* ids, std::size_t count) noexcept;
 
 namespace {
 class RecordingBackend final : public IRenderBackend {
@@ -65,6 +69,45 @@ int main() try {
     require(!api.stopMove(api.context, "missing-move", 0));
     require(!api.spawnMove(api.context, "../bite", 0, 0, 0, 0, 0, 1));
     require(!api.spawnMove(api.context, "bite", 2, 0, 0, 0, 0, 1));
+    {
+        namespace fs = std::filesystem;
+        constexpr auto rootVariable = "PHLOSION_VFX_LIBRARY_ROOT";
+        const auto libraryRoot = engine::env::get(rootVariable);
+        require(libraryRoot.has_value());
+        const auto setRoot = [&](const char* root) {
+#ifdef _WIN32
+            require(_putenv_s(rootVariable, root) == 0);
+#else
+            require(setenv(rootVariable, root, 1) == 0);
+#endif
+        };
+        const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto scratch = fs::temp_directory_path() / ("cyberpunk-vfx-batch-" + std::to_string(stamp));
+        require(fs::create_directory(scratch));
+        struct RemoveFixture {
+            const fs::path& path;
+            ~RemoveFixture() { std::error_code ignored; fs::remove_all(path, ignored); }
+        } cleanup{scratch};
+        const auto packages = scratch / "effects/colosseum";
+        fs::create_directories(packages);
+        fs::copy(fs::path(*libraryRoot) / "effects/colosseum/stat-down-red",
+                 packages / "stat-down-red", fs::copy_options::recursive);
+
+        const char* batch[]{"stat-down-red", "confusion", "stat-down-red"};
+        const auto acceptCue = [](void*, const BattleMoveAudioCueView*) noexcept { return true; };
+        setRoot(scratch.string().c_str());
+        const auto rejected = phlosionBattleVfxPrewarmMoves(api.context, batch, std::size(batch));
+        setRoot(libraryRoot->c_str());
+        require(rejected == 1);
+        require(!api.visitMoveAudio(api.context, batch[0], 0, nullptr, acceptCue));
+        require(phlosionBattleVfxPrewarmMoves(api.context, batch, std::size(batch)) == std::size(batch));
+        require(api.visitMoveAudio(api.context, batch[0], 0, nullptr, acceptCue));
+        require(api.visitMoveAudio(api.context, batch[1], 0, nullptr, acceptCue));
+
+        const char* unknown[]{"stat-down-red", "missing-move"};
+        require(phlosionBattleVfxPrewarmMoves(api.context, unknown, std::size(unknown)) == 1);
+        require(api.visitMoveAudio(api.context, unknown[0], 0, nullptr, acceptCue));
+    }
     require(api.prewarmMove(api.context, "bite"));
     require(api.prewarmMove(api.context, "confusion"));
     require(api.visitMoveAudio);

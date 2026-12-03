@@ -14,13 +14,18 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <filesystem>
 #include <memory>
 #include <new>
 #include <iostream>
+#include <optional>
+#include <system_error>
+#include <thread>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace {
 
@@ -289,6 +294,65 @@ public:
         return true;
     }
 
+    std::size_t prewarmMoves(std::span<const char* const> ids) {
+        struct PendingEffect {
+            std::size_t moveIndex;
+            const char* manifest;
+            EffectPtr* destination;
+            std::optional<vfxlibrary::Effect> source;
+        };
+
+        auto nextCache = effects_;
+        std::unordered_set<std::string_view> seen;
+        std::vector<PendingEffect> pending;
+        for (std::size_t i = 0; i < ids.size(); ++i) {
+            const auto* id = ids[i];
+            if (!id) return i;
+            if (!seen.insert(id).second) continue;
+            const auto packages = cyberpunk::battle::battleEffectPackages(id);
+            if (!packages) return i;
+            auto& effects = nextCache[id];
+            for (std::size_t phase = 0; phase < packages->size(); ++phase)
+                if ((*packages)[phase] && !effects[phase])
+                    pending.push_back({i, (*packages)[phase], &effects[phase], std::nullopt});
+        }
+        if (pending.empty()) return ids.size();
+
+        const auto root = engine::env::get("PHLOSION_VFX_LIBRARY_ROOT");
+        if (!root) return pending.front().moveIndex;
+        const auto packages = std::filesystem::path(*root) / "effects/colosseum";
+        std::atomic_size_t next{0};
+        const auto load = [&] {
+            for (auto i = next.fetch_add(1); i < pending.size(); i = next.fetch_add(1)) {
+                auto& item = pending[i];
+                try {
+                    item.source.emplace(vfxlibrary::load(packages / ids[item.moveIndex] / item.manifest));
+                } catch (...) {
+                    // Inspect failures in request order after both loaders finish.
+                }
+            }
+        };
+        {
+            std::jthread worker;
+            if (pending.size() > 1) {
+                try { worker = std::jthread(load); }
+                catch (const std::system_error&) { /* The caller can load the batch alone. */ }
+            }
+            load();
+        }
+
+        // Texture preparation and publication stay on the calling thread.
+        // A failed package leaves the live cache available for a retry.
+        for (auto& item : pending) {
+            if (!item.source) return item.moveIndex;
+            try {
+                *item.destination = prepareMoveEffect(ids[item.moveIndex], std::move(*item.source));
+            } catch (...) { return item.moveIndex; }
+        }
+        effects_.swap(nextCache);
+        return ids.size();
+    }
+
     cyberpunk::battle::presentation::BattleEnvironmentColor sampleMoveEnvironment(
         const char* id, int phase, double timeMs, bool enabled) const {
         cyberpunk::battle::presentation::BattleEnvironmentColor result;
@@ -317,6 +381,8 @@ public:
     }
 
 private:
+    using EffectPtr = std::shared_ptr<vfx::portable::PortableEffect>;
+
     bool loadMoveEffect(const char* id, int phase) {
         const auto packages=cyberpunk::battle::battleEffectPackages(id);
         if (!packages || !(*packages)[phase]) return false;
@@ -324,12 +390,16 @@ private:
         if (effect) return true;
         const auto root = engine::env::get("PHLOSION_VFX_LIBRARY_ROOT");
         if (!root || root->empty()) return false;
-        auto source = vfxlibrary::load(
-            std::filesystem::path(*root) / "effects/colosseum" / id / (*packages)[phase]);
+        effect = prepareMoveEffect(id, vfxlibrary::load(
+            std::filesystem::path(*root) / "effects/colosseum" / id / (*packages)[phase]));
+        return true;
+    }
+
+    static EffectPtr prepareMoveEffect(std::string_view id, vfxlibrary::Effect source) {
         // The captured broad glow has a nonzero texture border, visible as a
         // rectangle against our dark environments. Feather only this glow;
         // preserve the repeating shafts and the reference package on disk.
-        if (std::string_view(id) == "morning-sun") {
+        if (id == "morning-sun") {
             for (auto& mesh : source.meshes) {
                 if (mesh.id != "morning-sun-native-mesh-0") continue;
                 const auto feather = [&](auto& colors) {
@@ -343,14 +413,12 @@ private:
                 for (auto& colors : mesh.vertexColorFrames) feather(colors);
             }
         }
-        effect = std::make_shared<vfx::portable::PortableEffect>(std::move(source));
-        return true;
+        return std::make_shared<vfx::portable::PortableEffect>(std::move(source));
     }
 
     EffectHost host_;
     std::vector<std::shared_ptr<PulseState>> states_;
-    std::unordered_map<std::string,
-        std::array<std::shared_ptr<vfx::portable::PortableEffect>, 2>> effects_;
+    std::unordered_map<std::string, std::array<EffectPtr, 2>> effects_;
     std::vector<std::shared_ptr<PortableState>> portableStates_;
 };
 
@@ -479,6 +547,13 @@ bool visitMoveAudio(void* context,const char* id,int phase,void* user,
 #else
 #define BATTLE_VFX_EXPORT extern "C" __attribute__((visibility("default")))
 #endif
+
+BATTLE_VFX_EXPORT std::size_t phlosionBattleVfxPrewarmMoves(
+    void* context, const char* const* ids, std::size_t count) noexcept {
+    if (!context || !ids) return 0;
+    try { return static_cast<BattleVfxAdapter*>(context)->prewarmMoves({ids, count}); }
+    catch (...) { return 0; }
+}
 
 BATTLE_VFX_EXPORT bool phlosionBattleVfxPluginCreate(
     std::uint32_t requestedAbi, cyberpunk::battle::presentation::BattleVfxPluginApi* out) noexcept {

@@ -109,25 +109,25 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
         const auto initialRules = rulesState();
         display_.prepare(inputs, initialRules);
         BattlePerformance moveTrace("load-moves");
-        for(const auto* id:battle::utilityEffectIds) {
-            require(vfxPlugin_.prewarmMove(id),"Could not prewarm shared recipient effect");
-            audio_.preloadMove(id,0,vfxPlugin_.moveAudio(id,0));
-        }
-        // Prewarm only moves participating in this encounter. Shared IDs cache
-        // repeated users, including the opponent, without render-time loading.
+        std::vector<const char*> moveIds(battle::utilityEffectIds.begin(), battle::utilityEffectIds.end());
         for (const auto& member : initialRules.at("party"))
             for (const auto& entry : member.at("moves"))
-                if (const auto* move = battle::findMovePresentation(entry.at("id").get<std::string>())) {
-                    BattlePerformance perMoveTrace(move->id);
-                    {
-                    BattlePerformance vfxTrace("load-move-vfx");
-                    require(vfxPlugin_.prewarmMove(move->id.data()),
-                            "Could not prewarm move VFX: " + std::string(move->id));
-                    }
-                    BattlePerformance audioTrace("load-move-audio");
-                    for (int phase = 0; phase < 2; ++phase)
-                        if (move->packages[phase]) audio_.preloadMove(move->id.data(), phase,vfxPlugin_.moveAudio(move->id.data(),phase));
-                }
+                if (const auto* move = battle::findMovePresentation(entry.at("id").get<std::string>());
+                    move && std::none_of(moveIds.begin(), moveIds.end(),
+                        [&](std::string_view id) { return id == move->id; }))
+                    moveIds.push_back(move->id.data());
+        {
+            BattlePerformance vfxTrace("load-move-vfx");
+            const auto loaded = vfxPlugin_.prewarmMoves(moveIds);
+            if (loaded != moveIds.size())
+                throw std::runtime_error("Could not prewarm move VFX: " + std::string(moveIds.at(loaded)));
+        }
+        BattlePerformance audioTrace("load-move-audio");
+        for (const auto* id : moveIds) {
+            const auto packages = battle::battleEffectPackages(id);
+            for (int phase = 0; phase < 2; ++phase)
+                if ((*packages)[phase]) audio_.preloadMove(id, phase, vfxPlugin_.moveAudio(id, phase));
+        }
     }
     if (usesRules() && assets_->authoredCast()) {
         require(inputs.vfxLibraryRoot.has_value(), "Battle recall requires VFXLibrary");

@@ -169,10 +169,11 @@ foreach(_compat IN ITEMS "CyberpunkRuntime;CyberpunkPreviewRuntime" "CyberpunkEx
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:${_current_target}>" "${_legacy_path}"
         DEPENDS ${_current_target} VERBATIM)
 endforeach()
+find_package(Threads REQUIRED)
 add_library(CyberpunkBattleVfx MODULE src/game/vfx/BattleVfxPlugin.cpp)
 target_include_directories(CyberpunkBattleVfx PRIVATE
     "${CYBERPUNK_GAME_ROOT}")
-target_link_libraries(CyberpunkBattleVfx PRIVATE Phlosion::VfxLibraryBridge)
+target_link_libraries(CyberpunkBattleVfx PRIVATE Phlosion::VfxLibraryBridge Threads::Threads)
 set_target_properties(CyberpunkBattleVfx PROPERTIES PREFIX "")
 find_package(nlohmann_json CONFIG REQUIRED)
 add_library(CyberpunkBattleRules MODULE
@@ -559,7 +560,7 @@ if(BUILD_TESTING)
         src/game/vfx/BattleVfxPlugin.cpp tests/vfx/BattleVfxPluginTests.cpp)
     target_include_directories(CyberpunkBattleVfxTests PRIVATE
         "${CYBERPUNK_GAME_ROOT}")
-    target_link_libraries(CyberpunkBattleVfxTests PRIVATE Phlosion::VfxLibraryBridge)
+    target_link_libraries(CyberpunkBattleVfxTests PRIVATE Phlosion::VfxLibraryBridge Threads::Threads)
     add_test(NAME CyberpunkBattleVfxLifecycle COMMAND CyberpunkBattleVfxTests)
     set_tests_properties(CyberpunkBattleVfxLifecycle PROPERTIES
         ENVIRONMENT "PHLOSION_VFX_LIBRARY_ROOT=${PHLOSION_VFX_LIBRARY_SOURCE_DIR}")

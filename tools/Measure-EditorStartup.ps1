@@ -3,7 +3,8 @@ param(
     [ValidateSet('Debug', 'RelWithDebInfo', 'Release')][string]$Configuration = 'RelWithDebInfo',
     [ValidateSet('', 'd3d12', 'vulkan')][string]$OnlyRenderer = '',
     [int]$Repetitions = 2,
-    [string]$OutputRoot = ''
+    [string]$OutputRoot = '',
+    [switch]$SerialBattleVfx
 )
 
 $ErrorActionPreference = 'Stop'
@@ -44,6 +45,7 @@ $traceSettings = @{
     PHLOSION_BATTLE_PERFORMANCE_TRACE = '1'
     PHLOSION_BATTLE_PERFORMANCE_DEFERRED = '1'
     PHLOSION_BATTLE_PERFORMANCE_DIAGNOSTICS = '0'
+    PHLOSION_BATTLE_VFX_SERIAL_PREWARM = if ($SerialBattleVfx) { '1' } else { '0' }
 }
 $previousTrace = @{}
 $runs = [System.Collections.Generic.List[object]]::new()
@@ -103,7 +105,8 @@ try {
     [ordered]@{
         schema = 'cyberpunk-qt-startup-benchmark-v1'; configuration = $Configuration
         editor_sha256 = $editorHash; game_plugin_sha256 = $pluginHash
-        battle_vfx_plugin_sha256 = $battleVfxHash; runs = $runs.ToArray()
+        battle_vfx_plugin_sha256 = $battleVfxHash
+        serial_battle_vfx = $SerialBattleVfx.IsPresent; runs = $runs.ToArray()
     } | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath (Join-Path $output 'report.json')
     Write-Output $output
 } finally {

@@ -1,4 +1,5 @@
 #include "game/battle/presentation/BattleVfxPlugin.h"
+#include "engine/core/Environment.h"
 
 #include <SDL_loadso.h>
 
@@ -8,6 +9,7 @@ namespace cyberpunk::battle::presentation {
 
 BattleVfxPlugin::BattleVfxPlugin(const std::string& path) {
     if (path.empty()) return;
+    const bool useBatch = !engine::env::flagEnabled("PHLOSION_BATTLE_VFX_SERIAL_PREWARM");
     library_ = SDL_LoadObject(path.c_str());
     if (!library_) throw std::runtime_error("Battle VFX plugin load failed: " + path + ": " + SDL_GetError());
     auto* symbol = SDL_LoadFunction(library_, "phlosionBattleVfxPluginCreate");
@@ -28,6 +30,11 @@ BattleVfxPlugin::BattleVfxPlugin(const std::string& path) {
         SDL_UnloadObject(library_);
         library_ = nullptr;
         throw std::runtime_error("Battle VFX plugin ABI mismatch: " + path);
+    }
+    if (useBatch) {
+        prewarmMoves_ = reinterpret_cast<PrewarmBattleVfxMoves>(
+            SDL_LoadFunction(library_, "phlosionBattleVfxPrewarmMoves"));
+        if (!prewarmMoves_) SDL_ClearError();
     }
 }
 
@@ -104,6 +111,14 @@ bool BattleVfxPlugin::spawnMove(const char* id, int phase, float x, float y, flo
 bool BattleVfxPlugin::prewarmMove(const char* id) {
     return library_ && api_.prewarmMove(api_.context, id);
 }
+
+std::size_t BattleVfxPlugin::prewarmMoves(std::span<const char* const> ids) {
+    if (prewarmMoves_) return prewarmMoves_(api_.context, ids.data(), ids.size());
+    for (std::size_t i = 0; i < ids.size(); ++i)
+        if (!prewarmMove(ids[i])) return i;
+    return ids.size();
+}
+
 std::vector<BattleMoveAudioCue> BattleVfxPlugin::moveAudio(const char* id,int phase) const {
     std::vector<BattleMoveAudioCue> result;
     const auto visitor=[](void* user,const BattleMoveAudioCueView* cue) noexcept {

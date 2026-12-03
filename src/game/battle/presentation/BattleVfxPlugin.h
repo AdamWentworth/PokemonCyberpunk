@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -73,6 +74,9 @@ struct BattleVfxPluginApi {
 };
 
 using CreateBattleVfxPlugin = bool (*)(std::uint32_t, BattleVfxPluginApi*) noexcept;
+// Optional export for ABI 22 modules. Returns the count on success or the
+// index of a rejected move. Older modules provide the single-move operation.
+using PrewarmBattleVfxMoves = std::size_t (*)(void*, const char* const*, std::size_t) noexcept;
 
 class BattleVfxPlugin {
 public:
@@ -97,6 +101,7 @@ public:
     std::size_t activeConfusionCount(int phase) const noexcept;
     bool spawnMove(const char* id, int phase, float x, float y, float z, float yaw, float scale);
     bool prewarmMove(const char* id);
+    std::size_t prewarmMoves(std::span<const char* const> ids);
     std::vector<BattleMoveAudioCue> moveAudio(const char* id,int phase) const;
     bool stopMove(const char* id, int phase);
     std::size_t activeMoveCount(const char* id, int phase) const noexcept;
@@ -106,6 +111,7 @@ public:
 private:
     void* library_ = nullptr;
     BattleVfxPluginApi api_{};
+    PrewarmBattleVfxMoves prewarmMoves_ = nullptr;
 };
 
 } // namespace cyberpunk::battle::presentation
