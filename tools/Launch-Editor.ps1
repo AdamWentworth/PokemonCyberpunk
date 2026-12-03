@@ -584,6 +584,14 @@ $inputs.PHLOSION_WEATHER_AUDIO_CAPTURE = $null
 $inputs.PHLOSION_WEATHER_AUDIO_OUTPUT = if ($Probe -or $MuteWeatherAudio) { '0' } else { '1' }
 $inputs.PHLOSION_WORLD_WEATHER_CYCLE_SECONDS = $WeatherCycleSeconds.ToString([Globalization.CultureInfo]::InvariantCulture)
 $inputs.PHLOSION_WORLD_WEATHER_SEED = $WeatherSeed.ToString([Globalization.CultureInfo]::InvariantCulture)
+$inputs.CYBERPUNK_REVIEW_EXPORTER = $null
+if ($useQt -and $OutskirtStation -and !$Probe) {
+    $reviewProgram = & py -3.13 -c 'import sys; print(sys.executable)'
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $reviewProgram -PathType Leaf)) {
+        throw 'Could not resolve the Python 3.13 executable for the Outskirt review exporter.'
+    }
+    $inputs.CYBERPUNK_REVIEW_EXPORTER = $reviewProgram
+}
 if ($preparedEnvironmentPath) {
     $inputs.PHLOSION_BATTLE_AUDIO_OUTPUT = '0'
     $inputs.PHLOSION_WEATHER_AUDIO_OUTPUT = '0'

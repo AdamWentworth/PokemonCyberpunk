@@ -2,9 +2,12 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
+import tarfile
 import tempfile
 
 from asset_packages import PROJECT, contained, digest_text, read_lock, read_manifest, sha
@@ -86,11 +89,32 @@ def stage_publications(stage):
                 copy_file(stage, contained(source, relative), f"{entry['target']}/{relative}", file["sha256"])
 
 
-def stage_vfx(stage, library, rules):
+def stage_vfx(stage, library, rules, pinned_checkout):
     document = read_json(rules)
     moves = [name for name in document["sequence_programs"] if name != "struggle"]
-    for group in (*moves, *VFX_GROUPS):
-        relative = f"effects/colosseum/{group}"
+    groups = [f"effects/colosseum/{group}" for group in (*moves, *VFX_GROUPS)]
+    if pinned_checkout and (library / ".git").exists():
+        dependencies = read_json(PROJECT / "dependencies.lock.json")["dependencies"]
+        revision = next(entry["revision"] for entry in dependencies if entry["name"] == "VFXLibrary")
+        if not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise ValueError("Invalid VFXLibrary revision in the dependency lock")
+        print(f"Staging VFXLibrary effects at {revision[:12]}")
+        command = ["git", "-C", str(library), "archive", "--format=tar", revision, "--", *groups]
+        with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
+            with tarfile.open(fileobj=process.stdout, mode="r|") as archive:
+                for member in archive:
+                    if member.isdir():
+                        continue
+                    if not member.isfile():
+                        raise ValueError(f"Invalid VFX archive entry: {member.name}")
+                    destination = contained(stage, f"vfx/{member.name}")
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    with archive.extractfile(member) as source, destination.open("xb") as output:
+                        shutil.copyfileobj(source, output)
+            if process.wait():
+                raise ValueError(f"Could not archive the pinned VFXLibrary revision {revision}")
+        return
+    for relative in groups:
         copy_tree(stage, contained(library, relative), f"vfx/{relative}")
 
 
@@ -114,13 +138,11 @@ def launcher(stage, paths, settings):
     (stage / LAUNCHER).write_text("\n".join(lines) + "\n", encoding="ascii", newline="\r\n")
 
 
-def stage_review(stage, inputs, layout):
+def stage_review(stage, inputs, layout_bytes, pinned_checkout):
     if (inputs.get("PHLOSION_OUTSKIRT_LOCATION") != "station" or
             Path(inputs["PHLOSION_OUTSKIRT_ENCOUNTER_JSON"]).resolve() != contained(PROJECT, f"{STATION}/encounter.json")):
         raise ValueError("Export a prepared environment for the normal Outskirt Stand location")
-    if read_json(layout).get("schema") != "cyberpunk-station-layout-v1":
-        raise ValueError(f"Expected an Outskirt station layout: {layout}")
-
+    print("Staging the prepared station, runtime, and battle assets")
     stage_publications(stage)
     copy_tree(stage, PROJECT / "config", "config")
     copy_tree(stage, PROJECT / "content/phlosion", "content/phlosion")
@@ -131,7 +153,7 @@ def stage_review(stage, inputs, layout):
     ball = read_json(ball_descriptor)
     ball_path = (ball_descriptor.parent / ball["model"]).resolve(strict=True)
     copy_file(stage, ball_path, ball_path.relative_to(PROJECT).as_posix(), ball["sha256"])
-    shutil.copyfile(layout, contained(stage, STATION_LAYOUT))
+    contained(stage, STATION_LAYOUT).write_bytes(layout_bytes)
 
     model_runtime = Path(inputs["PHLOSION_BATTLE_POKEMON_PLUGIN"]).resolve(strict=True)
     runtime_directory = model_runtime.parent
@@ -156,7 +178,8 @@ def stage_review(stage, inputs, layout):
     for name, relative in (("PHLOSION_BATTLE_CAST_ROOT", "battle-cast"), ("PHLOSION_FIELD_UI_ROOT", "field-ui")):
         copy_tree(stage, Path(inputs[name]), relative)
         project_paths[name] = relative
-    stage_vfx(stage, Path(inputs["PHLOSION_VFX_LIBRARY_ROOT"]), PROJECT / project_paths["PHLOSION_BATTLE_RULES_JSON"])
+    stage_vfx(stage, Path(inputs["PHLOSION_VFX_LIBRARY_ROOT"]), stage / project_paths["PHLOSION_BATTLE_RULES_JSON"],
+              pinned_checkout)
     project_paths["PHLOSION_VFX_LIBRARY_ROOT"] = "vfx"
     verify_move_sequences(read_json(stage / project_paths["PHLOSION_BATTLE_RULES_JSON"]), stage / "vfx")
     launcher(stage, project_paths, {name: str(inputs[name]) for name in PRESENTATION_SETTINGS if inputs.get(name) is not None})
@@ -167,16 +190,27 @@ def inventory(stage):
             for file in sorted(stage.rglob("*")) if file.is_file() and file.name != INVENTORY}
 
 
-def export(output, prepared, layout):
-    output = output.resolve()
-    if output.exists():
+def editor_layout(inputs):
+    locations = read_json(Path(inputs["PHLOSION_EDITOR_LOCATIONS_JSON"]))
+    if locations["schema"] != "cyberpunk-editor-locations-v1":
+        raise ValueError("The editor location catalog is invalid")
+    encounter = Path(locations["locations"]["fixture/scene"]["encounter"])
+    return encounter.parent / read_json(encounter)["layout"]
+
+
+def export(output, inputs, layout, pinned_checkout=False):
+    if output.exists() or output.is_symlink():
         raise FileExistsError(f"Choose a new review folder: {output}")
-    inputs = read_json(prepared)
+    output = output.resolve()
+    layout_bytes = layout.read_bytes()
+    if json.loads(layout_bytes).get("schema") != "cyberpunk-station-layout-v1":
+        raise ValueError(f"Expected an Outskirt station layout: {layout}")
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".outskirt-review-", dir=output.parent) as temporary:
         stage = Path(temporary) / "build"
         stage.mkdir()
-        stage_review(stage, inputs, layout)
+        stage_review(stage, inputs, layout_bytes, pinned_checkout)
+        print("Writing the review file inventory")
         document = {"schema": "cyberpunk-outskirt-review-v1", "files": inventory(stage)}
         (stage / INVENTORY).write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
         stage.rename(output)
@@ -200,18 +234,22 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     command = parser.add_subparsers(dest="command", required=True)
     create = command.add_parser("export")
-    create.add_argument("--environment", type=Path, required=True, help="Output from Launch-Editor.ps1 -ExportPreparedEnvironment")
-    create.add_argument("--layout", type=Path, default=PROJECT / STATION_LAYOUT, help="Optional saved station layout to include")
+    bindings = create.add_mutually_exclusive_group(required=True)
+    bindings.add_argument("--environment", type=Path, help="Output from Launch-Editor.ps1 -ExportPreparedEnvironment")
+    bindings.add_argument("--editor-environment", action="store_true", help="Use the running editor's prepared environment")
+    create.add_argument("--layout", type=Path, help="Optional saved station layout to include")
     create.add_argument("--output", type=Path, required=True, help="New folder for the review build")
     check = command.add_parser("verify")
     check.add_argument("directory", type=Path)
     args = parser.parse_args()
     try:
         if args.command == "export":
-            files = export(args.output, args.environment, args.layout)
+            inputs = os.environ if args.editor_environment else read_json(args.environment)
+            layout = args.layout or (editor_layout(inputs) if args.editor_environment else PROJECT / STATION_LAYOUT)
+            files = export(args.output, inputs, layout, pinned_checkout=args.editor_environment)
             print(f"Exported {files} files to {args.output.resolve()}")
         else:
             files = verify(args.directory.resolve())
             print(f"Verified {files} review files")
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, tarfile.TarError) as error:
         parser.exit(1, f"Outskirt review: {error}\n")

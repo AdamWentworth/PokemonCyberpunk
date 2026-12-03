@@ -34,6 +34,12 @@
   "startup_scene": {
     "scene_id": "fixture/scene"
   },
+  "review_export": {
+    "program_environment": "CYBERPUNK_REVIEW_EXPORTER",
+    "arguments": ["-u", "tools/export_outskirt_review.py", "export", "--editor-environment"],
+    "folder_name": "Outskirt Stand Review",
+    "entrypoint": "Play Outskirt Stand.cmd"
+  },
   "play_configurations": [
     {
       "id": "outskirt-standalone",
