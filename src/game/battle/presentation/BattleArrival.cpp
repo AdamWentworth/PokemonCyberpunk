@@ -55,17 +55,19 @@ BattleArrival::BattleArrival(const std::filesystem::path& evidence,
         if (sample[6] <= 0 || sample[6] >= 179)
             throw std::runtime_error("Invalid battle opening lens");
     }
-    auto addAudio = [&](const vfxlibrary::Effect& effect, int start, bool firstOnly=false) {
-        const auto audio = vfx::portable::loadAudio(effect);
+    auto addAudio = [&](const std::vector<vfx::portable::AudioCue>& audio, int start, bool firstOnly=false) {
         for (const auto& cue : audio) {
             if (firstOnly && cue.startMs != 0) continue;
             cues_.push_back({start + static_cast<int>(std::lround(cue.startMs * .06)), cue});
         }
     };
     const auto root = library / "effects/colosseum/pokemon-sendout";
-    addAudio(enemy_.effect(), flight_[2]);
-    addAudio(player_.effect(), flight_[0]);
-    addAudio(vfxlibrary::load(root / "trainer-throw/player-sendout.vfx.json"), throw_[0], true);
+    addAudio(vfx::portable::loadAudio(enemy_.effect()), flight_[2]);
+    addAudio(vfx::portable::loadAudio(player_.effect()), flight_[0]);
+    {
+        BattlePerformance trace("load-arrival-throw-audio");
+        addAudio(vfx::portable::loadAudio(root / "trainer-throw/player-sendout.vfx.json"), throw_[0], true);
+    }
     balls_.replace(timedLoad(root / "trainer-throw/trainer.vfx.json"),2);
 }
 
