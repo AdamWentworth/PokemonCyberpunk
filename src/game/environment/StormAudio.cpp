@@ -10,7 +10,8 @@ namespace cyberpunk::environment {
 namespace {
 void require(bool v,const std::string& message){if(!v)throw std::runtime_error(message);}
 float curve(float t){
-    if(t<=0)return 0;if(t>=1)return 1;
+    if(t<=0)return 0;
+    if(t>=1)return 1;
     const float x=3.1415927f*t,q=x*x;
     // The polynomial approximation can overshoot at the curve ends.
     return std::clamp(((.00048483399f*q-.01961384f)*q+.24767479f)*q+.00069670216f,0.f,1.f);

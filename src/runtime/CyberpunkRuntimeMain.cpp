@@ -213,7 +213,8 @@ int main(int argc,char** argv) {
                     }
                     if(graphicsControls&&!graphicsMenu.isOpen()&&weatherControls.event(worldEnvironment,context,e))continue;
                     if(graphicsControls&&graphicsMenu.event(context,e)) {
-                        if(graphicsMenu.isOpen())weatherControls.close();continue;
+                        if(graphicsMenu.isOpen())weatherControls.close();
+                        continue;
                     }
                     if(graphicsMenu.isOpen())continue;
                     if(weatherControls.isOpen())continue;

@@ -487,10 +487,10 @@ int BattleWazaCameraRandom::selectMotion(
         {0x08u, 3}, {0x10u, 0}, {0x20u, 1}, {0x40u, 2}}};
     std::array<int, 4> enabled{};
     int count = 0;
-    for (const auto [bit, motion] : choices)
+    for (const auto& [bit, motion] : choices)
         if (flags & bit) enabled[count++] = motion;
     if (count == 0)
-        for (const auto [bit, motion] : choices) enabled[count++] = motion;
+        for (const auto& [bit, motion] : choices) enabled[count++] = motion;
     if (count == 1) return previousMotion = enabled[0];
 
     const float interval = 1.0f / static_cast<float>(count);

@@ -10,7 +10,6 @@
 #include <sstream>
 namespace cyberpunk::environment {
 namespace {
-glm::vec3 source(glm::vec3 p){return {p.x,-p.z,p.y};}
 glm::vec3 world(glm::vec3 p){return {p.x,p.z,-p.y};}
 std::string read(const std::filesystem::path& p,std::uintmax_t max){
     if(!std::filesystem::is_regular_file(p)||std::filesystem::file_size(p)>max)throw std::runtime_error("Missing/oversized storm input: "+p.string());
@@ -115,7 +114,9 @@ void OutdoorDust::appendLighting(std::vector<engine::render::WorldParticleQuad>&
     }
 }
 void OutdoorDust::useLighting(const std::string& key,std::span<const std::array<glm::vec2,4>> uv){
-    if(uv.size()!=quads_)throw std::invalid_argument("Storm lighting count");light_=key;std::size_t at=0;
+    if(uv.size()!=quads_)throw std::invalid_argument("Storm lighting count");
+    light_=key;
+    std::size_t at=0;
     for(auto& b:batches_){const auto n=b.vertices.size()/4;engine::render::applyParticleLightingCoordinates(b.vertices,uv.subspan(at,n));at+=n;}
 }
 IRenderBackend::WorldTextureData OutdoorDust::texture(const Batch& b)const{

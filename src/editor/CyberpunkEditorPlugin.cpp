@@ -340,7 +340,9 @@ public:
     void renderGamePreview(const engine::editor::EditorProjectRenderContext& c) override {
         engine::assets::ResourceBankScope assetContext(assetBank_);
         cyberpunk::battle::presentation::BattlePerformance frameTrace("host-render", frames_+1);
-        if(!c.renderer)return;++frames_;c.renderer->beginWorldSceneColorPass(c.surfaceWidth,c.surfaceHeight);
+        if(!c.renderer)return;
+        ++frames_;
+        c.renderer->beginWorldSceneColorPass(c.surfaceWidth,c.surfaceHeight);
         if (automation_ && !battle() && frames_ < std::stoi(env::get("PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM").value_or("0"))) {
             c.renderer->endWorldSceneColorPass(); return;
         }
@@ -410,7 +412,8 @@ public:
     void event(const engine::editor::EditorSdlGameInputContext& host,const SDL_Event& e){
         if(graphicsControls()&&!comparison_&&!graphicsMenu_.isOpen()&&weatherControls_.event(*worldEnvironment_,host,e))return;
         if((graphicsControls()&&graphicsMenu_.event(host,e))||graphicsMenu_.isOpen()) {
-            if(graphicsMenu_.isOpen())weatherControls_.close();return;
+            if(graphicsMenu_.isOpen())weatherControls_.close();
+            return;
         }
         const auto c=graphicsMenu_.inputContext(host);
         if(weatherControls_.isOpen())return;
