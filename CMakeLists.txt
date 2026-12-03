@@ -197,6 +197,18 @@ set_target_properties(CyberpunkBattleRules PROPERTIES PREFIX "")
 add_dependencies(CyberpunkRuntime PokemonModelRuntime CyberpunkBattleVfx CyberpunkBattleRules)
 add_dependencies(CyberpunkEditorPlugin PokemonModelRuntime PokemonModelPreviewPlugin CyberpunkBattleVfx CyberpunkBattleRules)
 add_dependencies(CyberpunkExplorationGuard PokemonModelRuntime CyberpunkBattleVfx CyberpunkBattleRules)
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(_editor_stage "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/editor/$<CONFIG>")
+    add_custom_target(CyberpunkStageEditorModules
+        COMMAND "${CMAKE_COMMAND}" -E make_directory "${_editor_stage}"
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "$<TARGET_FILE:CyberpunkEditorPlugin>"
+            "$<TARGET_FILE:PokemonModelPreviewPlugin>"
+            "$<TARGET_FILE:PokemonModelRuntime>"
+            "${_editor_stage}"
+        DEPENDS CyberpunkEditorPlugin PokemonModelPreviewPlugin PokemonModelRuntime
+        VERBATIM)
+endif()
 if(MSVC)
     foreach(target IN ITEMS cyberpunk_game CyberpunkRuntime CyberpunkEditorPlugin CyberpunkExplorationGuard CyberpunkBattleVfx CyberpunkBattleRules)
         target_compile_options(${target} PRIVATE /W4 /WX /permissive- /Zc:__cplusplus)
