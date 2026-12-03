@@ -12,4 +12,4 @@ if ($ProjectsDirectory) {
     $editorArguments += "--projects-directory=$ProjectsDirectory"
 }
 & (Join-Path $PSScriptRoot 'Launch-Editor.ps1') -Configuration $Configuration `
-    -QtEditorExecutable $EditorExecutable -QtEditorArguments $editorArguments -Detached
+    -QtEditorExecutable $EditorExecutable -QtEditorArguments $editorArguments -Detached -DetachedLogDirectory $StateDirectory

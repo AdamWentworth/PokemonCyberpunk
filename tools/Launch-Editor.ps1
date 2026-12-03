@@ -38,6 +38,7 @@ param(
     [string]$StationSource,
     [string]$BlockoutSource,
     [switch]$Detached,
+    [string]$DetachedLogDirectory,
     [switch]$LegacyEditor,
     [string]$QtEditorExecutable,
     [string[]]$QtEditorArguments = @()
@@ -46,6 +47,12 @@ param(
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $customQtEditor = $PSBoundParameters.ContainsKey('QtEditorExecutable')
+if ($DetachedLogDirectory -and (!$Detached -or $Probe)) {
+    throw '-DetachedLogDirectory requires a detached editor launch.'
+}
+if ($DetachedLogDirectory) {
+    $DetachedLogDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DetachedLogDirectory)
+}
 if ($LegacyEditor -and ($customQtEditor -or $QtEditorArguments.Count)) {
     throw '-LegacyEditor cannot be combined with Qt editor options'
 }
@@ -746,6 +753,13 @@ try {
                 ArgumentList = @($arguments | ForEach-Object { '"' + $_ + '"' })
             }
             if ($useQt) { $start.NoNewWindow = $true }
+            if ($DetachedLogDirectory) {
+                [void][IO.Directory]::CreateDirectory($DetachedLogDirectory)
+                $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss-fff')
+                $log = Join-Path $DetachedLogDirectory ("cyberpunk-launch-$stamp-" + [Guid]::NewGuid().ToString('N'))
+                $start.RedirectStandardOutput = "$log.stdout.log"
+                $start.RedirectStandardError = "$log.stderr.log"
+            }
             Start-Process @start
             return
         }
