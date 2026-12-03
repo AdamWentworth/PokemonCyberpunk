@@ -9,6 +9,7 @@ namespace cyberpunk::field {
 struct StationBoundaryPoint {
     std::string id;
     glm::vec2 position{};
+    bool operator==(const StationBoundaryPoint&) const = default;
 };
 struct StationBoundaryBox {
     glm::vec3 center{}, half{};

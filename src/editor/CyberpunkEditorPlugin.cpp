@@ -159,7 +159,8 @@ public:
             // The overhead authoring view is orthographic; source rain requires
             // perspective depth. Keep the layout readable without changing weather.
             if(layoutEditor_.planView) environment.rainIntensity=0;
-            presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,worldEnvironment_->rainSnapshot(),&pose,glm::value_ptr(vp),true,1);
+            presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,worldEnvironment_->rainSnapshot(),
+                &pose,glm::value_ptr(vp),true,1,layoutEditor_.boundaryDraft());
             layoutEditor_.drawGuides(*c.renderer,vp,c.surfaceWidth,c.surfaceHeight);
             traceLocation(*c.renderer);
             return;

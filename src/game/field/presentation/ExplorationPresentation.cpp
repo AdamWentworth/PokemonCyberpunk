@@ -186,10 +186,45 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
     }
 }
 ExplorationPresentation::~ExplorationPresentation() { release(); }
+void ExplorationPresentation::releaseBoundaryPreviewScope() {
+    if (previewBoundaryScope_) {
+        if (!scopes_->requestWorldResourceScopeRelease(previewBoundaryScope_)) std::terminate();
+        previewBoundaryScope_=0;
+    }
+}
+
+void ExplorationPresentation::updateBoundaryPreview(const StationLayout* draft) {
+    if (!draft && !boundaryDraft_) return;
+    if (draft && boundaryDraft_ && draft->boundary==boundaryDraft_->boundary &&
+        draft->arena==boundaryDraft_->arena && draft->fieldCenter==boundaryDraft_->fieldCenter) return;
+
+    std::optional<StationLayout> candidate;
+    std::unique_ptr<StationBoundary> boundary;
+    if (draft) {
+        candidate=*draft;
+        bool valid=true;
+        try {
+            draft->validate();
+        } catch (const std::runtime_error&) {
+            // The guides keep following the gizmo while a drag crosses an invalid layout.
+            valid=false;
+        }
+        if (valid) boundary=std::make_unique<StationBoundary>(*draft);
+    }
+    releaseBoundaryPreviewScope();
+    boundaryDraft_=std::move(candidate);
+    if (previewBoundary_ || boundary) {
+        ++boundaryRevision_;
+        invalidateMotionHistory();
+    }
+    previewBoundary_=std::move(boundary);
+}
+
 void ExplorationPresentation::release() {
     if(auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(scopes_))
         for(std::uint64_t view=1;view<=motionViews_.size();++view)
             surface->releaseWorldTemporalView(std::uint64_t(scope_)*8+view);
+    releaseBoundaryPreviewScope();
     if (scopes_ && scope_) { if (!scopes_->requestWorldResourceScopeRelease(scope_)) std::terminate(); scope_=0; scopes_=nullptr; }
     interiorPrepared_ = false;
     motionHistory_.clear();motionActors_.clear();motionFrame_=0;motionViews_={};
@@ -299,7 +334,8 @@ nlohmann::json ExplorationPresentation::environmentState() const {
 }
 void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::field::ExplorationSession& s,int width,int height,
     const cyberpunk::environment::WorldEnvironmentSnapshot& environment,const cyberpunk::environment::RainPresentation& rain,
-    const camera::ExplorationCameraPose* reviewCamera,const float* reviewMatrix,bool captureMotion,unsigned motionView) {
+    const camera::ExplorationCameraPose* reviewCamera,const float* reviewMatrix,bool captureMotion,unsigned motionView,
+    const StationLayout* boundaryDraft) {
     engine::render::RenderPhaseScope viewPhase(renderer,"field-view");
     framePreparation_={};frameCollection_={};
     const auto settingsRevision=cyberpunk::settings::graphicsPreferences().revision();
@@ -311,6 +347,14 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if(outskirt_)require(scopes_->bindWorldResourceAssetGroup(scope_,outskirt_->generation,1024ull*1024ull*1024ull),
             "Could not bind exploration immutable asset group"); }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
+    updateBoundaryPreview(boundaryDraft);
+    if (previewBoundary_ && !previewBoundaryScope_) {
+        // The bounded draft mesh has its own lifetime, so successive drags do
+        // not accumulate immutable uploads in the station's resident scope.
+        previewBoundaryScope_=scopes_->createWorldResourceScope(1024ull*1024ull);
+        require(previewBoundaryScope_!=0,"Could not create station boundary preview scope");
+    }
+    const auto* visibleBoundary=previewBoundary_ ? previewBoundary_.get() : boundary_.get();
     weatherParticles_=s.indoors()?nullptr:environment.weatherParticles;
     lastEnvironment_ = (outskirtMode_ || calibration_) && !s.indoors() ? static_cast<const render::WorldEnvironmentLighting&>(environment) : render::WorldEnvironmentLighting{};
     if (outskirtMode_ || (calibration_ && engine::env::flagEnabled("PHLOSION_NIGHT_LIGHT_CALIBRATION")))
@@ -629,9 +673,10 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if (!s.indoors()&&foliage_) foliage_->draw(renderer,scope_,lastEnvironment_,glm::make_vec3(options.cameraPosition.data()),glm::make_vec3(options.cameraForward.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass,motion);
     }
     if(casters==render::WorldShadowCasters::Static)return;
-        if(!s.indoors() && boundary_) {
+        if(!s.indoors() && visibleBoundary) {
             if(motion)options.motionObject=motionObject("boundary");
-            boundary_->draw(renderer,options);
+            if(previewBoundary_) options.resourceScope=previewBoundaryScope_;
+            visibleBoundary->draw(renderer,options);
         }
     engine::render::RenderCpuPhaseScope actorPhase(renderer,"actors");
         for(std::size_t i=hasStatic?1:0;i<collectedView.size();++i) {
@@ -660,8 +705,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             render::WorldShadowContent hash;
             hash.add(family.shadowContentRevision(dynamicObjects,render::worldShadowCasterProjection(view)));
             if(foliage_)hash.add(foliage_->shadowRevision(lastEnvironment_,glm::make_vec3(baseOptions.cameraPosition.data()),render::worldShadowCasterProjection(view).data()));
-            // The boundary belongs to this scene owner and is immutable after construction.
             hash.add(scope_);
+            if(boundaryRevision_) hash.add(boundaryRevision_);
             return hash.value;
         });
     }

@@ -26,6 +26,9 @@ public:
     void drawGuides(IRenderBackend&,const glm::mat4&,int width,int height) const;
     bool overlay=true,planView=true;
     const field::StationLayout& draft() const { return draft_; }
+    const field::StationLayout* boundaryDraft() const {
+        return available() && draft_.boundary!=saved_.boundary ? &draft_ : nullptr;
+    }
 private:
     bool persist(const field::StationLayout&,std::string*);
     std::size_t index(const std::string&) const;

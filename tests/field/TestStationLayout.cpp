@@ -55,6 +55,7 @@ int main(int argc,char** argv) try {
     CHECK(!editor.preview(heightEdit,&error));
     CHECK(editor.draft().arena==layout.arena&&StationLayout::load(path).arena==layout.arena);
     CHECK(editor.preview(edit,&error));CHECK(StationLayout::load(path).arena==layout.arena);
+    CHECK(!editor.boundaryDraft());
     editor.cancel();CHECK(editor.draft().arena==layout.arena);
     CHECK(editor.preview(edit,&error)&&editor.commit(&error));CHECK(StationLayout::load(path).arena.y==-1);
     CHECK(StationLayout::load(path).playerSpawn()==layout.playerSpawn());
@@ -77,6 +78,12 @@ int main(int argc,char** argv) try {
         return std::string{std::istreambuf_iterator<char>(f),{}};
     };
     const auto beforeBatch=readLayoutBytes();
+    engine::editor::EditorProjectLayoutEdit boundaryEdit;
+    boundaryEdit.stableId="south-east";
+    boundaryEdit.translation={14,.3f,-5.8f};
+    CHECK(editor.preview(boundaryEdit,&error)&&editor.boundaryDraft()&&readLayoutBytes()==beforeBatch);
+    editor.cancel();
+    CHECK(!editor.boundaryDraft()&&readLayoutBytes()==beforeBatch);
     std::array<engine::editor::EditorProjectLayoutEdit,2> batch;
     batch[0].stableId="arena";batch[0].translation={-8,.3f,-1};
     batch[1].stableId="field";batch[1].translation={-6,.3f,-17};

@@ -32,7 +32,7 @@ public:
         const cyberpunk::environment::WorldEnvironmentSnapshot& environment = {},
         const cyberpunk::environment::RainPresentation& rain = {},
         const camera::ExplorationCameraPose* reviewCamera=nullptr,const float* reviewMatrix=nullptr,
-        bool captureMotion=true,unsigned motionView=0);
+        bool captureMotion=true,unsigned motionView=0,const StationLayout* boundaryDraft=nullptr);
     void prewarmAtmosphere(IRenderBackend& renderer);
     nlohmann::json environmentState() const;
     nlohmann::json rainState() const { return rain_?rain_->state():nlohmann::json(); }
@@ -98,6 +98,12 @@ private:
     float wesCyclePhase_ = 0.0f;
     bool faceMovement_ = false;
     std::unique_ptr<StationBoundary> boundary_;
+    std::optional<StationLayout> boundaryDraft_;
+    std::unique_ptr<StationBoundary> previewBoundary_;
+    render::WorldResourceScopeId previewBoundaryScope_ = 0;
+    std::uint64_t boundaryRevision_ = 0;
+    void updateBoundaryPreview(const StationLayout*);
+    void releaseBoundaryPreviewScope();
     bool outskirtMode_ = false;
     bool calibration_ = false;
     bool calibrationSkyOnly_ = false;
