@@ -632,8 +632,7 @@ try {
         [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_PATH', $screenshot.Replace('\', '/'), 'Process')
         [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_FRAME', '5', 'Process')
         [Environment]::SetEnvironmentVariable('PHLOSION_BATTLE_AUDIO_OUTPUT', '0', 'Process')
-        if (!$useQt) { $arguments += '--hidden' }
-        $arguments += @('--fixed-delta=0.016666667', '--frames=6',
+        $arguments += @('--hidden', '--fixed-delta=0.016666667', '--frames=6',
             "--state-directory=$(Join-Path $output 'state')")
         if ($ProbeSceneSwitch -or $ProbeRainComparisons) {
             # Switching stops Play. Start in the same Scene view so GPU resource
