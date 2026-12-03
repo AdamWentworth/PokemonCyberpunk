@@ -143,7 +143,8 @@ json contentOracle(const FixtureImage& image,const json& state,FixtureImage* syn
         if(correct)++count.second;
     }
     json result;int landmarks=0;for(const auto& [id,count]:counts){const std::string name=id<0?"sky":boxes[static_cast<std::size_t>(id)].name;
-        if(count.first<10)continue;const double ratio=static_cast<double>(count.second)/count.first;result[name]={{"samples",count.first},{"correct",ratio}};
+        if(count.first<10)continue;
+        const double ratio=static_cast<double>(count.second)/count.first;result[name]={{"samples",count.first},{"correct",ratio}};
         check(ratio>=.97,"Expected content missing/wrong: "+name+" coverage="+std::to_string(ratio));if(id>0&&name!="player"&&name!="npc")++landmarks;
     }
     check(result.contains("player")&&result.at("player").at("samples").get<int>()>=25,"Absent/misplaced visible player");

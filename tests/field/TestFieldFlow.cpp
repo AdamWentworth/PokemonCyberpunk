@@ -1,4 +1,5 @@
 #define SDL_MAIN_HANDLED
+#include "../TestEnvironment.h"
 #include "game/field/ExplorationSession.h"
 #include "game/battle/BattleSession.h"
 #include "game/battle/presentation/BattleAssets.h"
@@ -17,7 +18,7 @@ using namespace cyberpunk::battle::presentation;
 #define CHECK(x) do { if (!(x)) throw std::runtime_error(std::to_string(__LINE__) + ": " #x); } while (false)
 namespace {
 Json read(const fs::path& path) { std::ifstream file(path); return Json::parse(file); }
-void environment(const char* name, const std::string& value) { CHECK(_putenv_s(name, value.c_str()) == 0); }
+void environment(const char* name, const std::string& value) { CHECK(test_environment::set(name, value.c_str())); }
 struct Backend final : IRenderBackend {
     Json batches = Json::array();
     const char* backendId() const override { return "field-ui-recorder"; }

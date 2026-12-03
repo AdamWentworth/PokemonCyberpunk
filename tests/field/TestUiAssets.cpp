@@ -1,4 +1,5 @@
 #define SDL_MAIN_HANDLED
+#include "../TestEnvironment.h"
 #include "game/field/presentation/FieldUiAssets.h"
 #include "game/battle/presentation/BattleUiAssets.h"
 #include "game/battle/presentation/BattleRulesOverlay.h"
@@ -54,9 +55,9 @@ Json mapFixture(const fs::path& root) {
 void fieldAssets(const fs::path& temp) {
     using namespace cyberpunk::field::presentation;
     FieldUiResources resources;
-    CHECK(_putenv_s("PHLOSION_FIELD_UI_ROOT", "") == 0); rejects([&] { resources.assets(); });
+    CHECK(test_environment::set("PHLOSION_FIELD_UI_ROOT", "")); rejects([&] { resources.assets(); });
     const auto a = temp / "project a", b = temp / "project b";
-    CHECK(_putenv_s("PHLOSION_FIELD_UI_ROOT", a.string().c_str()) == 0);
+    CHECK(test_environment::set("PHLOSION_FIELD_UI_ROOT", a.string().c_str()));
     rejects([&] { resources.assets(); }); fieldFixture(a);
     auto* first = &resources.assets(); CHECK(first == &resources.assets());
     // Optional views stay lazy; their absence must not prevent the menu load.
@@ -73,16 +74,16 @@ void fieldAssets(const fs::path& temp) {
     write(a / "world-map/manifest.json", map); rejects([&] { first->loadWorldMap(); });
     CHECK(first->worldMap.is_null()); map = mapFixture(a); write(a / "world-map/manifest.json", map);
     first->loadWorldMap(); CHECK(first->worldMap == map);
-    fieldFixture(b); CHECK(_putenv_s("PHLOSION_FIELD_UI_ROOT", b.string().c_str()) == 0);
+    fieldFixture(b); CHECK(test_environment::set("PHLOSION_FIELD_UI_ROOT", b.string().c_str()));
     auto* second = &resources.assets(); CHECK(second != first && second->root == b && second->worldMap.is_null());
-    CHECK(_putenv_s("PHLOSION_FIELD_UI_ROOT", a.string().c_str()) == 0); CHECK(first == &resources.assets());
+    CHECK(test_environment::set("PHLOSION_FIELD_UI_ROOT", a.string().c_str())); CHECK(first == &resources.assets());
     // Existing sessions retain validated entries; a recreated session validates again.
     write(a / "font/manifest.json", font(9)); CHECK(first == &resources.assets());
     FieldUiResources recreated; rejects([&] { recreated.assets(); });
     write(a / "font/manifest.json", font(1)); CHECK(recreated.assets().font.at("font_id") == 1);
     auto data = Json{{"schema", "cyberpunk-field-ui-v1"}, {"source_sha1", source},
         {"textures", {{"bad", {{"file", "../escape.png"}}}}}};
-    write(b / "field_ui.json", data); CHECK(_putenv_s("PHLOSION_FIELD_UI_ROOT", b.string().c_str()) == 0);
+    write(b / "field_ui.json", data); CHECK(test_environment::set("PHLOSION_FIELD_UI_ROOT", b.string().c_str()));
     FieldUiResources invalid; rejects([&] { invalid.assets(); }); fieldFixture(b); CHECK(invalid.assets().root == b);
 }
 Json battleManifest(const fs::path& path, int cell = 24) {

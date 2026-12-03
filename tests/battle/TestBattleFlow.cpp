@@ -1,4 +1,5 @@
 #define SDL_MAIN_HANDLED
+#include "../TestEnvironment.h"
 #include "game/battle/presentation/BattlePresentation.h"
 #include "engine/render/IWorldDepthControl.h"
 #include "engine/render/IWorldSceneRadiance.h"
@@ -20,7 +21,7 @@ namespace fs=std::filesystem;
 namespace {
 Json read(const fs::path& path){std::ifstream f(path);return Json::parse(f);}
 void write(const fs::path& path,const Json& value){std::ofstream f(path);f<<value.dump();CHECK(f.good());}
-void environment(const char* name,const std::string& value){CHECK(_putenv_s(name,value.c_str())==0);}
+void environment(const char* name,const std::string& value){CHECK(test_environment::set(name,value.c_str()));}
 void record(const Json& event){
     const char* path=std::getenv("CYBERPUNK_FLOW_TRACE");if(!path || !*path)return;
     static std::string current;static std::ofstream file;

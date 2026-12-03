@@ -51,7 +51,13 @@ bool stopConfusion(void* p,int phase) noexcept {return stop(p,"confusion",phase)
 std::size_t countBite(void* p,int phase) noexcept {return count(p,"bite",phase);}
 std::size_t countConfusion(void* p,int phase) noexcept {return count(p,"confusion",phase);}
 }
-extern "C" __declspec(dllexport) bool phlosionBattleVfxPluginCreate(std::uint32_t abi,BattleVfxPluginApi* out) noexcept {
+extern "C"
+#if defined(_WIN32)
+__declspec(dllexport)
+#else
+__attribute__((visibility("default")))
+#endif
+bool phlosionBattleVfxPluginCreate(std::uint32_t abi,BattleVfxPluginApi* out) noexcept {
     if(abi!=battleVfxPluginAbi || !out)return false;
     *out={};out->abi=abi;out->size=sizeof(*out);out->context=new Context;
     out->spawnImpact=impact;out->spawnBite=bite;out->prewarmBite=warmBite;out->stopBite=stopBite;
