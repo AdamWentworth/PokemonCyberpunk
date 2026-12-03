@@ -554,18 +554,21 @@ try {
     $customEnvironment = @('EnvironmentPreset','WorldHour','DayLengthSeconds','WeatherPreset',
         'WeatherCycleSeconds','WeatherSeed','RainPreset','RainStyle','RainAudio','SkyReview','NightLightsPreview') |
         Where-Object { $PSBoundParameters.ContainsKey($_) }
-    $sceneId = if ($ColosseumOutskirt) { 'outskirt/colosseum' }
-        elseif ($RainComparison) { $RainComparison }
-        elseif ($OutskirtBlockout -or $ProbeSceneSwitch -or $ProbeRainComparisons -or $customEnvironment) { 'fixture/scene' }
-        else { (Get-Content -LiteralPath $project -Raw | ConvertFrom-Json).startup_scene.scene_id }
-    $previewId = if ($ColosseumOutskirt) { 'colosseum-exploration' } else { 'exploration' }
-    if ($sceneId.StartsWith('rain/')) { $previewId = $sceneId }
     $arguments = @("--project=$project")
     if (!$useQt -or $Probe -or $PSBoundParameters.ContainsKey('Renderer')) {
         $arguments += "--renderer=$Renderer"
     }
-    $arguments += @("--game-preview=$previewId",
-        '--play-game-preview', "--game-aspect=$GameAspect", "--scene=$sceneId")
+    $arguments += @('--play-game-preview', "--game-aspect=$GameAspect")
+    if (!$useQt -or $Probe -or $ColosseumOutskirt -or $RainComparison -or $OutskirtBlockout -or
+        $PSBoundParameters['OutskirtStation'] -or $StationSource -or $customEnvironment) {
+        $sceneId = if ($ColosseumOutskirt) { 'outskirt/colosseum' }
+            elseif ($RainComparison) { $RainComparison }
+            elseif ($OutskirtBlockout -or $ProbeSceneSwitch -or $ProbeRainComparisons -or $customEnvironment) { 'fixture/scene' }
+            else { (Get-Content -LiteralPath $project -Raw | ConvertFrom-Json).startup_scene.scene_id }
+        $previewId = if ($ColosseumOutskirt) { 'colosseum-exploration' } else { 'exploration' }
+        if ($sceneId.StartsWith('rain/')) { $previewId = $sceneId }
+        $arguments += @("--game-preview=$previewId", "--scene=$sceneId")
+    }
     if ($Probe) {
         $aspectName = $GameAspect.Replace(':', 'x')
         $output = Join-Path $projectRoot "artifacts/editor-setup/$Renderer-$aspectName"
