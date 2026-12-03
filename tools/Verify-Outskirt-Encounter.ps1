@@ -3,7 +3,7 @@ param(
     [ValidateSet('Debug', 'RelWithDebInfo', 'Release')][string]$Configuration = 'Debug',
     [ValidateSet('vulkan', 'd3d12')][string]$OnlyRenderer = '',
     [ValidateSet('16x9', '21x9')][string]$OnlyAspect = '',
-    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-wes-start', 'move-idle-wes-zoom', 'move-idle-orbit', 'move-idle-return', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage-onset', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage', 'next-turn', 'result', 'battle-returned', 'bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery', 'confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery', 'confusion-return', 'confusion-reaction-last', 'confusion-reaction-end', 'confusion-handoff', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-step-before', 'm2-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
+    [ValidateSet('too-far', 'near', 'battle', 'impact', 'returned', 'cancelled', 'gamepad', 'skipped', 'command', 'command-idle', 'second-command', 'move', 'move-second', 'move-orbit-start', 'move-orbit-middle', 'move-orbit-far', 'move-orbit-return', 'move-idle-dolly', 'move-idle-wes-start', 'move-idle-wes-zoom', 'move-idle-orbit', 'move-idle-return', 'target', 'target-second', 'resolving', 'bite-attack', 'bite-damage-start', 'bite-damage-onset', 'bite-damage', 'bite-lethal', 'bite-faint', 'bite-recall', 'bite-recall-hidden', 'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage', 'next-turn', 'result', 'battle-returned', 'bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery', 'confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery', 'confusion-return', 'confusion-reaction-last', 'confusion-reaction-end', 'confusion-handoff', 'm2-idle', 'm2-walk', 'm2-run', 'm2-walk-step-before', 'm2-walk-step-up', 'm2-step-before', 'm2-step-up', 'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume', 'm2-hotplug', 'm2-mouse-camera', 'm2-gamepad-camera', 'm2-analog-slow', 'm2-analog-walk', 'm2-analog-blend', 'm2-analog-run')][string]$OnlyPhase = '',
     [switch]$Controls,
     [switch]$BattleRules,
     [switch]$BattleCompletion,
@@ -79,7 +79,8 @@ if ($StatusViewport -and (-not $BattleRules -or $OnlyPhase -ne 'command' -or $On
     throw '-StatusViewport requires -BattleRules -OnlyPhase command without -OnlyAspect'
 }
 if ($AudioOutput -and -not $BattleRules) { throw '-AudioOutput requires -BattleRules' }
-if ($OnlyPhase -in @('bite-lethal', 'bite-faint') -and -not $BattleRules) { throw 'Lethal Bite phases require -BattleRules' }
+$knockoutPhases = @('bite-lethal', 'bite-faint', 'bite-recall', 'bite-recall-hidden')
+if ($OnlyPhase -in $knockoutPhases -and -not $BattleRules) { throw 'Lethal Bite phases require -BattleRules' }
 if (($RuntimeOnly -or $EditorOnly) -and -not ($BattleRules -or $M2Scene)) {
     throw 'Single-host captures require -BattleRules or -M2Scene'
 }
@@ -110,7 +111,7 @@ if ($BuildDirectory) {
     $paths.RulesPlugin = Join-Path $gameBin 'CyberpunkBattleRules.dll'
 }
 $depot = $paths.DepotRoot
-$output = Join-Path $projectRoot $(if ($Confusion) { 'artifacts/outskirt-confusion' } elseif ($PacedBattle) { 'artifacts/outskirt-bite-pacing' } elseif ($OnlyPhase -in @('bite-lethal', 'bite-faint')) { 'artifacts/outskirt-bite-lethal' } elseif ($StatusViewport) { "artifacts/outskirt-battle-rules-$StatusViewport" } elseif ($M2Scene) { 'artifacts/outskirt-m2-scene' } elseif ($Gamepad) { 'artifacts/outskirt-battle-rules-gamepad' } elseif ($BattleRules) { 'artifacts/outskirt-battle-rules' } else { 'artifacts/outskirt-encounter' })
+$output = Join-Path $projectRoot $(if ($Confusion) { 'artifacts/outskirt-confusion' } elseif ($PacedBattle) { 'artifacts/outskirt-bite-pacing' } elseif ($OnlyPhase -in $knockoutPhases) { 'artifacts/outskirt-bite-lethal' } elseif ($StatusViewport) { "artifacts/outskirt-battle-rules-$StatusViewport" } elseif ($M2Scene) { 'artifacts/outskirt-m2-scene' } elseif ($Gamepad) { 'artifacts/outskirt-battle-rules-gamepad' } elseif ($BattleRules) { 'artifacts/outskirt-battle-rules' } else { 'artifacts/outskirt-encounter' })
 if ($BattleCompletion) { $output = Join-Path $projectRoot 'artifacts/outskirt-battle-completion' }
 if ($OutputRoot) { $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot) }
 $inputs = Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules:$BattleRules
@@ -129,9 +130,9 @@ if ($BattleRules) {
     $inputs.PHLOSION_BATTLE_RULES_JSON = "$projectRoot/tests/fixtures/legacy_battle_rules.json"
     if ($RulesOverride) { $inputs.PHLOSION_BATTLE_RULES_JSON = [IO.Path]::GetFullPath($RulesOverride).Replace('\','/') }
 }
-if ($OnlyPhase -in @('bite-lethal', 'bite-faint')) {
+if ($OnlyPhase -in $knockoutPhases) {
     New-Item -ItemType Directory -Path $output -Force | Out-Null
-    $lethalRules = Get-Content -LiteralPath $inputs.PHLOSION_BATTLE_RULES_JSON -Raw | ConvertFrom-Json
+    $lethalRules = Get-Content -LiteralPath $paths.RulesConfig -Raw | ConvertFrom-Json
     $lethalRules.pokemon[2].max_hp = 1
     $lethalPath = Join-Path $output 'willie_battle_lethal.json'
     $lethalRules | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath $lethalPath
@@ -233,7 +234,6 @@ try {
     } else { @('too-far', 'near', 'battle', 'impact', 'returned') }
     $frameByPhase = @{ 'too-far' = 8; near = 44; battle = 50; impact = 140; returned = 201;
         cancelled = 75; gamepad = 85; skipped = 95;
-        'bite-lethal' = 291; 'bite-faint' = 550;
         'confusion-lead' = 105; 'confusion-attack' = 190; 'confusion-preimpact' = 308;
         'confusion-hit-onset' = 323; 'confusion-damage' = 330; 'confusion-launch' = 334;
         'confusion-recoil' = 350; 'confusion-recovery' = 380;
@@ -249,7 +249,7 @@ try {
         'm2-analog-slow' = 25; 'm2-analog-walk' = 25;
         'm2-analog-blend' = 25; 'm2-analog-run' = 25 }
     if ($BattleRules) {
-        foreach ($frames in @($battleRuleCaptures.default_frames, $battleRuleCaptures.additional_frames)) {
+        foreach ($frames in @($battleRuleCaptures.default_frames, $battleRuleCaptures.additional_frames, $battleRuleCaptures.knockout_frames)) {
             foreach ($phase in $frames.PSObject.Properties) {
                 $frameByPhase[$phase.Name] = $phase.Value
             }
@@ -400,7 +400,7 @@ try {
                             [Environment]::SetEnvironmentVariable('PHLOSION_EXPLORATION_HANDSHAKE', $handshake.Replace('\', '/'), 'Process')
                             [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_PATH', $png.Replace('\', '/'), 'Process')
                             [Environment]::SetEnvironmentVariable('PHLOSION_BACKEND_SCREENSHOT_FRAME', "$frame", 'Process')
-                            $fastForward = if (-not $NoFastForward -and $BattleRules -and ($Confusion -or $PacedBattle -or $phase -in @('resolving', 'bite-attack', 'bite-damage-start', 'bite-damage-onset', 'bite-damage', 'bite-lethal', 'bite-faint', 'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage', 'next-turn', 'result', 'battle-returned') -or $phase -eq 'command-idle' -or
+                            $fastForward = if (-not $NoFastForward -and $BattleRules -and ($Confusion -or $PacedBattle -or $phase -in @('resolving', 'bite-attack', 'bite-damage-start', 'bite-damage-onset', 'bite-damage', 'bite-lethal', 'bite-faint', 'bite-recall', 'bite-recall-hidden', 'opponent-bite', 'opponent-bite-attack', 'opponent-bite-damage', 'next-turn', 'result', 'battle-returned') -or $phase -eq 'command-idle' -or
                                 $phase -like 'move-orbit-*' -or $phase -like 'move-idle-*')) {
                                 # Encounter replays enter battle at runtime frame 45;
                                 # account for the render offset before advancing battle ticks.
@@ -485,7 +485,7 @@ if ($BattleStartup -and -not $SkipReport) {
     if ($EditorOnly) { $reportArgs += @('--hosts', 'editor') }
     & py -3.13 (Join-Path $PSScriptRoot 'verify_confusion.py') @reportArgs
     if ($LASTEXITCODE -ne 0) { throw 'Confusion parity verification failed' }
-} elseif ($OnlyPhase -in @('bite-lethal', 'bite-faint') -and -not $SkipReport) {
+} elseif ($OnlyPhase -in $knockoutPhases -and -not $SkipReport) {
     $reportArgs = @($output, '--phase', $OnlyPhase)
     if ($OnlyAspect) { $reportArgs += @('--aspects', $OnlyAspect) }
     if ($OnlyRenderer) { $reportArgs += @('--apis', $OnlyRenderer) }

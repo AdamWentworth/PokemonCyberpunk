@@ -28,5 +28,11 @@
     "move-idle-orbit": 620,
     "move-idle-return": 1860
   },
+  "knockout_frames": {
+    "bite-lethal": 564,
+    "bite-faint": 782,
+    "bite-recall": 860,
+    "bite-recall-hidden": 869
+  },
   "gamepad_next_turn_frame": 1850
 }
