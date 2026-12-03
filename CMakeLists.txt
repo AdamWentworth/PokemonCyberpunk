@@ -159,7 +159,12 @@ add_dependencies(CyberpunkEditorPlugin CyberpunkModelMaterialShaders)
 target_link_libraries(CyberpunkEditorPlugin PRIVATE cyberpunk_game engine_editor_core Phlosion::VfxLibraryBridge)
 target_compile_definitions(CyberpunkEditorPlugin PRIVATE
     PHLOSION_EDITOR_BUILD_CONFIGURATION="$<CONFIG>")
-set_target_properties(CyberpunkEditorPlugin PROPERTIES PREFIX "")
+if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # The project descriptor resolves editor modules with the lib prefix.
+    set_target_properties(PokemonModelPreviewPlugin PROPERTIES PREFIX "lib")
+else()
+    set_target_properties(CyberpunkEditorPlugin PROPERTIES PREFIX "")
+endif()
 add_executable(CyberpunkExplorationGuard tools/field/ExplorationGuard.cpp)
 target_link_libraries(CyberpunkExplorationGuard PRIVATE cyberpunk_game scene_fixture_verification)
 # Research launchers retain these filenames until their owning repo migrates.
