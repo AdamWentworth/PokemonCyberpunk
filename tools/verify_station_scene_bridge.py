@@ -4,15 +4,14 @@ import argparse
 import asyncio
 import base64
 import hashlib
-from io import BytesIO
 import json
 import math
 import os
 from pathlib import Path
+import subprocess
 import sys
 
 from mcp import Client, StdioServerParameters
-from PIL import Image, ImageChops
 
 
 PROJECT = Path(__file__).resolve().parents[1]
@@ -25,6 +24,17 @@ def read_json(path: Path):
 
 def write_json(path: Path, value) -> None:
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
+
+
+def compare_captures(editor: Path, reference: Path, candidate: Path) -> dict:
+    result = subprocess.run([str(editor), f"--compare-viewport-images={reference}", str(candidate)],
+                            capture_output=True, text=True, timeout=15)
+    if result.returncode:
+        raise RuntimeError(f"Could not compare {reference.name} and {candidate.name}. {result.stderr.strip()}")
+    report = json.loads(result.stdout)
+    assert (report["schema"], report["width"], report["height"]) == (
+        "phlosion-viewport-image-comparison-v1", 640, 360), report
+    return report
 
 
 def prepare_copy(source: Path, original: bytes, directory: Path) -> tuple[Path, Path]:
@@ -83,8 +93,9 @@ async def verify(args) -> None:
                 assert (report["renderer"], report["scene_id"], report["width"], report["height"]) == (
                     args.renderer, "fixture/scene", 640, 360)
                 png = base64.b64decode(image.data, validate=True)
-                (directory / f"{file}.png").write_bytes(png)
-                return report, Image.open(BytesIO(png)).convert("RGB")
+                path = directory / f"{file}.png"
+                path.write_bytes(png)
+                return report, path
 
             inspection = (await request("inspect_scene", {"object_ids": list(BOUNDARY)})).structured_content
             objects = {entry["id"]: entry for entry in inspection["layout_objects"]}
@@ -99,7 +110,8 @@ async def verify(args) -> None:
             observed, preview = await capture("preview_transforms", "preview", {"plan": plan})
             assert all(math.isclose(observed["objects"][point]["translation"][2], target, abs_tol=0.0001)
                        for point in BOUNDARY)
-            assert ImageChops.difference(baseline, preview).getbbox() and layout.read_bytes() == original
+            draft = compare_captures(qt_editor, baseline, preview)
+            assert draft["changed_pixels"] > 0 and layout.read_bytes() == original
 
             applied = (await request("apply_transforms", {"plan": plan})).structured_content
             assert all(math.isclose(applied["objects"][point]["translation"][2], target, abs_tol=0.0001)
@@ -109,7 +121,8 @@ async def verify(args) -> None:
             stale = await client.call_tool("apply_transforms", {"plan": plan})
             assert stale.is_error and layout.read_bytes() == saved_bytes
             _, saved = await capture("capture_viewport", "saved")
-            assert ImageChops.difference(preview, saved).getbbox() is None
+            saved_comparison = compare_captures(qt_editor, preview, saved)
+            assert saved_comparison["identical"], saved_comparison
 
             reverse = applied["reverse"]
             write_json(directory / "reverse.json", reverse)
@@ -117,11 +130,13 @@ async def verify(args) -> None:
             for point, position in zip(BOUNDARY, positions):
                 assert math.isclose(restored["objects"][point]["translation"][2], position, abs_tol=0.0001)
             _, reopened = await capture("capture_viewport", "restored")
-            assert ImageChops.difference(baseline, reopened).getbbox() is None
+            restored_comparison = compare_captures(qt_editor, baseline, reopened)
+            assert restored_comparison["identical"], restored_comparison
             write_json(directory / "report.json", {
                 "renderer": args.renderer, "scene": "fixture/scene", "objects": BOUNDARY,
                 "before_z": dict(zip(BOUNDARY, positions)), "arranged_z": target, "stale_plan_rejected": True,
                 "preview_matches_saved": True, "reverse_matches_baseline": True,
+                "capture_comparisons": {"draft": draft, "saved": saved_comparison, "restored": restored_comparison},
                 "source_sha256": hashlib.sha256(original).hexdigest(),
             })
     finally:
