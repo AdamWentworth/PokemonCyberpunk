@@ -5,14 +5,26 @@ param(
     [ValidateSet('16x9','21x9')][string]$OnlyAspect='',
     [string[]]$Cases=@(),
     [string]$Output='artifacts/battle-arrival/acceptance',
+    [string]$VfxLibraryRoot,
     [switch]$LegacyEditor
 )
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/..").Path
+$previousEnvironment=$env:PHLOSION_WORLD_ENVIRONMENT
+$previousWeather=$env:PHLOSION_WORLD_WEATHER
+$previousQuality=$env:CYBERPUNK_GRAPHICS_QUALITY
+$previousGraphicsSettings=$env:CYBERPUNK_GRAPHICS_SETTINGS_PATH
+$previousVfxRoot=$env:PHLOSION_VFX_LIBRARY_ROOT
 Push-Location $root
 try {
+    $env:PHLOSION_WORLD_ENVIRONMENT='legacy'
+    $env:PHLOSION_WORLD_WEATHER='clear'
     $out=[IO.Path]::GetFullPath($Output)
     New-Item -ItemType Directory -Path $out -Force | Out-Null
+    $env:CYBERPUNK_GRAPHICS_QUALITY='medium'
+    $env:CYBERPUNK_GRAPHICS_SETTINGS_PATH=Join-Path $out 'graphics-settings.json'
+    $env:PHLOSION_VFX_LIBRARY_ROOT=if($VfxLibraryRoot) { (Resolve-Path -LiteralPath $VfxLibraryRoot).Path }
+        else { (Resolve-Path -LiteralPath "$root/../../VFX/VFXLibrary").Path }
     $definitions=Get-Content tests/fixtures/battle_arrival_cases.json -Raw | ConvertFrom-Json
     $ball=Get-Content config/assets/battle_pokeball.json -Raw | ConvertFrom-Json
     $ballPath=Join-Path "$root/config/assets" $ball.model
@@ -55,16 +67,18 @@ try {
             $binaries[$binary]=(Get-FileHash -Algorithm SHA256 -LiteralPath $binary).Hash.ToLowerInvariant()
         }
         @{captured_utc=[DateTime]::UtcNow.ToString('o');configuration=$Configuration;case=$case.Name;editor_host=$editorHost;
+          environment='legacy';weather='clear';quality='medium';
           binaries=$binaries;camera_recipe=(Get-FileHash config/scenes/outskirt_battle_opening.json).Hash;
           release_effects=@{
-            player=(Get-FileHash "$root/../../VFX/VFXLibrary/effects/colosseum/pokemon-sendout/poke-ball/double-player-native.vfx.json").Hash;
-            enemy=(Get-FileHash "$root/../../VFX/VFXLibrary/effects/colosseum/pokemon-sendout/poke-ball/double-enemy-native.vfx.json").Hash
+            player=(Get-FileHash "$env:PHLOSION_VFX_LIBRARY_ROOT/effects/colosseum/pokemon-sendout/poke-ball/double-player-native.vfx.json").Hash;
+            enemy=(Get-FileHash "$env:PHLOSION_VFX_LIBRARY_ROOT/effects/colosseum/pokemon-sendout/poke-ball/double-enemy-native.vfx.json").Hash
           };
           ball_model=$ball;
           dependencies=[IO.File]::ReadAllText((Join-Path $root 'build/dependency-revisions.txt'))} |
             ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $caseOutput 'manifest.json')
         $captureOptions=@{
             Configuration=$Configuration;BattleRules=$true;Arrival=$true;SkipReport=$true;LegacyEditor=$LegacyEditor
+            VfxLibraryRoot=$env:PHLOSION_VFX_LIBRARY_ROOT
             OnlyPhase='resolving';RulesOverride='config/scenes/outskirt_willie_battle_rules.json'
             ReplayOverride=$(if($case.Value.exit){$exitReplay}elseif($case.Value.reset){$resetReplay}else{'tests/outskirt_encounter_replay.json'})
             FrameOverride=$(if($case.Value.frame){$case.Value.frame}else{45+$case.Value.tick});OutputOverride=$caseOutput
@@ -79,4 +93,11 @@ try {
         } finally { $ErrorActionPreference='Stop' }
         if($verifyExit -ne 0){throw "Arrival oracle failed: $($case.Name)"}
     }
-} finally {Pop-Location}
+} finally {
+    $env:PHLOSION_WORLD_ENVIRONMENT=$previousEnvironment
+    $env:PHLOSION_WORLD_WEATHER=$previousWeather
+    $env:CYBERPUNK_GRAPHICS_QUALITY=$previousQuality
+    $env:CYBERPUNK_GRAPHICS_SETTINGS_PATH=$previousGraphicsSettings
+    $env:PHLOSION_VFX_LIBRARY_ROOT=$previousVfxRoot
+    Pop-Location
+}

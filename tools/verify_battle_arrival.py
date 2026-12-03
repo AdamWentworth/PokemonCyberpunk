@@ -3,10 +3,11 @@ from project_renderers import APIS, REFERENCE_API
 import argparse
 import hashlib
 import json
+import os
 from itertools import product
 from pathlib import Path
 from PIL import Image, ImageChops, ImageStat
-from verify_outskirt_encounter import ASPECTS, APIS, HOSTS, DISPLAY, projected_point
+from verify_outskirt_encounter import ASPECTS, HOSTS, DISPLAY, projected_point
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = json.loads((ROOT / 'tests/fixtures/battle_arrival_cases.json').read_text())
@@ -22,8 +23,10 @@ def close(a, b, tolerance=2e-5):
     assert len(a) == len(b) and max(abs(x-y) for x,y in zip(a,b)) < tolerance, (a,b)
 
 
-def verify(root, names, probe, only_aspect=None):
+def verify(root, names, probe, only_aspect=None, *, vfx_root=None):
     totals=[]
+    if vfx_root is None:
+        vfx_root = Path(os.environ.get('PHLOSION_VFX_LIBRARY_ROOT') or ROOT.parents[1] / 'VFX/VFXLibrary')
     for name in names:
         case = CASES[name]
         manifest = root / name / 'manifest.json'
@@ -123,7 +126,7 @@ def verify(root, names, probe, only_aspect=None):
                 assert content['opening_exposed_shell_pixels']<10,(label,'misaligned release flash',content)
             if 'ball' in case:
                 i=case['ball']
-                package=ROOT.parents[1]/'VFX/VFXLibrary/effects/colosseum/pokemon-sendout/poke-ball'
+                package=vfx_root/'effects/colosseum/pokemon-sendout/poke-ball'
                 source=json.loads((package/('double-player-native.vfx.json' if i<2 else 'double-enemy-native.vfx.json')).read_text())
                 mesh=next(m for m in source['meshes'] if m['id']==('first' if i%2==0 else 'second')+'/optional-poke-ball')
                 points=mesh['vertexFrames'][(t-LAUNCH[i])//2]
