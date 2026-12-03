@@ -1,6 +1,8 @@
 #include "editor/StationLayoutEditor.h"
 #include "engine/collision/CollisionWorld.h"
+#include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 
@@ -55,7 +57,7 @@ int main(int argc,char** argv) try {
     CHECK(!editor.preview(heightEdit,&error));
     CHECK(editor.draft().arena==layout.arena&&StationLayout::load(path).arena==layout.arena);
     CHECK(editor.preview(edit,&error));CHECK(StationLayout::load(path).arena==layout.arena);
-    CHECK(!editor.boundaryDraft());
+    CHECK(!editor.postsDraft());
     editor.cancel();CHECK(editor.draft().arena==layout.arena);
     CHECK(editor.preview(edit,&error)&&editor.commit(&error));CHECK(StationLayout::load(path).arena.y==-1);
     CHECK(StationLayout::load(path).playerSpawn()==layout.playerSpawn());
@@ -81,9 +83,9 @@ int main(int argc,char** argv) try {
     engine::editor::EditorProjectLayoutEdit boundaryEdit;
     boundaryEdit.stableId="south-east";
     boundaryEdit.translation={14,.3f,-5.8f};
-    CHECK(editor.preview(boundaryEdit,&error)&&editor.boundaryDraft()&&readLayoutBytes()==beforeBatch);
+    CHECK(editor.preview(boundaryEdit,&error)&&editor.postsDraft()&&readLayoutBytes()==beforeBatch);
     editor.cancel();
-    CHECK(!editor.boundaryDraft()&&readLayoutBytes()==beforeBatch);
+    CHECK(!editor.postsDraft()&&readLayoutBytes()==beforeBatch);
     std::array<engine::editor::EditorProjectLayoutEdit,2> batch;
     batch[0].stableId="arena";batch[0].translation={-8,.3f,-1};
     batch[1].stableId="field";batch[1].translation={-6,.3f,-17};
@@ -107,6 +109,51 @@ int main(int argc,char** argv) try {
     CHECK(editor.redo(&error)&&StationLayout::load(path).json()==grouped.json());
     CHECK(editor.undo(&error)&&readLayoutBytes()==beforeBatch);
     cyberpunk::editor::StationLayoutEditor reopened;reopened.bind(path.string());CHECK(reopened.count()==8);
+
+    const auto overhead=glm::ortho(-16.f,16.f,-8.f,8.f,.1f,200.f)*
+        glm::lookAt(glm::vec3(0,10,0),glm::vec3(0),glm::vec3(0,0,-1));
+    editor.project(overhead,320,160);
+    CHECK(!editor.dropPosition({100,70,640,360}));
+    CHECK(!editor.dropPosition({320,70,320,160}));
+    const auto drop=editor.dropPosition({100,70,320,160});
+    CHECK(drop&&*drop==glm::vec2(-6,-1));
+    CHECK(editor.stageMarkerPost(&created,&error,drop)&&editor.draft().markerPosts.front().position==*drop);
+    CHECK(readLayoutBytes()==beforeBatch);
+    editor.cancel();
+
+    CHECK(editor.stageMarkerPost(&created,&error)&&created=="marker-post-1");
+    CHECK(editor.postsDraft()&&editor.count()==9&&readLayoutBytes()==beforeBatch);
+    editor.cancel();CHECK(!editor.postsDraft()&&editor.count()==8);
+    CHECK(editor.stageMarkerPost(&created,&error)&&editor.commit(&error));
+    const auto withMarker=StationLayout::load(path);
+    CHECK(withMarker.markerPosts.size()==1&&withMarker.boundary==layout.boundary);
+    CHECK(withMarker.playerSpawn()==layout.playerSpawn()&&withMarker.arena==layout.arena);
+    CHECK(withMarker.boxes().size()==layout.boxes().size()+2);
+    CHECK(std::ranges::count_if(withMarker.boxes(),&StationBoundaryBox::solid)==6);
+    auto duplicateId=withMarker;duplicateId.markerPosts.front().id=layout.boundary.front().id;
+    rejects([&]{duplicateId.validate();});
+    auto malformedMarkerArray=withMarker.json();malformedMarkerArray["marker_posts"]=42;
+    rejects([&]{StationLayout::parse(malformedMarkerArray);});
+    reopened.bind(path.string());CHECK(reopened.count()==9);
+    const auto marker=reopened.object(8);
+    CHECK(std::string_view(marker.stableId)==created);
+    auto markerMove=edit;markerMove.stableId=created.c_str();markerMove.translation={-6,.3f,-19.5f};
+    CHECK(editor.preview(markerMove,&error)&&editor.postsDraft());
+    CHECK(StationLayout::load(path)==withMarker);
+    CHECK(editor.commit(&error)&&StationLayout::load(path).markerPosts.front().position==glm::vec2(-6,-19.5f));
+    CHECK(editor.undo(&error)&&StationLayout::load(path)==withMarker);
+    CHECK(editor.undo(&error)&&readLayoutBytes()==beforeBatch);
+    CHECK(editor.redo(&error)&&StationLayout::load(path)==withMarker);
+    std::string duplicate;
+    CHECK(editor.insert(created.c_str(),&duplicate,&error)&&duplicate!=created);
+    CHECK(StationLayout::load(path).markerPosts.size()==2);
+    CHECK(editor.remove(duplicate.c_str(),&error)&&StationLayout::load(path)==withMarker);
+    CHECK(editor.remove(created.c_str(),&error)&&readLayoutBytes()==beforeBatch);
+    CHECK(editor.undo(&error)&&StationLayout::load(path)==withMarker);
+    CHECK(editor.undo(&error)&&StationLayout::load(path).markerPosts.size()==2);
+    CHECK(editor.undo(&error)&&StationLayout::load(path)==withMarker);
+    CHECK(editor.undo(&error)&&readLayoutBytes()==beforeBatch&&editor.canRedo());
+
     {std::ofstream f(path);f<<layout.json().dump(4);}
     const auto external=readLayoutBytes();
     CHECK(editor.stageBatch(batch,&error)&&!editor.commit(&error));
@@ -114,7 +161,9 @@ int main(int argc,char** argv) try {
     CHECK(editor.canRedo());
     edit.stableId="arena";edit.translation={-8,.3f,-1};CHECK(editor.preview(edit,&error));CHECK(!editor.commit(&error));
     CHECK(error.find("changed on disk")!=std::string::npos);
+    CHECK(editor.stageMarkerPost(&created,&error)&&!editor.commit(&error));
+    CHECK(readLayoutBytes()==external&&!editor.postsDraft());
     std::filesystem::remove(path);
-    std::cout<<"PASS independent field/battle placement, sparse post collision, open perimeter exits, persistence, undo/redo and conflict protection\n";
+    std::cout<<"PASS field/battle placement, independent decorative markers, open perimeter exits, persistence, undo/redo and conflict protection\n";
     return 0;
 } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

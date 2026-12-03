@@ -199,8 +199,7 @@ void ExplorationPresentation::releaseBoundaryPreviewScope() {
 
 void ExplorationPresentation::updateBoundaryPreview(const StationLayout* draft) {
     if (!draft && !boundaryDraft_) return;
-    if (draft && boundaryDraft_ && draft->boundary==boundaryDraft_->boundary &&
-        draft->arena==boundaryDraft_->arena && draft->fieldCenter==boundaryDraft_->fieldCenter) return;
+    if (draft && boundaryDraft_ && *draft==*boundaryDraft_) return;
 
     std::optional<StationLayout> candidate;
     std::unique_ptr<StationBoundary> boundary;

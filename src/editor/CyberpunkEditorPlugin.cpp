@@ -28,6 +28,7 @@
 namespace {
 using namespace engine;
 using LoadClock = std::chrono::steady_clock;
+constexpr char stationMarkerAssetId[]="station/marker-post";
 
 double loadMilliseconds(LoadClock::time_point first, LoadClock::time_point last) {
     return std::chrono::duration<double, std::milli>(last - first).count();
@@ -163,7 +164,7 @@ public:
             // perspective depth. Keep the layout readable without changing weather.
             if(layoutEditor_.planView) environment.rainIntensity=0;
             presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,worldEnvironment_->rainSnapshot(),
-                &pose,glm::value_ptr(vp),true,1,layoutEditor_.boundaryDraft());
+                &pose,glm::value_ptr(vp),true,1,layoutEditor_.postsDraft());
             layoutEditor_.drawGuides(*c.renderer,vp,c.surfaceWidth,c.surfaceHeight);
             traceLocation(*c.renderer);
             return;
@@ -271,15 +272,12 @@ public:
     std::size_t layoutObjectCount() const noexcept override { return layoutEditor_.count(); }
     engine::editor::EditorProjectLayoutObject layoutObject(std::size_t i) const noexcept override { return layoutEditor_.object(i); }
     bool previewLayoutObjectOverride(const engine::editor::EditorProjectLayoutEdit& e,std::string* error) override { return layoutEditor_.preview(e,error); }
-    bool commitLayoutObjectOverride(const char*,std::string* error) override { return finishLayoutChange(layoutEditor_.commit(error),error); }
+    bool commitLayoutObjectOverride(const char*,std::string* error) override { return saveLayoutDraft(error); }
     bool setLayoutObjectOverride(const engine::editor::EditorProjectLayoutEdit& e,std::string* error) override {
         return layoutEditor_.preview(e,error)&&commitLayoutObjectOverride(e.stableId,error);
     }
     bool applyLayoutTransforms(std::span<const engine::editor::EditorProjectLayoutEdit> edits,std::string* error) {
-        if(!layoutEditor_.stageBatch(edits,error)) return false;
-        if(loadLocation(activeScene_,error,&layoutEditor_.draft())) return true;
-        layoutEditor_.cancel();
-        return false;
+        return layoutEditor_.stageBatch(edits,error)&&saveLayoutDraft(error);
     }
     bool previewLayoutTransforms(std::span<const engine::editor::EditorProjectLayoutEdit> edits,std::string* error) {
         if(!edits.empty()) return layoutEditor_.stageBatch(edits,error);
@@ -322,8 +320,29 @@ public:
         }
         return false;
     }
-    std::size_t assetCount() const noexcept override { return cyberpunk::editor::battlePreviewAssets().size(); }
-    engine::editor::EditorProjectAsset asset(std::size_t index) const noexcept override { return assetPreview_.asset(index); }
+    std::size_t assetCount() const noexcept override {
+        return cyberpunk::editor::battlePreviewAssets().size()+std::size_t(canPlaceStationMarker());
+    }
+    engine::editor::EditorProjectAsset asset(std::size_t index) const noexcept override {
+        const auto previewCount=cyberpunk::editor::battlePreviewAssets().size();
+        if(index<previewCount) return assetPreview_.asset(index);
+        if(index==previewCount && canPlaceStationMarker()) return {.id=stationMarkerAssetId,.displayName="Station Marker Post",
+            .typeName="Prop",.category="Station Props",.path="config/scenes/outskirt_station_layout.json",
+            .description="Place a decorative marker near the field approach, then move it in Scene.",.sceneInstantiable=true};
+        return {};
+    }
+    bool instantiateAsset(const char* id,std::string* created,std::string* error) override {
+        return placeStationMarker(id,std::nullopt,created,error);
+    }
+    bool dropAsset(const char* id,const engine::editor::EditorSceneAssetDrop* drop,std::string* created,std::string* error) {
+        const auto position=drop?layoutEditor_.dropPosition(*drop):std::nullopt;
+        if(!position) {
+            if(created) created->clear();
+            if(error) *error="Drop the asset on visible station ground.";
+            return false;
+        }
+        return placeStationMarker(id,position,created,error);
+    }
     bool selectAssetPreview(const char* id,const char*,std::string* error) override {
         return assetPreview_.select(id ? id : "", error);
     }
@@ -490,6 +509,27 @@ public:
             (!battle()->usesRules() || engine::editor::gameInputEnabled(c)));
     }
 private:
+    bool canPlaceStationMarker() const noexcept { return activeScene_=="fixture/scene" && layoutEditor_.available(); }
+
+    bool placeStationMarker(const char* id,std::optional<glm::vec2> position,std::string* created,std::string* error) {
+        if(created) created->clear();
+        if(!id||std::string_view(id)!=stationMarkerAssetId||!canPlaceStationMarker()) {
+            if(error) *error="This asset cannot be placed in the active scene.";
+            return false;
+        }
+        std::string placed;
+        if(!layoutEditor_.stageMarkerPost(&placed,error,position)||!saveLayoutDraft(error)) return false;
+        if(created) *created=std::move(placed);
+        return true;
+    }
+
+    bool saveLayoutDraft(std::string* error) {
+        if(!layoutEditor_.hasDraft()) { if(error) error->clear();return true; }
+        if(loadLocation(activeScene_,error,&layoutEditor_.draft())) return true;
+        layoutEditor_.cancel();
+        return false;
+    }
+
     static std::unique_ptr<cyberpunk::battle::BattleEncounter> createEncounter(cyberpunk::field::ExplorationSession& session,
         const cyberpunk::battle::presentation::BattleConstructionInputs& inputs) {
         return std::make_unique<cyberpunk::battle::BattleEncounter>(&session,
@@ -678,4 +718,8 @@ PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionApplyEditorSceneTransformsV1(engine:
 PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionPreviewEditorSceneTransformsV1(engine::editor::IEditorProjectRuntime* runtime,
     const engine::editor::EditorProjectLayoutEdit* edits,std::size_t count,std::string* error) {
     return static_cast<Runtime*>(runtime)->previewLayoutTransforms({edits,count},error);
+}
+PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionDropEditorSceneAssetV1(engine::editor::IEditorProjectRuntime* runtime,
+    const char* assetId,const engine::editor::EditorSceneAssetDrop* drop,std::string* created,std::string* error) {
+    return static_cast<Runtime*>(runtime)->dropAsset(assetId,drop,created,error);
 }

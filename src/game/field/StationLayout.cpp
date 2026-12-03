@@ -17,6 +17,15 @@ glm::vec2 point(const nlohmann::json& j) {
     return {j[0].get<float>(),j[1].get<float>()};
 }
 bool finite(glm::vec2 p) { return std::isfinite(p.x)&&std::isfinite(p.y)&&std::abs(p.x)<=150&&std::abs(p.y)<=150; }
+void readPoints(const nlohmann::json& values,std::vector<StationLayoutPoint>& points) {
+    require(values.is_array(),"Station layout points must be an array");
+    for(const auto& value:values) points.push_back({value.at("id").get<std::string>(),point(value.at("position"))});
+}
+nlohmann::json writePoints(const std::vector<StationLayoutPoint>& points) {
+    auto values=nlohmann::json::array();
+    for(const auto& p:points) values.push_back({{"id",p.id},{"position",{p.position.x,p.position.y}}});
+    return values;
+}
 bool crossesRectangle(glm::vec2 a,glm::vec2 b,glm::vec2 low,glm::vec2 high) {
     float first=0,last=1;
     for(int axis=0;axis<2;++axis) {
@@ -66,6 +75,12 @@ void StationLayout::validate() const {
         }
     }
     require(perimeter<=500,"Keep the perimeter within 500 metres");
+    require(markerPosts.size()<=maxMarkerPosts,"Use at most 64 station marker posts");
+    for(const auto& post:markerPosts) {
+        require(!post.id.empty()&&post.id!="arena"&&post.id!="field"&&ids.insert(post.id).second,
+            "Station marker post IDs must be unique across the layout");
+        require(finite(post.position),"Station marker positions must be finite and within 150 metres");
+    }
     // Protect the complete footprints, including concave boundary edits between their corners.
     for(auto rectangle:{glm::vec4(-22.7f,-32.7f,-9.3f,-15.3f),glm::vec4(-7.5f,-29.8f,7.5f,-20.5f)}) {
         const glm::vec2 low(rectangle.x,rectangle.y),high(rectangle.z,rectangle.w);
@@ -87,18 +102,17 @@ void StationLayout::validate() const {
     }
 }
 nlohmann::json StationLayout::json() const {
-    auto points=nlohmann::json::array();
-    for(const auto& p:boundary) points.push_back({{"id",p.id},{"position",{p.position.x,p.position.y}}});
-    return {{"schema","cyberpunk-station-layout-v1"},{"arena_center",{arena.x,arena.y}},
-        {"field_center",{fieldCenter.x,fieldCenter.y}},{"boundary",points}};
+    nlohmann::json result={{"schema","cyberpunk-station-layout-v1"},{"arena_center",{arena.x,arena.y}},
+        {"field_center",{fieldCenter.x,fieldCenter.y}},{"boundary",writePoints(boundary)}};
+    if(!markerPosts.empty()) result["marker_posts"]=writePoints(markerPosts);
+    return result;
 }
 StationLayout StationLayout::parse(const nlohmann::json& j) {
     require(j.at("schema")=="cyberpunk-station-layout-v1","Unsupported station layout schema");
     StationLayout result;result.arena=point(j.at("arena_center"));
     result.fieldCenter=point(j.at("field_center"));
-    for(const auto& p:j.at("boundary")) {
-        result.boundary.push_back({p.at("id").get<std::string>(),point(p.at("position"))});
-    }
+    readPoints(j.at("boundary"),result.boundary);
+    if(j.contains("marker_posts")) readPoints(j.at("marker_posts"),result.markerPosts);
     result.validate();return result;
 }
 StationLayout StationLayout::load(const std::filesystem::path& path) {
@@ -132,6 +146,11 @@ std::vector<StationBoundaryBox> StationLayout::boxes() const {
         const auto at=p.position;const float h=1.15f;
         result.push_back({{at.x,h*.5f-.1f,at.y},{.13f,h*.5f,.13f},yaw,0,true});
         result.push_back({{at.x,h-.3f,at.y},{.139f,.085f,.139f},yaw,1,false});
+    }
+    for(const auto& post:markerPosts) {
+        const auto at=post.position;
+        result.push_back({{at.x,.63f,at.y},{.17f,.63f,.17f},0,0,false});
+        result.push_back({{at.x,1.10f,at.y},{.18f,.11f,.18f},0,1,false});
     }
     return result;
 }

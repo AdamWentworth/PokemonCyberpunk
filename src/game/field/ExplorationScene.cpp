@@ -48,6 +48,7 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inp
     const auto layoutPath=stationLayoutPath(inputs.encounter);
     require(!unsavedLayout||!layoutPath.empty(), "The active location no longer has a station layout");
     if(!layoutPath.empty()) {
+        if(unsavedLayout) unsavedLayout->validate();
         result.layout=unsavedLayout?*unsavedLayout:StationLayout::load(layoutPath);
         result.layoutPath=layoutPath.string();
         result.playerSpawn=result.layout->playerSpawn();result.willieSpawn=result.layout->willieSpawn();
