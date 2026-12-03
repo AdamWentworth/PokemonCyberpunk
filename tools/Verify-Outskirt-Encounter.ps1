@@ -85,6 +85,9 @@ if (($RuntimeOnly -or $EditorOnly) -and -not ($BattleRules -or $M2Scene)) {
 }
 if ($EditorOnly -and $RuntimeOnly) { throw 'Choose one capture host' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$bitePacing = if ($PacedBattle) {
+    Get-Content -LiteralPath "$projectRoot/tests/fixtures/bite_pacing.json" -Raw | ConvertFrom-Json
+}
 $engineRoot = (Resolve-Path -LiteralPath (Join-Path $projectRoot '../../Phlosion/PhlosionEngine')).Path
 $editor = if ($LegacyEditor) {
     Join-Path $engineRoot "build-presentation/$Configuration/PhlosionEditor.exe"
@@ -207,7 +210,7 @@ try {
     New-Item -ItemType Directory -Path $output -Force | Out-Null
     $aspects = if ($StatusViewport) { @('16x9') } elseif ($OnlyAspect) { @($OnlyAspect) } else { @('16x9', '21x9') }
     $apis = if ($OnlyRenderer) { @($OnlyRenderer) } else { @(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1")) }
-    $phases = if ($Confusion) { if ($OnlyPhase) { @($OnlyPhase) } else { @('confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery') } } elseif ($PacedBattle) { if ($OnlyPhase) { @($OnlyPhase) } else { @('bite-pace-windup', 'bite-pace-overlap', 'bite-pace-attack', 'bite-pace-damage-start', 'bite-pace-damage-onset', 'bite-pace-impact', 'bite-pace-damage-tail', 'bite-pace-recovery') } } elseif ($OnlyPhase) { @($OnlyPhase) } elseif ($M2Scene) {
+    $phases = if ($Confusion) { if ($OnlyPhase) { @($OnlyPhase) } else { @('confusion-lead', 'confusion-attack', 'confusion-preimpact', 'confusion-hit-onset', 'confusion-damage', 'confusion-launch', 'confusion-recoil', 'confusion-recovery') } } elseif ($PacedBattle) { if ($OnlyPhase) { @($OnlyPhase) } else { @($bitePacing.phases.PSObject.Properties.Name) } } elseif ($OnlyPhase) { @($OnlyPhase) } elseif ($M2Scene) {
         @('m2-idle', 'm2-walk', 'm2-walk-step-before', 'm2-walk-step-up',
             'm2-run', 'm2-step-before', 'm2-step-up',
             'm2-ramp', 'm2-wall', 'm2-npc-block', 'm2-reset', 'm2-focus-lost', 'm2-resume',
@@ -233,9 +236,6 @@ try {
         target = 72; 'target-second' = 75; resolving = 185;
         'bite-attack' = 249; 'bite-damage-start' = 263; 'bite-damage' = 291; 'bite-lethal' = 291; 'bite-faint' = 550;
         'opponent-bite' = 679; 'opponent-bite-attack' = 820; 'opponent-bite-damage' = 862; 'next-turn' = 1850;
-        'bite-pace-windup' = 50; 'bite-pace-overlap' = 84; 'bite-pace-attack' = 86;
-        'bite-pace-damage-start' = 88; 'bite-pace-damage-onset' = 96;
-        'bite-pace-impact' = 102; 'bite-pace-damage-tail' = 114; 'bite-pace-recovery' = 140;
         'confusion-lead' = 105; 'confusion-attack' = 190; 'confusion-preimpact' = 308;
         'confusion-hit-onset' = 323; 'confusion-damage' = 330; 'confusion-launch' = 334;
         'confusion-recoil' = 350; 'confusion-recovery' = 380;
@@ -250,6 +250,14 @@ try {
         'm2-mouse-camera' = 20; 'm2-gamepad-camera' = 25;
         'm2-analog-slow' = 25; 'm2-analog-walk' = 25;
         'm2-analog-blend' = 25; 'm2-analog-run' = 25 }
+    if ($PacedBattle) {
+        $actionStart = if ($LegacyEditor) { $bitePacing.action_start_tick.legacy } else { $bitePacing.action_start_tick.qt }
+        foreach ($phase in $bitePacing.phases.PSObject.Properties) {
+            $tick = $actionStart + $phase.Value.action_delay
+            if ($tick % $bitePacing.ticks_per_frame) { throw "Unaligned paced Bite capture for $($phase.Name)" }
+            $frameByPhase[$phase.Name] = [int]($tick / $bitePacing.ticks_per_frame)
+        }
+    }
     $replay = if ($Confusion) { 'outskirt_confusion_replay.json' } elseif ($PacedBattle) { 'outskirt_battle_paced_replay.json' } elseif ($Gamepad) { 'outskirt_battle_rules_gamepad_replay.json' } elseif ($BattleRules) { 'outskirt_battle_rules_replay.json' } elseif ($Controls) { 'outskirt_encounter_controls_replay.json' } else { 'outskirt_encounter_replay.json' }
     $editorReplayOffset = if ($BattleCompletion -or $alignFieldStartup) { 2 } else { 1 }
     if ($BattleCompletion -and 'runtime' -in $hosts) {
@@ -469,6 +477,7 @@ if ($BattleStartup -and -not $SkipReport) {
     if ($OnlyPhase) { $reportArgs += @('--phases', $OnlyPhase) }
     if ($OnlyAspect) { $reportArgs += @('--aspects', $OnlyAspect) }
     if ($OnlyRenderer) { $reportArgs += @('--apis', $OnlyRenderer) }
+    if ($LegacyEditor) { $reportArgs += '--legacy-editor' }
     & py -3.13 (Join-Path $PSScriptRoot 'verify_bite_pacing.py') @reportArgs
     if ($LASTEXITCODE -ne 0) { throw 'Bite pacing verification failed' }
 } elseif ($StatusViewport -and -not ($SkipReport -or $OnlyRenderer)) {

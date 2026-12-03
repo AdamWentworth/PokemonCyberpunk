@@ -9,21 +9,25 @@ from pathlib import Path
 
 from verify_outskirt_battle_rules import (BITE_CAMERA_PROGRAMS,
     bite_attack_visible_pixels, bite_visible_pixels, native_move_eye)
-from verify_outskirt_encounter import APIS, ASPECTS, DISPLAY, compare, pixels
+from verify_outskirt_encounter import ASPECTS, DISPLAY, compare, pixels
 
 
-PHASES = {"bite-pace-windup": (50, 48), "bite-pace-overlap": (84, 150),
-          "bite-pace-attack": (86, 156), "bite-pace-damage-start": (88, 162),
-          "bite-pace-damage-onset": (96, 186), "bite-pace-impact": (102, 204),
-          "bite-pace-damage-tail": (114, 240),
-          "bite-pace-recovery": (140, 318)}
+FIXTURE = json.loads((Path(__file__).resolve().parents[1] / "tests/fixtures/bite_pacing.json")
+                     .read_text(encoding="utf-8"))
+PHASES = FIXTURE["phases"]
+TICKS_PER_FRAME = FIXTURE["ticks_per_frame"]
 
 
-def verify(root: Path, aspects: list[str], apis: list[str], phases: list[str]) -> None:
+def verify(root: Path, aspects: list[str], apis: list[str], phases: list[str],
+           legacy_editor: bool = False) -> None:
     captures = {}
     cameras = {}
+    action_start = FIXTURE["action_start_tick"]["legacy" if legacy_editor else "qt"]
     for aspect, phase, api in product(aspects, phases, apis):
-        frame, delay = PHASES[phase]
+        delay = PHASES[phase]["action_delay"]
+        tick = action_start + delay
+        frame, remainder = divmod(tick, TICKS_PER_FRAME)
+        assert remainder == 0, phase
         label = f"{aspect}-{phase}-{api}-editor"
         result = json.loads((root / f"{label}.json").read_text(encoding="utf-8"))
         log_bytes = (root / f"{label}.log").read_bytes()
@@ -43,11 +47,12 @@ def verify(root: Path, aspects: list[str], apis: list[str], phases: list[str]) -
             phase in ("bite-pace-damage-start", "bite-pace-damage-onset",
                       "bite-pace-impact", "bite-pace-damage-tail")), label
         assert state["encounter"]["camera_active"], label
-        assert state["tick"] == 3 * frame and rules["action_delay"] == delay, label
+        assert state["tick"] == tick and rules["action_delay"] == delay, label
         assert abs(state["camera_presentation_remainder_seconds"]) < 1e-6, label
         assert rules["screen"] == "resolving" and rules["current_action"] == {
             "actor": 0, "kind": "move", "move": "Bite", "target": 2,
-            "targets": [2], "vfx_cue": "bite"
+            "targets": [2], "vfx_cue": "bite",
+            "damage_outcomes": [{"effectiveness": 1.0, "result": "hit", "target": 2}]
         }, label
         if phase == "bite-pace-windup":
             assert not state["encounter"]["vfx_active"], label
@@ -113,26 +118,18 @@ def verify(root: Path, aspects: list[str], apis: list[str], phases: list[str]) -
             target_from_follow = [a + b for a, b in zip(
                 subject_origin, shot["follow"]["current"])]
             assert math.dist(camera["target"], target_from_follow) < .00002, label
-        reviewed_interest = {
-            "bite-pace-windup": (-3.24584746, .389165014, -2.625),
-            "bite-pace-overlap": (-2.37290525, .378550082, -2.60803223),
-            "bite-pace-attack": (-2.02674723, .340461195, -2.60585022),
-            "bite-pace-damage-start": (3.06155443, .459050089, 2.65125418),
-            "bite-pace-damage-onset": (3.30158329, .621989727, 2.60280108),
-            "bite-pace-impact": (5.15840006, .842535734, 2.60408092),
-            "bite-pace-damage-tail": (6.95005989, .321886420, 2.58035588),
-            "bite-pace-recovery": (7.13404417, .224327445, 2.63613915),
-        }[phase]
-        assert sum((a - b) ** 2 for a, b in
-                   zip(camera["target"], reviewed_interest)) ** .5 < .005, label
+        assert math.dist(camera["target"], PHASES[phase]["reviewed_target"]) < .005, label
         viewport = state["viewport"]
         assert viewport[2:] == list(ASPECTS[aspect]), label
         image = pixels(root / f"{label}.png", viewport)
+        # The camera keeps its vertical field of view across aspect ratios.
+        # Compare projected area at the same reference height.
+        minimum_effect_pixels = 250 * (viewport[3] / ASPECTS["16x9"][1]) ** 2
         if phase == "bite-pace-overlap":
-            assert bite_attack_visible_pixels(image, *ASPECTS[aspect]) > 250, label
-            assert bite_attack_visible_pixels(image, *ASPECTS[aspect], lower=True) > 250, label
+            assert bite_attack_visible_pixels(image, *ASPECTS[aspect]) > minimum_effect_pixels, label
+            assert bite_attack_visible_pixels(image, *ASPECTS[aspect], lower=True) > minimum_effect_pixels, label
         elif phase == "bite-pace-damage-onset":
-            assert bite_visible_pixels(image, *ASPECTS[aspect]) > 250, label
+            assert bite_visible_pixels(image, *ASPECTS[aspect]) > minimum_effect_pixels, label
         captures[(aspect, phase, api)] = image
         cameras[(aspect, phase, api)] = state["camera"]
     for aspect, api in product(aspects, apis):
@@ -167,5 +164,6 @@ if __name__ == "__main__":
     parser.add_argument("--aspects", nargs="+", choices=ASPECTS, default=list(ASPECTS))
     parser.add_argument("--apis", nargs="+", choices=APIS, default=list(APIS))
     parser.add_argument("--phases", nargs="+", choices=PHASES, default=list(PHASES))
+    parser.add_argument("--legacy-editor", action="store_true")
     args = parser.parse_args()
-    verify(args.root, args.aspects, args.apis, args.phases)
+    verify(args.root, args.aspects, args.apis, args.phases, args.legacy_editor)

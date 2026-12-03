@@ -1,0 +1,14 @@
+{
+  "ticks_per_frame": 3,
+  "action_start_tick": {"qt": 168, "legacy": 102},
+  "phases": {
+    "bite-pace-windup": {"action_delay": 48, "reviewed_target": [-3.24584746, 0.38916501, -2.62500000]},
+    "bite-pace-overlap": {"action_delay": 150, "reviewed_target": [-2.39328384, 0.37175086, -2.60833907]},
+    "bite-pace-attack": {"action_delay": 156, "reviewed_target": [-2.05338478, 0.33435065, -2.60619640]},
+    "bite-pace-damage-start": {"action_delay": 162, "reviewed_target": [3.16538596, 0.29053071, 2.67461514]},
+    "bite-pace-damage-onset": {"action_delay": 186, "reviewed_target": [3.19141531, 0.33622047, 2.67231727]},
+    "bite-pace-impact": {"action_delay": 204, "reviewed_target": [4.40343761, 0.54050082, 2.61705732]},
+    "bite-pace-damage-tail": {"action_delay": 240, "reviewed_target": [5.93502474, 0.24077375, 2.59679842]},
+    "bite-pace-recovery": {"action_delay": 318, "reviewed_target": [6.09459639, 0.15516201, 2.62174320]}
+  }
+}
