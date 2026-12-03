@@ -118,6 +118,57 @@ def stage_vfx(stage, library, rules, pinned_checkout):
         copy_tree(stage, contained(library, relative), f"vfx/{relative}")
 
 
+def inspect_model_textures(inspector, model_names):
+    if not inspector or not Path(inspector).is_file():
+        return None
+    options = {"cwd": PROJECT, "capture_output": True, "encoding": "utf-8", "errors": "replace", "timeout": 60}
+    help_text = subprocess.run([inspector, "--help"], **options)
+    if "--cooked-asset=" not in help_text.stdout:
+        return None
+    command = [inspector, "--project=phlosion.project.json", *(f"--cooked-asset={name}" for name in model_names)]
+    result = subprocess.run(command, **options)
+    if result.returncode:
+        raise ValueError(f"Could not inspect the review's native models. {result.stderr.strip()}")
+    prefix = "[PhlosionSceneEdit] "
+    reports = [json.loads(line[len(prefix):]) for line in result.stdout.splitlines() if line.startswith(prefix)]
+    if (len(reports) != 1 or reports[0].get("schema") != "phlosion-cooked-asset-report-v1" or
+            [asset["path"] for asset in reports[0]["assets"]] != model_names):
+        raise ValueError("The asset tool returned an unexpected model dependency report")
+    textures = set()
+    for asset in reports[0]["assets"]:
+        for reference in asset["cooked_model"]["material_references"]:
+            if reference["status"] == "verified":
+                textures.add(reference["project_path"])
+            elif reference["required"]:
+                raise ValueError(f"Invalid texture for {asset['path']}: {reference['diagnostic']}")
+    return sorted(textures)
+
+
+def stage_native_models(stage, battle_scene, inspector):
+    content = PROJECT / "content/phlosion"
+    objects = (content / "objects").resolve()
+    names = []
+    for actor in read_json(battle_scene)["actors"]:
+        name = actor.get("native_object")
+        if name is None:
+            continue
+        expected = actor["native_sha256"]
+        source = contained(PROJECT, name)
+        if (not source.parent.is_relative_to(objects) or source.parent == objects or
+                source.suffix != ".phlo" or not digest_text(expected)):
+            raise ValueError(f"Invalid native battle model binding: {name}")
+        copy_tree(stage, source.parent, source.parent.relative_to(PROJECT).as_posix())
+        if sha(contained(stage, name)) != expected:
+            raise ValueError(f"The native battle model differs from the scene binding: {name}")
+        names.append(name)
+    textures = inspect_model_textures(inspector, names) if names else []
+    if textures is None:
+        copy_tree(stage, content / "dependencies", "content/phlosion/dependencies")
+    else:
+        for name in textures:
+            copy_file(stage, contained(PROJECT, name), name)
+
+
 def launcher(stage, paths, settings):
     paths = {**paths, "PHLOSION_BATTLE_POKEMON_ROOT": "."}
     settings = {**settings, "PHLOSION_OUTSKIRT_LOCATION": "station",
@@ -145,7 +196,6 @@ def stage_review(stage, inputs, layout_bytes, pinned_checkout):
     print("Staging the prepared station, runtime, and battle assets")
     stage_publications(stage)
     copy_tree(stage, PROJECT / "config", "config")
-    copy_tree(stage, PROJECT / "content/phlosion", "content/phlosion")
     copy_tree(stage, PROJECT / "content/audio/weather", "content/audio/weather")
     copy_tree(stage, PROJECT / ".phlosion/weather/rain-dance/v1", ".phlosion/weather/rain-dance/v1")
     copy_tree(stage, PROJECT / ".phlosion/materials", ".phlosion/materials")
@@ -178,6 +228,7 @@ def stage_review(stage, inputs, layout_bytes, pinned_checkout):
     for name, relative in (("PHLOSION_BATTLE_CAST_ROOT", "battle-cast"), ("PHLOSION_FIELD_UI_ROOT", "field-ui")):
         copy_tree(stage, Path(inputs[name]), relative)
         project_paths[name] = relative
+    stage_native_models(stage, stage / project_paths["PHLOSION_BATTLE_SCENE_JSON"], inputs.get("CYBERPUNK_COOKED_ASSET_INSPECTOR"))
     stage_vfx(stage, Path(inputs["PHLOSION_VFX_LIBRARY_ROOT"]), stage / project_paths["PHLOSION_BATTLE_RULES_JSON"],
               pinned_checkout)
     project_paths["PHLOSION_VFX_LIBRARY_ROOT"] = "vfx"
@@ -251,5 +302,5 @@ if __name__ == "__main__":
         else:
             files = verify(args.directory.resolve())
             print(f"Verified {files} review files")
-    except (OSError, ValueError, KeyError, tarfile.TarError) as error:
+    except (OSError, ValueError, KeyError, subprocess.TimeoutExpired, tarfile.TarError) as error:
         parser.exit(1, f"Outskirt review: {error}\n")
