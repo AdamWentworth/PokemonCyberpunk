@@ -19,6 +19,8 @@ source_links = {
     **{f'outskirt/fuel-pump-{index}': 'station/fuel-pump' for index in range(1, 5)},
     **{f'outskirt/pump-island-{index}': 'station/pump-island' for index in range(1, 3)},
 }
+exterior_ids = json.loads((project / 'tests/editor/outskirt_exterior_ids.json').read_text())
+source_links.update((f'outskirt/{name}', f'station/{name}') for name in exterior_ids)
 expected = {(api, host) for api in APIS for host in ('runtime', 'editor')}
 reports = []
 plans = []

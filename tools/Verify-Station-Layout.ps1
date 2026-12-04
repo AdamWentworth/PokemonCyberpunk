@@ -150,6 +150,8 @@ if ($Stage -in @('all','plan','authoring','batch')) {
         'outskirt/pump-island-1' = 'station/pump-island'
         'outskirt/pump-island-2' = 'station/pump-island'
     }
+    $exteriorIds = Get-Content -LiteralPath (Join-Path $root 'tests/editor/outskirt_exterior_ids.json') -Raw | ConvertFrom-Json
+    foreach ($id in $exteriorIds) { $sourceLinks["outskirt/$id"] = "station/$id" }
     $expectedIds += @($sourceLinks.Keys)
     $inputs=Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules
     $inputs.PHLOSION_EXPLORATION_CASE='outskirt-encounter'

@@ -47,6 +47,14 @@ constexpr cyberpunk::editor::BattlePreviewAsset fuelStationAssets[]{
     {stationPumpIslandAssetId,"Outskirt Pump Island",fuelStationCategory,nullptr,
         "The concrete island supporting the station pumps.",true},
 };
+
+cyberpunk::editor::BattlePreviewAsset stationPartAsset(const cyberpunk::field::presentation::StationAssemblyPart& part) {
+    const auto entry=std::ranges::find_if(fuelStationAssets,[&part](const auto& item) {
+        return std::string_view(item.id)==part.assetId;
+    });
+    if(entry!=std::end(fuelStationAssets)) return *entry;
+    return {part.assetId,part.label,part.assetFolder.c_str(),nullptr,"Exterior geometry from the prepared Outskirt Stand.",true};
+}
 constexpr float stationPlanHalfHeight=32.f;
 constexpr float stationPlanFov=45.f;
 constexpr glm::vec3 stationPlanTarget{-7,0,-10};
@@ -60,6 +68,17 @@ glm::vec3 stationHomePosition() {
 }
 
 std::array<float,3> coordinates(glm::vec3 v) { return {v.x,v.y,v.z}; }
+
+std::optional<std::pair<glm::vec3,glm::vec3>> localTerrainBounds(const cyberpunk::field::presentation::StationAssemblyPart& part) {
+    if(std::string_view(part.folder)!=cyberpunk::field::presentation::stationTerrainFolder) return {};
+    auto minimum=part.minimum,maximum=part.maximum;
+    minimum.x=std::max(minimum.x,stationPlanTarget.x-13.f);
+    maximum.x=std::min(maximum.x,stationPlanTarget.x+13.f);
+    minimum.z=std::max(minimum.z,stationPlanTarget.z-13.f);
+    maximum.z=std::min(maximum.z,stationPlanTarget.z+8.f);
+    if(minimum.x>=maximum.x||minimum.z>=maximum.z) return {};
+    return std::pair{minimum,maximum};
+}
 
 double loadMilliseconds(LoadClock::time_point first, LoadClock::time_point last) {
     return std::chrono::duration<double, std::milli>(last - first).count();
@@ -317,11 +336,8 @@ public:
     bool gamePreviewReady() const noexcept override {return ready_;}
     const char* sceneParent(std::string_view id) const noexcept {
         const auto parts=editorStationAssembly();
-        const auto parent=std::ranges::find(parts,std::string_view("outskirt/fuel-canopy"),
-            [](const auto& part){return std::string_view(part.id);});
-        if(parent==parts.end()||id==parent->id) return nullptr;
         const auto child=std::ranges::find(parts,id,[](const auto& part){return std::string_view(part.id);});
-        return child==parts.end()?nullptr:parent->id;
+        return child==parts.end()?nullptr:child->parentId;
     }
     bool beginEditorSceneView(engine::editor::EditorSceneCameraPose& pose) const {
         if(activeScene_!="fixture/scene"||!layoutEditor_.available()) return false;
@@ -358,15 +374,16 @@ public:
         const auto parts=editorStationAssembly();
         if(i-editableCount>=parts.size()) return {};
         const auto& part=parts[i-editableCount];
+        const auto bounds=localTerrainBounds(part).value_or(std::pair{part.minimum,part.maximum});
         engine::editor::EditorProjectLayoutObject object{
             .stableId=part.id,.displayName=part.label,.typeName="Static Mesh",
             .coordinateSystem="World metres (X / height / Z)",
             .reason="Part of the prepared station assembly.",
-            .categoryPath="Fuel Station",.prefabAssetId=part.assetId,
+            .categoryPath=part.folder,.prefabAssetId=part.assetId,
             .inspectorTitle=part.label,.inspectorSummary="Original station part from the prepared environment.",
             .viewportHint="Frame this part or browse its reusable source asset.",.capabilities=0u,
             .sourceTranslation=coordinates(part.origin),.translation=coordinates(part.origin),
-            .boundsMinimum=coordinates(part.minimum),.boundsMaximum=coordinates(part.maximum)};
+            .boundsMinimum=coordinates(bounds.first),.boundsMaximum=coordinates(bounds.second)};
         layoutEditor_.projectHandle(object);
         return object;
     }
@@ -433,9 +450,10 @@ public:
         return false;
     }
     std::size_t assetCount() const noexcept override {
+        const auto parts=editorStationAssembly();
         return cyberpunk::editor::battlePreviewAssets().size()+std::size_t(canPlaceStationProp())
-            +std::size_t(hasStationEnvironment())+static_cast<std::size_t>(std::ranges::count_if(fuelStationAssets,[this](const auto& entry) {
-                return hasStationEnvironment()&&presentation_->stationAssetPart(entry.id);
+            +std::size_t(hasStationEnvironment())+static_cast<std::size_t>(std::ranges::count_if(parts,[this](const auto& part) {
+                return presentation_->stationAssetPart(part.assetId)==&part;
             }));
     }
     engine::editor::EditorProjectAsset asset(std::size_t index) const noexcept override {
@@ -449,11 +467,13 @@ public:
             stationEnvironment.category,presentation_->outdoorAsset()->sourcePath.c_str(),stationEnvironment.description,true,false};
         if(index>=2&&hasStationEnvironment()) {
             index-=2;
-            for(const auto& entry:fuelStationAssets) {
-                if(!presentation_->stationAssetPart(entry.id)) continue;
-                if(index--==0) return {entry.id,entry.name,"Static Mesh",entry.category,
-                    presentation_->outdoorAsset()->sourcePath.c_str(),entry.description,true,
-                    std::string_view(entry.id)==stationFuelPumpAssetId};
+            for(const auto& part:editorStationAssembly()) {
+                if(presentation_->stationAssetPart(part.assetId)!=&part) continue;
+                if(index--==0) {
+                    const auto entry=stationPartAsset(part);
+                    return {entry.id,entry.name,"Static Mesh",entry.category,presentation_->outdoorAsset()->sourcePath.c_str(),
+                        entry.description,true,std::string_view(entry.id)==stationFuelPumpAssetId};
+                }
             }
         }
         return {};
@@ -479,10 +499,13 @@ public:
                 presentation_->outdoorBackdropNodes(),error,stationBounds);
         }
         if(hasStationEnvironment()) {
-            const auto entry=std::ranges::find_if(fuelStationAssets,[asset](const auto& item){return item.id==asset;});
-            if(entry!=std::end(fuelStationAssets)) {
-                if(const auto* part=presentation_->stationAssetPart(entry->id))
-                    return assetPreview_.selectScene(*entry,presentation_->outdoorAsset(),part->excludedNodes,error);
+            if(const auto* part=presentation_->stationAssetPart(asset)) {
+                std::optional<cyberpunk::editor::ScenePreviewBounds> framing;
+                if(const auto bounds=localTerrainBounds(*part)) {
+                    framing=cyberpunk::editor::ScenePreviewBounds{(bounds->first+bounds->second)*.5f,
+                        glm::length(bounds->second-bounds->first)*.5f};
+                }
+                return assetPreview_.selectScene(stationPartAsset(*part),presentation_->outdoorAsset(),part->excludedNodes,error,framing);
             }
         }
         return assetPreview_.select(asset,error);

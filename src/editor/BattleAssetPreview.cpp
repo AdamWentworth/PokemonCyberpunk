@@ -179,7 +179,7 @@ EditorProjectAsset BattleAssetPreview::asset(std::size_t index) const noexcept {
 }
 void BattleAssetPreview::resetSelection() {
     releaseScope();
-    selected_ = nullptr;
+    selected_.reset();
     effect_.reset();
     model_.reset();
     pose_ = {};
@@ -198,7 +198,7 @@ bool BattleAssetPreview::selectScene(const BattlePreviewAsset& entry, std::share
     resetSelection();
     try {
         require(bool(asset), "The prepared scene is unavailable.");
-        selected_ = &entry;
+        selected_ = Selection{entry.id, entry.description};
         model_ = std::move(asset);
         excludedNodes_.assign(excludedNodes.begin(), excludedNodes.end());
         std::ranges::sort(excludedNodes_);
@@ -247,12 +247,12 @@ bool BattleAssetPreview::select(std::string_view id, std::string* error) {
             require(effect_->effect().durationMs > 0, "Preview effect has no duration.");
             clip_ = 0;
         }
-        selected_ = &*found;
+        selected_ = Selection{found->id, found->description};
         frameAsset();
         if (error) error->clear();
         return true;
     } catch (const std::exception& e) {
-        selected_ = nullptr;
+        selected_.reset();
         effect_.reset();
         model_.reset();
         if (error) *error = e.what();

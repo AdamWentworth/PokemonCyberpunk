@@ -23,10 +23,14 @@ namespace cyberpunk::field::presentation {
 using namespace engine;
 const std::array<glm::vec3, 10>& colors();
 glm::mat4 viewProjection(const camera::ExplorationCameraPose& pose, int width, int height);
+inline constexpr char stationTerrainFolder[]="Exterior/Road and Forecourt";
 struct StationAssemblyPart {
     const char* id;
     const char* label;
     const char* assetId;
+    const char* folder;
+    const char* parentId;
+    std::string assetFolder;
     glm::vec3 minimum{}, maximum{};
     glm::vec3 origin{};
     std::vector<int> excludedNodes;

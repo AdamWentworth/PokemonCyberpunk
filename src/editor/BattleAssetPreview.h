@@ -54,7 +54,8 @@ private:
     void frameAsset(std::optional<ScenePreviewBounds> bounds = {});
     std::filesystem::path libraryRoot_, modelRoot_;
     std::vector<std::string> assetPaths_;
-    const BattlePreviewAsset* selected_ = nullptr;
+    struct Selection { const char* id; const char* description; };
+    std::optional<Selection> selected_;
     std::unique_ptr<vfx::portable::PortableEffect> effect_;
     std::shared_ptr<const engine::render::gltf::scene::GltfSceneAsset> model_;
     engine::render::gltf::scene::GltfScenePose pose_;

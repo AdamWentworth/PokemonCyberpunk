@@ -46,28 +46,79 @@ public:
 void require(bool ok, const std::string& error) { if (!ok) throw std::runtime_error(error); }
 
 std::vector<StationAssemblyPart> findStationAssembly(const GltfSceneAsset& asset) {
-    struct SourcePart { const char* id; const char* label; const char* assetId; const char* node; };
-    constexpr SourcePart sources[]{
-        {"outskirt/fuel-canopy","Fuel Canopy",stationFuelCanopyAssetId,"FRAME_ROOT | bottom center on island"},
+    struct SourcePart {
+        const char* id;
+        const char* label;
+        const char* assetId;
+        const char* node;
+        const char* folder = "Fuel Station";
+        const char* parent = "outskirt/fuel-canopy";
+        std::string_view prefix{};
+    };
+    static constexpr char building[]="Exterior/Outskirt Stand";
+    static constexpr auto terrain=stationTerrainFolder;
+    static constexpr char fixtures[]="Fuel Station/Canopy Fixtures";
+    static constexpr char structure[]="Fuel Station/Canopy Structure";
+    static constexpr char bar[]="outskirt/stand-shell";
+    static constexpr char canopy[]="outskirt/fuel-canopy";
+    static constexpr char canopyFixtures[]="outskirt/canopy-fixtures";
+    static constexpr char canopyStructure[]="outskirt/canopy-structure";
+    static constexpr SourcePart sources[]{
+        {canopy,"Fuel Canopy",stationFuelCanopyAssetId,"FRAME_ROOT | bottom center on island","Fuel Station",nullptr,"canopy-"},
         {"outskirt/fuel-pump-1","Fuel Pump 1",stationFuelPumpAssetId,"Pump_P1 | default idle - configurable"},
         {"outskirt/fuel-pump-2","Fuel Pump 2",stationFuelPumpAssetId,"Pump_P2 | default idle - configurable"},
         {"outskirt/fuel-pump-3","Fuel Pump 3",stationFuelPumpAssetId,"Pump_P3 | default idle - configurable"},
         {"outskirt/fuel-pump-4","Fuel Pump 4",stationFuelPumpAssetId,"Pump_P4 | default idle - configurable"},
         {"outskirt/pump-island-1","Pump Island 1",stationPumpIslandAssetId,"Island | layout concrete"},
         {"outskirt/pump-island-2","Pump Island 2",stationPumpIslandAssetId,"Island | layout concrete.001"},
+        {bar,"Outskirt Stand Exterior","station/stand-shell","Generated shell | preserved topology",building,nullptr},
+        {"outskirt/stand-apron","Foundation and Apron","station/stand-apron","Bar foundation | repaired continuous apron",building,bar},
+        {"outskirt/front-door","Front Door","station/front-door",nullptr,building,bar,"Front door | "},
+        {"outskirt/rear-door","Rear Door","station/rear-door",nullptr,building,bar,"Rear door | "},
+        {"outskirt/main-sign","Outskirt Stand Sign","station/main-sign","Main sign | separate letters",building,bar},
+        {"outskirt/booze-sign","Booze Sign","station/booze-sign","Booze sign | separate letters",building,bar},
+        {"outskirt/open-sign","Open Sign","station/open-sign","Open sign | separate letters",building,bar,"OPEN | "},
+        {"outskirt/window-1","Sealed Window 1","station/window-1","Sealed window backing 1",building,bar},
+        {"outskirt/window-2","Sealed Window 2","station/window-2","Sealed window backing 2",building,bar},
+        {"outskirt/window-3","Sealed Window 3","station/window-3","Sealed window backing 3",building,bar},
+        {"outskirt/window-4","Sealed Window 4","station/window-4","Sealed window backing 4",building,bar},
+        {"outskirt/porch-light-1","Porch Light 1","station/porch-light-1",nullptr,building,bar,"Porch 1 | "},
+        {"outskirt/porch-light-2","Porch Light 2","station/porch-light-2",nullptr,building,bar,"Porch 2 | "},
+        {"outskirt/road","Worn Asphalt Road","station/road","Terrain | worn asphalt road",terrain,nullptr},
+        {"outskirt/road-markings","Faded Road Markings","station/road-markings","Terrain | faded road markings",terrain,"outskirt/road"},
+        {"outskirt/road-shoulders","Sandy Road Shoulders","station/road-shoulders","Terrain | layered sandy shoulders",terrain,nullptr},
+        {"outskirt/forecourt-ground","Compacted Forecourt","station/forecourt-ground","Terrain | worn compacted forecourt",terrain,nullptr},
+        {"outskirt/shoulder-drifts","Shoulder Drifts","station/shoulder-drifts","Terrain | shallow shoulder drifts",terrain,"outskirt/road-shoulders"},
+        {"outskirt/ground-gravel","Scattered Gravel","station/ground-gravel","Terrain | scattered ground gravel",terrain,nullptr},
+        {canopyFixtures,"Canopy Fixtures","station/canopy-fixtures",nullptr,fixtures,canopy,"canopy-"},
+        {"outskirt/canopy-pink-south","Pink Fixture South","station/canopy-pink-south",nullptr,fixtures,canopyFixtures,"canopy-pink-south | "},
+        {"outskirt/canopy-pink-north","Pink Fixture North","station/canopy-pink-north",nullptr,fixtures,canopyFixtures,"canopy-pink-north | "},
+        {"outskirt/canopy-pink-west","Pink Fixture West","station/canopy-pink-west",nullptr,fixtures,canopyFixtures,"canopy-pink-west | "},
+        {"outskirt/canopy-pink-east","Pink Fixture East","station/canopy-pink-east",nullptr,fixtures,canopyFixtures,"canopy-pink-east | "},
+        {"outskirt/canopy-blue-front","Blue Fixture Front","station/canopy-blue-front",nullptr,fixtures,canopyFixtures,"canopy-blue-front | "},
+        {"outskirt/canopy-blue-rear","Blue Fixture Rear","station/canopy-blue-rear",nullptr,fixtures,canopyFixtures,"canopy-blue-rear | "},
+        {canopyStructure,"Canopy Structure","station/canopy-structure","FRAME_ROOT | bottom center on island",structure,canopy},
+        {"outskirt/canopy-column-1","Canopy Column 1","station/canopy-column-1","Column_C1",structure,canopyStructure},
+        {"outskirt/canopy-column-2","Canopy Column 2","station/canopy-column-2","Column_C2",structure,canopyStructure},
+        {"outskirt/canopy-column-3","Canopy Column 3","station/canopy-column-3","Column_C3",structure,canopyStructure},
+        {"outskirt/canopy-column-4","Canopy Column 4","station/canopy-column-4","Column_C4",structure,canopyStructure},
+        {"outskirt/canopy-roof","Canopy Roof Panels","station/canopy-roof","Roof | upper structural deck",structure,canopyStructure,"Roof_panel_"},
+        {"outskirt/canopy-conduits","Canopy Service Conduits","station/canopy-conduits","Service | soffit conduits",structure,canopyStructure},
     };
     std::vector<StationAssemblyPart> parts;
     for(const auto& source:sources) {
-        const auto root=std::ranges::find(asset.nodes,std::string_view(source.node),&GltfSceneNode::name);
-        if(root==asset.nodes.end()) continue;
-        const auto rootIndex=static_cast<int>(root-asset.nodes.begin());
-        StationAssemblyPart part{.id=source.id,.label=source.label,.assetId=source.assetId,.excludedNodes={}};
+        const auto root=source.node?std::ranges::find(asset.nodes,std::string_view(source.node),&GltfSceneNode::name):asset.nodes.end();
+        if(root==asset.nodes.end()&&source.prefix.empty()) continue;
+        const int rootIndex=root==asset.nodes.end()?-1:static_cast<int>(root-asset.nodes.begin());
+        StationAssemblyPart part{.id=source.id,.label=source.label,.assetId=source.assetId,
+            .folder=source.folder,.parentId=source.parent,.assetFolder=std::string("Environment/Outskirt Stand/")+source.folder,
+            .excludedNodes={}};
         for(int i=0;i<static_cast<int>(asset.nodes.size());++i) {
             auto node=i;
-            while(node>=0&&node!=rootIndex) node=asset.nodes[node].parent;
+            while(rootIndex>=0&&node>=0&&node!=rootIndex) node=asset.nodes[node].parent;
             const std::string_view name=asset.nodes[i].name;
-            const bool trim=std::string_view(source.assetId)==stationFuelCanopyAssetId&&name.starts_with("canopy-");
-            if(node!=rootIndex&&!trim) part.excludedNodes.push_back(i);
+            const bool prefixMatch=!source.prefix.empty()&&name.starts_with(source.prefix);
+            if(node!=rootIndex&&!prefixMatch) part.excludedNodes.push_back(i);
         }
         glm::vec3 low(std::numeric_limits<float>::max()),high(-std::numeric_limits<float>::max());
         for(const auto& primitive:asset.primitives) {
