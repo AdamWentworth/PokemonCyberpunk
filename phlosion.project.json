@@ -38,7 +38,8 @@
     "program_environment": "CYBERPUNK_REVIEW_EXPORTER",
     "arguments": ["-u", "tools/export_outskirt_review.py", "export", "--editor-environment"],
     "folder_name": "Outskirt Stand Review",
-    "entrypoint": "Play Outskirt Stand.cmd"
+    "entrypoint": "Play Outskirt Stand.cmd",
+    "linux_entrypoint": "Play Outskirt Stand.sh"
   },
   "play_configurations": [
     {

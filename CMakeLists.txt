@@ -199,6 +199,10 @@ add_dependencies(CyberpunkEditorPlugin PokemonModelRuntime PokemonModelPreviewPl
 add_dependencies(CyberpunkExplorationGuard PokemonModelRuntime CyberpunkBattleVfx CyberpunkBattleRules)
 if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
     set(_editor_stage "${CMAKE_CURRENT_SOURCE_DIR}/.phlosion/editor/$<CONFIG>")
+    install(TARGETS CyberpunkRuntime CyberpunkBattleVfx CyberpunkBattleRules PokemonModelRuntime
+        DESTINATION . COMPONENT CyberpunkReviewRuntime)
+    install(DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/phlosion-engine/generated/vulkan/"
+        DESTINATION shaders/vulkan COMPONENT CyberpunkReviewRuntime FILES_MATCHING PATTERN "*.spv")
     add_custom_target(CyberpunkStageEditorModules
         COMMAND "${CMAKE_COMMAND}" -E make_directory "${_editor_stage}"
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
@@ -209,6 +213,8 @@ if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
             "$<TARGET_FILE:CyberpunkBattleRules>"
             "$<TARGET_FILE:CyberpunkRuntime>"
             "${_editor_stage}"
+        COMMAND "${CMAKE_COMMAND}" --install "${CMAKE_CURRENT_BINARY_DIR}" --config "$<CONFIG>"
+            --component CyberpunkReviewRuntime --prefix "${_editor_stage}/review-runtime" --strip
         DEPENDS CyberpunkEditorPlugin PokemonModelPreviewPlugin PokemonModelRuntime
             CyberpunkBattleVfx CyberpunkBattleRules CyberpunkRuntime
         VERBATIM)

@@ -1,4 +1,4 @@
-"""Export a relocatable Windows review build of the authored Outskirt Stand."""
+"""Export a relocatable review build of the authored Outskirt Stand."""
 
 import argparse
 import json
@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 
@@ -18,6 +19,8 @@ STATION = ".phlosion/outskirt-station/v1"
 STATION_LAYOUT = "config/scenes/outskirt_station_layout.json"
 RUNTIME_NAME = "CyberpunkRuntime.exe"
 LAUNCHER = "Play Outskirt Stand.cmd"
+LINUX_RUNTIME_NAME = "CyberpunkRuntime"
+LINUX_LAUNCHER = "Play Outskirt Stand.sh"
 INVENTORY = "review-inventory.json"
 PUBLICATIONS = (
     "outskirt-station-v1", "outskirt-indirect-v1", "outskirt-foliage-v1", "outskirt-vegetation-v1",
@@ -83,6 +86,7 @@ def stage_publications(stage):
         entry = entries[name]
         source = contained(PROJECT, entry["target"])
         manifest = read_manifest(source / f"publication-{name}.json", entry)
+        print(f"Checking prepared publication {name}")
         for file in manifest["files"]:
             relative = file["path"]
             if name != "colosseum-runtime-v1" or relative.startswith(COLOSSEUM_ASSETS):
@@ -163,25 +167,70 @@ def stage_native_models(stage, battle_scene, inspector):
         names.append(name)
     textures = inspect_model_textures(inspector, names) if names else []
     if textures is None:
+        print(f"Staging {len(names)} native models with the shared texture directory")
         copy_tree(stage, content / "dependencies", "content/phlosion/dependencies")
     else:
+        print(f"Staging {len(names)} native models with {len(textures)} verified material textures")
         for name in textures:
             copy_file(stage, contained(PROJECT, name), name)
 
 
+def stage_runtime(stage, inputs):
+    if sys.platform == "linux":
+        directory = Path(inputs.get("CYBERPUNK_REVIEW_RUNTIME_DIR") or ".")
+        if not directory.is_absolute() or not (directory / LINUX_RUNTIME_NAME).is_file():
+            raise ValueError("Build CyberpunkStageEditorModules to prepare the Linux review runtime")
+        copy_file(stage, directory / LINUX_RUNTIME_NAME, LINUX_RUNTIME_NAME)
+        (stage / LINUX_RUNTIME_NAME).chmod(0o755)
+        copy_tree(stage, directory / "shaders/vulkan", "shaders/vulkan", suffix=".spv")
+    elif os.name == "nt":
+        directory = Path(inputs["PHLOSION_BATTLE_POKEMON_PLUGIN"]).resolve(strict=True).parent
+        copy_file(stage, directory / RUNTIME_NAME, RUNTIME_NAME)
+        for source in directory.glob("*.dll"):
+            if not source.name.startswith(".live-") and source.name not in ("CyberpunkEditorPlugin.dll", "PokemonModelPreviewPlugin.dll"):
+                copy_file(stage, source, source.name)
+        shaders = Path(inputs["PHLOSION_BATTLE_VFX_PLUGIN"]).resolve(strict=True).parents[1] / "phlosion-engine/generated/vulkan"
+        copy_tree(stage, shaders, "shaders/vulkan", suffix=".spv")
+    else:
+        raise ValueError("Outskirt review export requires Windows or Linux")
+
+    modules = {}
+    for name in RUNTIME_MODULES:
+        source = Path(inputs[name])
+        if sys.platform == "linux":
+            source = directory / source.name
+        copy_file(stage, source, source.name)
+        modules[name] = source.name
+    return modules
+
+
 def launcher(stage, paths, settings):
+    linux = sys.platform == "linux"
     paths = {**paths, "PHLOSION_BATTLE_POKEMON_ROOT": "."}
     settings = {**settings, "PHLOSION_OUTSKIRT_LOCATION": "station",
                 "PHLOSION_BATTLE_WORLD_MATERIAL_PROFILE": "config/render/world_materials.json",
-                "PHLOSION_EXPLORATION_API": "d3d12", "CYBERPUNK_GRAPHICS_SETTINGS_PATH": "review-graphics.json",
+                "PHLOSION_EXPLORATION_API": "vulkan" if linux else "d3d12",
+                "CYBERPUNK_GRAPHICS_SETTINGS_PATH": "review-graphics.json",
                 "PHLOSION_BATTLE_AUDIO_OUTPUT": "1", "PHLOSION_WEATHER_AUDIO_OUTPUT": "1"}
-    lines = ["@echo off", "setlocal DisableDelayedExpansion", 'pushd "%~dp0" || exit /b 1',
-             'set "PATH=%SystemRoot%\\System32;%SystemRoot%"', 'set "PHLOSION_VULKAN_SHADER_DIR="',
-             'set "PHLOSION_OUTSKIRT_STORY_JSON="', 'set "PHLOSION_OUTSKIRT_INTERIOR_JSON="',
-             'set "PHLOSION_MODEL_PROBE_ROOT="', 'set "PHLOSION_EDITOR_LOCATIONS_JSON="']
-    for name, value in sorted({**settings, **paths}.items()):
+    bindings = sorted({**settings, **paths}.items())
+    for name, value in bindings:
         if not re.fullmatch(r"[A-Za-z0-9_. /-]+", value):
             raise ValueError(f"Unsupported review setting: {name}")
+    unbound = ("PHLOSION_VULKAN_SHADER_DIR", "PHLOSION_OUTSKIRT_STORY_JSON", "PHLOSION_OUTSKIRT_INTERIOR_JSON",
+               "PHLOSION_MODEL_PROBE_ROOT", "PHLOSION_EDITOR_LOCATIONS_JSON")
+    if linux:
+        lines = ["#!/bin/sh", "set -eu", 'cd -- "$(dirname -- "$0")"', "unset " + " ".join(unbound)]
+        for name, value in bindings:
+            prefix = "${PWD}/" if name in paths else ""
+            lines.append(f'export {name}="{prefix}{value}"')
+        lines.append(f'exec "./{LINUX_RUNTIME_NAME}" --case=outskirt-encounter "$@"')
+        script = stage / LINUX_LAUNCHER
+        script.write_text("\n".join(lines) + "\n", encoding="ascii")
+        script.chmod(0o755)
+        return
+    lines = ["@echo off", "setlocal DisableDelayedExpansion", 'pushd "%~dp0" || exit /b 1',
+             'set "PATH=%SystemRoot%\\System32;%SystemRoot%"', *(f'set "{name}="' for name in unbound)]
+    for name, value in bindings:
         prefix = "%~dp0" if name in paths else ""
         lines.append(f'set "{name}={prefix}{value}"')
     lines += [f'".\\{RUNTIME_NAME}" --case=outskirt-encounter %*', 'set "result=%errorlevel%"',
@@ -194,6 +243,7 @@ def stage_review(stage, inputs, layout_bytes, pinned_checkout):
             Path(inputs["PHLOSION_OUTSKIRT_ENCOUNTER_JSON"]).resolve() != contained(PROJECT, f"{STATION}/encounter.json")):
         raise ValueError("Export a prepared environment for the normal Outskirt Stand location")
     print("Staging the prepared station, runtime, and battle assets")
+    project_paths = stage_runtime(stage, inputs)
     stage_publications(stage)
     copy_tree(stage, PROJECT / "config", "config")
     copy_tree(stage, PROJECT / "content/audio/weather", "content/audio/weather")
@@ -205,26 +255,11 @@ def stage_review(stage, inputs, layout_bytes, pinned_checkout):
     copy_file(stage, ball_path, ball_path.relative_to(PROJECT).as_posix(), ball["sha256"])
     contained(stage, STATION_LAYOUT).write_bytes(layout_bytes)
 
-    model_runtime = Path(inputs["PHLOSION_BATTLE_POKEMON_PLUGIN"]).resolve(strict=True)
-    runtime_directory = model_runtime.parent
-    copy_file(stage, runtime_directory / RUNTIME_NAME, RUNTIME_NAME)
-    for source in runtime_directory.glob("*.dll"):
-        if not source.name.startswith(".live-") and source.name not in ("CyberpunkEditorPlugin.dll", "PokemonModelPreviewPlugin.dll"):
-            copy_file(stage, source, source.name)
-    shaders = Path(inputs["PHLOSION_BATTLE_VFX_PLUGIN"]).resolve(strict=True).parents[1] / "phlosion-engine/generated/vulkan"
-    copy_tree(stage, shaders, "shaders/vulkan", suffix=".spv")
-
-    project_paths = {}
     for name in CONTENT_PATHS:
         relative = (PROJECT / inputs[name]).resolve(strict=True).relative_to(PROJECT).as_posix()
         if not contained(stage, relative).exists():
             raise ValueError(f"The review is missing {name} at {relative}")
         project_paths[name] = relative
-    for name in RUNTIME_MODULES:
-        source = Path(inputs[name]).resolve(strict=True)
-        copy_file(stage, source, source.name)
-        project_paths[name] = source.name
-
     for name, relative in (("PHLOSION_BATTLE_CAST_ROOT", "battle-cast"), ("PHLOSION_FIELD_UI_ROOT", "field-ui")):
         copy_tree(stage, Path(inputs[name]), relative)
         project_paths[name] = relative
@@ -271,8 +306,10 @@ def export(output, inputs, layout, pinned_checkout=False):
 def verify(directory):
     document = read_json(directory / INVENTORY)
     files = document["files"]
-    required = {RUNTIME_NAME, LAUNCHER, STATION_LAYOUT, "shaders/vulkan/debug.vert.spv"}
-    if document.get("schema") != "cyberpunk-outskirt-review-v1" or not isinstance(files, dict) or not required <= files.keys():
+    shared = {STATION_LAYOUT, "shaders/vulkan/debug.vert.spv"}
+    runtime_files = ({RUNTIME_NAME, LAUNCHER}, {LINUX_RUNTIME_NAME, LINUX_LAUNCHER})
+    if (document.get("schema") != "cyberpunk-outskirt-review-v1" or not isinstance(files, dict) or
+            not shared <= files.keys() or not any(names <= files.keys() for names in runtime_files)):
         raise ValueError("Invalid Outskirt review inventory")
     for name, digest in files.items():
         path = contained(directory, name)
@@ -286,7 +323,7 @@ if __name__ == "__main__":
     command = parser.add_subparsers(dest="command", required=True)
     create = command.add_parser("export")
     bindings = create.add_mutually_exclusive_group(required=True)
-    bindings.add_argument("--environment", type=Path, help="Output from Launch-Editor.ps1 -ExportPreparedEnvironment")
+    bindings.add_argument("--environment", type=Path, help="Saved prepared bindings from the project launcher")
     bindings.add_argument("--editor-environment", action="store_true", help="Use the running editor's prepared environment")
     create.add_argument("--layout", type=Path, help="Optional saved station layout to include")
     create.add_argument("--output", type=Path, required=True, help="New folder for the review build")

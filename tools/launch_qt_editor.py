@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 
 
@@ -27,7 +28,7 @@ def write_json(path, value):
             temporary.unlink(missing_ok=True)
 
 
-def project_environment(configuration, *, catalog=None):
+def project_environment(configuration, *, catalog=None, editor=None):
     publication = PROJECT / ".phlosion"
     staged = publication / "editor" / configuration
     depot = publication / "colosseum-runtime/v1"
@@ -78,7 +79,10 @@ def project_environment(configuration, *, catalog=None):
     }
     environment = {name: os.environ.get(name, default) for name, default in defaults.items()}
     bindings = {name: paths[key] for name, key in layout["battle"].items()}
+    review_runtime = staged / "review-runtime"
     bindings.update(
+        CYBERPUNK_REVIEW_RUNTIME_DIR=review_runtime,
+        CYBERPUNK_REVIEW_EXPORTER=sys.executable if (review_runtime / "CyberpunkRuntime").is_file() else "",
         PHLOSION_EDITOR_LOCATIONS_JSON=catalog,
         PHLOSION_BATTLE_RULES_PLUGIN=staged / "CyberpunkBattleRules.so",
         PHLOSION_BATTLE_RULES_JSON=paths["RulesConfig"],
@@ -91,12 +95,18 @@ def project_environment(configuration, *, catalog=None):
         PHLOSION_EXPLORATION_CASE="outskirt-encounter",
         PHLOSION_OUTSKIRT_LOCATION="station",
     )
+    if editor is not None:
+        for directory in (editor.parent, editor.parent.parent):
+            inspector = directory / "PhlosionSceneEdit"
+            if inspector.is_file() and os.access(inspector, os.X_OK):
+                bindings["CYBERPUNK_COOKED_ASSET_INSPECTOR"] = inspector
+                break
     environment.update({name: str(value) for name, value in bindings.items()})
     return environment
 
 
-def launch_environment(configuration):
-    return {**os.environ, **project_environment(configuration)}
+def launch_environment(configuration, editor=None):
+    return {**os.environ, **project_environment(configuration, editor=editor)}
 
 
 def main():
@@ -130,7 +140,7 @@ def main():
         parser.error(f"Cannot execute the Qt editor at {editor}")
 
     try:
-        environment = launch_environment(args.configuration)
+        environment = launch_environment(args.configuration, editor)
         command = [str(editor), f"--project={PROJECT / 'phlosion.project.json'}", "--show-open-error",
                    f"--state-directory={state}", "--game-aspect=16:9"]
         if not args.scene_view:
