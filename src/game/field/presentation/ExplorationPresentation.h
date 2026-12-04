@@ -72,6 +72,10 @@ public:
     std::span<const int> outdoorBackdropNodes() const { return atmosphereBackdropNodes_; }
     std::span<const StationAssemblyPart> stationAssembly() const { return stationAssembly_; }
     const StationAssemblyPart* stationAssetPart(std::string_view assetId) const;
+    const char* scrubSource() const noexcept { return foliage_?foliage_->scrubSource():nullptr; }
+    auto scrubPreview() const {
+        return foliage_?foliage_->scrubPreview():std::shared_ptr<const render::gltf::scene::GltfSceneAsset>{};
+    }
 private:
     std::uint64_t graphicsRevision_=0;
     bool nativeMotion_=false;

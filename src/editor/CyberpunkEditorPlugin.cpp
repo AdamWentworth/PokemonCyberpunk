@@ -40,6 +40,75 @@ constexpr cyberpunk::editor::BattlePreviewAsset stationEnvironment{
     "Prepared Outskirt Stand environment with its authored materials.",true};
 constexpr char fuelStationCategory[]="Environment/Fuel Station";
 constexpr char groundCategory[]="Environment/Ground";
+constexpr cyberpunk::editor::BattlePreviewAsset stationScrub{
+    cyberpunk::field::stationDesertScrubAssetId,"Desert Scrub",groundCategory,nullptr,
+    "Atriplex shrub from the prepared forecourt vegetation. Place copies in the station layout.",true};
+struct ReferenceAsset {
+    std::string id, name, path;
+    const char* folder;
+    const char* type;
+    const char* description;
+    int clip = engine::render::gltf::scene::kBindPoseClip;
+
+    cyberpunk::editor::BattlePreviewAsset preview() const {
+        return {id.c_str(), name.c_str(), folder, nullptr, description, true};
+    }
+};
+
+std::vector<ReferenceAsset> referenceAssets(const nlohmann::json& location) {
+    using namespace cyberpunk::field;
+    std::vector<ReferenceAsset> assets;
+    const auto add = [&](ReferenceAsset asset) {
+        if (std::filesystem::is_regular_file(asset.path)) assets.push_back(std::move(asset));
+    };
+    add({"outskirt/reference/exterior", "Outskirt Stand (Colosseum Exterior)", location.value("environment", ""),
+         "Environment/Outskirt Stand/Colosseum Reference", "Environment", "The recovered Colosseum outdoor location."});
+    if (!location.value("interior", "").empty()) {
+        try {
+            const auto interior = loadOutskirtInterior(location.at("interior").get<std::string>(),
+                location.at("interior_root").get<std::string>());
+            add({"outskirt/reference/interior", "Outskirt Stand Interior", interior->environment,
+                 "Environment/Outskirt Stand/Interior", "Environment", "The recovered playable bar and shop interior."});
+            constexpr std::pair<std::string_view, const char*> names[]{
+                {"patron", "Counter Patron"}, {"shopkeeper", "Shopkeeper"}, {"visitor", "Male Visitor"},
+                {"visitor-woman", "Female Visitor"}, {"rider", "Rider Willie (Seated)"}};
+            for (const auto& actor : interior->residents) {
+                const auto name = std::ranges::find_if(names, [&](const auto& item) { return item.first == actor.id; });
+                add({"outskirt/reference/residents/" + actor.id, name == std::end(names) ? actor.id : name->second,
+                     actor.model, "Characters/Outskirt Stand/Residents", "Animated Model",
+                     "Interior resident with the animation used in the playable room.", actor.clip});
+            }
+        } catch (const std::exception& error) {
+            // The detailed exterior can still open if optional reference content is unavailable.
+            std::clog << "[Cyberpunk Editor] Interior catalog unavailable. " << error.what() << '\n';
+        }
+    }
+    if (!location.value("story", "").empty()) {
+        try {
+            const auto story = loadOutskirtStory(location.at("story").get<std::string>(),
+                location.at("story_root").get<std::string>());
+            for (const auto& actor : story->actors) {
+                const bool truck = actor.id == "truck";
+                const auto* name = truck ? "Outskirt Departure Truck" : actor.id == "folly" ? "Folly" : "Trudly";
+                auto clip = engine::render::gltf::scene::kBindPoseClip;
+                for (const auto& step : story->steps) {
+                    const auto track = std::ranges::find(step.actors, actor.id, &StoryActorTrack::actor);
+                    if (track != step.actors.end() && !track->keys.empty()) {
+                        clip = track->keys.front().clip;
+                        break;
+                    }
+                }
+                add({"outskirt/reference/opening/" + actor.id, name, actor.model,
+                     truck ? "Environment/Outskirt Stand/Opening" : "Characters/Outskirt Stand/Opening",
+                     "Animated Model", "Recovered asset used in the Outskirt departure sequence.", clip});
+            }
+        } catch (const std::exception& error) {
+            std::clog << "[Cyberpunk Editor] Opening catalog unavailable. " << error.what() << '\n';
+        }
+    }
+    return assets;
+}
+
 constexpr cyberpunk::editor::BattlePreviewAsset stationPreviewAssets[]{
     {stationFuelPumpAssetId,"Outskirt Fuel Pump",fuelStationCategory,nullptr,
         "Fuel pump assembly from the prepared station. Place decorative copies in the station layout.",true},
@@ -125,6 +194,10 @@ public:
                 locations_=nlohmann::json::parse(file);
                 if (locations_.at("schema")!="cyberpunk-editor-locations-v1")
                     throw std::runtime_error("Unexpected editor location catalog");
+                const auto& locations=locations_.at("locations");
+                if (const auto reference=locations.find("outskirt/colosseum"); reference!=locations.end()) {
+                    referenceAssets_=referenceAssets(*reference);
+                }
                 for (const auto& scene:context.descriptor->scenes) {
                     if (locations_.at("locations").contains(scene.sceneId))
                         previews_.push_back({scene.sceneId=="fixture/scene"?"exploration":
@@ -462,7 +535,8 @@ public:
     }
     std::size_t assetCount() const noexcept override {
         const auto parts=editorStationAssembly();
-        return cyberpunk::editor::battlePreviewAssets().size()+std::size_t(canPlaceStationProp())
+        return cyberpunk::editor::battlePreviewAssets().size()+referenceAssets_.size()+std::size_t(scrubSource()!=nullptr)
+            +std::size_t(canPlaceStationProp())
             +stationSurfaces_.size()+std::size_t(hasStationEnvironment())+static_cast<std::size_t>(std::ranges::count_if(parts,[this](const auto& part) {
                 return presentation_->stationAssetPart(part.assetId)==&part;
             }));
@@ -471,6 +545,16 @@ public:
         const auto previewCount=cyberpunk::editor::battlePreviewAssets().size();
         if(index<previewCount) return assetPreview_.asset(index);
         index-=previewCount;
+        if(index<referenceAssets_.size()) {
+            const auto& entry=referenceAssets_[index];
+            return {entry.id.c_str(),entry.name.c_str(),entry.type,entry.folder,entry.path.c_str(),
+                entry.description,true,false};
+        }
+        index-=referenceAssets_.size();
+        if(const auto* source=scrubSource()) {
+            if(index--==0) return {stationScrub.id,stationScrub.name,"Static Mesh",stationScrub.category,
+                source,stationScrub.description,true,true};
+        }
         if(index==0 && canPlaceStationProp()) return {.id=stationMarkerAssetId,.displayName="Station Marker Post",
             .typeName="Prop",.category="Environment/Outskirt Stand",.path="config/scenes/outskirt_station_layout.json",
             .description="Place a decorative marker near the field approach, then move it in Scene.",.sceneInstantiable=true};
@@ -509,6 +593,13 @@ public:
     }
     bool selectAssetPreview(const char* id,const char*,std::string* error) override {
         const std::string_view asset=id?id:"";
+        if(const auto entry=std::ranges::find(referenceAssets_,asset,&ReferenceAsset::id);entry!=referenceAssets_.end()) {
+            engine::assets::ResourceBankScope preparation(assetBank_);
+            return assetPreview_.selectSceneFile(entry->preview(),entry->path,entry->clip,error);
+        }
+        if(asset==stationScrub.id&&scrubSource()) {
+            return assetPreview_.selectScene(stationScrub,presentation_->scrubPreview(),{},error);
+        }
         if(asset==stationEnvironmentAssetId && hasStationEnvironment()) {
             // Frame the authored station buildings and forecourt inside the larger terrain export.
             const cyberpunk::editor::ScenePreviewBounds stationBounds{{-7,1,-22},23};
@@ -724,6 +815,7 @@ public:
 private:
     bool canPlaceStationProp() const noexcept { return activeScene_=="fixture/scene" && layoutEditor_.available(); }
     bool hasStationEnvironment() const noexcept { return canPlaceStationProp() && presentation_ && presentation_->outdoorAsset(); }
+    const char* scrubSource() const noexcept { return hasStationEnvironment()?presentation_->scrubSource():nullptr; }
     std::span<const cyberpunk::field::presentation::StationAssemblyPart> editorStationAssembly() const noexcept {
         return hasStationEnvironment()?presentation_->stationAssembly():std::span<const cyberpunk::field::presentation::StationAssemblyPart>{};
     }
@@ -732,8 +824,9 @@ private:
         if(created) created->clear();
         const std::string_view asset=id?id:"";
         const auto kind=cyberpunk::field::stationMeshPropKind(asset);
-        if(!canPlaceStationProp() || (asset!=stationMarkerAssetId &&
-            !(kind&&hasStationEnvironment()&&presentation_->stationAssetPart(asset)))) {
+        const bool availableMesh=kind&&hasStationEnvironment()&&
+            (*kind==StationPropKind::DesertScrub?scrubSource()!=nullptr:presentation_->stationAssetPart(asset)!=nullptr);
+        if(!canPlaceStationProp() || (asset!=stationMarkerAssetId && !availableMesh)) {
             if(error) *error="This asset cannot be placed in the active scene.";
             return false;
         }
@@ -972,6 +1065,7 @@ private:
     int frames_=0;
     std::chrono::steady_clock::time_point cameraUpdateTime_{};
     cyberpunk::editor::BattleAssetPreview assetPreview_;
+    std::vector<ReferenceAsset> referenceAssets_;
 };
 engine::editor::IEditorProjectRuntime* create(){return new Runtime;}
 void destroy(engine::editor::IEditorProjectRuntime* r){delete r;cyberpunk::battle::presentation::BattlePerformance::flush();}

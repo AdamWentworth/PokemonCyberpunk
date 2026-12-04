@@ -195,7 +195,7 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
         if(encounter&&encounter->layout) {
             stationAssembly_=findStationAssembly(*outskirt_);
             for(const auto& prop:encounter->layout->props) {
-                if(prop.propKind!=StationPropKind::MarkerPost) {
+                if(prop.propKind!=StationPropKind::MarkerPost&&prop.propKind!=StationPropKind::DesertScrub) {
                     const auto* id=stationPropAssetId(prop.propKind);
                     require(stationAssetPart(id),"The station layout uses an asset missing from the prepared environment: "+std::string(id));
                 }
@@ -562,6 +562,17 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             auto [it,inserted]=motionActors_.try_emplace(name,motionActors_.size()+1);
             return it->second;
         };
+        if(foliage_&&foliage_->scrubSource()) {
+            std::array<cyberpunk::environment::ScrubPlacement,StationLayout::maxProps> placements;
+            std::size_t count=0;
+            if(stationLayout) for(const auto& prop:stationLayout->props) {
+                if(prop.propKind==StationPropKind::DesertScrub) {
+                    placements[count++]={motionObject(prop.id),
+                        {prop.position.x,stationMeshPropHeight(prop.propKind),prop.position.y}};
+                }
+            }
+            foliage_->setPlacedScrub(std::span(placements).first(count));
+        }
         const auto cachedExcluded=cyberpunk::environment::outskirtCachedSceneExclusions(
             *outskirt_,outskirtPose_,atmosphereBackdropNodes_,cyberpunk::settings::graphicsSettings().geometry);
         auto sceneRevision=prepareGltfSceneContentRevision(*outskirt_,outskirtPose_,cachedExcluded);

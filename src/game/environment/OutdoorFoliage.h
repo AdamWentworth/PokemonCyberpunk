@@ -25,6 +25,11 @@ FoliageAsset loadFoliageAsset(const std::filesystem::path&);
 class OutdoorFoliage {
 public:
     OutdoorFoliage(const std::string& scenePath,const std::string& profileId);
+    const char* scrubSource() const noexcept { return vegetation_?vegetation_->scrubSource():nullptr; }
+    auto scrubPreview() const {
+        return vegetation_?vegetation_->scrubPreview():std::shared_ptr<const engine::render::gltf::scene::GltfSceneAsset>{};
+    }
+    void setPlacedScrub(std::span<const ScrubPlacement> placed) { if(vegetation_)vegetation_->setPlacedScrub(placed); }
     void prewarm(IRenderBackend&,engine::render::WorldResourceScopeId) const;
     // CPU-only family collection; complete before any view submits GPU work.
     void collect(const engine::render::WorldEnvironmentLighting&);

@@ -193,18 +193,21 @@ int main(int argc,char** argv) try {
     stoneMove.stableId=duplicate.c_str();
     stoneMove.translation={-4.25f,.3f,-18.5f};
     CHECK(editor.preview(stoneMove,&error)&&editor.onlyPropsChanged()&&editor.commit(&error));
+    CHECK(editor.stageProp(&created,&error,glm::vec2(-3,-19),StationPropKind::DesertScrub)&&editor.commit(&error));
+    CHECK(created=="desert-scrub-1");
     reopened.bind(path.string());
     const auto& dressed=reopened.draft();
-    CHECK(dressed.props.size()==5&&dressed.props[0].propKind==StationPropKind::MarkerPost);
+    CHECK(dressed.props.size()==6&&dressed.props[0].propKind==StationPropKind::MarkerPost);
     CHECK(dressed.props[1]==withPump.props.front());
     CHECK(dressed.props[2].position==glm::vec2(-5,-18));
     CHECK(dressed.props[3].position==glm::vec2(-4.25f,-18.5f));
     CHECK(dressed.props[4].position==glm::vec2(-4,-17));
+    CHECK(dressed.props[5].propKind==StationPropKind::DesertScrub&&dressed.props[5].position==glm::vec2(-3,-19));
     CHECK(std::string_view(reopened.object(11).prefabAssetId)==stationDesertStoneAssetId);
     CHECK(std::string_view(reopened.object(11).categoryPath)=="Exterior/Road and Forecourt/Placed Dressing");
     CHECK(dressed.json()["placed_props"][2]["asset_id"]==stationDesertStoneAssetId&&dressed.json().contains("marker_posts"));
     CHECK(StationLayout::parse(dressed.json())==dressed&&dressed.boxes().size()==layout.boxes().size()+2);
-    for(int i=0;i<6;++i) CHECK(undo());
+    for(int i=0;i<7;++i) CHECK(undo());
     CHECK(readLayoutBytes()==beforeBatch);
 
     {std::ofstream f(path);f<<layout.json().dump(4);}

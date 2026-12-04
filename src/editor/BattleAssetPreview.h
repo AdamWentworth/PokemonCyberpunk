@@ -50,7 +50,9 @@ public:
     engine::editor::EditorProjectAsset asset(std::size_t index) const noexcept;
     bool select(std::string_view id, std::string* error);
     bool selectScene(const BattlePreviewAsset& entry, std::shared_ptr<const engine::render::gltf::scene::GltfSceneAsset> asset,
-        std::span<const int> excludedNodes, std::string* error, std::optional<ScenePreviewBounds> bounds = {});
+        std::span<const int> excludedNodes, std::string* error, std::optional<ScenePreviewBounds> bounds = {},
+        int startClip = engine::render::gltf::scene::kBindPoseClip);
+    bool selectSceneFile(const BattlePreviewAsset& entry, const std::string& path, int startClip, std::string* error);
     engine::editor::EditorProjectAssetPreviewInfo info() const noexcept;
     engine::editor::EditorProjectAssetAnimation animation(std::size_t index) const noexcept;
     void setOptions(const engine::editor::EditorProjectAssetPreviewOptions& options);

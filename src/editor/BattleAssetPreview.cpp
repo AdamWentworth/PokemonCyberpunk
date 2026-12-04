@@ -188,7 +188,7 @@ std::string describeModelParts(const GltfSceneAsset& asset, std::span<const int>
         rows.push_back(std::move(row));
     }
     for(auto& texture:textures) rows.push_back(std::move(texture));
-    if(!skins.empty()) {
+    if(!skins.empty()||excludedNodes.empty()) {
         for(const auto& clip:asset.animations) {
             rows.push_back({{"name",clip.name},{"type","Animation"},{"detail",std::to_string(clip.durationSec)+" seconds"}});
         }
@@ -256,15 +256,21 @@ void BattleAssetPreview::resetSelection() {
 
 bool BattleAssetPreview::selectScene(const BattlePreviewAsset& entry, std::shared_ptr<const GltfSceneAsset> asset,
                                    std::span<const int> excludedNodes, std::string* error,
-                                   std::optional<ScenePreviewBounds> bounds) {
+                                   std::optional<ScenePreviewBounds> bounds, int startClip) {
     resetSelection();
     try {
         require(bool(asset), "The prepared scene is unavailable.");
+        require(startClip >= kBindPoseClip && startClip < static_cast<int>(asset->animations.size()),
+            "The prepared asset is missing its authored animation.");
         selected_ = Selection{entry.id, entry.description};
         model_ = std::move(asset);
         excludedNodes_.assign(excludedNodes.begin(), excludedNodes.end());
         std::ranges::sort(excludedNodes_);
         preparedScene_ = true;
+        clip_ = startClip;
+        std::set<int> joints;
+        for (const auto& skin : model_->skins) joints.insert(skin.joints.begin(), skin.joints.end());
+        bones_ = static_cast<std::uint32_t>(joints.size());
         frameAsset(bounds);
         if (error) error->clear();
         return true;
@@ -273,6 +279,16 @@ bool BattleAssetPreview::selectScene(const BattlePreviewAsset& entry, std::share
         if (error) *error = e.what();
         return false;
     }
+}
+
+bool BattleAssetPreview::selectSceneFile(const BattlePreviewAsset& entry, const std::string& path,
+                                       int startClip, std::string* error) {
+    std::shared_ptr<const GltfSceneAsset> model;
+    if (!loadGltfSceneAsset(path, model, error)) {
+        resetSelection();
+        return false;
+    }
+    return selectScene(entry, std::move(model), {}, error, {}, startClip);
 }
 
 bool BattleAssetPreview::select(std::string_view id, std::string* error) {
@@ -444,7 +460,7 @@ void BattleAssetPreview::render(const EditorProjectRenderContext& context) {
         constexpr std::uint64_t stationBudget = 1024ull * 1024ull * 1024ull;
         scope_ = scopeOwner_->createWorldResourceScope(preparedScene_ ? stationBudget : 256u * 1024u * 1024u);
         require(scope_ != 0, "Could not allocate preview resource scope.");
-        if (preparedScene_)
+        if (preparedScene_ && model_->generation)
             require(scopeOwner_->bindWorldResourceAssetGroup(scope_, model_->generation, stationBudget),
                 "Could not attach the prepared station to the preview resource scope.");
     }

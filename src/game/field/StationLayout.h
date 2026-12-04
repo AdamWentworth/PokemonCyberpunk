@@ -15,19 +15,22 @@ inline constexpr char stationEnvironmentAssetId[]="station/environment";
 inline constexpr char stationFuelCanopyAssetId[]="station/fuel-canopy";
 inline constexpr char stationPumpIslandAssetId[]="station/pump-island";
 inline constexpr char stationDesertStoneAssetId[]="station/desert-stone";
-enum class StationPropKind { MarkerPost, FuelPump, DesertStone };
+inline constexpr char stationDesertScrubAssetId[]="station/desert-scrub";
+enum class StationPropKind { MarkerPost, FuelPump, DesertStone, DesertScrub };
 
 constexpr const char* stationPropAssetId(StationPropKind kind) {
     switch(kind) {
     case StationPropKind::MarkerPost:return stationMarkerAssetId;
     case StationPropKind::FuelPump:return stationFuelPumpAssetId;
     case StationPropKind::DesertStone:return stationDesertStoneAssetId;
+    case StationPropKind::DesertScrub:return stationDesertScrubAssetId;
     }
     return nullptr;
 }
 constexpr std::optional<StationPropKind> stationMeshPropKind(std::string_view id) {
     if(id==stationFuelPumpAssetId) return StationPropKind::FuelPump;
     if(id==stationDesertStoneAssetId) return StationPropKind::DesertStone;
+    if(id==stationDesertScrubAssetId) return StationPropKind::DesertScrub;
     return {};
 }
 constexpr float stationMeshPropHeight(StationPropKind kind) {

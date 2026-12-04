@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include "engine/render/gltf/GltfSceneAsset.h"
 #include <cstring>
 #include <fstream>
 #include <glm/gtc/matrix_inverse.hpp>
@@ -22,6 +23,8 @@ using Vertex=IRenderBackend::WorldMeshVertex;
 using Instance=IRenderBackend::WorldMeshInstance;
 using Texture=IRenderBackend::WorldTextureData;
 using Mip=IRenderBackend::WorldTextureMipLevel;
+constexpr std::string_view kScrubSpecies="atriplex_b";
+constexpr float kScrubScale=.65f;
 void require(bool ok,const char* message) {if(!ok)throw std::runtime_error(std::string("Vegetation: ")+message);}
 float number(const nlohmann::json& j,float lo=-10000,float hi=10000) {
     const float v=j.get<float>();require(std::isfinite(v)&&v>=lo&&v<=hi,"invalid finite parameter");return v;
@@ -83,6 +86,15 @@ struct Species {
         return glm::mix(color(gradient.at(lo)),color(gradient.at(hi)),u-float(lo));
     }
 };
+
+Plant makePlant(const Species& species,glm::vec3 position,float yaw,float scale,std::uint64_t identity) {
+    const auto c=std::cos(yaw)*scale,s=std::sin(yaw)*scale;
+    Plant plant{.position=position,.instance={},.motionId=identity,.radius=(4+species.crown)*scale};
+    plant.instance.modelMatrix={c,0,-s,0,-s,0,-c,0,0,scale,0,0,position.x,position.y,position.z,1};
+    const auto tint=species.tint(position);
+    plant.instance.vertexColorMulR=tint.x;plant.instance.vertexColorMulG=tint.y;plant.instance.vertexColorMulB=tint.z;
+    return plant;
+}
 }
 struct DesertVegetation::Data {
     struct Selection {
@@ -101,6 +113,8 @@ struct DesertVegetation::Data {
     bool collected=false;
     std::size_t viewBuilds=0,viewReuses=0,windEvaluations=0;
     std::vector<Maps> maps;std::vector<Species> species;
+    std::string sourcePath;
+    std::vector<ScrubPlacement> placedScrub;
     std::size_t plants=0,textureBytes=0;std::array<float,6> distances{20,26,42,54,60,72};
     std::array<std::size_t,4> lodCounts{};std::size_t draws=0,triangles=0;
     unsigned frame=0,quality=1;
@@ -130,6 +144,7 @@ struct DesertVegetation::Data {
 };
 DesertVegetation::DesertVegetation(const std::filesystem::path& root):data_(std::make_unique<Data>()) {
     auto& d=*data_;d.disabled=engine::env::flagEnabled("PHLOSION_DISABLE_FOLIAGE");
+    d.sourcePath=(root/"manifest.json").generic_string();
     d.reference=engine::env::flagEnabled("PHLOSION_FOLIAGE_REFERENCE");d.single=engine::env::flagEnabled("PHLOSION_FOLIAGE_SINGLE");
     d.cpuReference=engine::env::flagEnabled("PHLOSION_FOLIAGE_CPU_REFERENCE");if(d.cpuReference)d.single=true;
     d.overrideSeconds=option("PHLOSION_FOLIAGE_TIME",-1,0,86400);
@@ -203,19 +218,90 @@ DesertVegetation::DesertVegetation(const std::filesystem::path& root):data_(std:
     require(j.at("placements").size()>0&&j.at("placements").size()<=2048,"instance budget exceeded");
     for(const auto& p:j.at("placements")) {
         const auto it=std::find_if(d.species.begin(),d.species.end(),[&](const auto& s){return s.id==p.at("species").get<std::string>();});require(it!=d.species.end(),"unknown plant species");
-        Plant plant;for(int i=0;i<3;++i)plant.position[i]=number(p.at("position")[i],-500,500);
-        const float yaw=number(p.at("yaw"),-4,4),scale=number(p.at("scale"),.25f,2),c=std::cos(yaw)*scale,s=std::sin(yaw)*scale;
+        glm::vec3 position;
+        for(int i=0;i<3;++i)position[i]=number(p.at("position")[i],-500,500);
+        const float yaw=number(p.at("yaw"),-4,4),scale=number(p.at("scale"),.25f,2);
         // Twice the largest sampled source-wind radius, including strength 1.
-        plant.radius=(4+it->crown)*scale;
-        plant.instance.modelMatrix={c,0,-s,0,-s,0,-c,0,0,scale,0,0,plant.position.x,plant.position.y,plant.position.z,1};
-        const auto tint=it->tint(plant.position);
-        plant.instance.vertexColorMulR=tint.x;plant.instance.vertexColorMulG=tint.y;plant.instance.vertexColorMulB=tint.z;
-        plant.motionId=(1ull<<32)+(d.plants+1);
-        it->plants.push_back(plant);++d.plants;if(d.single)break;
+        it->plants.push_back(makePlant(*it,position,yaw,scale,(1ull<<32)+(d.plants+1)));
+        ++d.plants;if(d.single)break;
     }
 
 }
 DesertVegetation::~DesertVegetation()=default;
+
+const char* DesertVegetation::scrubSource() const noexcept {
+    return std::ranges::find(data_->species,kScrubSpecies,&Species::id)!=data_->species.end()
+        ? data_->sourcePath.c_str():nullptr;
+}
+
+void DesertVegetation::setPlacedScrub(std::span<const ScrubPlacement> placed) {
+    auto& d=*data_;
+    if(std::ranges::equal(placed,d.placedScrub)) return;
+    const auto shrub=std::ranges::find(d.species,kScrubSpecies,&Species::id);
+    if(shrub==d.species.end()) return;
+    const auto authoredCount=shrub->plants.size()-d.placedScrub.size();
+    d.plants-=d.placedScrub.size();
+    d.placedScrub.assign(placed.begin(),placed.end());
+    shrub->plants.resize(authoredCount);
+    for(const auto& copy:d.placedScrub) {
+        shrub->plants.push_back(makePlant(*shrub,copy.position,0,kScrubScale,copy.identity));
+    }
+    d.plants+=d.placedScrub.size();
+    d.activeViews=0;
+}
+
+std::shared_ptr<const engine::render::gltf::scene::GltfSceneAsset> DesertVegetation::scrubPreview() const {
+    using namespace engine::render::gltf::scene;
+    const auto& d=*data_;
+    const auto shrub=std::ranges::find(d.species,kScrubSpecies,&Species::id);
+    if(shrub==d.species.end()) return {};
+    const auto& mesh=shrub->lods.front();
+    const auto& atlas=d.maps[mesh.maps].color;
+    auto asset=std::make_shared<GltfSceneAsset>();
+    asset->sourcePath=d.sourcePath;
+    asset->sourceIdentity=d.sourcePath+"/scrub-preview";
+    auto& material=asset->materials.emplace_back();
+    material.name="Atriplex Leaves";
+    material.bindKey=asset->sourceIdentity;
+    material.alphaMode=1;
+    material.alphaCutoff=shrub->cutoff;
+    material.metallicFactor=0;
+    material.hasBaseColorMap=true;
+    material.baseColor.rgba=*atlas.base;
+    material.baseColor.width=atlas.width;
+    material.baseColor.height=atlas.height;
+    material.baseColor.authored=true;
+    material.baseColor.key=material.baseColor.cacheKey=asset->sourceIdentity+"/color";
+    auto& node=asset->nodes.emplace_back();
+    node.name="Desert Scrub";
+    node.meshIndex=0;
+    asset->sceneRoots={0};
+    asset->nodesDefault={node.local};
+    asset->nodeNames={node.name};
+    asset->nodeChildren.resize(1);
+    auto& geometry=asset->primitives.emplace_back();
+    geometry.nodeIndex=geometry.meshIndex=geometry.primitiveIndex=geometry.materialIndex=0;
+    geometry.geometryKey=asset->sourceIdentity;
+    geometry.vertices=mesh.vertices;
+    geometry.indices=mesh.indices;
+    geometry.triangleCount=geometry.indices.size()/3;
+    // Match the runtime plant's Z-up to Y-up transform and placement scale at yaw zero.
+    for(auto& vertex:geometry.vertices) {
+        vertex.x*=kScrubScale;
+        const auto y=vertex.y;
+        vertex.y=vertex.z*kScrubScale;
+        vertex.z=-y*kScrubScale;
+        const auto ny=vertex.ny;
+        vertex.ny=vertex.nz;
+        vertex.nz=-ny;
+        const auto ty=vertex.ty;
+        vertex.ty=vertex.tz;
+        vertex.tz=-ty;
+    }
+    asset->stats={.nodeCount=1,.primitiveCount=1,.vertexCount=geometry.vertices.size(),
+        .indexCount=geometry.indices.size(),.materialCount=1,.textureCount=1};
+    return asset;
+}
 void DesertVegetation::prewarm(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope) const {
     const auto& d=*data_;if(d.disabled)return;
     auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);require(scopes&&scopes->beginWorldResourceScope(scope),"scope admission failed");
@@ -374,7 +460,7 @@ void DesertVegetation::draw(IRenderBackend& renderer,engine::render::WorldResour
 }
 nlohmann::json DesertVegetation::state() const {
     const auto& d=*data_;nlohmann::json species=nlohmann::json::object();for(const auto& s:d.species)species[s.id]=s.plants.size();
-    return {{"enabled",!d.disabled},{"plants",d.plants},{"species",species},{"seconds",d.seconds},{"strength",d.strength},
+    return {{"enabled",!d.disabled},{"plants",d.plants},{"placed_scrub",d.placedScrub.size()},{"species",species},{"seconds",d.seconds},{"strength",d.strength},
         {"wind_model",d.cpuReference?"source-derived-cpu-oracle":"source-derived-gpu-instanced"},{"gust_controller","shared-integrated-weather"},{"draws",d.draws},{"triangles",d.triangles},
         {"lod_instances",d.lodCounts},{"texture_payload_bytes",d.textureBytes},{"distance_cull",false},{"quality",d.quality},{"lod_distance_scale",d.lodScale},
         {"collection",{{"wind_evaluations",d.windEvaluations},{"view_builds",d.viewBuilds},{"view_reuses",d.viewReuses}}},

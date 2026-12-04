@@ -12,6 +12,7 @@ const char* defaultPropFolder(field::StationPropKind kind) {
     switch(kind) {
     case field::StationPropKind::FuelPump:return "Fuel Station/Placed Copies";
     case field::StationPropKind::DesertStone:return "Exterior/Road and Forecourt/Placed Dressing";
+    case field::StationPropKind::DesertScrub:return "Exterior/Road and Forecourt/Placed Dressing";
     default:return "Station props";
     }
 }
@@ -62,9 +63,11 @@ std::string addProp(field::StationLayout& layout,glm::vec2 position,field::Stati
         throw std::runtime_error("The station already has 64 placed props");
     if(occupiedByProp(layout,position)) throw std::runtime_error("Choose a position clear of the other station props");
     const bool marker=kind==field::StationPropKind::MarkerPost;
-    const auto prefix=marker?"marker-post-":kind==field::StationPropKind::FuelPump?"fuel-pump-":"desert-stone-";
+    const auto* asset=field::stationPropAssetId(kind);
+    if(!asset) throw std::runtime_error("Unknown placed station prop");
+    const auto prefix=std::string_view(asset).substr(std::string_view("station/").size());
     for(unsigned ordinal=1;;++ordinal) {
-        auto id=prefix+std::to_string(ordinal);
+        auto id=std::string(prefix)+"-"+std::to_string(ordinal);
         if(std::ranges::find(layout.props,id,&field::StationLayoutPoint::id)==layout.props.end()&&
            std::ranges::find(layout.boundary,id,&field::StationLayoutPoint::id)==layout.boundary.end()) {
             const auto end=marker?std::ranges::find_if(layout.props,[](const auto& prop) {
@@ -139,7 +142,8 @@ bool StationLayoutEditor::stageProp(std::string* created,std::string* error,std:
     if(created) created->clear();
     return attempt(error,[&] {
         requireCleanDraft();
-        const auto offset=kind==field::StationPropKind::DesertStone?glm::vec2(2,2):
+        const auto offset=kind==field::StationPropKind::DesertScrub?glm::vec2(2,-2):
+            kind==field::StationPropKind::DesertStone?glm::vec2(2,2):
             kind==field::StationPropKind::FuelPump?glm::vec2(3,-3):glm::vec2(2.25f,-2);
         const auto at=position?*position:nearbyPropPosition(draft_,draft_.fieldCenter+offset);
         auto id=addProp(draft_,at,kind);
@@ -257,11 +261,13 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
     const auto* point=i<2?nullptr:&points[i-2-(markerPost?draft_.boundary.size():0)];
     const bool pump=markerPost&&point->propKind==field::StationPropKind::FuelPump;
     const bool stone=markerPost&&point->propKind==field::StationPropKind::DesertStone;
+    const bool scrub=markerPost&&point->propKind==field::StationPropKind::DesertScrub;
     const auto p=arena?draft_.arena:field?draft_.fieldCenter:point->position;
     EditorProjectLayoutObject o;
     o.stableId=arena?"arena":field?"field":point->id.c_str();
     o.displayName=arena?"Battle arena":field?"Field approach":o.stableId;
-    o.typeName=arena?"Battle area":field?"Overworld spawns":pump?"Fuel pump mesh":stone?"Stone mesh":markerPost?"Marker post":"Boundary point";
+    o.typeName=arena?"Battle area":field?"Overworld spawns":pump?"Fuel pump mesh":stone?"Stone mesh":
+        scrub?"Vegetation":markerPost?"Marker post":"Boundary point";
     if(markerPost) o.prefabAssetId=field::stationPropAssetId(point->propKind);
     o.categoryPath=markerPost?(point->editorFolder?point->editorFolder->c_str():defaultPropFolder(point->propKind)):"Outskirt layout";
     o.coordinateSystem="World metres (X / height / Z)";o.translationLabel="Position (X / height / Z)";
@@ -270,6 +276,7 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
         field?"Moves the player and Willie in the forecourt; battles use the separate arena.":
         pump?"Fuel pump from the prepared Outskirt environment.":
         stone?"Decorative stone from the prepared Outskirt environment.":
+        scrub?"Atriplex scrub using the prepared Outskirt vegetation package.":
         markerPost?"Decorative station marker visible during play.":
         "Crossing the edge to the next point opens the world map. Posts mark corners and road edges.";
     o.viewportHint=markerPost?"Drag X or Z to position this prop.":"Drag X or Z. Duplicate a boundary point to insert a midpoint.";
@@ -282,6 +289,7 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
     o.translation={p.x,kLayoutHeight,p.y};o.sourceTranslation=o.translation;
     o.boundsMinimum={p.x-.4f,0,p.y-.4f};o.boundsMaximum={p.x+.4f,1,p.y+.4f};
     if(pump) {o.boundsMinimum={p.x-.65f,0,p.y-.65f};o.boundsMaximum={p.x+.65f,2.4f,p.y+.65f};}
+    if(scrub) {o.boundsMinimum={p.x-.85f,0,p.y-.85f};o.boundsMaximum={p.x+.85f,1.1f,p.y+.85f};}
     if(arena) {o.boundsMinimum={p.x-8,0,p.y-4};o.boundsMaximum={p.x+8,1,p.y+4};}
     if(arena) o.sourceTranslation={initial_.arena.x,kLayoutHeight,initial_.arena.y};
     else if(field) o.sourceTranslation={initial_.fieldCenter.x,kLayoutHeight,initial_.fieldCenter.y};

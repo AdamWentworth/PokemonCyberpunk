@@ -1,9 +1,11 @@
 #define SDL_MAIN_HANDLED
+#include "engine/render/gltf/GltfSceneAsset.h"
 #include "game/environment/OutdoorFoliage.h"
 #include "game/environment/WorldEnvironment.h"
 #include "game/environment/FoliageVisibility.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <limits>
@@ -13,7 +15,7 @@ namespace {
 void check(bool v,const char* message){if(!v)throw std::runtime_error(message);}
 class RecordingFoliage final : public IRenderBackend,public IWorldResourceScope {
 public:
-    std::size_t instances=0;std::vector<float> palette;glm::vec3 camera{},forward{};
+    std::size_t instances=0;std::vector<float> palette;std::vector<glm::vec3> positions;glm::vec3 camera{},forward{};
     const char* backendId() const override{return "recording";}
     void beginFrame(float,float,float,float) override{}
     void endFrame() override{}void onResize(int,int) override{}
@@ -27,10 +29,14 @@ public:
     engine::render::WorldResourceStats getWorldResourceStats() const override{return {};}
     void drawWorldIndexedMeshTexturedCachedInstanced(const char*,const WorldMeshVertex*,std::size_t,
         const std::uint32_t*,std::size_t,const WorldTextureData* texture,
-        const WorldMeshInstance*,std::size_t count,const float*,int,int) override {
+        const WorldMeshInstance* batch,std::size_t count,const float*,int,int) override {
         camera={texture->cameraPosX,texture->cameraPosY,texture->cameraPosZ};
         forward={texture->cameraForwardX,texture->cameraForwardY,texture->cameraForwardZ};
         instances+=count;palette.assign(texture->skinMatrices,texture->skinMatrices+64);
+        for(std::size_t i=0;i<count;++i) {
+            const auto& matrix=batch[i].modelMatrix;
+            positions.emplace_back(matrix[12],matrix[13],matrix[14]);
+        }
     }
 };
 template<class F> void rejected(F action){bool failed=false;try{action();}catch(const std::exception&){failed=true;}check(failed,"Invalid foliage input accepted");}
@@ -123,7 +129,8 @@ int main(int argc,char** argv) {
             auto broad=glm::scale(glm::mat4(1),glm::vec3(.001f));
             vegetation.collect(env);
             auto draw=[&](glm::vec3 camera,const glm::mat4& vp,bool shadow=false) {
-                renderer.instances=0;vegetation.draw(renderer,1,env,camera,{0,0,-1},glm::value_ptr(vp),640,360,shadow);
+                renderer.instances=0;renderer.positions.clear();
+                vegetation.draw(renderer,1,env,camera,{0,0,-1},glm::value_ptr(vp),640,360,shadow);
                 if(renderer.instances)check(renderer.camera==camera && renderer.forward==glm::vec3(0,0,-1),
                     "Foliage lost the exact primary-view camera required for shared composition");
             };
@@ -156,6 +163,27 @@ int main(int argc,char** argv) {
             for(int i=0;i<20;++i)draw({float(i),1,0},broad);
             draw({0,0,0},broad);
             check(renderer.instances>0,"Bounded view eviction lost foliage");
+            const auto baseline=renderer.instances;
+            auto preview=vegetation.scrubPreview();
+            engine::render::gltf::scene::GltfScenePose pose;
+            check(vegetation.scrubSource() && preview && !preview->materials.front().baseColor.empty()
+                && engine::render::gltf::scene::sampleGltfScenePose(preview,0,-1,pose),
+                "The prepared scrub mesh and atlas must open through the model preview");
+            std::array<ScrubPlacement,2> scrub{{{1,{-3.25f,.02f,-18}},{2,{-6.25f,.02f,-18}}}};
+            vegetation.setPlacedScrub(scrub);
+            draw({0,0,0},broad);
+            check(renderer.instances==baseline+2 && vegetation.state()["placed_scrub"]==2,
+                "Two editable copies must enter the native foliage draw");
+            const auto original=scrub[0].position;
+            scrub[0].position.x+=1;
+            vegetation.setPlacedScrub(scrub);
+            draw({0,0,0},broad,true);
+            const auto contains=[&](glm::vec3 point){return std::ranges::find(renderer.positions,point)!=renderer.positions.end();};
+            check(!contains(original)&&contains(scrub[0].position)&&contains(scrub[1].position),
+                "Moving one copy must update the cached shadow view without moving the other");
+            vegetation.setPlacedScrub({});
+            draw({0,0,0},broad);
+            check(renderer.instances==baseline,"Removing scrub copies must preserve the baked vegetation");
 
         }
         if(argc>3) {

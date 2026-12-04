@@ -4,14 +4,26 @@
 #include "engine/render/IWorldResourceScope.h"
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <glm/vec3.hpp>
 #include <nlohmann/json.hpp>
 
+namespace engine::render::gltf::scene { struct GltfSceneAsset; }
+
 namespace cyberpunk::environment {
+struct ScrubPlacement {
+    std::uint64_t identity;
+    glm::vec3 position;
+    bool operator==(const ScrubPlacement&) const = default;
+};
+
 class DesertVegetation {
 public:
     explicit DesertVegetation(const std::filesystem::path& root);
     ~DesertVegetation();
+    const char* scrubSource() const noexcept;
+    std::shared_ptr<const engine::render::gltf::scene::GltfSceneAsset> scrubPreview() const;
+    void setPlacedScrub(std::span<const ScrubPlacement>);
     void prewarm(IRenderBackend&,engine::render::WorldResourceScopeId) const;
     // CPU-only family collection; complete before any view submits GPU work.
     void collect(const engine::render::WorldEnvironmentLighting&);
