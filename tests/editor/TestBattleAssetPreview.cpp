@@ -47,13 +47,14 @@ int main(int argc, char** argv) {
         auto sharedMaterial = partsAsset.materials[0];
         sharedMaterial.name = "Fittings";
         partsAsset.materials.push_back(std::move(sharedMaterial));
-        const auto surfaces = stationSurfaceAssets(partsAsset, {{0, {"Front Door"}}, {1, {"Fuel Pump"}}});
+        const auto surfaces = stationSurfaceAssets(partsAsset, {
+            {0, {{"Front Door", "Environment/Outskirt Stand"}}}, {1, {{"Fuel Pump", "Environment/Fuel Station"}}}});
         const auto image = std::ranges::find(surfaces, true, &StationSurfaceAsset::texture);
         const auto linkedParts = nlohmann::json::parse(describeModelParts(partsAsset, excluded, true));
         const auto sharedPixels = image != surfaces.end() ? modelPartImage(partsAsset, image->imageKey)
             : engine::editor::EditorAssetPartImage{};
         check(surfaces.size() == 3 && image != surfaces.end() &&
-            image->id == linkedParts[3].at("asset_id").get<std::string>() &&
+            image->id == linkedParts[3].at("asset_id").get<std::string>() && image->folder == "Environment/Surfaces" &&
             image->detail.find("Front Door") != std::string::npos && image->detail.find("Fuel Pump") != std::string::npos &&
             sharedPixels.rgba8 && sharedPixels.rgba8[1] == 30 &&
             std::ranges::find(surfaces, linkedParts[2].at("asset_id").get<std::string>(), &StationSurfaceAsset::id) != surfaces.end(),

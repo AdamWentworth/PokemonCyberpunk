@@ -30,7 +30,6 @@ struct StationAssemblyPart {
     const char* assetId;
     const char* folder;
     const char* parentId;
-    std::string assetFolder;
     glm::vec3 minimum{}, maximum{};
     glm::vec3 origin{};
     std::vector<int> excludedNodes;

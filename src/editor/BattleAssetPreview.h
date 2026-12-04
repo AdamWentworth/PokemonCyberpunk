@@ -32,12 +32,13 @@ struct ScenePreviewBounds {
 };
 
 struct StationSurfaceAsset {
-    std::string id, name, detail, imageKey;
+    std::string id, name, detail, imageKey, folder;
     bool texture = false;
 };
 
+using StationSurfaceUses = std::map<int, std::set<std::pair<std::string_view, std::string_view>>>;
 std::vector<StationSurfaceAsset> stationSurfaceAssets(const engine::render::gltf::scene::GltfSceneAsset& asset,
-    const std::map<int, std::set<std::string_view>>& materialUses);
+    const StationSurfaceUses& materialUses);
 std::string describeModelParts(const engine::render::gltf::scene::GltfSceneAsset& asset,
     std::span<const int> excludedNodes, bool linkStationSurfaces = false);
 engine::editor::EditorAssetPartImage modelPartImage(const engine::render::gltf::scene::GltfSceneAsset& asset, std::string_view key);

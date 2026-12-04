@@ -83,16 +83,19 @@ std::string dimensions(const GltfSceneTexture& texture) {
 }
 
 std::vector<StationSurfaceAsset> stationSurfaceAssets(const GltfSceneAsset& asset,
-    const std::map<int, std::set<std::string_view>>& materialUses) {
+    const StationSurfaceUses& materialUses) {
     std::vector<StationSurfaceAsset> entries;
     std::map<std::string, std::size_t> textures;
+    constexpr auto sharedFolder = "Environment/Surfaces";
     for (const auto& [index, users] : materialUses) {
         const auto& material = asset.materials.at(static_cast<std::size_t>(index));
         StationSurfaceAsset entry{stationMaterialId(index), materialName(material, index),
             "Roughness  " + std::to_string(material.roughnessFactor) +
-            "\nMetallic  " + std::to_string(material.metallicFactor), {}, false};
+            "\nMetallic  " + std::to_string(material.metallicFactor), {}, {}, false};
         std::string useList;
-        for (const auto user : users) {
+        for (const auto& [user, folder] : users) {
+            if (entry.folder.empty()) entry.folder = folder;
+            if (entry.folder != folder) entry.folder = sharedFolder;
             if (!useList.empty()) useList += ", ";
             useList += user;
         }
@@ -107,9 +110,10 @@ std::vector<StationSurfaceAsset> stationSurfaceAssets(const GltfSceneAsset& asse
             const auto [match, inserted] = textures.emplace(id, entries.size());
             const auto use = binding + " (" + useList + ")";
             if (inserted) {
-                entries.push_back({id, binding, size + "\n" + use, key, true});
+                entries.push_back({id, binding, size + "\n" + use, key, entry.folder, true});
             } else {
                 entries[match->second].detail += "\n" + use;
+                if (entries[match->second].folder != entry.folder) entries[match->second].folder = sharedFolder;
             }
             entry.detail += "\n" + std::string(channel.label) + "  " + size;
             if (slot == 0) entry.imageKey = key;

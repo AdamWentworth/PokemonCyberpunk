@@ -112,7 +112,7 @@ std::vector<StationAssemblyPart> findStationAssembly(const GltfSceneAsset& asset
         if(root==asset.nodes.end()&&source.prefix.empty()) continue;
         const int rootIndex=root==asset.nodes.end()?-1:static_cast<int>(root-asset.nodes.begin());
         StationAssemblyPart part{.id=source.id,.label=source.label,.assetId=source.assetId,
-            .folder=source.folder,.parentId=source.parent,.assetFolder=std::string("Environment/Outskirt Stand/")+source.folder,
+            .folder=source.folder,.parentId=source.parent,
             .excludedNodes={}};
         for(int i=0;i<static_cast<int>(asset.nodes.size());++i) {
             auto node=i;

@@ -21,6 +21,7 @@
     {
       "id": "autochess-pokemon",
       "root": "content/autochess",
+      "asset_browser_folder": "Characters/Pokemon",
       "asset_browser_exclude": [
         "objects/growl_*_mesh-*/growl_*_mesh.phlo",
         "objects/environment/route1/*/*.phlo",

@@ -38,24 +38,32 @@ using LoadClock = std::chrono::steady_clock;
 constexpr cyberpunk::editor::BattlePreviewAsset stationEnvironment{
     stationEnvironmentAssetId,"Outskirt Stand","Environment/Outskirt Stand",nullptr,
     "Prepared Outskirt Stand environment with its authored materials.",true};
-constexpr char fuelStationCategory[]="Environment/Outskirt Stand/Fuel Station";
-constexpr cyberpunk::editor::BattlePreviewAsset fuelStationAssets[]{
+constexpr char fuelStationCategory[]="Environment/Fuel Station";
+constexpr char groundCategory[]="Environment/Ground";
+constexpr cyberpunk::editor::BattlePreviewAsset stationPreviewAssets[]{
     {stationFuelPumpAssetId,"Outskirt Fuel Pump",fuelStationCategory,nullptr,
         "Fuel pump assembly from the prepared station. Place decorative copies in the station layout.",true},
     {stationFuelCanopyAssetId,"Outskirt Fuel Canopy",fuelStationCategory,nullptr,
         "The prepared fuel station canopy, its frame, and trim.",true},
     {stationPumpIslandAssetId,"Outskirt Pump Island",fuelStationCategory,nullptr,
         "The concrete island supporting the station pumps.",true},
-    {cyberpunk::field::stationDesertStoneAssetId,"Desert Stone","Environment/Outskirt Stand/Exterior/Road and Forecourt/Dressing",
+    {cyberpunk::field::stationDesertStoneAssetId,"Desert Stone",groundCategory,
         nullptr,"A low rock from the prepared forecourt. Place and move individual copies in the station layout.",true},
 };
 
 cyberpunk::editor::BattlePreviewAsset stationPartAsset(const cyberpunk::field::presentation::StationAssemblyPart& part) {
-    const auto entry=std::ranges::find_if(fuelStationAssets,[&part](const auto& item) {
+    const auto entry=std::ranges::find_if(stationPreviewAssets,[&part](const auto& item) {
         return std::string_view(item.id)==part.assetId;
     });
-    if(entry!=std::end(fuelStationAssets)) return *entry;
-    return {part.assetId,part.label,part.assetFolder.c_str(),nullptr,"Exterior geometry from the prepared Outskirt Stand.",true};
+    if(entry!=std::end(stationPreviewAssets)) return *entry;
+    const std::string_view group=part.folder;
+    const std::string_view id=part.assetId;
+    const auto* category=stationEnvironment.category;
+    if(group.starts_with("Fuel Station")) category=fuelStationCategory;
+    if(group==cyberpunk::field::presentation::stationTerrainFolder) {
+        category=id.starts_with("station/road")||id=="station/shoulder-drifts"?"Environment/Road":groundCategory;
+    }
+    return {part.assetId,part.label,category,nullptr,"Exterior geometry from the prepared Outskirt Stand.",true};
 }
 constexpr float stationPlanHalfHeight=32.f;
 constexpr float stationPlanFov=45.f;
@@ -464,7 +472,7 @@ public:
         if(index<previewCount) return assetPreview_.asset(index);
         index-=previewCount;
         if(index==0 && canPlaceStationProp()) return {.id=stationMarkerAssetId,.displayName="Station Marker Post",
-            .typeName="Prop",.category="Station Props",.path="config/scenes/outskirt_station_layout.json",
+            .typeName="Prop",.category="Environment/Outskirt Stand",.path="config/scenes/outskirt_station_layout.json",
             .description="Place a decorative marker near the field approach, then move it in Scene.",.sceneInstantiable=true};
         if(index==1 && hasStationEnvironment()) return {stationEnvironment.id,stationEnvironment.name,"Environment",
             stationEnvironment.category,presentation_->outdoorAsset()->sourcePath.c_str(),stationEnvironment.description,true,false};
@@ -481,7 +489,7 @@ public:
             if(index<stationSurfaces_.size()) {
                 const auto& surface=stationSurfaces_[index];
                 return {surface.id.c_str(),surface.name.c_str(),surface.texture?"Texture":"Material",
-                    surface.texture?"Textures/Outskirt Stand":"Materials/Outskirt Stand",
+                    surface.folder.c_str(),
                     presentation_->outdoorAsset()->sourcePath.c_str(),surface.detail.c_str(),false,false};
             }
         }
@@ -853,17 +861,23 @@ private:
             std::vector<cyberpunk::editor::StationSurfaceAsset> stationSurfaces;
             const auto& outdoor=presentation->outdoorAsset();
             if(id=="fixture/scene"&&outdoor) {
-                std::map<int,std::set<std::string_view>> materialUses;
+                cyberpunk::editor::StationSurfaceUses materialUses;
+                std::set<int> environmentMaterials;
                 for(const auto& primitive:outdoor->primitives) {
                     if(primitive.materialIndex<0) continue;
                     for(const auto& part:presentation->stationAssembly()) {
                         if(!std::ranges::binary_search(part.excludedNodes,primitive.nodeIndex)) {
-                            materialUses[primitive.materialIndex].insert(stationPartAsset(part).name);
+                            const auto item=stationPartAsset(part);
+                            materialUses[primitive.materialIndex].emplace(item.name,item.category);
                         }
                     }
                     if(!std::ranges::binary_search(presentation->outdoorBackdropNodes(),primitive.nodeIndex)) {
-                        materialUses[primitive.materialIndex].insert(stationEnvironment.name);
+                        environmentMaterials.insert(primitive.materialIndex);
                     }
+                }
+                for(const auto index:environmentMaterials) {
+                    materialUses.try_emplace(index, std::set{std::pair<std::string_view,std::string_view>{
+                        stationEnvironment.name,stationEnvironment.category}});
                 }
                 stationSurfaces=cyberpunk::editor::stationSurfaceAssets(*outdoor,materialUses);
             }
