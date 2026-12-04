@@ -45,7 +45,8 @@ public:
         const cyberpunk::environment::WorldEnvironmentSnapshot& environment = {},
         const cyberpunk::environment::RainPresentation& rain = {},
         const camera::ExplorationCameraPose* reviewCamera=nullptr,const float* reviewMatrix=nullptr,
-        bool captureMotion=true,unsigned motionView=0,const StationLayout* boundaryDraft=nullptr);
+        bool captureMotion=true,unsigned motionView=0,const StationLayout* boundaryDraft=nullptr,
+        std::optional<std::span<const StationActor>> actorDraft={});
     void prewarmAtmosphere(IRenderBackend& renderer);
     nlohmann::json environmentState() const;
     nlohmann::json rainState() const { return rain_?rain_->state():nlohmann::json(); }

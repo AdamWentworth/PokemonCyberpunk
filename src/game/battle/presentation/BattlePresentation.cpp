@@ -85,6 +85,7 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
     if(inputs.layout) {
         arenaOffset_=inputs.layout->arenaOffset();
         boundary_=std::make_unique<cyberpunk::field::presentation::StationBoundary>(*inputs.layout);
+        stationActors_=inputs.layout->actors;
     }
     assets_ = std::make_unique<BattleAssets>(inputs, plugins_, cameraDirector_);
     const auto& rulesPath = inputs.rulesPlugin;
@@ -748,6 +749,7 @@ void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int
     weatherParticles_=environment.weatherParticles;
     environment_ = cyberpunk::environment::outskirtLighting(environment,
         cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr), rain_ ? rain_->profile() : nullptr);
+    cyberpunk::environment::applyStationLights(environment_,stationActors_);
     if(rain_) environment_=rain_->presentationEnvironment(environment_,environment.mistEnabled);
     cyberpunk::environment::configureOutskirtPost(renderer,rain_?rain_->profile():nullptr,environment_);
     diffuse_.clear(renderer);
@@ -828,6 +830,7 @@ bool BattlePresentation::prewarmView(IRenderBackend& renderer,int width,int heig
     rainPresentation_=rain;weatherParticles_=environment.weatherParticles;
     environment_=cyberpunk::environment::outskirtLighting(environment,
         cyberpunk::environment::outskirtFixturePreviewEnabled(rain_->profile()),rain_->profile());
+    cyberpunk::environment::applyStationLights(environment_,stationActors_);
     environment_=rain_->presentationEnvironment(environment_,environment.mistEnabled);
     cyberpunk::environment::configureOutskirtPost(renderer,rain_->profile(),environment_);
     diffuse_.clear(renderer);

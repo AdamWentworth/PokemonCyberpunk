@@ -1,6 +1,8 @@
 #include "engine/render/IWorldPrecipitationLighting.h"
 #include "game/environment/SandstormProfile.h"
 #include "game/environment/OutskirtLighting.h"
+#include "game/field/StationLayout.h"
+#include <glm/gtc/matrix_transform.hpp>
 #include "game/settings/GraphicsSettings.h"
 #include "game/environment/OutdoorProfile.h"
 #include "engine/core/Environment.h"
@@ -205,6 +207,32 @@ engine::render::WorldEnvironmentLighting outskirtLighting(
     for (std::size_t i=0;i<result.pointLights.size();++i)
         for (auto& channel : result.pointLights[i].intensity) channel *= groupGains[i];
     return result;
+}
+void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::span<const field::StationActor> actors) {
+    const auto array=[](glm::vec3 value){return std::array{value.x,value.y,value.z};};
+    for(const auto& actor:actors) {
+        const auto* settings=std::get_if<field::StationAreaLight>(&actor.settings);
+        if(!actor.enabled||!settings||settings->intensity==0) continue;
+        auto slot=std::ranges::find(world.rectLights,0.f,&engine::render::WorldRectLight::range);
+        if(slot==world.rectLights.end()) break;
+        const auto angles=glm::radians(settings->rotation);
+        auto transform=glm::rotate(glm::mat4(1),angles.y,glm::vec3(0,1,0));
+        transform=glm::rotate(transform,angles.x,glm::vec3(1,0,0));
+        const glm::mat3 rotation(glm::rotate(transform,angles.z,glm::vec3(0,0,1)));
+        slot->position=array(actor.position);
+        slot->range=settings->range;
+        slot->halfU=array(rotation*glm::vec3(settings->width*.5f,0,0));
+        slot->halfV=array(rotation*glm::vec3(0,settings->height*.5f,0));
+        slot->radiance=array(settings->color*settings->intensity);
+        std::uint64_t identity=14695981039346656037ull;
+        for(unsigned char c:actor.id){identity^=c;identity*=1099511628211ull;}
+        constexpr auto authoredMask=0x7fffffffffffffffull;
+        identity=(identity&authoredMask)|1ull;
+        const auto sameIdentity=[&](const auto& light){return light.identity==identity;};
+        while(std::ranges::any_of(world.rectLights,sameIdentity)||std::ranges::any_of(world.pointLights,sameIdentity))
+            identity=((identity+2)&authoredMask)|1ull;
+        slot->identity=identity;
+    }
 }
 engine::render::WorldSunShadowInput outskirtSunShadowInput(
     const engine::render::WorldEnvironmentLighting& atmosphere,const std::array<float,3>& camera,

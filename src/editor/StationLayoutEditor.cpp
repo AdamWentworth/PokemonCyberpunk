@@ -19,6 +19,16 @@ const char* defaultPropFolder(field::StationPropKind kind) {
     }
 }
 constexpr float kLayoutHeight=.3f;
+auto findActor(auto& layout,std::string_view id) {
+    return std::ranges::find(layout.actors,id,&field::StationActor::id);
+}
+std::string nextActorId(const field::StationLayout& layout,bool camera) {
+    const auto prefix=camera?"actor/camera-":"actor/light-";
+    for(unsigned ordinal=1;;++ordinal) {
+        auto id=prefix+std::to_string(ordinal);
+        if(findActor(layout,id)==layout.actors.end()) return id;
+    }
+}
 std::string read(const std::string& path) {
     std::ifstream f(path,std::ios::binary);if(!f) throw std::runtime_error("Cannot read layout: "+path);
     return {std::istreambuf_iterator<char>(f),{}};
@@ -29,6 +39,15 @@ template<class F> bool attempt(std::string* error,F f) {
 }
 void setPosition(field::StationLayout& layout,const engine::editor::EditorProjectLayoutEdit& edit) {
     if(!edit.stableId) throw std::runtime_error("Select a layout object");
+    if(auto actor=findActor(layout,edit.stableId);actor!=layout.actors.end()) {
+        if(!std::holds_alternative<field::StationWeather>(actor->settings))
+            actor->position={edit.translation[0],edit.translation[1],edit.translation[2]};
+        if(auto* light=std::get_if<field::StationAreaLight>(&actor->settings))
+            light->rotation={edit.rotationDegrees[0],edit.rotationDegrees[1],edit.rotationDegrees[2]};
+        actor->enabled=!edit.suppressed;
+        layout.validate();
+        return;
+    }
     if(edit.translation[1]!=kLayoutHeight) throw std::runtime_error("Station layout points have a fixed height");
     const glm::vec2 position{edit.translation[0],edit.translation[2]};
     if(!std::isfinite(position.x)||!std::isfinite(position.y)||std::abs(position.x)>150||std::abs(position.y)>150)
@@ -145,7 +164,11 @@ void StationLayoutEditor::requireCleanDraft() const {
 }
 bool StationLayoutEditor::onlyPropsChanged() const {
     return available() && draft_.props!=saved_.props && draft_.boundary==saved_.boundary &&
-        draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter;
+        draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter && draft_.actors==saved_.actors;
+}
+bool StationLayoutEditor::onlyActorsChanged() const {
+    return available() && draft_.actors!=saved_.actors && draft_.boundary==saved_.boundary &&
+        draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter && draft_.props==saved_.props;
 }
 bool StationLayoutEditor::stageBatch(std::span<const engine::editor::EditorProjectLayoutEdit> edits,std::string* error) {
     return attempt(error,[&] {
@@ -155,11 +178,109 @@ bool StationLayoutEditor::stageBatch(std::span<const engine::editor::EditorProje
         for(const auto& edit:edits) {
             if(!edit.stableId||!objects.insert(edit.stableId).second)
                 throw std::runtime_error("A layout batch requires distinct object IDs");
-            if(edit.rotationDegrees!=std::array<float,3>{}||
-                edit.scale!=std::array<float,3>{1,1,1}||edit.suppressed)
+            if(edit.scale!=std::array<float,3>{1,1,1} ||
+                (findActor(candidate,edit.stableId)==candidate.actors.end() &&
+                 (edit.rotationDegrees!=std::array<float,3>{}||edit.suppressed)))
                 throw std::runtime_error("Station layout batches only move points on the X/Z plane");
             setPosition(candidate,edit);
         }
+        candidate.validate();
+        draft_=std::move(candidate);
+    });
+}
+const field::StationActor* StationLayoutEditor::actor(std::string_view id) const {
+    const auto it=findActor(draft_,id);
+    return available()&&it!=draft_.actors.end()?&*it:nullptr;
+}
+
+bool StationLayoutEditor::stageActor(const field::StationActorPreset& preset,std::optional<glm::vec2> position,
+                                    std::string* created,std::string* error) {
+    return attempt(error,[&] {
+        requireCleanDraft();
+        auto candidate=saved_;
+        auto at=preset.position;
+        if(position) {at.x=position->x;at.z=position->y;}
+        const bool weather=std::holds_alternative<field::StationWeather>(preset.settings);
+        const auto id=weather?"actor/weather":nextActorId(candidate,std::holds_alternative<field::StationCamera>(preset.settings));
+        field::StationActor added{id,weather?"World Environment":preset.name,weather?"Environment":preset.folder,
+            preset.id,weather?glm::vec3{}:at,true,preset.settings};
+        if(auto existing=findActor(candidate,id);existing!=candidate.actors.end()) {
+            existing->preset=std::move(added.preset);
+            existing->settings=std::move(added.settings);
+            existing->enabled=true;
+        }
+        else candidate.actors.push_back(std::move(added));
+        candidate.validate();
+        draft_=std::move(candidate);
+        if(created) *created=id;
+    });
+}
+
+std::vector<engine::editor::EditorProjectCommandField> StationLayoutEditor::actorFields(std::string_view id) const {
+    const auto* item=actor(id);
+    if(!item) return {};
+    using namespace engine::editor;
+    const auto number=[](const char* key,const char* name,float value,float low,float high,float step) {
+        return EditorProjectCommandField{.id=key,.displayName=name,.kind=EditorProjectCommandFieldKind::Float,
+            .defaultFloat=value,.minimumFloat=low,.maximumFloat=high,.stepFloat=step};
+    };
+    if(const auto* camera=std::get_if<field::StationCamera>(&item->settings)) return {
+        number("fov","Field of View",camera->fieldOfView,15,110,1),
+        number("yaw","Yaw",camera->yaw,-360,360,1),number("pitch","Pitch",camera->pitch,-89,89,1)};
+    if(const auto* light=std::get_if<field::StationAreaLight>(&item->settings)) return {
+        number("intensity","Intensity",light->intensity,0,200,1),number("range","Range",light->range,.5f,60,.5f),
+        number("width","Source Width",light->width,.1f,10,.1f),number("height","Source Height",light->height,.1f,10,.1f),
+        number("red","Red",light->color.r,0,1,.05f),number("green","Green",light->color.g,0,1,.05f),
+        number("blue","Blue",light->color.b,0,1,.05f)};
+    const auto& weather=std::get<field::StationWeather>(item->settings);
+    return {number("hour","Time of Day",weather.hour,0,23.99f,.25f),number("rain","Rain Strength",weather.rain,0,1,.05f),
+        {.id="mist",.displayName="Mist",.defaultBoolean=weather.mist},
+        {.id="cycle",.displayName="Day/Night Cycle",.defaultBoolean=weather.cycle}};
+}
+
+bool StationLayoutEditor::stageActorField(std::string_view id,const engine::editor::EditorProjectCommandValue& value,
+                                         std::string* error) {
+    return attempt(error,[&] {
+        requireCleanDraft();
+        auto candidate=saved_;
+        auto target=findActor(candidate,id);
+        if(target==candidate.actors.end()||!value.id) throw std::runtime_error("Select a scene actor first");
+        const auto fields=actorFields(id);
+        const std::string_view key(value.id);
+        if(std::ranges::none_of(fields,[&](const auto& field){return key==field.id;}))
+            throw std::runtime_error("Unknown scene actor property");
+        const auto number=value.floatValue;
+        if(auto* camera=std::get_if<field::StationCamera>(&target->settings)) {
+            if(key=="fov") camera->fieldOfView=number;
+            else if(key=="yaw") camera->yaw=number;
+            else camera->pitch=number;
+        } else if(auto* light=std::get_if<field::StationAreaLight>(&target->settings)) {
+            if(key=="intensity") light->intensity=number;
+            else if(key=="range") light->range=number;
+            else if(key=="width") light->width=number;
+            else if(key=="height") light->height=number;
+            else if(key=="red") light->color.r=number;
+            else if(key=="green") light->color.g=number;
+            else light->color.b=number;
+        } else {
+            auto& weather=std::get<field::StationWeather>(target->settings);
+            if(key=="hour") weather.hour=number;
+            else if(key=="rain") weather.rain=number;
+            else if(key=="mist") weather.mist=value.booleanValue;
+            else weather.cycle=value.booleanValue;
+        }
+        candidate.validate();
+        draft_=std::move(candidate);
+    });
+}
+
+bool StationLayoutEditor::stageActorName(const engine::editor::EditorProjectLayoutObjectCommand& command,std::string* error) {
+    return attempt(error,[&] {
+        requireCleanDraft();
+        auto candidate=saved_;
+        const auto item=findActor(candidate,command.stableId?command.stableId:"");
+        if(item==candidate.actors.end()||!command.value) throw std::runtime_error("Select a scene actor first");
+        item->name=command.value;
         candidate.validate();
         draft_=std::move(candidate);
     });
@@ -255,6 +376,18 @@ bool StationLayoutEditor::stageDuplicate(const char* id,std::string* created,std
     return attempt(error,[&] {
         requireCleanDraft();
         const std::string_view selected=id?id:"";
+        if(const auto* item=actor(selected);item&&!std::holds_alternative<field::StationWeather>(item->settings)) {
+            auto candidate=saved_;
+            auto copy=*item;
+            copy.id=nextActorId(candidate,std::holds_alternative<field::StationCamera>(item->settings));
+            copy.position.x=std::clamp(copy.position.x+1.f,-150.f,150.f);
+            copy.name=copy.name.substr(0,95)+" Copy";
+            candidate.actors.push_back(copy);
+            candidate.validate();
+            draft_=std::move(candidate);
+            if(created) *created=std::move(copy.id);
+            return;
+        }
         if(auto post=std::ranges::find(draft_.props,selected,&field::StationLayoutPoint::id);
            post!=draft_.props.end()) {
             const auto position=nearbyPropPosition(draft_,post->position+glm::vec2(1,0));
@@ -278,6 +411,12 @@ bool StationLayoutEditor::stageFolderMove(const engine::editor::EditorProjectLay
         requireCleanDraft();
         const std::string_view selected=command.stableId?command.stableId:"";
         auto candidate=saved_;
+        if(auto item=findActor(candidate,selected);item!=candidate.actors.end()&&command.value) {
+            item->folder=command.value;
+            candidate.validate();
+            draft_=std::move(candidate);
+            return;
+        }
         const auto post=std::ranges::find(candidate.props,selected,&field::StationLayoutPoint::id);
         if(post==candidate.props.end()||!command.value) throw std::runtime_error("Select a placed station prop to move.");
         const std::string_view folder=command.value;
@@ -290,7 +429,8 @@ bool StationLayoutEditor::stageRemove(const char* id,std::string* error) {
     return attempt(error,[&] {
         requireCleanDraft();
         const std::string_view selected=id?id:"";
-        if(auto post=std::ranges::find(draft_.props,selected,&field::StationLayoutPoint::id);
+        if(auto item=findActor(draft_,selected);item!=draft_.actors.end()) draft_.actors.erase(item);
+        else if(auto post=std::ranges::find(draft_.props,selected,&field::StationLayoutPoint::id);
            post!=draft_.props.end()) draft_.props.erase(post);
         else draft_.boundary.erase(draft_.boundary.begin()+index(std::string(selected)));
     });
@@ -325,6 +465,28 @@ std::optional<glm::vec2> StationLayoutEditor::dropPosition(const engine::editor:
 engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_t i) const {
     using namespace engine::editor;
     if(i>=count()) return {};
+    const auto firstActor=draft_.boundary.size()+draft_.props.size()+2;
+    if(i>=firstActor) {
+        const auto& actor=draft_.actors[i-firstActor];
+        const auto* light=std::get_if<field::StationAreaLight>(&actor.settings);
+        const auto* weather=std::get_if<field::StationWeather>(&actor.settings);
+        const auto* title=weather?"World Environment":light?"Area Light":"Camera";
+        EditorProjectLayoutObject result{.stableId=actor.id.c_str(),.displayName=actor.name.c_str(),.typeName=title,
+            .coordinateSystem="World metres (X / height / Z)",.categoryPath=actor.folder.c_str(),
+            .prefabAssetId=actor.preset.c_str(),.capabilities=EditorProjectLayoutRename|EditorProjectLayoutReparent|
+                EditorProjectLayoutDelete|EditorProjectLayoutSuppress|
+                (weather?0u:EditorProjectLayoutTranslate|EditorProjectLayoutDuplicate)|(light?EditorProjectLayoutRotate:0u)};
+        result.suppressed=!actor.enabled;
+        result.translation={actor.position.x,actor.position.y,actor.position.z};
+        if(light) result.rotationDegrees={light->rotation.x,light->rotation.y,light->rotation.z};
+        if(weather) result.viewportMask=EditorProjectLayoutViewportNone;
+        else {
+            result.boundsMinimum={actor.position.x-.35f,actor.position.y-.35f,actor.position.z-.35f};
+            result.boundsMaximum={actor.position.x+.35f,actor.position.y+.35f,actor.position.z+.35f};
+            projectHandle(result);
+        }
+        return result;
+    }
     const bool arena=i==0,field=i==1,markerPost=i>=draft_.boundary.size()+2;
     const auto& points=markerPost?draft_.props:draft_.boundary;
     const auto* point=i<2?nullptr:&points[i-2-(markerPost?draft_.boundary.size():0)];
@@ -395,7 +557,7 @@ void StationLayoutEditor::drawGuides(IRenderBackend& renderer,const glm::mat4& v
     if(!overlay||!available()) return;
     std::vector<IRenderBackend::WorldMeshVertex> vertices;
     std::vector<std::uint32_t> indices;
-    auto line=[&](glm::vec2 a,glm::vec2 b,glm::vec3 color) {
+    auto line=[&](glm::vec2 a,glm::vec2 b,glm::vec3 color,float height=.28f) {
         if(glm::length(b-a)<.01f) return;
         auto d=glm::normalize(b-a);glm::vec2 n(-d.y*.08f,d.x*.08f);
         glm::vec2 points[]={a+n,b+n,b-n,a-n};
@@ -403,7 +565,7 @@ void StationLayoutEditor::drawGuides(IRenderBackend& renderer,const glm::mat4& v
             for(int corner:face) {
                 const auto p=points[corner];
                 indices.push_back(static_cast<std::uint32_t>(vertices.size()));
-                vertices.push_back({p.x,.28f,p.y,0,0,color.r,color.g,color.b,1});
+                vertices.push_back({p.x,height,p.y,0,0,color.r,color.g,color.b,1});
             }
         }
     };
@@ -423,6 +585,22 @@ void StationLayoutEditor::drawGuides(IRenderBackend& renderer,const glm::mat4& v
         const auto p=prop.position;
         line(p-glm::vec2(.55f,0),p+glm::vec2(.55f,0),color);
         line(p-glm::vec2(0,.55f),p+glm::vec2(0,.55f),color);
+    }
+    for(const auto& actor:draft_.actors) {
+        if(std::holds_alternative<field::StationWeather>(actor.settings)) continue;
+        const glm::vec2 p(actor.position.x,actor.position.z);
+        const auto y=actor.position.y;
+        const auto* camera=std::get_if<field::StationCamera>(&actor.settings);
+        const auto color=!actor.enabled?glm::vec3(.45f):camera?glm::vec3(.3f,.8f,1):glm::vec3(1,.83f,.31f);
+        line(p-glm::vec2(.5f,0),p+glm::vec2(.5f,0),color,y);
+        line(p-glm::vec2(0,.5f),p+glm::vec2(0,.5f),color,y);
+        if(camera) {
+            const auto forward=field::stationCameraForward(*camera);
+            const auto heading=glm::normalize(glm::vec2(forward.x,forward.z));
+            const glm::vec2 edge(-heading.y,heading.x);
+            line(p,p+heading*1.7f+edge*.7f,color,y);
+            line(p,p+heading*1.7f-edge*.7f,color,y);
+        }
     }
     IRenderBackend::WorldTextureData material;
     material.materialMode=255;

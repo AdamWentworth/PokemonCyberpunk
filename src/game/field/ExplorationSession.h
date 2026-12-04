@@ -40,6 +40,7 @@ public:
     const camera::ExplorationCameraSettings& settings() const { return rig_.settings(); }
     const OutskirtEncounterScene* encounterScene() const { return encounterScene_ ? &*encounterScene_ : nullptr; }
     void setStationProps(std::vector<StationLayoutPoint> posts) noexcept;
+    void setStationActors(std::vector<StationActor>) noexcept;
     float requestedMotionAmount() const { return requestedMotionAmount_; }
     bool canInteract() const;
     bool takeEncounterRequest();

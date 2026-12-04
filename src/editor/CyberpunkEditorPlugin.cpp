@@ -368,7 +368,8 @@ public:
         if(layoutEditor_.available()) {
             auto pose=session_->cameraPose();
             glm::mat4 vp(1);
-            if(layoutEditor_.planView) {
+            const bool planView=layoutEditor_.planView&&!viewingActorCamera_;
+            if(planView) {
                 auto position=c.cameraWorldPosition3?glm::make_vec3(c.cameraWorldPosition3):stationHomePosition();
                 auto target=c.cameraTarget3?glm::make_vec3(c.cameraTarget3):stationPlanTarget;
                 // Older Qt workspaces saved the generic camera while the station used a fixed overview.
@@ -397,10 +398,10 @@ public:
             auto environment=worldEnvironment_->snapshot();
             // The overhead authoring view is orthographic; source rain requires
             // perspective depth. Keep the layout readable without changing weather.
-            if(layoutEditor_.planView) environment.rainIntensity=0;
+            if(planView) environment.rainIntensity=0;
             presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,worldEnvironment_->rainSnapshot(),
-                &pose,glm::value_ptr(vp),true,1,layoutEditor_.propsDraft());
-            layoutEditor_.drawGuides(*c.renderer,vp,c.surfaceWidth,c.surfaceHeight);
+                &pose,glm::value_ptr(vp),true,1,layoutEditor_.propsDraft(),std::span(layoutEditor_.draft().actors));
+            if(!viewingActorCamera_) layoutEditor_.drawGuides(*c.renderer,vp,c.surfaceWidth,c.surfaceHeight);
             traceLocation(*c.renderer);
             return;
         }
@@ -579,6 +580,9 @@ public:
     bool resetLayoutObjectOverride(const char* id,std::string* error) override {
         return layoutEditor_.stageReset(id,error)&&saveLayoutDraft(error);
     }
+    bool renameLayoutObject(const engine::editor::EditorProjectLayoutObjectCommand& command,std::string* error) override {
+        return layoutEditor_.stageActorName(command,error)&&saveLayoutDraft(error);
+    }
     bool duplicateLayoutObject(const char* id,std::string* created,std::string* error) override {
         if(created) created->clear();
         std::string duplicate;
@@ -596,6 +600,23 @@ public:
     bool canRedoSceneEdit() const noexcept override { return layoutEditor_.canRedo(); }
     bool undoSceneEdit(std::string* error) override { return layoutEditor_.stageHistory(false,error)&&saveLayoutDraft(error); }
     bool redoSceneEdit(std::string* error) override { return layoutEditor_.stageHistory(true,error)&&saveLayoutDraft(error); }
+    engine::editor::EditorProjectCommand actorDetails(const char* id) const {
+        actorFields_=layoutEditor_.actorFields(id?id:"");
+        return {.fields=actorFields_.data(),.fieldCount=actorFields_.size()};
+    }
+    bool setActorDetail(const char* id,const engine::editor::EditorProjectCommandValue& value,std::string* error) {
+        return layoutEditor_.stageActorField(id?id:"",value,error)&&saveLayoutDraft(error);
+    }
+    bool actorCameraPose(const char* id,engine::editor::EditorSceneCameraPose& pose) const {
+        const auto* actor=layoutEditor_.actor(id?id:"");
+        const auto* camera=actor&&actor->enabled?std::get_if<cyberpunk::field::StationCamera>(&actor->settings):nullptr;
+        if(!camera) return false;
+        pose.position=coordinates(actor->position);
+        pose.target=coordinates(actor->position+cyberpunk::field::stationCameraForward(*camera)*8.f);
+        pose.verticalFovDegrees=camera->fieldOfView;
+        return true;
+    }
+    void setCameraViewing(bool viewing) { viewingActorCamera_=viewing; }
     bool layoutOverlayVisible() const noexcept override { return layoutEditor_.overlay; }
     void setLayoutOverlayVisible(bool visible) override { layoutEditor_.overlay=visible; }
     bool graphicsControls() const noexcept { return encounterMode_||battleMode_||(session_&&session_->caseName()=="outskirt"); }
@@ -688,6 +709,7 @@ public:
         const auto parts=editorStationAssembly();
         return cyberpunk::editor::battlePreviewAssets().size()+soundAssets_.size()+referenceAssets_.size()+std::size_t(scrubSource()!=nullptr)
             +std::size_t(canPlaceStationProp())
+            +(canPlaceStationProp()?cyberpunk::field::stationActorPresets().size():0)
             +stationSurfaces_.size()+std::size_t(hasStationEnvironment())+static_cast<std::size_t>(std::ranges::count_if(parts,[this](const auto& part) {
                 return presentation_->stationAssetPart(part.assetId)==&part;
             }));
@@ -696,6 +718,18 @@ public:
         const auto previewCount=cyberpunk::editor::battlePreviewAssets().size();
         if(index<previewCount) return assetPreview_.asset(index);
         index-=previewCount;
+        if(canPlaceStationProp()) {
+            const auto presets=cyberpunk::field::stationActorPresets();
+            if(index<presets.size()) {
+                const auto& preset=presets[index];
+                const bool camera=std::holds_alternative<cyberpunk::field::StationCamera>(preset.settings);
+                const bool light=std::holds_alternative<cyberpunk::field::StationAreaLight>(preset.settings);
+                return {preset.id,preset.name,camera?"Camera Rig":light?"Area Light":"Weather Preset",preset.folder,
+                    preset.id,camera?"Place a camera and view the scene through it.":light?"Place an adjustable rectangular light.":
+                    "Apply starting weather and time to the World Environment actor.",false,true};
+            }
+            index-=presets.size();
+        }
         if (index < soundAssets_.size()) {
             const auto& sound = soundAssets_[index];
             return {sound.id.c_str(), sound.name.c_str(), "Sound Effect", sound.folder, sound.path.c_str(),
@@ -740,6 +774,9 @@ public:
         return placeStationProp(id,std::nullopt,created,error);
     }
     bool dropAsset(const char* id,const engine::editor::EditorSceneAssetDrop* drop,std::string* created,std::string* error) {
+        if(id&&drop) if(const auto* preset=cyberpunk::field::stationActorPreset(id);
+            preset&&std::holds_alternative<cyberpunk::field::StationWeather>(preset->settings))
+            return placeStationProp(id,std::nullopt,created,error);
         const auto position=drop?layoutEditor_.dropPosition(*drop):std::nullopt;
         if(!position) {
             if(created) created->clear();
@@ -828,6 +865,8 @@ public:
     void resetGamePreview() override {
         resetPreviewControls();
         worldEnvironment_->reset();
+        if(!comparison_) if(const auto* weather=cyberpunk::field::stationWeather(layoutEditor_.draft().actors))
+            cyberpunk::environment::applyStationWeather(*worldEnvironment_,*weather);
         weatherAudio_->reset();
         if (encounter_) encounter_->resetPreview();
         else session_->reset();
@@ -1021,6 +1060,12 @@ private:
     bool placeStationProp(const char* id,std::optional<glm::vec2> position,std::string* created,std::string* error) {
         if(created) created->clear();
         const std::string_view asset=id?id:"";
+        if(canPlaceStationProp()) if(const auto* preset=cyberpunk::field::stationActorPreset(asset)) {
+            std::string placed;
+            if(!layoutEditor_.stageActor(*preset,position,&placed,error)||!saveLayoutDraft(error)) return false;
+            if(created) *created=std::move(placed);
+            return true;
+        }
         const auto kind=cyberpunk::field::stationMeshPropKind(asset);
         const bool availableMesh=kind&&hasStationEnvironment()&&
             (*kind==StationPropKind::DesertScrub?scrubSource()!=nullptr:presentation_->stationAssetPart(asset)!=nullptr);
@@ -1040,9 +1085,41 @@ private:
         const auto* current=session_?session_->encounterScene():nullptr;
         if(layoutEditor_.onlyPropsChanged() && current && current->layout && layoutEditor_.savesTo(current->layoutPath))
             return savePropDraft(error);
+        if(layoutEditor_.onlyActorsChanged()&&current&&current->layout&&layoutEditor_.savesTo(current->layoutPath))
+            return saveActorDraft(*current->layout,error);
         if(loadLocation(activeScene_,error,&layoutEditor_.draft())) return true;
         layoutEditor_.cancel();
         return false;
+    }
+
+    bool saveActorDraft(const cyberpunk::field::StationLayout& current,std::string* error) {
+        try {
+            auto actors=layoutEditor_.draft().actors;
+            auto pendingActors=pendingEncounter_&&pendingEncounter_->layout?actors:std::vector<cyberpunk::field::StationActor>{};
+            auto battleActors=encounter_?actors:std::vector<cyberpunk::field::StationActor>{};
+            const auto* before=cyberpunk::field::stationWeather(current.actors);
+            const auto* after=cyberpunk::field::stationWeather(actors);
+            std::optional<cyberpunk::environment::WorldEnvironment> replacement;
+            const bool weatherChanged=(before&&after)?*before!=*after:before!=after;
+            if(!comparison_&&weatherChanged) {
+                replacement.emplace(cyberpunk::environment::configuredWorldEnvironment());
+                if(after) cyberpunk::environment::applyStationWeather(*replacement,*after);
+            }
+            if(!layoutEditor_.commit(error)) return false;
+            session_->setStationActors(std::move(actors));
+            if(pendingEncounter_&&pendingEncounter_->layout) pendingEncounter_->layout->actors=std::move(pendingActors);
+            if(encounter_) encounter_->replaceStationActors(std::move(battleActors));
+            if(replacement) {
+                worldEnvironment_=std::move(replacement);
+                weatherAudio_->reset();
+            }
+            locationDraws_=0;
+            return true;
+        } catch(const std::exception& exception) {
+            layoutEditor_.cancel();
+            if(error) *error=exception.what();
+            return false;
+        }
     }
 
     bool savePropDraft(std::string* error) {
@@ -1188,6 +1265,9 @@ private:
             auto locationName=location.value("display_name",id=="fixture/scene" ? "Outskirt Stand" : "Outskirt Stand (Colosseum reference)");
             auto loadedId=id;
             world.reset();audio->reset();
+            if(!comparison&&session->encounterScene()->layout)
+                if(const auto* weather=cyberpunk::field::stationWeather(session->encounterScene()->layout->actors))
+                    cyberpunk::environment::applyStationWeather(world,*weather);
             if (encounter) encounter->resetPreview();
             const auto& layoutPath=session->encounterScene()->layoutPath;
             if(unsavedLayout) {
@@ -1241,6 +1321,8 @@ private:
     std::vector<Preview> previews_;
     std::string locationName_="Outskirt Stand";
     bool comparison_=false;
+    bool viewingActorCamera_=false;
+    mutable std::vector<engine::editor::EditorProjectCommandField> actorFields_;
     std::string comparisonSource_;
     cyberpunk::settings::GraphicsMenu graphicsMenu_;
     cyberpunk::editor::RainComparisonControls rainControls_;
@@ -1286,10 +1368,21 @@ const engine::editor::EditorSceneViewExtension sceneView{1,sizeof(engine::editor
     [](const engine::editor::IEditorProjectRuntime* r,const char* id,engine::editor::EditorSceneWorldBounds* bounds) {
         return id&&bounds&&static_cast<const Runtime*>(r)->editorBounds(id,*bounds);
     }};
+const engine::editor::EditorSceneActorTools sceneActorTools{
+    [](const engine::editor::IEditorProjectRuntime* r,const char* id) {return static_cast<const Runtime*>(r)->actorDetails(id);},
+    [](engine::editor::IEditorProjectRuntime* r,const char* id,const engine::editor::EditorProjectCommandValue& value,std::string* error) {
+        return static_cast<Runtime*>(r)->setActorDetail(id,value,error);
+    },
+    [](const engine::editor::IEditorProjectRuntime* r,const char* id,engine::editor::EditorSceneCameraPose* pose) {
+        return pose&&static_cast<const Runtime*>(r)->actorCameraPose(id,*pose);
+    },
+    [](engine::editor::IEditorProjectRuntime* r,bool viewing) {static_cast<Runtime*>(r)->setCameraViewing(viewing);}
+};
 }
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorProjectPluginContract* phlosionEditorProjectPluginContract(){return &contract;}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSdlGameInputExtension* phlosionEditorSdlGameInput(){return &extension;}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneViewExtension* phlosionEditorSceneView(){return &sceneView;}
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneActorTools* phlosionEditorSceneActorToolsV1(){return &sceneActorTools;}
 PHLOSION_EDITOR_PROJECT_EXPORT const char* phlosionEditorSceneParentV1(const engine::editor::IEditorProjectRuntime* runtime,const char* id) {
     return id?static_cast<const Runtime*>(runtime)->sceneParent(id):nullptr;
 }

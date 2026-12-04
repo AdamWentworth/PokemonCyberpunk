@@ -1,6 +1,9 @@
 #include "editor/StationLayoutEditor.h"
 #include "engine/collision/CollisionWorld.h"
+#include "engine/render/IWorldLocalShadow.h"
 #include "game/field/ExplorationScene.h"
+#include "game/environment/OutskirtLighting.h"
+#include "game/environment/WorldEnvironment.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <algorithm>
@@ -259,6 +262,44 @@ int main(int argc,char** argv) try {
     CHECK(editor.dressingPreviewCount()==dressing.count&&readLayoutBytes()==external&&editor.canRedo());
     editor.cancel();
     CHECK(!editor.propsDraft());
+
+    editor.bind(path.string());
+    const auto* cameraPreset=stationActorPreset("station/camera");
+    const auto* lightPreset=stationActorPreset("station/warm-area-light");
+    const auto* rainPreset=stationActorPreset("station/rain-weather");
+    CHECK(cameraPreset&&lightPreset&&rainPreset);
+    CHECK(editor.stageActor(*cameraPreset,glm::vec2(1,-15),&created,&error)&&editor.onlyActorsChanged());
+    CHECK(created=="actor/camera-1"&&StationLayout::load(path).actors.empty());
+    CHECK(editor.commit(&error));
+    const auto camera=created;
+    CHECK(editor.stageActorField(camera,{.id="fov",.floatValue=65},&error)&&editor.commit(&error));
+    auto cameraPose=edit;cameraPose.stableId=camera.c_str();cameraPose.translation={1,7,-15};
+    CHECK(editor.preview(cameraPose,&error)&&editor.commit(&error));
+    CHECK(editor.stageDuplicate(camera.c_str(),&duplicate,&error)&&editor.commit(&error)&&duplicate!=camera);
+    CHECK(undo()&&editor.draft().actors.size()==1);
+    CHECK(editor.stageActor(*lightPreset,glm::vec2(2,-15),&created,&error)&&editor.commit(&error));
+    const auto areaLight=created;
+    CHECK(editor.stageActorField(areaLight,{.id="intensity",.floatValue=36},&error)&&editor.commit(&error));
+    CHECK(!editor.stageActorField(areaLight,{.id="range",.floatValue=-1},&error)&&!editor.hasDraft());
+    CHECK(editor.stageActor(*rainPreset,{},&created,&error)&&created=="actor/weather"&&editor.commit(&error));
+    CHECK(editor.stageActor(*stationActorPreset("station/night-weather"),{},&created,&error)&&editor.commit(&error));
+    CHECK(editor.draft().actors.size()==3&&stationWeather(editor.draft().actors)->hour==22);
+    CHECK(undo()&&stationWeather(editor.draft().actors)->rain==.6f);
+    const auto restored=StationLayout::load(path);
+    CHECK(restored==editor.draft()&&restored.actors.front().position.y==7);
+    CHECK(std::get<StationCamera>(restored.actors.front().settings).fieldOfView==65);
+    cyberpunk::environment::WorldEnvironment weather;
+    cyberpunk::environment::applyStationWeather(weather,*stationWeather(restored.actors));
+    CHECK(std::abs(weather.rainIntensity()-.6)<.001&&std::abs(weather.hour()-15)<.001);
+    auto lighting=weather.snapshot();
+    cyberpunk::environment::applyStationLights(lighting,restored.actors);
+    const auto& authored=lighting.rectLights.front();
+    CHECK((authored.position==std::array<float,3>{2,4,-15})&&authored.radiance[0]==36);
+    engine::render::WorldLocalShadowAtlas shadows;
+    decltype(shadows.sourceIdentities) identities{};
+    for(unsigned i=0;i<identities.size();++i) identities[i]=engine::render::worldLocalShadowIdentity(lighting,i);
+    shadows.identities(identities);
+    CHECK(shadows.owner(0)==authored.identity&&authored.identity!=0);
     std::filesystem::remove(path);
     std::cout<<"PASS field/battle placement, independent decorative markers, open perimeter exits, persistence, undo/redo and conflict protection\n";
     return 0;

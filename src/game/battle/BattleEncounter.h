@@ -21,6 +21,9 @@ public:
     void replaceStationBoundary(std::unique_ptr<field::presentation::StationBoundary> boundary) noexcept {
         battle_.replaceStationBoundary(std::move(boundary));
     }
+    void replaceStationActors(std::vector<field::StationActor> actors) noexcept {
+        battle_.replaceStationActors(std::move(actors));
+    }
     cyberpunk::battle::presentation::BattlePresentation* activeBattle() noexcept { return active_ ? &battle_ : nullptr; }
     const cyberpunk::battle::presentation::BattlePresentation* activeBattle() const noexcept { return active_ ? &battle_ : nullptr; }
     bool tick(std::array<int, 4> viewport);

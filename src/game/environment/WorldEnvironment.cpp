@@ -1,4 +1,5 @@
 #include "game/environment/WorldEnvironment.h"
+#include "game/field/StationLayout.h"
 #include "game/environment/SandstormProfile.h"
 #include "game/environment/StormSimulation.h"
 #include "engine/core/Environment.h"
@@ -11,6 +12,12 @@
 #include <stdexcept>
 
 namespace cyberpunk::environment {
+void applyStationWeather(WorldEnvironment& world,const field::StationWeather& weather) {
+    world.configure(weather.cycle?"cycle":"noon",weather.hour);
+    world.configureWeather(weather.sky);
+    world.configureRainIntensity(weather.rain);
+    world.setMistEnabled(weather.mist);
+}
 namespace {
 double wrap(double hour) { return hour-std::floor(hour/24)*24; }
 engine::render::WorldWindSettings stormWindSettings(engine::render::WorldWindSettings settings,float hour) {

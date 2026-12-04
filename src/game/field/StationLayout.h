@@ -6,6 +6,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <span>
+#include <variant>
 #include <nlohmann/json.hpp>
 
 namespace cyberpunk::field {
@@ -50,12 +52,48 @@ struct StationBoundaryBox {
     int material = 0;
     bool solid = false;
 };
+struct StationCamera {
+    float yaw=0, pitch=-12, fieldOfView=50;
+    bool operator==(const StationCamera&) const = default;
+};
+struct StationAreaLight {
+    glm::vec3 rotation{55,0,0}, color{1,.79f,.57f};
+    float intensity=18, range=14, width=1.2f, height=.8f;
+    bool operator==(const StationAreaLight&) const = default;
+};
+struct StationWeather {
+    std::string sky="clear";
+    float hour=12, rain=0;
+    bool mist=true, cycle=false;
+    bool operator==(const StationWeather&) const = default;
+};
+using StationActorSettings=std::variant<StationCamera,StationAreaLight,StationWeather>;
+struct StationActorPreset {
+    const char* id;
+    const char* name;
+    const char* folder;
+    glm::vec3 position;
+    StationActorSettings settings;
+};
+struct StationActor {
+    std::string id, name, folder, preset;
+    glm::vec3 position{};
+    bool enabled=true;
+    StationActorSettings settings;
+    bool operator==(const StationActor&) const = default;
+};
+std::span<const StationActorPreset> stationActorPresets();
+const StationActorPreset* stationActorPreset(std::string_view id);
+glm::vec3 stationCameraForward(const StationCamera&);
+const StationWeather* stationWeather(std::span<const StationActor>);
+
 struct StationLayout {
     static constexpr std::size_t maxProps=64;
     glm::vec2 arena{-8,-2};
     glm::vec2 fieldCenter{-8,-17};
     std::vector<StationLayoutPoint> boundary;
     std::vector<StationLayoutPoint> props;
+    std::vector<StationActor> actors{};
     bool operator==(const StationLayout&) const = default;
     glm::vec3 arenaOffset() const { return {arena.x,0,arena.y}; }
     glm::vec3 playerSpawn() const { return {fieldCenter.x+1,.9f,fieldCenter.y}; }

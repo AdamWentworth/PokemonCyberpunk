@@ -58,6 +58,7 @@ public:
               const cyberpunk::environment::RainPresentation& rain = {}, unsigned motionView = 0);
     void drawOverlay(IRenderBackend& renderer, int width, int height) const;
     void replaceStationBoundary(std::unique_ptr<field::presentation::StationBoundary> boundary) noexcept;
+    void replaceStationActors(std::vector<field::StationActor> actors) noexcept { stationActors_=std::move(actors); }
     void reset();
     void setFieldState(const nlohmann::json& state);
     void cancel();
@@ -182,6 +183,7 @@ private:
     int rulesTick_ = 0;
     glm::vec3 arenaOffset_{0};
     std::unique_ptr<cyberpunk::field::presentation::StationBoundary> boundary_;
+    std::vector<field::StationActor> stationActors_;
     std::unique_ptr<BattleArrival> arrival_;
     std::unique_ptr<BattleRecall> recall_;
     int arrivalTick_ = -1;

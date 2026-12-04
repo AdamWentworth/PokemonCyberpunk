@@ -6,8 +6,12 @@
 #include <cstdint>
 #include <string_view>
 
+namespace cyberpunk::field { struct StationWeather; }
+
 namespace cyberpunk::environment {
 class StormSimulation;
+class WorldEnvironment;
+void applyStationWeather(WorldEnvironment&,const field::StationWeather&);
 enum class GameplayWeather { Automatic, Clear, Cloudy, Overcast, LightRain, MediumRain, HeavyRain, Sandstorm };
 enum class WeatherPreset { Clear, Cloudy, Overcast, Sandstorm, Cycle };
 class WorldEnvironment {

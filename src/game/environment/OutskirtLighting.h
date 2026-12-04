@@ -7,6 +7,7 @@
 #include <vector>
 
 namespace engine::render::gltf::scene { struct GltfSceneAsset; }
+namespace cyberpunk::field { struct StationActor; }
 class IRenderBackend;
 
 namespace cyberpunk::environment {
@@ -36,6 +37,7 @@ bool outskirtFixturePreviewEnabled(const OutdoorProfile* profile = configuredOut
 engine::render::WorldEnvironmentLighting outskirtLighting(
     const engine::render::WorldEnvironmentLighting& atmosphere, bool fixturesEnabled = false,
     const OutdoorProfile* profile = configuredOutdoorProfile());
+void applyStationLights(engine::render::WorldEnvironmentLighting&,std::span<const field::StationActor>);
 // Recovered sky shells and distant painted billboards replaced by atmosphere.
 std::vector<int> outskirtAtmosphereBackdropNodes(
     const engine::render::gltf::scene::GltfSceneAsset& asset);

@@ -174,6 +174,9 @@ int main(int argc,char** argv) {
                 encounter->prewarm(renderer);
             }
             auto worldEnvironment=cyberpunk::environment::configuredWorldEnvironment();
+            if(session&&session->encounterScene()&&session->encounterScene()->layout)
+                if(const auto* weather=cyberpunk::field::stationWeather(session->encounterScene()->layout->actors))
+                    cyberpunk::environment::applyStationWeather(worldEnvironment,*weather);
             cyberpunk::environment::WeatherAudio weatherAudio(engine::env::get("PHLOSION_WEATHER_AUDIO_OUTPUT").value_or(a.hidden?"0":"1")!="0");
             if (presentation) { engine::render::ShaderPreparationScope trace("startup", "atmosphere-prewarm"); presentation->prewarmAtmosphere(renderer); }
             auto* battle = encounter ? encounter->activeBattle() : nullptr;

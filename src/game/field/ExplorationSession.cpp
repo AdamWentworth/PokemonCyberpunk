@@ -117,6 +117,10 @@ void ExplorationSession::setStationProps(std::vector<StationLayoutPoint> posts) 
     assert(encounterScene_ && encounterScene_->layout);
     encounterScene_->layout->props=std::move(posts);
 }
+void ExplorationSession::setStationActors(std::vector<StationActor> actors) noexcept {
+    assert(encounterScene_&&encounterScene_->layout);
+    encounterScene_->layout->actors=std::move(actors);
+}
 
 void ExplorationSession::setTrace(const std::string& path) {
     if (!path.empty()) { trace_.open(path); if (!trace_) throw std::runtime_error("Cannot write exploration trace"); record("open"); }

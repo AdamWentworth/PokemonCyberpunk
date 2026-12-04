@@ -453,7 +453,7 @@ nlohmann::json ExplorationPresentation::environmentState() const {
 void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::field::ExplorationSession& s,int width,int height,
     const cyberpunk::environment::WorldEnvironmentSnapshot& environment,const cyberpunk::environment::RainPresentation& rain,
     const camera::ExplorationCameraPose* reviewCamera,const float* reviewMatrix,bool captureMotion,unsigned motionView,
-    const StationLayout* boundaryDraft) {
+    const StationLayout* boundaryDraft,std::optional<std::span<const StationActor>> actorDraft) {
     engine::render::RenderPhaseScope viewPhase(renderer,"field-view");
     framePreparation_={};frameCollection_={};
     const auto settingsRevision=cyberpunk::settings::graphicsPreferences().revision();
@@ -483,6 +483,10 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     if (outskirtMode_ || (calibration_ && engine::env::flagEnabled("PHLOSION_NIGHT_LIGHT_CALIBRATION")))
         lastEnvironment_ = cyberpunk::environment::outskirtLighting(lastEnvironment_,
             cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr), rain_ ? rain_->profile() : nullptr);
+    if(!s.indoors()) {
+        if(actorDraft) cyberpunk::environment::applyStationLights(lastEnvironment_,*actorDraft);
+        else if(stationLayout) cyberpunk::environment::applyStationLights(lastEnvironment_,stationLayout->actors);
+    }
     if(rain_) lastEnvironment_=rain_->presentationEnvironment(lastEnvironment_,environment.mistEnabled);
     const auto rectControl=calibration_?env::get("PHLOSION_RECT_LIGHT_CALIBRATION").value_or(""):std::string();
     if (!rectControl.empty()) {
