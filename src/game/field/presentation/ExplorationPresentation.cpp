@@ -26,6 +26,7 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <map>
 
 namespace cyberpunk::field::presentation {
@@ -43,6 +44,34 @@ public:
     bool exists(const std::string& path) const override { return files.contains(path); }
 };
 void require(bool ok, const std::string& error) { if (!ok) throw std::runtime_error(error); }
+
+std::optional<StationFuelPump> findStationFuelPump(const GltfSceneAsset& asset) {
+    const auto root=std::ranges::find(asset.nodes,"Pump_P1 | default idle - configurable",&GltfSceneNode::name);
+    if(root==asset.nodes.end()) return {};
+    const auto pumpNode=static_cast<int>(root-asset.nodes.begin());
+    StationFuelPump pump;
+    for(int i=0;i<static_cast<int>(asset.nodes.size());++i) {
+        auto node=i;
+        while(node>=0&&node!=pumpNode) node=asset.nodes[node].parent;
+        if(node!=pumpNode) pump.excludedNodes.push_back(i);
+    }
+    glm::vec3 low(std::numeric_limits<float>::max()),high(-std::numeric_limits<float>::max());
+    for(const auto& primitive:asset.primitives) {
+        if(!primitive.boundsValid||std::ranges::binary_search(pump.excludedNodes,primitive.nodeIndex)) continue;
+        const auto& transform=asset.nodes[primitive.nodeIndex].defaultGlobal;
+        for(unsigned corner=0;corner<8;++corner) {
+            glm::vec3 point;
+            for(unsigned axis=0;axis<3;++axis)
+                point[axis]=(corner&(1u<<axis))?primitive.boundsMax[axis]:primitive.boundsMin[axis];
+            const auto at=glm::vec3(transform*glm::vec4(point,1));
+            low=glm::min(low,at);
+            high=glm::max(high,at);
+        }
+    }
+    if(low.x>high.x) return {};
+    pump.origin={(low.x+high.x)*.5f,low.y,(low.z+high.z)*.5f};
+    return pump;
+}
 }
 const std::array<glm::vec3,10>& colors() {
     static const std::array<glm::vec3,10> value{{{.16f,.20f,.26f},{.85f,.28f,.12f},{.24f,.34f,.52f},
@@ -62,7 +91,7 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
     calibrationSkyOnly_=calibration=="sky";
     if(encounter && encounter->layout) {
         boundary_=std::make_unique<StationBoundary>(*encounter->layout);
-        initialMarkerPosts_=encounter->layout->markerPosts;
+        initialStationProps_=encounter->layout->props;
     }
     if (outskirtMode_ || calibration_) atmosphere_=std::make_unique<render::AtmosphereSky>();
     if (outskirtMode_) {
@@ -89,6 +118,12 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
             }
         }
         require(loadGltfSceneAsset(*environment, outskirt_, &error, cyberpunk::environment::outdoorSceneLoadOptions(*environment,profile)), error);
+        if(encounter&&encounter->layout) {
+            stationFuelPump_=findStationFuelPump(*outskirt_);
+            const bool needsPump=std::ranges::find(encounter->layout->props,StationPropKind::FuelPump,
+                &StationLayoutPoint::propKind)!=encounter->layout->props.end();
+            require(!needsPump||stationFuelPump_.has_value(),"The station layout uses a fuel pump missing from the prepared environment.");
+        }
         atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*outskirt_);
         {
             cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-rain");
@@ -354,7 +389,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             "Could not bind exploration immutable asset group"); }
     require(dynamic_cast<IWorldResourceScope*>(&renderer)==scopes_,"Exploration renderer changed without release");
     const auto* stationScene=s.encounterScene();
-    if(!boundaryDraft && stationScene && stationScene->layout && stationScene->layout->markerPosts!=initialMarkerPosts_)
+    const auto* stationLayout=boundaryDraft ? boundaryDraft :
+        stationScene&&stationScene->layout ? &*stationScene->layout : nullptr;
+    if(!boundaryDraft && stationScene && stationScene->layout && stationScene->layout->props!=initialStationProps_)
         boundaryDraft=&*stationScene->layout;
     updateBoundaryPreview(boundaryDraft);
     if (previewBoundary_ && !previewBoundaryScope_) {
@@ -573,6 +610,12 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         }
         GltfSceneViewFamily family(&collectionScheduler_);
         std::size_t collectedField=0;
+        struct PreparedPump {
+            std::size_t collected=0;
+            const StationLayoutPoint* prop=nullptr;
+            std::array<float,16> placement{};
+        };
+        std::vector<PreparedPump> preparedPumps;
         {
             engine::render::RenderPhaseScope phase(renderer,"scene-collect");
             collectionScheduler_.collectIndependent([&] {
@@ -583,6 +626,17 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 std::array<float,16> placement;
                 std::copy_n(glm::value_ptr(actor.placement),16,placement.begin());
                 require(family.collect(actor.asset,actor.pose,placement,actor.collected,&error),error);
+            }
+            if(!s.indoors()&&stationLayout&&stationFuelPump_) {
+                for(const auto& prop:stationLayout->props) {
+                    if(prop.propKind!=StationPropKind::FuelPump) continue;
+                    PreparedPump pump{.prop=&prop};
+                    const auto placement=glm::translate(glm::mat4(1),
+                        glm::vec3(prop.position.x,.16f,prop.position.y)-stationFuelPump_->origin);
+                    std::copy_n(glm::value_ptr(placement),16,pump.placement.begin());
+                    require(family.collect(outskirt_,outskirtPose_,pump.placement,pump.collected,&error),error);
+                    preparedPumps.push_back(std::move(pump));
+                }
             }
             }, !s.indoors() && foliage_ ? std::function<void()>([&]{foliage_->collect(lastEnvironment_);}) :
                 std::function<void()>{});
@@ -646,6 +700,13 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         std::vector<GltfSceneViewRequest> requests;
         if(hasStatic)requests.push_back({collectedField,options});
         if(casters!=render::WorldShadowCasters::Static) {
+            for(const auto& pump:preparedPumps) {
+                auto propOptions=options;
+                propOptions.excludedNodes=stationFuelPump_->excludedNodes;
+                propOptions.motionObject=motionObject(pump.prop->id);
+                propOptions.instanceTransform=pump.placement;
+                requests.push_back({pump.collected,propOptions});
+            }
             auto actorOptions=options;
         actorOptions.temporalMaterial=render::WorldTemporalMaterial::Character;
             actorOptions.cullSkinnedShadow=shadowPass && shadowMatrix;

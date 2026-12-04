@@ -6,6 +6,7 @@
 #include "editor/ColosseumMaterialColors.h"
 
 #include <filesystem>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -22,12 +23,19 @@ struct BattlePreviewAsset {
 
 std::span<const BattlePreviewAsset> battlePreviewAssets();
 
+struct ScenePreviewBounds {
+    glm::vec3 center;
+    float radius;
+};
+
 class BattleAssetPreview {
 public:
     ~BattleAssetPreview();
     void configure(std::filesystem::path library, std::filesystem::path models);
     engine::editor::EditorProjectAsset asset(std::size_t index) const noexcept;
     bool select(std::string_view id, std::string* error);
+    bool selectScene(const BattlePreviewAsset& entry, std::shared_ptr<const engine::render::gltf::scene::GltfSceneAsset> asset,
+        std::span<const int> excludedNodes, std::string* error, std::optional<ScenePreviewBounds> bounds = {});
     engine::editor::EditorProjectAssetPreviewInfo info() const noexcept;
     engine::editor::EditorProjectAssetAnimation animation(std::size_t index) const noexcept;
     void setOptions(const engine::editor::EditorProjectAssetPreviewOptions& options);
@@ -36,14 +44,18 @@ public:
 
 private:
     void releaseScope();
+    void resetSelection();
     float duration() const noexcept;
-    void frameAsset();
+    void frameAsset(std::optional<ScenePreviewBounds> bounds = {});
     std::filesystem::path libraryRoot_, modelRoot_;
     std::vector<std::string> assetPaths_;
     const BattlePreviewAsset* selected_ = nullptr;
     std::unique_ptr<vfx::portable::PortableEffect> effect_;
     std::shared_ptr<const engine::render::gltf::scene::GltfSceneAsset> model_;
     engine::render::gltf::scene::GltfScenePose pose_;
+    std::vector<int> excludedNodes_;
+    bool preparedScene_ = false;
+    std::uint32_t vertices_ = 0, triangles_ = 0, materials_ = 0, textures_ = 0;
     ColosseumMaterialColors materialColors_;
     engine::editor::EditorProjectAssetPreviewOptions options_{};
     float seconds_ = 0.0f, radius_ = 1.5f, centerY_ = 0.0f;

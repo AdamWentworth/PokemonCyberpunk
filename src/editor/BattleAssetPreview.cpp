@@ -72,12 +72,44 @@ EditorProjectAsset BattleAssetPreview::asset(std::size_t index) const noexcept {
         item.category, index < assetPaths_.size() ? assetPaths_[index].c_str() : item.id,
         item.description, true, false};
 }
-bool BattleAssetPreview::select(std::string_view id, std::string* error) {
+void BattleAssetPreview::resetSelection() {
     releaseScope();
     selected_ = nullptr;
     effect_.reset();
     model_.reset();
     pose_ = {};
+    excludedNodes_.clear();
+    materialColors_ = {};
+    preparedScene_ = false;
+    options_ = {};
+    seconds_ = 0;
+    activeElements_ = bones_ = 0;
+    clip_ = -1;
+}
+
+bool BattleAssetPreview::selectScene(const BattlePreviewAsset& entry, std::shared_ptr<const GltfSceneAsset> asset,
+                                   std::span<const int> excludedNodes, std::string* error,
+                                   std::optional<ScenePreviewBounds> bounds) {
+    resetSelection();
+    try {
+        require(bool(asset), "The prepared scene is unavailable.");
+        selected_ = &entry;
+        model_ = std::move(asset);
+        excludedNodes_.assign(excludedNodes.begin(), excludedNodes.end());
+        std::ranges::sort(excludedNodes_);
+        preparedScene_ = true;
+        frameAsset(bounds);
+        if (error) error->clear();
+        return true;
+    } catch (const std::exception& e) {
+        resetSelection();
+        if (error) *error = e.what();
+        return false;
+    }
+}
+
+bool BattleAssetPreview::select(std::string_view id, std::string* error) {
+    resetSelection();
     try {
         const auto found = std::find_if(std::begin(catalog), std::end(catalog),
             [&](const auto& item) { return id == item.id; });
@@ -88,10 +120,6 @@ bool BattleAssetPreview::select(std::string_view id, std::string* error) {
             : "VFXLibrary is not configured. Open the project with Launch-Editor.ps1.");
         const auto path = root / (found->model ? "" : "effects/colosseum") / found->relativePath;
         require(std::filesystem::is_regular_file(path), "Preview asset is missing: " + path.string());
-        options_ = {};
-        seconds_ = 0;
-        activeElements_ = bones_ = 0;
-        clip_ = -1;
         if (found->model) {
             std::string problem;
             require(loadGltfSceneAsset(path.string(), model_, &problem), problem);
@@ -127,7 +155,7 @@ bool BattleAssetPreview::select(std::string_view id, std::string* error) {
     }
 }
 
-void BattleAssetPreview::frameAsset() {
+void BattleAssetPreview::frameAsset(std::optional<ScenePreviewBounds> bounds) {
     radius_ = 1.5f;
     centerY_ = 0;
     world_ = glm::mat4(1);
@@ -143,8 +171,15 @@ void BattleAssetPreview::frameAsset() {
         GltfScenePose pose;
         std::string error;
         require(sampleGltfScenePose(model_, 0, clip_, pose, &error), error);
+        vertices_ = triangles_ = materials_ = textures_ = 0;
+        std::set<int> usedMaterials;
         for (std::size_t p = 0; p < model_->primitives.size(); ++p) {
             const auto& primitive = model_->primitives[p];
+            if (std::ranges::binary_search(excludedNodes_, primitive.nodeIndex)) continue;
+            vertices_ += static_cast<std::uint32_t>(primitive.vertices.size());
+            triangles_ += static_cast<std::uint32_t>(primitive.triangleCount);
+            if (primitive.materialIndex >= 0) usedMaterials.insert(primitive.materialIndex);
+            if (bounds) continue;
             for (const auto& v : primitive.vertices) {
                 glm::vec4 position(v.x, v.y, v.z, 1);
                 if (!pose.palettes[p].empty()) {
@@ -158,6 +193,12 @@ void BattleAssetPreview::frameAsset() {
                 include(glm::vec3(pose.global.at(primitive.nodeIndex) * position));
             }
         }
+        materials_ = static_cast<std::uint32_t>(usedMaterials.size());
+        for (auto index : usedMaterials) {
+            const auto& material = model_->materials[index];
+            textures_ += material.hasBaseColorMap + material.hasNormalMap + material.hasMetallicRoughnessMap
+                + material.hasOcclusionMap + material.hasEmissiveMap;
+        }
     } else {
         for (int step = 1; step <= 8; ++step) {
             const auto draws = effect_->sample(effect_->effect().durationMs * step / 10,
@@ -165,9 +206,9 @@ void BattleAssetPreview::frameAsset() {
             for (const auto& draw : draws) for (const auto& v : draw.vertices) include({v.x,v.y,v.z});
         }
     }
-    if (lo.x > hi.x) return;
-    const glm::vec3 center = (lo + hi) * .5f;
-    const float extent = std::max(.1f, glm::length(hi - lo) * .5f);
+    if (!bounds && lo.x > hi.x) return;
+    const glm::vec3 center = bounds ? bounds->center : (lo + hi) * .5f;
+    const float extent = bounds ? bounds->radius : std::max(.1f, glm::length(hi - lo) * .5f);
     const float scale = std::min(1.0f, 4.0f / extent);
     radius_ = std::max(.45f, extent * scale);
     centerY_ = center.y * scale;
@@ -185,13 +226,13 @@ EditorProjectAssetPreviewInfo BattleAssetPreview::info() const noexcept {
     EditorProjectAssetPreviewInfo result;
     result.kind = model_ ? EditorProjectAssetPreviewKind::AnimatedScene : EditorProjectAssetPreviewKind::VisualEffect;
     result.assetId = selected_->id;
-    result.status = model_ ? "Recovered Colosseum model and animations. Some source materials are approximate."
-                          : selected_->description;
+    result.status = model_ && !preparedScene_ ? "Recovered Colosseum model and animations. Some source materials are approximate."
+                                              : selected_->description;
     if (model_) {
-        result.vertexCount = static_cast<std::uint32_t>(model_->stats.vertexCount);
-        result.triangleCount = static_cast<std::uint32_t>(model_->stats.indexCount / 3);
-        result.materialCount = static_cast<std::uint32_t>(model_->stats.materialCount);
-        result.textureCount = static_cast<std::uint32_t>(model_->stats.textureCount);
+        result.vertexCount = preparedScene_ ? vertices_ : static_cast<std::uint32_t>(model_->stats.vertexCount);
+        result.triangleCount = preparedScene_ ? triangles_ : static_cast<std::uint32_t>(model_->stats.indexCount / 3);
+        result.materialCount = preparedScene_ ? materials_ : static_cast<std::uint32_t>(model_->stats.materialCount);
+        result.textureCount = preparedScene_ ? textures_ : static_cast<std::uint32_t>(model_->stats.textureCount);
         result.boneCount = bones_;
     }
     result.activeElementCount = activeElements_;
@@ -233,8 +274,12 @@ void BattleAssetPreview::render(const EditorProjectRenderContext& context) {
     if (!scopeOwner_) {
         scopeOwner_ = dynamic_cast<IWorldResourceScope*>(context.renderer);
         require(scopeOwner_ != nullptr, "Preview renderer has no resource-scope support.");
-        scope_ = scopeOwner_->createWorldResourceScope(256u * 1024u * 1024u);
+        constexpr std::uint64_t stationBudget = 1024ull * 1024ull * 1024ull;
+        scope_ = scopeOwner_->createWorldResourceScope(preparedScene_ ? stationBudget : 256u * 1024u * 1024u);
         require(scope_ != 0, "Could not allocate preview resource scope.");
+        if (preparedScene_)
+            require(scopeOwner_->bindWorldResourceAssetGroup(scope_, model_->generation, stationBudget),
+                "Could not attach the prepared station to the preview resource scope.");
     }
     if (model_) {
         if (!options_.showMesh) return;
@@ -251,6 +296,7 @@ void BattleAssetPreview::render(const EditorProjectRenderContext& context) {
         draw.surfaceWidth = context.surfaceWidth;
         draw.surfaceHeight = context.surfaceHeight;
         draw.resourceScope = scope_;
+        draw.excludedNodes = excludedNodes_;
         draw.baseColorFactors = materialColors_.sample(clip_, sampleTime);
         GltfSceneDrawStats stats;
         require(drawGltfSceneAsset(*context.renderer, *model_, pose_, draw, stats, &error), error);

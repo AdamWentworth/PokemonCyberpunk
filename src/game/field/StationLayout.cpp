@@ -30,11 +30,15 @@ bool validFolder(std::string_view path) {
     }
     return false;
 }
-void readPoints(const nlohmann::json& values,std::vector<StationLayoutPoint>& points,bool folders=false) {
+void readPoints(const nlohmann::json& values,std::vector<StationLayoutPoint>& points,std::optional<StationPropKind> propKind={}) {
     require(values.is_array(),"Station layout points must be an array");
     for(const auto& value:values) {
         auto& post=points.emplace_back(value.at("id").get<std::string>(),point(value.at("position")),std::nullopt);
-        if(folders&&value.contains("editor_folder")) post.editorFolder=value.at("editor_folder").get<std::string>();
+        if(!propKind) continue;
+        if(value.contains("editor_folder")) post.editorFolder=value.at("editor_folder").get<std::string>();
+        if(*propKind==StationPropKind::FuelPump)
+            require(value.at("asset_id")==stationFuelPumpAssetId,"Unknown placed station prop");
+        post.propKind=*propKind;
     }
 }
 nlohmann::json writePoints(const std::vector<StationLayoutPoint>& points) {
@@ -42,6 +46,7 @@ nlohmann::json writePoints(const std::vector<StationLayoutPoint>& points) {
     for(const auto& p:points) {
         values.push_back({{"id",p.id},{"position",{p.position.x,p.position.y}}});
         if(p.editorFolder) values.back()["editor_folder"]=*p.editorFolder;
+        if(p.propKind==StationPropKind::FuelPump) values.back()["asset_id"]=stationFuelPumpAssetId;
     }
     return values;
 }
@@ -94,11 +99,11 @@ void StationLayout::validate() const {
         }
     }
     require(perimeter<=500,"Keep the perimeter within 500 metres");
-    require(markerPosts.size()<=maxMarkerPosts,"Use at most 64 station marker posts");
-    for(const auto& post:markerPosts) {
+    require(props.size()<=maxProps,"Use at most 64 placed station props");
+    for(const auto& post:props) {
         require(!post.id.empty()&&post.id!="arena"&&post.id!="field"&&ids.insert(post.id).second,
-            "Station marker post IDs must be unique across the layout");
-        require(finite(post.position),"Station marker positions must be finite and within 150 metres");
+            "Station prop IDs must be unique across the layout");
+        require(finite(post.position),"Station prop positions must be finite and within 150 metres");
         require(!post.editorFolder||validFolder(*post.editorFolder),"Use folder names separated by /, or clear the path to move to the scene root.");
     }
     // Protect the complete footprints, including concave boundary edits between their corners.
@@ -124,7 +129,11 @@ void StationLayout::validate() const {
 nlohmann::json StationLayout::json() const {
     nlohmann::json result={{"schema","cyberpunk-station-layout-v1"},{"arena_center",{arena.x,arena.y}},
         {"field_center",{fieldCenter.x,fieldCenter.y}},{"boundary",writePoints(boundary)}};
-    if(!markerPosts.empty()) result["marker_posts"]=writePoints(markerPosts);
+    std::vector<StationLayoutPoint> markers,publishedProps;
+    for(const auto& prop:props)
+        (prop.propKind==StationPropKind::MarkerPost?markers:publishedProps).push_back(prop);
+    if(!markers.empty()) result["marker_posts"]=writePoints(markers);
+    if(!publishedProps.empty()) result["placed_props"]=writePoints(publishedProps);
     return result;
 }
 StationLayout StationLayout::parse(const nlohmann::json& j) {
@@ -132,7 +141,8 @@ StationLayout StationLayout::parse(const nlohmann::json& j) {
     StationLayout result;result.arena=point(j.at("arena_center"));
     result.fieldCenter=point(j.at("field_center"));
     readPoints(j.at("boundary"),result.boundary);
-    if(j.contains("marker_posts")) readPoints(j.at("marker_posts"),result.markerPosts,true);
+    if(j.contains("marker_posts")) readPoints(j.at("marker_posts"),result.props,StationPropKind::MarkerPost);
+    if(j.contains("placed_props")) readPoints(j.at("placed_props"),result.props,StationPropKind::FuelPump);
     result.validate();return result;
 }
 StationLayout StationLayout::load(const std::filesystem::path& path) {
@@ -167,7 +177,8 @@ std::vector<StationBoundaryBox> StationLayout::boxes() const {
         result.push_back({{at.x,h*.5f-.1f,at.y},{.13f,h*.5f,.13f},yaw,0,true});
         result.push_back({{at.x,h-.3f,at.y},{.139f,.085f,.139f},yaw,1,false});
     }
-    for(const auto& post:markerPosts) {
+    for(const auto& post:props) {
+        if(post.propKind!=StationPropKind::MarkerPost) continue;
         const auto at=post.position;
         result.push_back({{at.x,.63f,at.y},{.17f,.63f,.17f},0,0,false});
         result.push_back({{at.x,1.10f,at.y},{.18f,.11f,.18f},0,1,false});

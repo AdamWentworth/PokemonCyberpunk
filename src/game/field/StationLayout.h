@@ -8,10 +8,16 @@
 #include <nlohmann/json.hpp>
 
 namespace cyberpunk::field {
+inline constexpr char stationMarkerAssetId[]="station/marker-post";
+inline constexpr char stationFuelPumpAssetId[]="station/fuel-pump";
+inline constexpr char stationEnvironmentAssetId[]="station/environment";
+enum class StationPropKind { MarkerPost, FuelPump };
+
 struct StationLayoutPoint {
     std::string id;
     glm::vec2 position{};
     std::optional<std::string> editorFolder{};
+    StationPropKind propKind=StationPropKind::MarkerPost;
     bool operator==(const StationLayoutPoint&) const = default;
 };
 struct StationBoundaryBox {
@@ -21,11 +27,11 @@ struct StationBoundaryBox {
     bool solid = false;
 };
 struct StationLayout {
-    static constexpr std::size_t maxMarkerPosts=64;
+    static constexpr std::size_t maxProps=64;
     glm::vec2 arena{-8,-2};
     glm::vec2 fieldCenter{-8,-17};
     std::vector<StationLayoutPoint> boundary;
-    std::vector<StationLayoutPoint> markerPosts;
+    std::vector<StationLayoutPoint> props;
     bool operator==(const StationLayout&) const = default;
     glm::vec3 arenaOffset() const { return {arena.x,0,arena.y}; }
     glm::vec3 playerSpawn() const { return {fieldCenter.x+1,.9f,fieldCenter.y}; }

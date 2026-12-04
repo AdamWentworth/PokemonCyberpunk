@@ -28,36 +28,40 @@ void setPosition(field::StationLayout& layout,const engine::editor::EditorProjec
     else if(id=="field") layout.fieldCenter=position;
     else if(auto point=std::ranges::find(layout.boundary,id,&field::StationLayoutPoint::id);
             point!=layout.boundary.end()) point->position=position;
-    else if(auto post=std::ranges::find(layout.markerPosts,id,&field::StationLayoutPoint::id);
-            post!=layout.markerPosts.end()) post->position=position;
-    else throw std::runtime_error("Select a boundary point or marker post first");
+    else if(auto post=std::ranges::find(layout.props,id,&field::StationLayoutPoint::id);
+            post!=layout.props.end()) post->position=position;
+    else throw std::runtime_error("Select a boundary point or placed prop first");
 }
 
-bool occupiedByPost(const field::StationLayout& layout,glm::vec2 position) {
+bool occupiedByProp(const field::StationLayout& layout,glm::vec2 position) {
     const auto occupied=[position](const field::StationLayoutPoint& point) {
         return glm::distance(position,point.position)<.65f;
     };
-    return std::ranges::any_of(layout.markerPosts,occupied)||std::ranges::any_of(layout.boundary,occupied);
+    return std::ranges::any_of(layout.props,occupied)||std::ranges::any_of(layout.boundary,occupied);
 }
 
-glm::vec2 nearbyMarkerPosition(const field::StationLayout& layout,glm::vec2 anchor) {
+glm::vec2 nearbyPropPosition(const field::StationLayout& layout,glm::vec2 anchor) {
     const auto origin=glm::clamp(anchor,glm::vec2(-150),glm::vec2(143));
     for(int slot=0;slot<64;++slot) {
         const glm::vec2 position=origin+glm::vec2(slot%8,slot/8);
-        if(!occupiedByPost(layout,position)) return position;
+        if(!occupiedByProp(layout,position)) return position;
     }
-    throw std::runtime_error("There is no free marker post position nearby");
+    throw std::runtime_error("There is no free position for the prop nearby");
 }
 
-std::string addMarkerPost(field::StationLayout& layout,glm::vec2 position) {
-    if(layout.markerPosts.size()>=field::StationLayout::maxMarkerPosts)
-        throw std::runtime_error("The station already has 64 marker posts");
-    if(occupiedByPost(layout,position)) throw std::runtime_error("Choose a position clear of the other station posts");
+std::string addProp(field::StationLayout& layout,glm::vec2 position,field::StationPropKind kind,
+                    std::optional<std::string> folder={}) {
+    if(layout.props.size()>=field::StationLayout::maxProps)
+        throw std::runtime_error("The station already has 64 placed props");
+    if(occupiedByProp(layout,position)) throw std::runtime_error("Choose a position clear of the other station props");
+    const bool marker=kind==field::StationPropKind::MarkerPost;
     for(unsigned ordinal=1;;++ordinal) {
-        auto id="marker-post-"+std::to_string(ordinal);
-        if(std::ranges::find(layout.markerPosts,id,&field::StationLayoutPoint::id)==layout.markerPosts.end()&&
+        auto id=(marker?"marker-post-":"fuel-pump-")+std::to_string(ordinal);
+        if(std::ranges::find(layout.props,id,&field::StationLayoutPoint::id)==layout.props.end()&&
            std::ranges::find(layout.boundary,id,&field::StationLayoutPoint::id)==layout.boundary.end()) {
-            layout.markerPosts.push_back({id,position,std::nullopt});
+            const auto end=marker?std::ranges::find(layout.props,field::StationPropKind::FuelPump,&field::StationLayoutPoint::propKind):
+                layout.props.end();
+            layout.props.insert(end,{id,position,std::move(folder),kind});
             return id;
         }
     }
@@ -99,8 +103,8 @@ void StationLayoutEditor::requireCleanDraft() const {
     if(!available()) throw std::runtime_error("No station layout is active");
     if(hasDraft()) throw std::runtime_error("Finish or cancel the current layout preview first");
 }
-bool StationLayoutEditor::onlyMarkerPostsChanged() const {
-    return available() && draft_.markerPosts!=saved_.markerPosts && draft_.boundary==saved_.boundary &&
+bool StationLayoutEditor::onlyPropsChanged() const {
+    return available() && draft_.props!=saved_.props && draft_.boundary==saved_.boundary &&
         draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter;
 }
 bool StationLayoutEditor::stageBatch(std::span<const engine::editor::EditorProjectLayoutEdit> edits,std::string* error) {
@@ -120,12 +124,14 @@ bool StationLayoutEditor::stageBatch(std::span<const engine::editor::EditorProje
         draft_=std::move(candidate);
     });
 }
-bool StationLayoutEditor::stageMarkerPost(std::string* created,std::string* error,std::optional<glm::vec2> position) {
+bool StationLayoutEditor::stageProp(std::string* created,std::string* error,std::optional<glm::vec2> position,
+                                   field::StationPropKind kind) {
     if(created) created->clear();
     return attempt(error,[&] {
         requireCleanDraft();
-        const auto at=position?*position:nearbyMarkerPosition(draft_,draft_.fieldCenter+glm::vec2(2.25f,-2));
-        auto id=addMarkerPost(draft_,at);
+        const auto offset=kind==field::StationPropKind::FuelPump?glm::vec2(3,-3):glm::vec2(2.25f,-2);
+        const auto at=position?*position:nearbyPropPosition(draft_,draft_.fieldCenter+offset);
+        auto id=addProp(draft_,at,kind);
         if(created) *created=std::move(id);
     });
 }
@@ -147,10 +153,10 @@ bool StationLayoutEditor::stageReset(const char* id,std::string* error) {
         if(!id) throw std::runtime_error("Select a layout object");
         if(std::string(id)=="arena") draft_.arena=initial_.arena;
         else if(std::string(id)=="field") draft_.fieldCenter=initial_.fieldCenter;
-        else if(auto post=std::ranges::find(draft_.markerPosts,std::string_view(id),&field::StationLayoutPoint::id);
-                post!=draft_.markerPosts.end()) {
-            const auto original=std::ranges::find(initial_.markerPosts,post->id,&field::StationLayoutPoint::id);
-            if(original==initial_.markerPosts.end()) throw std::runtime_error("Use Undo or Delete for newly placed marker posts");
+        else if(auto post=std::ranges::find(draft_.props,std::string_view(id),&field::StationLayoutPoint::id);
+                post!=draft_.props.end()) {
+            const auto original=std::ranges::find(initial_.props,post->id,&field::StationLayoutPoint::id);
+            if(original==initial_.props.end()) throw std::runtime_error("Use Undo or Delete for newly placed props");
             post->position=original->position;
         }
         else {
@@ -165,12 +171,10 @@ bool StationLayoutEditor::stageDuplicate(const char* id,std::string* created,std
     return attempt(error,[&] {
         requireCleanDraft();
         const std::string_view selected=id?id:"";
-        if(auto post=std::ranges::find(draft_.markerPosts,selected,&field::StationLayoutPoint::id);
-           post!=draft_.markerPosts.end()) {
-            const auto position=nearbyMarkerPosition(draft_,post->position+glm::vec2(1,0));
-            auto folder=post->editorFolder;
-            auto newId=addMarkerPost(draft_,position);
-            draft_.markerPosts.back().editorFolder=std::move(folder);
+        if(auto post=std::ranges::find(draft_.props,selected,&field::StationLayoutPoint::id);
+           post!=draft_.props.end()) {
+            const auto position=nearbyPropPosition(draft_,post->position+glm::vec2(1,0));
+            auto newId=addProp(draft_,position,post->propKind,post->editorFolder);
             if(created) *created=std::move(newId);
             return;
         }
@@ -179,7 +183,7 @@ bool StationLayoutEditor::stageDuplicate(const char* id,std::string* created,std
         for(unsigned n=1;;++n) {
             p.id="point-"+std::to_string(n);
             if(std::ranges::find(draft_.boundary,p.id,&field::StationLayoutPoint::id)==draft_.boundary.end()&&
-               std::ranges::find(draft_.markerPosts,p.id,&field::StationLayoutPoint::id)==draft_.markerPosts.end()) break;
+               std::ranges::find(draft_.props,p.id,&field::StationLayoutPoint::id)==draft_.props.end()) break;
         }
         draft_.boundary.insert(draft_.boundary.begin()+i+1,p);
         if(created) *created=std::move(p.id);
@@ -190,8 +194,8 @@ bool StationLayoutEditor::stageFolderMove(const engine::editor::EditorProjectLay
         requireCleanDraft();
         const std::string_view selected=command.stableId?command.stableId:"";
         auto candidate=saved_;
-        const auto post=std::ranges::find(candidate.markerPosts,selected,&field::StationLayoutPoint::id);
-        if(post==candidate.markerPosts.end()||!command.value) throw std::runtime_error("Select a station marker post to move.");
+        const auto post=std::ranges::find(candidate.props,selected,&field::StationLayoutPoint::id);
+        if(post==candidate.props.end()||!command.value) throw std::runtime_error("Select a placed station prop to move.");
         const std::string_view folder=command.value;
         post->editorFolder=folder=="Station props" ? std::nullopt : std::optional<std::string>(folder);
         candidate.validate();
@@ -202,8 +206,8 @@ bool StationLayoutEditor::stageRemove(const char* id,std::string* error) {
     return attempt(error,[&] {
         requireCleanDraft();
         const std::string_view selected=id?id:"";
-        if(auto post=std::ranges::find(draft_.markerPosts,selected,&field::StationLayoutPoint::id);
-           post!=draft_.markerPosts.end()) draft_.markerPosts.erase(post);
+        if(auto post=std::ranges::find(draft_.props,selected,&field::StationLayoutPoint::id);
+           post!=draft_.props.end()) draft_.props.erase(post);
         else draft_.boundary.erase(draft_.boundary.begin()+index(std::string(selected)));
     });
 }
@@ -238,21 +242,24 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
     using namespace engine::editor;
     if(i>=count()) return {};
     const bool arena=i==0,field=i==1,markerPost=i>=draft_.boundary.size()+2;
-    const auto& points=markerPost?draft_.markerPosts:draft_.boundary;
+    const auto& points=markerPost?draft_.props:draft_.boundary;
     const auto* point=i<2?nullptr:&points[i-2-(markerPost?draft_.boundary.size():0)];
+    const bool pump=markerPost&&point->propKind==field::StationPropKind::FuelPump;
     const auto p=arena?draft_.arena:field?draft_.fieldCenter:point->position;
     EditorProjectLayoutObject o;
     o.stableId=arena?"arena":field?"field":point->id.c_str();
     o.displayName=arena?"Battle arena":field?"Field approach":o.stableId;
-    o.typeName=arena?"Battle area":field?"Overworld spawns":markerPost?"Marker post":"Boundary point";
+    o.typeName=arena?"Battle area":field?"Overworld spawns":pump?"Fuel pump mesh":markerPost?"Marker post":"Boundary point";
+    if(markerPost) o.prefabAssetId=pump?field::stationFuelPumpAssetId:field::stationMarkerAssetId;
     o.categoryPath=markerPost?(point->editorFolder?point->editorFolder->c_str():"Station props"):"Outskirt layout";
     o.coordinateSystem="World metres (X / height / Z)";o.translationLabel="Position (X / height / Z)";
     o.inspectorTitle=o.displayName;
     o.inspectorSummary=arena?"Moves the battle cast, cameras and effects independently of the overworld.":
         field?"Moves the player and Willie in the forecourt; battles use the separate arena.":
+        pump?"Fuel pump from the prepared Outskirt environment.":
         markerPost?"Decorative station marker visible during play.":
         "Crossing the edge to the next point opens the world map. Posts mark corners and road edges.";
-    o.viewportHint=markerPost?"Drag X or Z to position the marker post.":"Drag X or Z. Duplicate a boundary point to insert a midpoint.";
+    o.viewportHint=markerPost?"Drag X or Z to position this prop.":"Drag X or Z. Duplicate a boundary point to insert a midpoint.";
     o.resetLabel="Restore position from scene open";
     o.capabilities=EditorProjectLayoutTranslate|EditorProjectLayoutLockTranslationY|EditorProjectLayoutReset;
     if(!arena&&!field) o.capabilities|=EditorProjectLayoutDuplicate|EditorProjectLayoutDelete;
@@ -261,11 +268,12 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
     o.translationSnap={.25f,0,.25f};o.fineTranslationSnap={.05f,0,.05f};
     o.translation={p.x,kLayoutHeight,p.y};o.sourceTranslation=o.translation;
     o.boundsMinimum={p.x-.4f,0,p.y-.4f};o.boundsMaximum={p.x+.4f,1,p.y+.4f};
+    if(pump) {o.boundsMinimum={p.x-.65f,0,p.y-.65f};o.boundsMaximum={p.x+.65f,2.4f,p.y+.65f};}
     if(arena) {o.boundsMinimum={p.x-8,0,p.y-4};o.boundsMaximum={p.x+8,1,p.y+4};}
     if(arena) o.sourceTranslation={initial_.arena.x,kLayoutHeight,initial_.arena.y};
     else if(field) o.sourceTranslation={initial_.fieldCenter.x,kLayoutHeight,initial_.fieldCenter.y};
     else {
-        const auto& sourcePoints=markerPost?initial_.markerPosts:initial_.boundary;
+        const auto& sourcePoints=markerPost?initial_.props:initial_.boundary;
         const auto original=std::ranges::find(sourcePoints,point->id,&field::StationLayoutPoint::id);
         if(original!=sourcePoints.end()) {
             o.sourceTranslation={original->position.x,kLayoutHeight,original->position.y};

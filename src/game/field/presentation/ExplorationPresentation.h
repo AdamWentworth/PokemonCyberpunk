@@ -23,6 +23,11 @@ namespace cyberpunk::field::presentation {
 using namespace engine;
 const std::array<glm::vec3, 10>& colors();
 glm::mat4 viewProjection(const camera::ExplorationCameraPose& pose, int width, int height);
+struct StationFuelPump {
+    glm::vec3 origin{};
+    std::vector<int> excludedNodes;
+};
+
 class ExplorationPresentation {
 public:
     explicit ExplorationPresentation(bool outskirt = false, const cyberpunk::field::OutskirtEncounterScene* encounter = nullptr,
@@ -56,6 +61,9 @@ public:
     }
     nlohmann::json imports() const;
     nlohmann::json animationState() const;
+    const auto& outdoorAsset() const { return outskirt_; }
+    std::span<const int> outdoorBackdropNodes() const { return atmosphereBackdropNodes_; }
+    const auto& stationFuelPump() const { return stationFuelPump_; }
 private:
     std::uint64_t graphicsRevision_=0;
     bool nativeMotion_=false;
@@ -83,6 +91,7 @@ private:
     std::array<render::gltf::scene::GltfScenePose,10> poses_;
     std::shared_ptr<const render::gltf::scene::GltfSceneAsset> outskirt_, wes_, willie_;
     render::gltf::scene::GltfScenePose outskirtPose_;
+    std::optional<StationFuelPump> stationFuelPump_;
     std::vector<int> atmosphereBackdropNodes_;
     std::shared_ptr<const render::gltf::scene::GltfSceneAsset> interiorAsset_;
     render::gltf::scene::GltfScenePose interiorPose_;
@@ -102,7 +111,7 @@ private:
     float wesCyclePhase_ = 0.0f;
     bool faceMovement_ = false;
     std::unique_ptr<StationBoundary> boundary_;
-    std::vector<StationLayoutPoint> initialMarkerPosts_;
+    std::vector<StationLayoutPoint> initialStationProps_;
     std::optional<StationLayout> boundaryDraft_;
     std::unique_ptr<StationBoundary> previewBoundary_;
     render::WorldResourceScopeId previewBoundaryScope_ = 0;

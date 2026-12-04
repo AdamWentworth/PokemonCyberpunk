@@ -113,9 +113,9 @@ ExplorationSession::ExplorationSession(std::string name, bool automation,
         require(interiorWorld_->createCharacter(playerSettings,room.insideSpawn,interiorPlayerId_,&error),error);
     }
 }
-void ExplorationSession::setStationMarkerPosts(std::vector<StationLayoutPoint> posts) noexcept {
+void ExplorationSession::setStationProps(std::vector<StationLayoutPoint> posts) noexcept {
     assert(encounterScene_ && encounterScene_->layout);
-    encounterScene_->layout->markerPosts=std::move(posts);
+    encounterScene_->layout->props=std::move(posts);
 }
 
 void ExplorationSession::setTrace(const std::string& path) {

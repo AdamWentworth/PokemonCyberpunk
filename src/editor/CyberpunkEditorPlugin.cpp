@@ -27,8 +27,17 @@
 
 namespace {
 using namespace engine;
+using cyberpunk::field::stationMarkerAssetId;
+using cyberpunk::field::stationFuelPumpAssetId;
+using cyberpunk::field::stationEnvironmentAssetId;
+using cyberpunk::field::StationPropKind;
 using LoadClock = std::chrono::steady_clock;
-constexpr char stationMarkerAssetId[]="station/marker-post";
+constexpr cyberpunk::editor::BattlePreviewAsset stationEnvironment{
+    stationEnvironmentAssetId,"Outskirt Stand","Environment/Outskirt Stand",nullptr,
+    "Prepared Outskirt Stand environment with its authored materials.",true};
+constexpr cyberpunk::editor::BattlePreviewAsset stationFuelPump{
+    stationFuelPumpAssetId,"Outskirt Fuel Pump","Environment/Outskirt Stand/Props",nullptr,
+    "Fuel pump assembly from the prepared station. Place decorative copies in the station layout.",true};
 
 double loadMilliseconds(LoadClock::time_point first, LoadClock::time_point last) {
     return std::chrono::duration<double, std::milli>(last - first).count();
@@ -164,7 +173,7 @@ public:
             // perspective depth. Keep the layout readable without changing weather.
             if(layoutEditor_.planView) environment.rainIntensity=0;
             presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,worldEnvironment_->rainSnapshot(),
-                &pose,glm::value_ptr(vp),true,1,layoutEditor_.postsDraft());
+                &pose,glm::value_ptr(vp),true,1,layoutEditor_.propsDraft());
             layoutEditor_.drawGuides(*c.renderer,vp,c.surfaceWidth,c.surfaceHeight);
             traceLocation(*c.renderer);
             return;
@@ -334,18 +343,24 @@ public:
         return false;
     }
     std::size_t assetCount() const noexcept override {
-        return cyberpunk::editor::battlePreviewAssets().size()+std::size_t(canPlaceStationMarker());
+        return cyberpunk::editor::battlePreviewAssets().size()+std::size_t(canPlaceStationProp())
+            +std::size_t(hasStationEnvironment())+std::size_t(hasStationFuelPump());
     }
     engine::editor::EditorProjectAsset asset(std::size_t index) const noexcept override {
         const auto previewCount=cyberpunk::editor::battlePreviewAssets().size();
         if(index<previewCount) return assetPreview_.asset(index);
-        if(index==previewCount && canPlaceStationMarker()) return {.id=stationMarkerAssetId,.displayName="Station Marker Post",
+        index-=previewCount;
+        if(index==0 && canPlaceStationProp()) return {.id=stationMarkerAssetId,.displayName="Station Marker Post",
             .typeName="Prop",.category="Station Props",.path="config/scenes/outskirt_station_layout.json",
             .description="Place a decorative marker near the field approach, then move it in Scene.",.sceneInstantiable=true};
+        if(index==1 && hasStationEnvironment()) return {stationEnvironment.id,stationEnvironment.name,"Environment",
+            stationEnvironment.category,presentation_->outdoorAsset()->sourcePath.c_str(),stationEnvironment.description,true,false};
+        if(index==2 && hasStationFuelPump()) return {stationFuelPump.id,stationFuelPump.name,"Prop",
+            stationFuelPump.category,presentation_->outdoorAsset()->sourcePath.c_str(),stationFuelPump.description,true,true};
         return {};
     }
     bool instantiateAsset(const char* id,std::string* created,std::string* error) override {
-        return placeStationMarker(id,std::nullopt,created,error);
+        return placeStationProp(id,std::nullopt,created,error);
     }
     bool dropAsset(const char* id,const engine::editor::EditorSceneAssetDrop* drop,std::string* created,std::string* error) {
         const auto position=drop?layoutEditor_.dropPosition(*drop):std::nullopt;
@@ -354,10 +369,20 @@ public:
             if(error) *error="Drop the asset on visible station ground.";
             return false;
         }
-        return placeStationMarker(id,position,created,error);
+        return placeStationProp(id,position,created,error);
     }
     bool selectAssetPreview(const char* id,const char*,std::string* error) override {
-        return assetPreview_.select(id ? id : "", error);
+        const std::string_view asset=id?id:"";
+        if(asset==stationEnvironmentAssetId && hasStationEnvironment()) {
+            // Frame the authored station buildings and forecourt inside the larger terrain export.
+            const cyberpunk::editor::ScenePreviewBounds stationBounds{{-7,1,-22},23};
+            return assetPreview_.selectScene(stationEnvironment,presentation_->outdoorAsset(),
+                presentation_->outdoorBackdropNodes(),error,stationBounds);
+        }
+        if(asset==stationFuelPumpAssetId && hasStationFuelPump())
+            return assetPreview_.selectScene(stationFuelPump,presentation_->outdoorAsset(),
+                presentation_->stationFuelPump()->excludedNodes,error);
+        return assetPreview_.select(asset,error);
     }
     engine::editor::EditorProjectAssetPreviewInfo assetPreviewInfo() const noexcept override { return assetPreview_.info(); }
     engine::editor::EditorProjectAssetAnimation assetPreviewAnimation(std::size_t index) const noexcept override {
@@ -522,16 +547,21 @@ public:
             (!battle()->usesRules() || engine::editor::gameInputEnabled(c)));
     }
 private:
-    bool canPlaceStationMarker() const noexcept { return activeScene_=="fixture/scene" && layoutEditor_.available(); }
+    bool canPlaceStationProp() const noexcept { return activeScene_=="fixture/scene" && layoutEditor_.available(); }
+    bool hasStationEnvironment() const noexcept { return canPlaceStationProp() && presentation_ && presentation_->outdoorAsset(); }
+    bool hasStationFuelPump() const noexcept { return hasStationEnvironment() && presentation_->stationFuelPump().has_value(); }
 
-    bool placeStationMarker(const char* id,std::optional<glm::vec2> position,std::string* created,std::string* error) {
+    bool placeStationProp(const char* id,std::optional<glm::vec2> position,std::string* created,std::string* error) {
         if(created) created->clear();
-        if(!id||std::string_view(id)!=stationMarkerAssetId||!canPlaceStationMarker()) {
+        const std::string_view asset=id?id:"";
+        const bool pump=asset==stationFuelPumpAssetId && hasStationFuelPump();
+        if(!pump && (asset!=stationMarkerAssetId || !canPlaceStationProp())) {
             if(error) *error="This asset cannot be placed in the active scene.";
             return false;
         }
         std::string placed;
-        if(!layoutEditor_.stageMarkerPost(&placed,error,position)||!saveLayoutDraft(error)) return false;
+        if(!layoutEditor_.stageProp(&placed,error,position,pump?StationPropKind::FuelPump:StationPropKind::MarkerPost)
+            ||!saveLayoutDraft(error)) return false;
         if(created) *created=std::move(placed);
         return true;
     }
@@ -539,24 +569,24 @@ private:
     bool saveLayoutDraft(std::string* error) {
         if(!layoutEditor_.hasDraft()) { if(error) error->clear();return true; }
         const auto* current=session_?session_->encounterScene():nullptr;
-        if(layoutEditor_.onlyMarkerPostsChanged() && current && current->layout && layoutEditor_.savesTo(current->layoutPath))
-            return saveMarkerDraft(error);
+        if(layoutEditor_.onlyPropsChanged() && current && current->layout && layoutEditor_.savesTo(current->layoutPath))
+            return savePropDraft(error);
         if(loadLocation(activeScene_,error,&layoutEditor_.draft())) return true;
         layoutEditor_.cancel();
         return false;
     }
 
-    bool saveMarkerDraft(std::string* error) {
+    bool savePropDraft(std::string* error) {
         const auto began=loadTimestamp();
         try {
             const auto& draft=layoutEditor_.draft();
-            auto fieldPosts=draft.markerPosts;
+            auto fieldPosts=draft.props;
             const bool pendingBattle=pendingEncounter_ && pendingEncounter_->layout.has_value();
-            auto pendingPosts=pendingBattle?draft.markerPosts:std::vector<cyberpunk::field::StationLayoutPoint>{};
+            auto pendingPosts=pendingBattle?draft.props:std::vector<cyberpunk::field::StationLayoutPoint>{};
             auto battleBoundary=encounter_?std::make_unique<cyberpunk::field::presentation::StationBoundary>(draft):nullptr;
             if(!layoutEditor_.commit(error)) return false;
-            session_->setStationMarkerPosts(std::move(fieldPosts));
-            if(pendingBattle) pendingEncounter_->layout->markerPosts=std::move(pendingPosts);
+            session_->setStationProps(std::move(fieldPosts));
+            if(pendingBattle) pendingEncounter_->layout->props=std::move(pendingPosts);
             if(encounter_) encounter_->replaceStationBoundary(std::move(battleBoundary));
             locationDraws_=0;
         } catch(const std::exception& exception) {
@@ -565,8 +595,11 @@ private:
             return false;
         }
         if(traceEditorLoad_) {
+            const auto& props=layoutEditor_.draft().props;
+            const auto markers=static_cast<std::size_t>(std::ranges::count(props,StationPropKind::MarkerPost,
+                &cyberpunk::field::StationLayoutPoint::propKind));
             const nlohmann::json report{{"scene",activeScene_},{"battle_reused",bool(encounter_)},
-                {"marker_posts",layoutEditor_.draft().markerPosts.size()},{"total_ms",loadMilliseconds(began,LoadClock::now())}};
+                {"marker_posts",markers},{"placed_props",props.size()-markers},{"total_ms",loadMilliseconds(began,LoadClock::now())}};
             std::cout<<"[Cyberpunk Editor] Station marker save timing "<<report.dump()<<'\n'<<std::flush;
         }
         return true;

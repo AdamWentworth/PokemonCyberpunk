@@ -9,13 +9,14 @@ class StationLayoutEditor {
 public:
     void bind(const std::string& path);
     bool available() const { return !path_.empty(); }
-    std::size_t count() const { return available()?draft_.boundary.size()+draft_.markerPosts.size()+2:0; }
+    std::size_t count() const { return available()?draft_.boundary.size()+draft_.props.size()+2:0; }
     engine::editor::EditorProjectLayoutObject object(std::size_t) const;
     bool preview(const engine::editor::EditorProjectLayoutEdit&,std::string*);
     bool stageBatch(std::span<const engine::editor::EditorProjectLayoutEdit>,std::string*);
-    bool stageMarkerPost(std::string* created,std::string* error,std::optional<glm::vec2> position=std::nullopt);
+    bool stageProp(std::string* created,std::string* error,std::optional<glm::vec2> position=std::nullopt,
+        field::StationPropKind kind=field::StationPropKind::MarkerPost);
     bool hasDraft() const { return available() && draft_!=saved_; }
-    bool onlyMarkerPostsChanged() const;
+    bool onlyPropsChanged() const;
     bool savesTo(const std::string& path) const { return available() && path_==path; }
     bool commit(std::string*);
     void cancel() { draft_=saved_;change_=Change::Edit; }
@@ -31,8 +32,8 @@ public:
     void drawGuides(IRenderBackend&,const glm::mat4&,int width,int height) const;
     bool overlay=true,planView=true;
     const field::StationLayout& draft() const { return draft_; }
-    const field::StationLayout* postsDraft() const {
-        return available() && (draft_.boundary!=saved_.boundary || draft_.markerPosts!=saved_.markerPosts)
+    const field::StationLayout* propsDraft() const {
+        return available() && (draft_.boundary!=saved_.boundary || draft_.props!=saved_.props)
             ? &draft_ : nullptr;
     }
 private:
