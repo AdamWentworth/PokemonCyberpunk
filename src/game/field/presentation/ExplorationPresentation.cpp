@@ -45,33 +45,55 @@ public:
 };
 void require(bool ok, const std::string& error) { if (!ok) throw std::runtime_error(error); }
 
-std::optional<StationFuelPump> findStationFuelPump(const GltfSceneAsset& asset) {
-    const auto root=std::ranges::find(asset.nodes,"Pump_P1 | default idle - configurable",&GltfSceneNode::name);
-    if(root==asset.nodes.end()) return {};
-    const auto pumpNode=static_cast<int>(root-asset.nodes.begin());
-    StationFuelPump pump;
-    for(int i=0;i<static_cast<int>(asset.nodes.size());++i) {
-        auto node=i;
-        while(node>=0&&node!=pumpNode) node=asset.nodes[node].parent;
-        if(node!=pumpNode) pump.excludedNodes.push_back(i);
-    }
-    glm::vec3 low(std::numeric_limits<float>::max()),high(-std::numeric_limits<float>::max());
-    for(const auto& primitive:asset.primitives) {
-        if(!primitive.boundsValid||std::ranges::binary_search(pump.excludedNodes,primitive.nodeIndex)) continue;
-        const auto& transform=asset.nodes[primitive.nodeIndex].defaultGlobal;
-        for(unsigned corner=0;corner<8;++corner) {
-            glm::vec3 point;
-            for(unsigned axis=0;axis<3;++axis)
-                point[axis]=(corner&(1u<<axis))?primitive.boundsMax[axis]:primitive.boundsMin[axis];
-            const auto at=glm::vec3(transform*glm::vec4(point,1));
-            low=glm::min(low,at);
-            high=glm::max(high,at);
+std::vector<StationAssemblyPart> findStationAssembly(const GltfSceneAsset& asset) {
+    struct SourcePart { const char* id; const char* label; const char* assetId; const char* node; };
+    constexpr SourcePart sources[]{
+        {"outskirt/fuel-canopy","Fuel Canopy",stationFuelCanopyAssetId,"FRAME_ROOT | bottom center on island"},
+        {"outskirt/fuel-pump-1","Fuel Pump 1",stationFuelPumpAssetId,"Pump_P1 | default idle - configurable"},
+        {"outskirt/fuel-pump-2","Fuel Pump 2",stationFuelPumpAssetId,"Pump_P2 | default idle - configurable"},
+        {"outskirt/fuel-pump-3","Fuel Pump 3",stationFuelPumpAssetId,"Pump_P3 | default idle - configurable"},
+        {"outskirt/fuel-pump-4","Fuel Pump 4",stationFuelPumpAssetId,"Pump_P4 | default idle - configurable"},
+        {"outskirt/pump-island-1","Pump Island 1",stationPumpIslandAssetId,"Island | layout concrete"},
+        {"outskirt/pump-island-2","Pump Island 2",stationPumpIslandAssetId,"Island | layout concrete.001"},
+    };
+    std::vector<StationAssemblyPart> parts;
+    for(const auto& source:sources) {
+        const auto root=std::ranges::find(asset.nodes,std::string_view(source.node),&GltfSceneNode::name);
+        if(root==asset.nodes.end()) continue;
+        const auto rootIndex=static_cast<int>(root-asset.nodes.begin());
+        StationAssemblyPart part{.id=source.id,.label=source.label,.assetId=source.assetId,.excludedNodes={}};
+        for(int i=0;i<static_cast<int>(asset.nodes.size());++i) {
+            auto node=i;
+            while(node>=0&&node!=rootIndex) node=asset.nodes[node].parent;
+            const std::string_view name=asset.nodes[i].name;
+            const bool trim=std::string_view(source.assetId)==stationFuelCanopyAssetId&&name.starts_with("canopy-");
+            if(node!=rootIndex&&!trim) part.excludedNodes.push_back(i);
         }
+        glm::vec3 low(std::numeric_limits<float>::max()),high(-std::numeric_limits<float>::max());
+        for(const auto& primitive:asset.primitives) {
+            if(!primitive.boundsValid||std::ranges::binary_search(part.excludedNodes,primitive.nodeIndex)) continue;
+            const auto& transform=asset.nodes[primitive.nodeIndex].defaultGlobal;
+            for(unsigned corner=0;corner<8;++corner) {
+                glm::vec3 point;
+                for(unsigned axis=0;axis<3;++axis)
+                    point[axis]=(corner&(1u<<axis))?primitive.boundsMax[axis]:primitive.boundsMin[axis];
+                const auto at=glm::vec3(transform*glm::vec4(point,1));
+                low=glm::min(low,at);
+                high=glm::max(high,at);
+            }
+        }
+        if(low.x>high.x) continue;
+        part.minimum=low;
+        part.maximum=high;
+        part.origin={(low.x+high.x)*.5f,low.y,(low.z+high.z)*.5f};
+        parts.push_back(std::move(part));
     }
-    if(low.x>high.x) return {};
-    pump.origin={(low.x+high.x)*.5f,low.y,(low.z+high.z)*.5f};
-    return pump;
+    return parts;
 }
+}
+const StationAssemblyPart* ExplorationPresentation::stationAssetPart(std::string_view assetId) const {
+    const auto result=std::ranges::find_if(stationAssembly_,[assetId](const auto& part){return part.assetId==assetId;});
+    return result==stationAssembly_.end()?nullptr:&*result;
 }
 const std::array<glm::vec3,10>& colors() {
     static const std::array<glm::vec3,10> value{{{.16f,.20f,.26f},{.85f,.28f,.12f},{.24f,.34f,.52f},
@@ -119,10 +141,10 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
         }
         require(loadGltfSceneAsset(*environment, outskirt_, &error, cyberpunk::environment::outdoorSceneLoadOptions(*environment,profile)), error);
         if(encounter&&encounter->layout) {
-            stationFuelPump_=findStationFuelPump(*outskirt_);
+            stationAssembly_=findStationAssembly(*outskirt_);
             const bool needsPump=std::ranges::find(encounter->layout->props,StationPropKind::FuelPump,
                 &StationLayoutPoint::propKind)!=encounter->layout->props.end();
-            require(!needsPump||stationFuelPump_.has_value(),"The station layout uses a fuel pump missing from the prepared environment.");
+            require(!needsPump||stationAssetPart(stationFuelPumpAssetId),"The station layout uses a fuel pump missing from the prepared environment.");
         }
         atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*outskirt_);
         {
@@ -616,6 +638,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             std::array<float,16> placement{};
         };
         std::vector<PreparedPump> preparedPumps;
+        const auto* pumpAsset=stationAssetPart(stationFuelPumpAssetId);
         {
             engine::render::RenderPhaseScope phase(renderer,"scene-collect");
             collectionScheduler_.collectIndependent([&] {
@@ -627,12 +650,12 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 std::copy_n(glm::value_ptr(actor.placement),16,placement.begin());
                 require(family.collect(actor.asset,actor.pose,placement,actor.collected,&error),error);
             }
-            if(!s.indoors()&&stationLayout&&stationFuelPump_) {
+            if(!s.indoors()&&stationLayout&&pumpAsset) {
                 for(const auto& prop:stationLayout->props) {
                     if(prop.propKind!=StationPropKind::FuelPump) continue;
                     PreparedPump pump{.prop=&prop};
                     const auto placement=glm::translate(glm::mat4(1),
-                        glm::vec3(prop.position.x,.16f,prop.position.y)-stationFuelPump_->origin);
+                        glm::vec3(prop.position.x,.16f,prop.position.y)-pumpAsset->origin);
                     std::copy_n(glm::value_ptr(placement),16,pump.placement.begin());
                     require(family.collect(outskirt_,outskirtPose_,pump.placement,pump.collected,&error),error);
                     preparedPumps.push_back(std::move(pump));
@@ -702,7 +725,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if(casters!=render::WorldShadowCasters::Static) {
             for(const auto& pump:preparedPumps) {
                 auto propOptions=options;
-                propOptions.excludedNodes=stationFuelPump_->excludedNodes;
+                propOptions.excludedNodes=pumpAsset->excludedNodes;
                 propOptions.motionObject=motionObject(pump.prop->id);
                 propOptions.instanceTransform=pump.placement;
                 requests.push_back({pump.collected,propOptions});

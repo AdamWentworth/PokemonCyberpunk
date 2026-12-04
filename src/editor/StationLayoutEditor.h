@@ -28,6 +28,7 @@ public:
     bool canUndo() const { return !undo_.empty(); }
     bool canRedo() const { return !redo_.empty(); }
     void project(const glm::mat4&,int width,int height);
+    void projectHandle(engine::editor::EditorProjectLayoutObject&) const;
     std::optional<glm::vec2> dropPosition(const engine::editor::EditorSceneAssetDrop&) const;
     void drawGuides(IRenderBackend&,const glm::mat4&,int width,int height) const;
     bool overlay=true,planView=true;

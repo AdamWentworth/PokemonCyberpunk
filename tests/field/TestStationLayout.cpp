@@ -175,6 +175,7 @@ int main(int argc,char** argv) try {
     rejects([&]{StationLayout::parse(unknownProp);});
     reopened.bind(path.string());
     CHECK(std::string_view(reopened.object(8).prefabAssetId)==stationFuelPumpAssetId);
+    CHECK(std::string_view(reopened.object(8).categoryPath)=="Fuel Station/Placed Copies");
     CHECK(reopened.draft().props.front().position==glm::vec2(-5,-20));
     CHECK(undo()&&readLayoutBytes()==beforeBatch);
     CHECK(redo()&&StationLayout::load(path)==withPump);

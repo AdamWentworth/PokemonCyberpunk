@@ -139,7 +139,18 @@ if ($Stage -in @('all','plan','authoring','batch')) {
     $layoutHash = (Get-FileHash -LiteralPath $layoutPath).Hash
     $requiredVisible = 2 + @($layout.boundary).Count
     $expectedIds = @('arena','field') + @($layout.boundary | ForEach-Object id) +
-        @($layout.marker_posts | Where-Object { $_ } | ForEach-Object id)
+        @($layout.marker_posts | Where-Object { $_ } | ForEach-Object id) +
+        @($layout.placed_props | Where-Object { $_ } | ForEach-Object id)
+    $sourceLinks = [ordered]@{
+        'outskirt/fuel-canopy' = 'station/fuel-canopy'
+        'outskirt/fuel-pump-1' = 'station/fuel-pump'
+        'outskirt/fuel-pump-2' = 'station/fuel-pump'
+        'outskirt/fuel-pump-3' = 'station/fuel-pump'
+        'outskirt/fuel-pump-4' = 'station/fuel-pump'
+        'outskirt/pump-island-1' = 'station/pump-island'
+        'outskirt/pump-island-2' = 'station/pump-island'
+    }
+    $expectedIds += @($sourceLinks.Keys)
     $inputs=Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules
     $inputs.PHLOSION_EXPLORATION_CASE='outskirt-encounter'
     $inputs.PHLOSION_EXPLORATION_AUTOMATION='1'
@@ -176,7 +187,14 @@ if ($Stage -in @('all','plan','authoring','batch')) {
                     @($objects | Select-Object -First $requiredVisible | Where-Object { !$_.viewport_visible }).Count) {
                     throw "Unexpected editor host or layout handles: $dir/metrics.json"
                 }
-                Write-Output "PASS ${api}: overhead scene with $($expectedIds.Count) editable handles"
+                if (!$LegacyEditor) {
+                    foreach ($object in $objects) {
+                        if ($sourceLinks.Contains($object.id) -and $object.prefab_asset_id -ne $sourceLinks[$object.id]) {
+                            throw "Unexpected source asset for $($object.id): $dir/metrics.json"
+                        }
+                    }
+                }
+                Write-Output "PASS ${api}: overhead scene with $($expectedIds.Count) handles, including $($sourceLinks.Count) station meshes"
             }
             if ($LegacyEditor -or $Stage -eq 'plan') { continue }
 

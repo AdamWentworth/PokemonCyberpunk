@@ -13,6 +13,12 @@ if not layout.get('marker_posts'):
     layout.pop('marker_posts', None)
 boundary_ids = ['arena', 'field', *(entry['id'] for entry in layout['boundary'])]
 marker_ids = [entry['id'] for entry in layout.get('marker_posts', [])]
+prop_ids = [entry['id'] for entry in layout.get('placed_props', [])]
+source_links = {
+    'outskirt/fuel-canopy': 'station/fuel-canopy',
+    **{f'outskirt/fuel-pump-{index}': 'station/fuel-pump' for index in range(1, 5)},
+    **{f'outskirt/pump-island-{index}': 'station/pump-island' for index in range(1, 3)},
+}
 expected = {(api, host) for api in APIS for host in ('runtime', 'editor')}
 reports = []
 plans = []
@@ -20,7 +26,9 @@ for api in APIS:
     directory = root / f'plan-{api}'
     metrics = json.loads((directory / 'metrics.json').read_text())
     handles = metrics['project']['editor_contents']['layout_objects']
-    assert [handle['id'] for handle in handles] == boundary_ids + marker_ids, api
+    assert [handle['id'] for handle in handles] == boundary_ids + marker_ids + prop_ids + list(source_links), api
+    if metrics['capture'].get('host') == 'qt':
+        assert {handle['id']: handle.get('prefab_asset_id') for handle in handles if handle['id'] in source_links} == source_links, api
     assert all(handle['viewport_mask'] == 1 for handle in handles), api
     assert all(handle['viewport_visible'] for handle in handles[:len(boundary_ids)]), api
     # Check rendered guides, not just handles: depth occlusion can hide the former.

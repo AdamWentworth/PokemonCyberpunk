@@ -8,6 +8,9 @@
 #include <unordered_set>
 namespace cyberpunk::editor {
 namespace {
+const char* defaultPropFolder(field::StationPropKind kind) {
+    return kind==field::StationPropKind::FuelPump?"Fuel Station/Placed Copies":"Station props";
+}
 constexpr float kLayoutHeight=.3f;
 std::string read(const std::string& path) {
     std::ifstream f(path,std::ios::binary);if(!f) throw std::runtime_error("Cannot read layout: "+path);
@@ -197,7 +200,7 @@ bool StationLayoutEditor::stageFolderMove(const engine::editor::EditorProjectLay
         const auto post=std::ranges::find(candidate.props,selected,&field::StationLayoutPoint::id);
         if(post==candidate.props.end()||!command.value) throw std::runtime_error("Select a placed station prop to move.");
         const std::string_view folder=command.value;
-        post->editorFolder=folder=="Station props" ? std::nullopt : std::optional<std::string>(folder);
+        post->editorFolder=folder==defaultPropFolder(post->propKind) ? std::nullopt : std::optional<std::string>(folder);
         candidate.validate();
         draft_=std::move(candidate);
     });
@@ -251,7 +254,7 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
     o.displayName=arena?"Battle arena":field?"Field approach":o.stableId;
     o.typeName=arena?"Battle area":field?"Overworld spawns":pump?"Fuel pump mesh":markerPost?"Marker post":"Boundary point";
     if(markerPost) o.prefabAssetId=pump?field::stationFuelPumpAssetId:field::stationMarkerAssetId;
-    o.categoryPath=markerPost?(point->editorFolder?point->editorFolder->c_str():"Station props"):"Outskirt layout";
+    o.categoryPath=markerPost?(point->editorFolder?point->editorFolder->c_str():defaultPropFolder(point->propKind)):"Outskirt layout";
     o.coordinateSystem="World metres (X / height / Z)";o.translationLabel="Position (X / height / Z)";
     o.inspectorTitle=o.displayName;
     o.inspectorSummary=arena?"Moves the battle cast, cameras and effects independently of the overworld.":
@@ -283,11 +286,16 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
         }
     }
     o.hasOverride|=o.translation!=o.sourceTranslation||(markerPost&&point->editorFolder.has_value());
+    projectHandle(o);
+    return o;
+}
+void StationLayoutEditor::projectHandle(engine::editor::EditorProjectLayoutObject& o) const {
     auto project=[&](glm::vec3 at) {
         auto clip=vp_*glm::vec4(at,1);auto ndc=glm::vec3(clip)/clip.w;
         return glm::vec2((ndc.x*.5f+.5f)*width_,(.5f-ndc.y*.5f)*height_);
     };
-    const auto at=glm::vec3(p.x,kLayoutHeight,p.y);const auto screen=project(at);
+    const glm::vec3 at{o.translation[0],o.translation[1],o.translation[2]};
+    const auto screen=project(at);
     const auto clip=vp_*glm::vec4(at,1);
     o.viewportPosition={screen.x,screen.y};
     o.viewportVisible=width_>0&&height_>0&&clip.w>0&&std::abs(clip.z)<=clip.w&&std::isfinite(screen.x)&&std::isfinite(screen.y);
@@ -295,7 +303,6 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
         auto next=at;next[axis]+=1;auto delta=project(next)-screen;float length=glm::length(delta);
         if(length>.001f) {o.viewportAxisDirections[axis*2]=delta.x/length;o.viewportAxisDirections[axis*2+1]=delta.y/length;o.viewportSourceUnitsPerPixel[axis]=1/length;}
     }
-    return o;
 }
 void StationLayoutEditor::drawGuides(IRenderBackend& renderer,const glm::mat4& vp,int width,int height) const {
     if(!overlay||!available()) return;

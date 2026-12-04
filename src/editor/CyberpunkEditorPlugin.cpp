@@ -13,6 +13,7 @@
 #include "game/environment/WorldEnvironmentDiagnostics.h"
 #include "game/environment/WeatherAudio.h"
 #include "engine/editor/EditorProjectPlugin.h"
+#include "engine/editor/EditorSceneView.h"
 #include "engine/vfx/portable/PortableEffect.h"
 
 #include <algorithm>
@@ -30,14 +31,35 @@ using namespace engine;
 using cyberpunk::field::stationMarkerAssetId;
 using cyberpunk::field::stationFuelPumpAssetId;
 using cyberpunk::field::stationEnvironmentAssetId;
+using cyberpunk::field::stationFuelCanopyAssetId;
+using cyberpunk::field::stationPumpIslandAssetId;
 using cyberpunk::field::StationPropKind;
 using LoadClock = std::chrono::steady_clock;
 constexpr cyberpunk::editor::BattlePreviewAsset stationEnvironment{
     stationEnvironmentAssetId,"Outskirt Stand","Environment/Outskirt Stand",nullptr,
     "Prepared Outskirt Stand environment with its authored materials.",true};
-constexpr cyberpunk::editor::BattlePreviewAsset stationFuelPump{
-    stationFuelPumpAssetId,"Outskirt Fuel Pump","Environment/Outskirt Stand/Props",nullptr,
-    "Fuel pump assembly from the prepared station. Place decorative copies in the station layout.",true};
+constexpr char fuelStationCategory[]="Environment/Outskirt Stand/Fuel Station";
+constexpr cyberpunk::editor::BattlePreviewAsset fuelStationAssets[]{
+    {stationFuelPumpAssetId,"Outskirt Fuel Pump",fuelStationCategory,nullptr,
+        "Fuel pump assembly from the prepared station. Place decorative copies in the station layout.",true},
+    {stationFuelCanopyAssetId,"Outskirt Fuel Canopy",fuelStationCategory,nullptr,
+        "The prepared fuel station canopy, its frame, and trim.",true},
+    {stationPumpIslandAssetId,"Outskirt Pump Island",fuelStationCategory,nullptr,
+        "The concrete island supporting the station pumps.",true},
+};
+constexpr float stationPlanHalfHeight=32.f;
+constexpr float stationPlanFov=45.f;
+constexpr glm::vec3 stationPlanTarget{-7,0,-10};
+
+float stationPlanHeightAtDistance(float distance) {
+    return distance*std::tan(glm::radians(stationPlanFov*.5f));
+}
+
+glm::vec3 stationHomePosition() {
+    return stationPlanTarget+glm::vec3(0,.6f,.8f)*(stationPlanHalfHeight/stationPlanHeightAtDistance(1.f));
+}
+
+std::array<float,3> coordinates(glm::vec3 v) { return {v.x,v.y,v.z}; }
 
 double loadMilliseconds(LoadClock::time_point first, LoadClock::time_point last) {
     return std::chrono::duration<double, std::milli>(last - first).count();
@@ -158,9 +180,24 @@ public:
             auto pose=session_->cameraPose();
             glm::mat4 vp(1);
             if(layoutEditor_.planView) {
-                pose.position={-7,75,-10};pose.lookTarget={-7,0,-10};pose.forward={0,-1,0};pose.up={0,0,-1};
-                const float halfX=32.f*c.surfaceWidth/std::max(1,c.surfaceHeight);
-                vp=glm::ortho(-halfX,halfX,-32.f,32.f,.1f,200.f)*glm::lookAt(pose.position,pose.lookTarget,pose.up);
+                auto position=c.cameraWorldPosition3?glm::make_vec3(c.cameraWorldPosition3):stationHomePosition();
+                auto target=c.cameraTarget3?glm::make_vec3(c.cameraTarget3):stationPlanTarget;
+                // Older Qt workspaces saved the generic camera while the station used a fixed overview.
+                if(position==glm::vec3(0,2,6)&&target==glm::vec3(0)) {
+                    position=stationHomePosition();
+                    target=stationPlanTarget;
+                }
+                const float distance=glm::distance(position,target);
+                const float halfHeight=std::clamp(stationPlanHeightAtDistance(distance),.25f,160.f);
+                // Tilt close views below the canopy so a framed pump is visible in the plan.
+                const float overhead=glm::smoothstep(4.f,16.f,distance);
+                const float pitch=glm::radians(glm::mix(20.f,90.f,overhead));
+                const glm::vec3 back{0,std::sin(pitch),std::cos(pitch)};
+                pose.lookTarget={target.x,glm::mix(target.y,0.f,overhead),target.z};
+                pose.position=pose.lookTarget+back*glm::mix(distance,75.f,overhead);
+                pose.forward=-back;pose.up={0,back.z,-back.y};
+                const float halfX=halfHeight*c.surfaceWidth/std::max(1,c.surfaceHeight);
+                vp=glm::ortho(-halfX,halfX,-halfHeight,halfHeight,.1f,200.f)*glm::lookAt(pose.position,pose.lookTarget,pose.up);
             } else {
                 if(c.cameraWorldPosition3) pose.position=glm::make_vec3(c.cameraWorldPosition3);
                 if(c.cameraTarget3) pose.lookTarget=glm::make_vec3(c.cameraTarget3);
@@ -278,8 +315,53 @@ public:
         selected_=true;return true;
     }
     bool gamePreviewReady() const noexcept override {return ready_;}
-    std::size_t layoutObjectCount() const noexcept override { return layoutEditor_.count(); }
-    engine::editor::EditorProjectLayoutObject layoutObject(std::size_t i) const noexcept override { return layoutEditor_.object(i); }
+    bool beginEditorSceneView(engine::editor::EditorSceneCameraPose& pose) const {
+        if(activeScene_!="fixture/scene"||!layoutEditor_.available()) return false;
+        pose.position=coordinates(stationHomePosition());
+        pose.target=coordinates(stationPlanTarget);
+        pose.verticalFovDegrees=stationPlanFov;
+        return true;
+    }
+    bool editorBounds(std::string_view id,engine::editor::EditorSceneWorldBounds& bounds) const {
+        for(std::size_t i=0;i<layoutObjectCount();++i) {
+            const auto object=layoutObject(i);
+            if(object.stableId&&id==object.stableId) {
+                bounds.minimum=object.boundsMinimum;
+                bounds.maximum=object.boundsMaximum;
+                return true;
+            }
+        }
+        return false;
+    }
+    std::size_t layoutObjectCount() const noexcept override { return layoutEditor_.count()+editorStationAssembly().size(); }
+    engine::editor::EditorProjectLayoutObject layoutObject(std::size_t i) const noexcept override {
+        const auto editableCount=layoutEditor_.count();
+        if(i<editableCount) {
+            auto object=layoutEditor_.object(i);
+            if(presentation_&&object.prefabAssetId&&std::string_view(object.prefabAssetId)==stationFuelPumpAssetId) {
+                if(const auto* part=presentation_->stationAssetPart(stationFuelPumpAssetId)) {
+                    const auto offset=glm::vec3(object.translation[0],.16f,object.translation[2])-part->origin;
+                    object.boundsMinimum=coordinates(part->minimum+offset);
+                    object.boundsMaximum=coordinates(part->maximum+offset);
+                }
+            }
+            return object;
+        }
+        const auto parts=editorStationAssembly();
+        if(i-editableCount>=parts.size()) return {};
+        const auto& part=parts[i-editableCount];
+        engine::editor::EditorProjectLayoutObject object{
+            .stableId=part.id,.displayName=part.label,.typeName="Static Mesh",
+            .coordinateSystem="World metres (X / height / Z)",
+            .reason="Part of the prepared station assembly.",
+            .categoryPath="Fuel Station",.prefabAssetId=part.assetId,
+            .inspectorTitle=part.label,.inspectorSummary="Original station part from the prepared environment.",
+            .viewportHint="Frame this part or browse its reusable source asset.",.capabilities=0u,
+            .sourceTranslation=coordinates(part.origin),.translation=coordinates(part.origin),
+            .boundsMinimum=coordinates(part.minimum),.boundsMaximum=coordinates(part.maximum)};
+        layoutEditor_.projectHandle(object);
+        return object;
+    }
     bool previewLayoutObjectOverride(const engine::editor::EditorProjectLayoutEdit& e,std::string* error) override { return layoutEditor_.preview(e,error); }
     bool commitLayoutObjectOverride(const char*,std::string* error) override { return saveLayoutDraft(error); }
     bool setLayoutObjectOverride(const engine::editor::EditorProjectLayoutEdit& e,std::string* error) override {
@@ -344,7 +426,9 @@ public:
     }
     std::size_t assetCount() const noexcept override {
         return cyberpunk::editor::battlePreviewAssets().size()+std::size_t(canPlaceStationProp())
-            +std::size_t(hasStationEnvironment())+std::size_t(hasStationFuelPump());
+            +std::size_t(hasStationEnvironment())+static_cast<std::size_t>(std::ranges::count_if(fuelStationAssets,[this](const auto& entry) {
+                return hasStationEnvironment()&&presentation_->stationAssetPart(entry.id);
+            }));
     }
     engine::editor::EditorProjectAsset asset(std::size_t index) const noexcept override {
         const auto previewCount=cyberpunk::editor::battlePreviewAssets().size();
@@ -355,8 +439,15 @@ public:
             .description="Place a decorative marker near the field approach, then move it in Scene.",.sceneInstantiable=true};
         if(index==1 && hasStationEnvironment()) return {stationEnvironment.id,stationEnvironment.name,"Environment",
             stationEnvironment.category,presentation_->outdoorAsset()->sourcePath.c_str(),stationEnvironment.description,true,false};
-        if(index==2 && hasStationFuelPump()) return {stationFuelPump.id,stationFuelPump.name,"Prop",
-            stationFuelPump.category,presentation_->outdoorAsset()->sourcePath.c_str(),stationFuelPump.description,true,true};
+        if(index>=2&&hasStationEnvironment()) {
+            index-=2;
+            for(const auto& entry:fuelStationAssets) {
+                if(!presentation_->stationAssetPart(entry.id)) continue;
+                if(index--==0) return {entry.id,entry.name,"Static Mesh",entry.category,
+                    presentation_->outdoorAsset()->sourcePath.c_str(),entry.description,true,
+                    std::string_view(entry.id)==stationFuelPumpAssetId};
+            }
+        }
         return {};
     }
     bool instantiateAsset(const char* id,std::string* created,std::string* error) override {
@@ -379,9 +470,13 @@ public:
             return assetPreview_.selectScene(stationEnvironment,presentation_->outdoorAsset(),
                 presentation_->outdoorBackdropNodes(),error,stationBounds);
         }
-        if(asset==stationFuelPumpAssetId && hasStationFuelPump())
-            return assetPreview_.selectScene(stationFuelPump,presentation_->outdoorAsset(),
-                presentation_->stationFuelPump()->excludedNodes,error);
+        if(hasStationEnvironment()) {
+            const auto entry=std::ranges::find_if(fuelStationAssets,[asset](const auto& item){return item.id==asset;});
+            if(entry!=std::end(fuelStationAssets)) {
+                if(const auto* part=presentation_->stationAssetPart(entry->id))
+                    return assetPreview_.selectScene(*entry,presentation_->outdoorAsset(),part->excludedNodes,error);
+            }
+        }
         return assetPreview_.select(asset,error);
     }
     engine::editor::EditorProjectAssetPreviewInfo assetPreviewInfo() const noexcept override { return assetPreview_.info(); }
@@ -549,7 +644,12 @@ public:
 private:
     bool canPlaceStationProp() const noexcept { return activeScene_=="fixture/scene" && layoutEditor_.available(); }
     bool hasStationEnvironment() const noexcept { return canPlaceStationProp() && presentation_ && presentation_->outdoorAsset(); }
-    bool hasStationFuelPump() const noexcept { return hasStationEnvironment() && presentation_->stationFuelPump().has_value(); }
+    bool hasStationFuelPump() const noexcept {
+        return hasStationEnvironment()&&presentation_->stationAssetPart(stationFuelPumpAssetId);
+    }
+    std::span<const cyberpunk::field::presentation::StationAssemblyPart> editorStationAssembly() const noexcept {
+        return hasStationEnvironment()?presentation_->stationAssembly():std::span<const cyberpunk::field::presentation::StationAssemblyPart>{};
+    }
 
     bool placeStationProp(const char* id,std::optional<glm::vec2> position,std::string* created,std::string* error) {
         if(created) created->clear();
@@ -777,9 +877,17 @@ const engine::editor::EditorSdlGameInputExtension extension{1,sizeof(engine::edi
     [](engine::editor::IEditorProjectRuntime* r,const engine::editor::EditorSdlGameInputContext* c){static_cast<Runtime*>(r)->begin(*c);},
     [](engine::editor::IEditorProjectRuntime* r,const engine::editor::EditorSdlGameInputContext* c,const SDL_Event* e){static_cast<Runtime*>(r)->event(*c,*e);},
     [](engine::editor::IEditorProjectRuntime* r,const engine::editor::EditorSdlGameInputContext* c){static_cast<Runtime*>(r)->end(*c);}};
+const engine::editor::EditorSceneViewExtension sceneView{1,sizeof(engine::editor::EditorSceneViewExtension),engine::editor::kEditorSceneViewFingerprint,
+    [](engine::editor::IEditorProjectRuntime* r,engine::editor::EditorSceneCameraPose* pose) {
+        return pose&&static_cast<Runtime*>(r)->beginEditorSceneView(*pose);
+    },
+    [](const engine::editor::IEditorProjectRuntime* r,const char* id,engine::editor::EditorSceneWorldBounds* bounds) {
+        return id&&bounds&&static_cast<const Runtime*>(r)->editorBounds(id,*bounds);
+    }};
 }
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorProjectPluginContract* phlosionEditorProjectPluginContract(){return &contract;}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSdlGameInputExtension* phlosionEditorSdlGameInput(){return &extension;}
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneViewExtension* phlosionEditorSceneView(){return &sceneView;}
 PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionApplyEditorSceneTransformsV1(engine::editor::IEditorProjectRuntime* runtime,
     const engine::editor::EditorProjectLayoutEdit* edits,std::size_t count,std::string* error) {
     return static_cast<Runtime*>(runtime)->applyLayoutTransforms({edits,count},error);

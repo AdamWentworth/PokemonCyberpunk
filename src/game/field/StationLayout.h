@@ -11,6 +11,8 @@ namespace cyberpunk::field {
 inline constexpr char stationMarkerAssetId[]="station/marker-post";
 inline constexpr char stationFuelPumpAssetId[]="station/fuel-pump";
 inline constexpr char stationEnvironmentAssetId[]="station/environment";
+inline constexpr char stationFuelCanopyAssetId[]="station/fuel-canopy";
+inline constexpr char stationPumpIslandAssetId[]="station/pump-island";
 enum class StationPropKind { MarkerPost, FuelPump };
 
 struct StationLayoutPoint {
