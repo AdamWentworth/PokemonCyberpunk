@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <nlohmann/json.hpp>
 
 namespace cyberpunk::field {
@@ -13,7 +14,25 @@ inline constexpr char stationFuelPumpAssetId[]="station/fuel-pump";
 inline constexpr char stationEnvironmentAssetId[]="station/environment";
 inline constexpr char stationFuelCanopyAssetId[]="station/fuel-canopy";
 inline constexpr char stationPumpIslandAssetId[]="station/pump-island";
-enum class StationPropKind { MarkerPost, FuelPump };
+inline constexpr char stationDesertStoneAssetId[]="station/desert-stone";
+enum class StationPropKind { MarkerPost, FuelPump, DesertStone };
+
+constexpr const char* stationPropAssetId(StationPropKind kind) {
+    switch(kind) {
+    case StationPropKind::MarkerPost:return stationMarkerAssetId;
+    case StationPropKind::FuelPump:return stationFuelPumpAssetId;
+    case StationPropKind::DesertStone:return stationDesertStoneAssetId;
+    }
+    return nullptr;
+}
+constexpr std::optional<StationPropKind> stationMeshPropKind(std::string_view id) {
+    if(id==stationFuelPumpAssetId) return StationPropKind::FuelPump;
+    if(id==stationDesertStoneAssetId) return StationPropKind::DesertStone;
+    return {};
+}
+constexpr float stationMeshPropHeight(StationPropKind kind) {
+    return kind==StationPropKind::FuelPump?.16f:.02f;
+}
 
 struct StationLayoutPoint {
     std::string id;

@@ -7,7 +7,9 @@
 #include "editor/ColosseumMaterialColors.h"
 
 #include <filesystem>
+#include <map>
 #include <optional>
+#include <set>
 #include <span>
 #include <string_view>
 
@@ -29,7 +31,15 @@ struct ScenePreviewBounds {
     float radius;
 };
 
-std::string describeModelParts(const engine::render::gltf::scene::GltfSceneAsset& asset, std::span<const int> excludedNodes);
+struct StationSurfaceAsset {
+    std::string id, name, detail, imageKey;
+    bool texture = false;
+};
+
+std::vector<StationSurfaceAsset> stationSurfaceAssets(const engine::render::gltf::scene::GltfSceneAsset& asset,
+    const std::map<int, std::set<std::string_view>>& materialUses);
+std::string describeModelParts(const engine::render::gltf::scene::GltfSceneAsset& asset,
+    std::span<const int> excludedNodes, bool linkStationSurfaces = false);
 engine::editor::EditorAssetPartImage modelPartImage(const engine::render::gltf::scene::GltfSceneAsset& asset, std::string_view key);
 
 class BattleAssetPreview {

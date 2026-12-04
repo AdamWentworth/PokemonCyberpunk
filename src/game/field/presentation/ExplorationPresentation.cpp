@@ -104,6 +104,7 @@ std::vector<StationAssemblyPart> findStationAssembly(const GltfSceneAsset& asset
         {"outskirt/canopy-column-4","Canopy Column 4","station/canopy-column-4","Column_C4",structure,canopyStructure},
         {"outskirt/canopy-roof","Canopy Roof Panels","station/canopy-roof","Roof | upper structural deck",structure,canopyStructure,"Roof_panel_"},
         {"outskirt/canopy-conduits","Canopy Service Conduits","station/canopy-conduits","Service | soffit conduits",structure,canopyStructure},
+        {"outskirt/desert-stone","Desert Stone",stationDesertStoneAssetId,"Terrain rock 033 LOD0","Exterior/Road and Forecourt/Dressing",nullptr},
     };
     std::vector<StationAssemblyPart> parts;
     for(const auto& source:sources) {
@@ -193,9 +194,12 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
         require(loadGltfSceneAsset(*environment, outskirt_, &error, cyberpunk::environment::outdoorSceneLoadOptions(*environment,profile)), error);
         if(encounter&&encounter->layout) {
             stationAssembly_=findStationAssembly(*outskirt_);
-            const bool needsPump=std::ranges::find(encounter->layout->props,StationPropKind::FuelPump,
-                &StationLayoutPoint::propKind)!=encounter->layout->props.end();
-            require(!needsPump||stationAssetPart(stationFuelPumpAssetId),"The station layout uses a fuel pump missing from the prepared environment.");
+            for(const auto& prop:encounter->layout->props) {
+                if(prop.propKind!=StationPropKind::MarkerPost) {
+                    const auto* id=stationPropAssetId(prop.propKind);
+                    require(stationAssetPart(id),"The station layout uses an asset missing from the prepared environment: "+std::string(id));
+                }
+            }
         }
         atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*outskirt_);
         {
@@ -683,13 +687,13 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         }
         GltfSceneViewFamily family(&collectionScheduler_);
         std::size_t collectedField=0;
-        struct PreparedPump {
+        struct PreparedStationProp {
             std::size_t collected=0;
             const StationLayoutPoint* prop=nullptr;
+            const StationAssemblyPart* asset=nullptr;
             std::array<float,16> placement{};
         };
-        std::vector<PreparedPump> preparedPumps;
-        const auto* pumpAsset=stationAssetPart(stationFuelPumpAssetId);
+        std::vector<PreparedStationProp> preparedProps;
         {
             engine::render::RenderPhaseScope phase(renderer,"scene-collect");
             collectionScheduler_.collectIndependent([&] {
@@ -701,15 +705,17 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 std::copy_n(glm::value_ptr(actor.placement),16,placement.begin());
                 require(family.collect(actor.asset,actor.pose,placement,actor.collected,&error),error);
             }
-            if(!s.indoors()&&stationLayout&&pumpAsset) {
+            if(!s.indoors()&&stationLayout) {
                 for(const auto& prop:stationLayout->props) {
-                    if(prop.propKind!=StationPropKind::FuelPump) continue;
-                    PreparedPump pump{.prop=&prop};
+                    if(prop.propKind==StationPropKind::MarkerPost) continue;
+                    const auto* asset=stationAssetPart(stationPropAssetId(prop.propKind));
+                    if(!asset) continue;
+                    PreparedStationProp prepared{.prop=&prop,.asset=asset};
                     const auto placement=glm::translate(glm::mat4(1),
-                        glm::vec3(prop.position.x,.16f,prop.position.y)-pumpAsset->origin);
-                    std::copy_n(glm::value_ptr(placement),16,pump.placement.begin());
-                    require(family.collect(outskirt_,outskirtPose_,pump.placement,pump.collected,&error),error);
-                    preparedPumps.push_back(std::move(pump));
+                        glm::vec3(prop.position.x,stationMeshPropHeight(prop.propKind),prop.position.y)-asset->origin);
+                    std::copy_n(glm::value_ptr(placement),16,prepared.placement.begin());
+                    require(family.collect(outskirt_,outskirtPose_,prepared.placement,prepared.collected,&error),error);
+                    preparedProps.push_back(std::move(prepared));
                 }
             }
             }, !s.indoors() && foliage_ ? std::function<void()>([&]{foliage_->collect(lastEnvironment_);}) :
@@ -774,12 +780,12 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         std::vector<GltfSceneViewRequest> requests;
         if(hasStatic)requests.push_back({collectedField,options});
         if(casters!=render::WorldShadowCasters::Static) {
-            for(const auto& pump:preparedPumps) {
+            for(const auto& prop:preparedProps) {
                 auto propOptions=options;
-                propOptions.excludedNodes=pumpAsset->excludedNodes;
-                propOptions.motionObject=motionObject(pump.prop->id);
-                propOptions.instanceTransform=pump.placement;
-                requests.push_back({pump.collected,propOptions});
+                propOptions.excludedNodes=prop.asset->excludedNodes;
+                propOptions.motionObject=motionObject(prop.prop->id);
+                propOptions.instanceTransform=prop.placement;
+                requests.push_back({prop.collected,propOptions});
             }
             auto actorOptions=options;
         actorOptions.temporalMaterial=render::WorldTemporalMaterial::Character;

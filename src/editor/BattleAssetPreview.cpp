@@ -62,9 +62,65 @@ constexpr MaterialChannel channels[]{
     {"Occlusion", &GltfSceneMaterial::occlusion, &GltfSceneMaterial::hasOcclusionMap},
     {"Emissive", &GltfSceneMaterial::emissive, &GltfSceneMaterial::hasEmissiveMap}
 };
+
+std::string materialName(const GltfSceneMaterial& material, int index) {
+    return material.name.empty() ? "Material " + std::to_string(index + 1) : material.name;
 }
 
-std::string describeModelParts(const GltfSceneAsset& asset, std::span<const int> excludedNodes) {
+std::string stationMaterialId(int index) {
+    return "station/material/" + std::to_string(index);
+}
+
+std::string stationTextureId(const GltfSceneTexture& texture, std::string_view imageKey) {
+    return "station/texture/" + (texture.contentHash
+        ? std::to_string(texture.contentHash) + (texture.textureSrgb ? "-srgb" : "-linear")
+        : std::string(imageKey));
+}
+
+std::string dimensions(const GltfSceneTexture& texture) {
+    return std::to_string(texture.width) + " × " + std::to_string(texture.height);
+}
+}
+
+std::vector<StationSurfaceAsset> stationSurfaceAssets(const GltfSceneAsset& asset,
+    const std::map<int, std::set<std::string_view>>& materialUses) {
+    std::vector<StationSurfaceAsset> entries;
+    std::map<std::string, std::size_t> textures;
+    for (const auto& [index, users] : materialUses) {
+        const auto& material = asset.materials.at(static_cast<std::size_t>(index));
+        StationSurfaceAsset entry{stationMaterialId(index), materialName(material, index),
+            "Roughness  " + std::to_string(material.roughnessFactor) +
+            "\nMetallic  " + std::to_string(material.metallicFactor), {}, false};
+        std::string useList;
+        for (const auto user : users) {
+            if (!useList.empty()) useList += ", ";
+            useList += user;
+        }
+        for (std::size_t slot = 0; slot < std::size(channels); ++slot) {
+            const auto& channel = channels[slot];
+            const auto& texture = material.*(channel.map);
+            if (!(material.*(channel.available)) || texture.empty()) continue;
+            const auto key = std::to_string(index) + "/" + std::to_string(slot);
+            const auto id = stationTextureId(texture, key);
+            const auto binding = entry.name + " · " + channel.label;
+            const auto size = dimensions(texture);
+            const auto [match, inserted] = textures.emplace(id, entries.size());
+            const auto use = binding + " (" + useList + ")";
+            if (inserted) {
+                entries.push_back({id, binding, size + "\n" + use, key, true});
+            } else {
+                entries[match->second].detail += "\n" + use;
+            }
+            entry.detail += "\n" + std::string(channel.label) + "  " + size;
+            if (slot == 0) entry.imageKey = key;
+        }
+        entry.detail += "\nUsed by  " + useList;
+        entries.push_back(std::move(entry));
+    }
+    return entries;
+}
+
+std::string describeModelParts(const GltfSceneAsset& asset, std::span<const int> excludedNodes, bool linkStationSurfaces) {
     using nlohmann::json;
     struct Mesh { std::size_t vertices=0, triangles=0, sections=0; bool skinned=false; };
     std::map<int,Mesh> meshes;
@@ -101,20 +157,22 @@ std::string describeModelParts(const GltfSceneAsset& asset, std::span<const int>
     std::map<std::string,std::size_t> sharedTextures;
     for(const int index:materials) {
         const auto& material=asset.materials.at(static_cast<std::size_t>(index));
-        const auto name=material.name.empty()?"Material "+std::to_string(index+1):material.name;
+        const auto name=materialName(material,index);
         auto row=json{{"name",name},{"type","Material"}};
+        if(linkStationSurfaces) row["asset_id"]=stationMaterialId(index);
         auto detail="Roughness  "+std::to_string(material.roughnessFactor)+"\nMetallic  "+std::to_string(material.metallicFactor);
         for(std::size_t slot=0;slot<std::size(channels);++slot) {
             const auto& channel=channels[slot];
             const auto& texture=material.*(channel.map);
             if(!(material.*(channel.available))||texture.empty()) continue;
             const auto key=std::to_string(index)+"/"+std::to_string(slot);
-            const auto identity=texture.cacheKey.empty()?key:texture.cacheKey;
+            const auto identity=linkStationSurfaces?stationTextureId(texture,key):texture.cacheKey.empty()?key:texture.cacheKey;
             const auto [entry,inserted]=sharedTextures.emplace(identity,textures.size());
             const auto binding=name+" · "+channel.label;
-            const auto size=std::to_string(texture.width)+" × "+std::to_string(texture.height);
+            const auto size=dimensions(texture);
             if(inserted) {
                 textures.push_back({{"name",binding},{"type","Texture"},{"image_key",key},{"detail",size+"\n"+binding}});
+                if(linkStationSurfaces) textures.back()["asset_id"]=identity;
             } else {
                 auto& previous=textures.at(entry->second).at("detail").get_ref<std::string&>();
                 previous+="\n"+binding;

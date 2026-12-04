@@ -36,8 +36,6 @@ void readPoints(const nlohmann::json& values,std::vector<StationLayoutPoint>& po
         auto& post=points.emplace_back(value.at("id").get<std::string>(),point(value.at("position")),std::nullopt);
         if(!propKind) continue;
         if(value.contains("editor_folder")) post.editorFolder=value.at("editor_folder").get<std::string>();
-        if(*propKind==StationPropKind::FuelPump)
-            require(value.at("asset_id")==stationFuelPumpAssetId,"Unknown placed station prop");
         post.propKind=*propKind;
     }
 }
@@ -46,7 +44,7 @@ nlohmann::json writePoints(const std::vector<StationLayoutPoint>& points) {
     for(const auto& p:points) {
         values.push_back({{"id",p.id},{"position",{p.position.x,p.position.y}}});
         if(p.editorFolder) values.back()["editor_folder"]=*p.editorFolder;
-        if(p.propKind==StationPropKind::FuelPump) values.back()["asset_id"]=stationFuelPumpAssetId;
+        if(p.propKind!=StationPropKind::MarkerPost) values.back()["asset_id"]=stationPropAssetId(p.propKind);
     }
     return values;
 }
@@ -105,6 +103,7 @@ void StationLayout::validate() const {
             "Station prop IDs must be unique across the layout");
         require(finite(post.position),"Station prop positions must be finite and within 150 metres");
         require(!post.editorFolder||validFolder(*post.editorFolder),"Use folder names separated by /, or clear the path to move to the scene root.");
+        require(stationPropAssetId(post.propKind),"Unknown placed station prop");
     }
     // Protect the complete footprints, including concave boundary edits between their corners.
     for(auto rectangle:{glm::vec4(-22.7f,-32.7f,-9.3f,-15.3f),glm::vec4(-7.5f,-29.8f,7.5f,-20.5f)}) {
@@ -142,7 +141,16 @@ StationLayout StationLayout::parse(const nlohmann::json& j) {
     result.fieldCenter=point(j.at("field_center"));
     readPoints(j.at("boundary"),result.boundary);
     if(j.contains("marker_posts")) readPoints(j.at("marker_posts"),result.props,StationPropKind::MarkerPost);
-    if(j.contains("placed_props")) readPoints(j.at("placed_props"),result.props,StationPropKind::FuelPump);
+    if(j.contains("placed_props")) {
+        const auto& placed=j.at("placed_props");
+        require(placed.is_array(),"Station layout points must be an array");
+        for(const auto& value:placed) {
+            const auto kind=stationMeshPropKind(value.at("asset_id").get<std::string>());
+            require(kind.has_value(),"Unknown placed station prop");
+            auto& prop=result.props.emplace_back(value.at("id").get<std::string>(),point(value.at("position")),std::nullopt,*kind);
+            if(value.contains("editor_folder")) prop.editorFolder=value.at("editor_folder").get<std::string>();
+        }
+    }
     result.validate();return result;
 }
 StationLayout StationLayout::load(const std::filesystem::path& path) {

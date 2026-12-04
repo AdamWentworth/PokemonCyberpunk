@@ -9,7 +9,11 @@
 namespace cyberpunk::editor {
 namespace {
 const char* defaultPropFolder(field::StationPropKind kind) {
-    return kind==field::StationPropKind::FuelPump?"Fuel Station/Placed Copies":"Station props";
+    switch(kind) {
+    case field::StationPropKind::FuelPump:return "Fuel Station/Placed Copies";
+    case field::StationPropKind::DesertStone:return "Exterior/Road and Forecourt/Placed Dressing";
+    default:return "Station props";
+    }
 }
 constexpr float kLayoutHeight=.3f;
 std::string read(const std::string& path) {
@@ -58,11 +62,14 @@ std::string addProp(field::StationLayout& layout,glm::vec2 position,field::Stati
         throw std::runtime_error("The station already has 64 placed props");
     if(occupiedByProp(layout,position)) throw std::runtime_error("Choose a position clear of the other station props");
     const bool marker=kind==field::StationPropKind::MarkerPost;
+    const auto prefix=marker?"marker-post-":kind==field::StationPropKind::FuelPump?"fuel-pump-":"desert-stone-";
     for(unsigned ordinal=1;;++ordinal) {
-        auto id=(marker?"marker-post-":"fuel-pump-")+std::to_string(ordinal);
+        auto id=prefix+std::to_string(ordinal);
         if(std::ranges::find(layout.props,id,&field::StationLayoutPoint::id)==layout.props.end()&&
            std::ranges::find(layout.boundary,id,&field::StationLayoutPoint::id)==layout.boundary.end()) {
-            const auto end=marker?std::ranges::find(layout.props,field::StationPropKind::FuelPump,&field::StationLayoutPoint::propKind):
+            const auto end=marker?std::ranges::find_if(layout.props,[](const auto& prop) {
+                return prop.propKind!=field::StationPropKind::MarkerPost;
+            }):
                 layout.props.end();
             layout.props.insert(end,{id,position,std::move(folder),kind});
             return id;
@@ -132,7 +139,8 @@ bool StationLayoutEditor::stageProp(std::string* created,std::string* error,std:
     if(created) created->clear();
     return attempt(error,[&] {
         requireCleanDraft();
-        const auto offset=kind==field::StationPropKind::FuelPump?glm::vec2(3,-3):glm::vec2(2.25f,-2);
+        const auto offset=kind==field::StationPropKind::DesertStone?glm::vec2(2,2):
+            kind==field::StationPropKind::FuelPump?glm::vec2(3,-3):glm::vec2(2.25f,-2);
         const auto at=position?*position:nearbyPropPosition(draft_,draft_.fieldCenter+offset);
         auto id=addProp(draft_,at,kind);
         if(created) *created=std::move(id);
@@ -248,18 +256,20 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
     const auto& points=markerPost?draft_.props:draft_.boundary;
     const auto* point=i<2?nullptr:&points[i-2-(markerPost?draft_.boundary.size():0)];
     const bool pump=markerPost&&point->propKind==field::StationPropKind::FuelPump;
+    const bool stone=markerPost&&point->propKind==field::StationPropKind::DesertStone;
     const auto p=arena?draft_.arena:field?draft_.fieldCenter:point->position;
     EditorProjectLayoutObject o;
     o.stableId=arena?"arena":field?"field":point->id.c_str();
     o.displayName=arena?"Battle arena":field?"Field approach":o.stableId;
-    o.typeName=arena?"Battle area":field?"Overworld spawns":pump?"Fuel pump mesh":markerPost?"Marker post":"Boundary point";
-    if(markerPost) o.prefabAssetId=pump?field::stationFuelPumpAssetId:field::stationMarkerAssetId;
+    o.typeName=arena?"Battle area":field?"Overworld spawns":pump?"Fuel pump mesh":stone?"Stone mesh":markerPost?"Marker post":"Boundary point";
+    if(markerPost) o.prefabAssetId=field::stationPropAssetId(point->propKind);
     o.categoryPath=markerPost?(point->editorFolder?point->editorFolder->c_str():defaultPropFolder(point->propKind)):"Outskirt layout";
     o.coordinateSystem="World metres (X / height / Z)";o.translationLabel="Position (X / height / Z)";
     o.inspectorTitle=o.displayName;
     o.inspectorSummary=arena?"Moves the battle cast, cameras and effects independently of the overworld.":
         field?"Moves the player and Willie in the forecourt; battles use the separate arena.":
         pump?"Fuel pump from the prepared Outskirt environment.":
+        stone?"Decorative stone from the prepared Outskirt environment.":
         markerPost?"Decorative station marker visible during play.":
         "Crossing the edge to the next point opens the world map. Posts mark corners and road edges.";
     o.viewportHint=markerPost?"Drag X or Z to position this prop.":"Drag X or Z. Duplicate a boundary point to insert a midpoint.";

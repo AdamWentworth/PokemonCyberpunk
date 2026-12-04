@@ -181,6 +181,32 @@ int main(int argc,char** argv) try {
     CHECK(redo()&&StationLayout::load(path)==withPump);
     CHECK(undo()&&readLayoutBytes()==beforeBatch);
 
+    CHECK(redo()&&StationLayout::load(path)==withPump);
+    CHECK(editor.stageProp(&created,&error)&&editor.commit(&error));
+    CHECK(editor.stageProp(&created,&error,glm::vec2(-5,-18),StationPropKind::DesertStone)&&editor.commit(&error));
+    CHECK(created=="desert-stone-1");
+    CHECK(editor.stageDuplicate(created.c_str(),&duplicate,&error)&&editor.commit(&error));
+    CHECK(duplicate=="desert-stone-2");
+    CHECK(editor.stageProp(&created,&error,glm::vec2(-4,-17),StationPropKind::DesertStone)&&editor.commit(&error));
+    CHECK(created=="desert-stone-3");
+    auto stoneMove=edit;
+    stoneMove.stableId=duplicate.c_str();
+    stoneMove.translation={-4.25f,.3f,-18.5f};
+    CHECK(editor.preview(stoneMove,&error)&&editor.onlyPropsChanged()&&editor.commit(&error));
+    reopened.bind(path.string());
+    const auto& dressed=reopened.draft();
+    CHECK(dressed.props.size()==5&&dressed.props[0].propKind==StationPropKind::MarkerPost);
+    CHECK(dressed.props[1]==withPump.props.front());
+    CHECK(dressed.props[2].position==glm::vec2(-5,-18));
+    CHECK(dressed.props[3].position==glm::vec2(-4.25f,-18.5f));
+    CHECK(dressed.props[4].position==glm::vec2(-4,-17));
+    CHECK(std::string_view(reopened.object(11).prefabAssetId)==stationDesertStoneAssetId);
+    CHECK(std::string_view(reopened.object(11).categoryPath)=="Exterior/Road and Forecourt/Placed Dressing");
+    CHECK(dressed.json()["placed_props"][2]["asset_id"]==stationDesertStoneAssetId&&dressed.json().contains("marker_posts"));
+    CHECK(StationLayout::parse(dressed.json())==dressed&&dressed.boxes().size()==layout.boxes().size()+2);
+    for(int i=0;i<6;++i) CHECK(undo());
+    CHECK(readLayoutBytes()==beforeBatch);
+
     {std::ofstream f(path);f<<layout.json().dump(4);}
     const auto external=readLayoutBytes();
     CHECK(editor.stageHistory(true,&error)&&editor.onlyPropsChanged()&&readLayoutBytes()==external);

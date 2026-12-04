@@ -1,5 +1,6 @@
 #include "editor/BattleAssetPreview.h"
 
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <set>
@@ -42,6 +43,21 @@ int main(int argc, char** argv) {
         check(pixels.width == 1 && pixels.height == 1 && pixels.rgba8 && pixels.rgba8[1] == 30 &&
             !modelPartImage(partsAsset, "99/0").rgba8 && !modelPartImage(partsAsset, "0/0tail").rgba8,
             "Asset part texture could not resolve its embedded image");
+        partsAsset.materials[0].baseColor.contentHash = 42;
+        auto sharedMaterial = partsAsset.materials[0];
+        sharedMaterial.name = "Fittings";
+        partsAsset.materials.push_back(std::move(sharedMaterial));
+        const auto surfaces = stationSurfaceAssets(partsAsset, {{0, {"Front Door"}}, {1, {"Fuel Pump"}}});
+        const auto image = std::ranges::find(surfaces, true, &StationSurfaceAsset::texture);
+        const auto linkedParts = nlohmann::json::parse(describeModelParts(partsAsset, excluded, true));
+        const auto sharedPixels = image != surfaces.end() ? modelPartImage(partsAsset, image->imageKey)
+            : engine::editor::EditorAssetPartImage{};
+        check(surfaces.size() == 3 && image != surfaces.end() &&
+            image->id == linkedParts[3].at("asset_id").get<std::string>() &&
+            image->detail.find("Front Door") != std::string::npos && image->detail.find("Fuel Pump") != std::string::npos &&
+            sharedPixels.rgba8 && sharedPixels.rgba8[1] == 30 &&
+            std::ranges::find(surfaces, linkedParts[2].at("asset_id").get<std::string>(), &StationSurfaceAsset::id) != surfaces.end(),
+            "Shared station images must keep one linked catalog identity and both model uses");
         const auto colorPath = std::filesystem::temp_directory_path() / "cyberpunk-material-color-test.json";
         { std::ofstream file(colorPath); file << R"({"schema":"colosseum-material-colors-v1","materials":[
             {"name":"ring","clips":[{"name":"idle","sample_rate":2,"colors":[
