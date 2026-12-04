@@ -2,12 +2,15 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+#include <nlohmann/json.hpp>
 
 namespace cyberpunk::editor {
 namespace {
@@ -45,10 +48,112 @@ constexpr BattlePreviewAsset catalog[] = {
 void require(bool ok, const std::string& error) {
     if (!ok) throw std::runtime_error(error);
 }
+
+struct MaterialChannel {
+    const char* label;
+    const GltfSceneTexture GltfSceneMaterial::*map;
+    const bool GltfSceneMaterial::*available;
+};
+
+constexpr MaterialChannel channels[]{
+    {"Base color", &GltfSceneMaterial::baseColor, &GltfSceneMaterial::hasBaseColorMap},
+    {"Normal", &GltfSceneMaterial::normal, &GltfSceneMaterial::hasNormalMap},
+    {"Metallic / roughness", &GltfSceneMaterial::metallicRoughness, &GltfSceneMaterial::hasMetallicRoughnessMap},
+    {"Occlusion", &GltfSceneMaterial::occlusion, &GltfSceneMaterial::hasOcclusionMap},
+    {"Emissive", &GltfSceneMaterial::emissive, &GltfSceneMaterial::hasEmissiveMap}
+};
+}
+
+std::string describeModelParts(const GltfSceneAsset& asset, std::span<const int> excludedNodes) {
+    using nlohmann::json;
+    struct Mesh { std::size_t vertices=0, triangles=0, sections=0; bool skinned=false; };
+    std::map<int,Mesh> meshes;
+    std::set<int> skins, materials;
+    for(const auto& primitive:asset.primitives) {
+        if(std::ranges::binary_search(excludedNodes,primitive.nodeIndex)) continue;
+        auto& mesh=meshes[primitive.nodeIndex];
+        ++mesh.sections;
+        mesh.vertices+=primitive.vertices.size();
+        mesh.triangles+=primitive.indices.size()/3;
+        mesh.skinned|=primitive.skinIndex>=0;
+        if(primitive.skinIndex>=0) skins.insert(primitive.skinIndex);
+        if(primitive.materialIndex>=0) materials.insert(primitive.materialIndex);
+    }
+    auto rows=json::array();
+    for(const auto& [index,mesh]:meshes) {
+        const auto& node=asset.nodes.at(static_cast<std::size_t>(index));
+        const auto name=node.name.empty()?"Mesh "+std::to_string(node.meshIndex+1):node.name;
+        rows.push_back({{"name",name},{"type",mesh.skinned?"Skeletal Mesh":"Static Mesh"},
+            {"detail",std::to_string(mesh.vertices)+" vertices · "+std::to_string(mesh.triangles)+" triangles · "+
+                std::to_string(mesh.sections)+" sections"}});
+    }
+    for(const int index:skins) {
+        const auto& skin=asset.skins.at(static_cast<std::size_t>(index));
+        auto joints=std::to_string(skin.joints.size())+" joints";
+        for(const int node:skin.joints) {
+            const auto& name=asset.nodes.at(static_cast<std::size_t>(node)).name;
+            if(!name.empty()) joints+="\n"+name;
+        }
+        rows.push_back({{"name","Skeleton "+std::to_string(index+1)},{"type","Skeleton"},{"detail",std::move(joints)}});
+    }
+    // Shared embedded images get a single row with all of their material uses.
+    auto textures=json::array();
+    std::map<std::string,std::size_t> sharedTextures;
+    for(const int index:materials) {
+        const auto& material=asset.materials.at(static_cast<std::size_t>(index));
+        const auto name=material.name.empty()?"Material "+std::to_string(index+1):material.name;
+        auto row=json{{"name",name},{"type","Material"}};
+        auto detail="Roughness  "+std::to_string(material.roughnessFactor)+"\nMetallic  "+std::to_string(material.metallicFactor);
+        for(std::size_t slot=0;slot<std::size(channels);++slot) {
+            const auto& channel=channels[slot];
+            const auto& texture=material.*(channel.map);
+            if(!(material.*(channel.available))||texture.empty()) continue;
+            const auto key=std::to_string(index)+"/"+std::to_string(slot);
+            const auto identity=texture.cacheKey.empty()?key:texture.cacheKey;
+            const auto [entry,inserted]=sharedTextures.emplace(identity,textures.size());
+            const auto binding=name+" · "+channel.label;
+            const auto size=std::to_string(texture.width)+" × "+std::to_string(texture.height);
+            if(inserted) {
+                textures.push_back({{"name",binding},{"type","Texture"},{"image_key",key},{"detail",size+"\n"+binding}});
+            } else {
+                auto& previous=textures.at(entry->second).at("detail").get_ref<std::string&>();
+                previous+="\n"+binding;
+            }
+            detail+="\n"+std::string(channel.label)+"  "+size;
+            if(slot==0) row["image_key"]=key;
+        }
+        row["detail"]=std::move(detail);
+        rows.push_back(std::move(row));
+    }
+    for(auto& texture:textures) rows.push_back(std::move(texture));
+    if(!skins.empty()) {
+        for(const auto& clip:asset.animations) {
+            rows.push_back({{"name",clip.name},{"type","Animation"},{"detail",std::to_string(clip.durationSec)+" seconds"}});
+        }
+    }
+    return rows.dump();
+}
+
+EditorAssetPartImage modelPartImage(const GltfSceneAsset& asset, std::string_view key) {
+    const auto divider=key.find('/');
+    if(divider==std::string_view::npos) return {};
+    std::size_t materialIndex=0, channelIndex=0;
+    const auto first=std::from_chars(key.data(),key.data()+divider,materialIndex);
+    const auto second=std::from_chars(key.data()+divider+1,key.data()+key.size(),channelIndex);
+    if(first.ec!=std::errc{}||second.ec!=std::errc{}||first.ptr!=key.data()+divider||second.ptr!=key.data()+key.size()||
+        materialIndex>=asset.materials.size()||channelIndex>=std::size(channels)) return {};
+    const auto& material=asset.materials[materialIndex];
+    const auto& channel=channels[channelIndex];
+    const auto& texture=material.*(channel.map);
+    if(!(material.*(channel.available))||texture.empty()) return {};
+    return {texture.rgba.data(),texture.width,texture.height};
 }
 
 std::span<const BattlePreviewAsset> battlePreviewAssets() { return catalog; }
 BattleAssetPreview::~BattleAssetPreview() { releaseScope(); }
+const GltfSceneAsset* BattleAssetPreview::inspectedModel(std::string_view id) const noexcept {
+    return selected_&&id==selected_->id?model_.get():nullptr;
+}
 void BattleAssetPreview::releaseScope() {
     if (scopeOwner_ && scope_) scopeOwner_->requestWorldResourceScopeRelease(scope_);
     scopeOwner_ = nullptr;

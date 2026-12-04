@@ -4,6 +4,7 @@
 #include <iostream>
 #include <set>
 #include <stdexcept>
+#include <nlohmann/json.hpp>
 
 int main(int argc, char** argv) {
     using namespace cyberpunk::editor;
@@ -17,6 +18,30 @@ int main(int argc, char** argv) {
         colorAsset.animations.resize(1);
         colorAsset.animations[0].name = "idle";
         colorAsset.animations[0].durationSec = 1;
+        auto partsAsset = colorAsset;
+        partsAsset.nodes.resize(2);
+        partsAsset.nodes[0].name = "Shown mesh";
+        partsAsset.nodes[1].name = "Excluded mesh";
+        partsAsset.skins.resize(1);
+        partsAsset.skins[0].joints = {0};
+        partsAsset.primitives.resize(2);
+        partsAsset.primitives[0].nodeIndex = 0;
+        partsAsset.primitives[0].skinIndex = 0;
+        partsAsset.primitives[0].materialIndex = 0;
+        partsAsset.primitives[1].nodeIndex = 1;
+        auto& material = partsAsset.materials[0];
+        material.hasBaseColorMap = true;
+        material.baseColor.width = material.baseColor.height = 1;
+        material.baseColor.rgba = {20, 30, 40, 255};
+        const int excluded[]{1};
+        const auto parts = nlohmann::json::parse(describeModelParts(partsAsset, excluded));
+        check(parts.size() == 5 && parts[0].at("name") == "Shown mesh" && parts[0].at("type") == "Skeletal Mesh" &&
+            parts[1].at("type") == "Skeleton" && parts[2].at("name") == "ring" && parts[3].at("type") == "Texture" &&
+            parts[4].at("name") == "idle", "Model parts did not respect the selected geometry, rig and material bindings");
+        const auto pixels = modelPartImage(partsAsset, parts[3].at("image_key").get<std::string>());
+        check(pixels.width == 1 && pixels.height == 1 && pixels.rgba8 && pixels.rgba8[1] == 30 &&
+            !modelPartImage(partsAsset, "99/0").rgba8 && !modelPartImage(partsAsset, "0/0tail").rgba8,
+            "Asset part texture could not resolve its embedded image");
         const auto colorPath = std::filesystem::temp_directory_path() / "cyberpunk-material-color-test.json";
         { std::ofstream file(colorPath); file << R"({"schema":"colosseum-material-colors-v1","materials":[
             {"name":"ring","clips":[{"name":"idle","sample_rate":2,"colors":[

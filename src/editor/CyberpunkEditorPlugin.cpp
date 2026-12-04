@@ -315,6 +315,14 @@ public:
         selected_=true;return true;
     }
     bool gamePreviewReady() const noexcept override {return ready_;}
+    const char* sceneParent(std::string_view id) const noexcept {
+        const auto parts=editorStationAssembly();
+        const auto parent=std::ranges::find(parts,std::string_view("outskirt/fuel-canopy"),
+            [](const auto& part){return std::string_view(part.id);});
+        if(parent==parts.end()||id==parent->id) return nullptr;
+        const auto child=std::ranges::find(parts,id,[](const auto& part){return std::string_view(part.id);});
+        return child==parts.end()?nullptr:parent->id;
+    }
     bool beginEditorSceneView(engine::editor::EditorSceneCameraPose& pose) const {
         if(activeScene_!="fixture/scene"||!layoutEditor_.available()) return false;
         pose.position=coordinates(stationHomePosition());
@@ -480,6 +488,26 @@ public:
         return assetPreview_.select(asset,error);
     }
     engine::editor::EditorProjectAssetPreviewInfo assetPreviewInfo() const noexcept override { return assetPreview_.info(); }
+    bool describeAssetParts(std::string_view id,std::string& records) const {
+        if(hasStationEnvironment()) {
+            if(const auto* part=presentation_->stationAssetPart(id)) {
+                records=cyberpunk::editor::describeModelParts(*presentation_->outdoorAsset(),part->excludedNodes);
+                return true;
+            }
+        }
+        if(const auto* model=assetPreview_.inspectedModel(id)) {
+            records=cyberpunk::editor::describeModelParts(*model,{});
+            return true;
+        }
+        return false;
+    }
+    engine::editor::EditorAssetPartImage assetPartImage(std::string_view id,std::string_view key) const {
+        if(hasStationEnvironment()&&presentation_->stationAssetPart(id)) {
+            return cyberpunk::editor::modelPartImage(*presentation_->outdoorAsset(),key);
+        }
+        const auto* model=assetPreview_.inspectedModel(id);
+        return model?cyberpunk::editor::modelPartImage(*model,key):engine::editor::EditorAssetPartImage{};
+    }
     engine::editor::EditorProjectAssetAnimation assetPreviewAnimation(std::size_t index) const noexcept override {
         return assetPreview_.animation(index);
     }
@@ -888,6 +916,17 @@ const engine::editor::EditorSceneViewExtension sceneView{1,sizeof(engine::editor
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorProjectPluginContract* phlosionEditorProjectPluginContract(){return &contract;}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSdlGameInputExtension* phlosionEditorSdlGameInput(){return &extension;}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneViewExtension* phlosionEditorSceneView(){return &sceneView;}
+PHLOSION_EDITOR_PROJECT_EXPORT const char* phlosionEditorSceneParentV1(const engine::editor::IEditorProjectRuntime* runtime,const char* id) {
+    return id?static_cast<const Runtime*>(runtime)->sceneParent(id):nullptr;
+}
+PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionDescribeEditorAssetPartsV1(const engine::editor::IEditorProjectRuntime* runtime,
+    const char* id,std::string* records) {
+    return id&&records&&static_cast<const Runtime*>(runtime)->describeAssetParts(id,*records);
+}
+PHLOSION_EDITOR_PROJECT_EXPORT engine::editor::EditorAssetPartImage phlosionEditorAssetPartImageV1(
+    const engine::editor::IEditorProjectRuntime* runtime,const char* id,const char* key) {
+    return id&&key?static_cast<const Runtime*>(runtime)->assetPartImage(id,key):engine::editor::EditorAssetPartImage{};
+}
 PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionApplyEditorSceneTransformsV1(engine::editor::IEditorProjectRuntime* runtime,
     const engine::editor::EditorProjectLayoutEdit* edits,std::size_t count,std::string* error) {
     return static_cast<Runtime*>(runtime)->applyLayoutTransforms({edits,count},error);

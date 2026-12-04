@@ -1,5 +1,6 @@
 #pragma once
 
+#include "engine/editor/EditorAssetParts.h"
 #include "engine/editor/EditorProjectPlugin.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
 #include "engine/vfx/portable/PortableEffect.h"
@@ -28,6 +29,9 @@ struct ScenePreviewBounds {
     float radius;
 };
 
+std::string describeModelParts(const engine::render::gltf::scene::GltfSceneAsset& asset, std::span<const int> excludedNodes);
+engine::editor::EditorAssetPartImage modelPartImage(const engine::render::gltf::scene::GltfSceneAsset& asset, std::string_view key);
+
 class BattleAssetPreview {
 public:
     ~BattleAssetPreview();
@@ -41,6 +45,7 @@ public:
     void setOptions(const engine::editor::EditorProjectAssetPreviewOptions& options);
     void update(float seconds);
     void render(const engine::editor::EditorProjectRenderContext& context);
+    const engine::render::gltf::scene::GltfSceneAsset* inspectedModel(std::string_view id) const noexcept;
 
 private:
     void releaseScope();
