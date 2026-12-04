@@ -1,4 +1,5 @@
 #include "editor/BattleAssetPreview.h"
+#include "engine/vfx/portable/PortableAudio.h"
 
 #include <algorithm>
 #include <array>
@@ -16,6 +17,32 @@ namespace cyberpunk::editor {
 namespace {
 using namespace engine::editor;
 using namespace engine::render::gltf::scene;
+
+std::shared_ptr<const engine::audio::AudioClip> mixPreviewTrack(const vfxlibrary::Effect& effect) {
+    using namespace engine::audio;
+    constexpr auto framesPerMillisecond = sampleRate / 1000u;
+    const auto frames = static_cast<std::size_t>(effect.durationMs) * framesPerMillisecond;
+    if (frames == 0 || frames > 8u * 1024u * 1024u)
+        throw std::runtime_error("The effect audio timeline exceeds the preview size limit.");
+    std::vector<float> stereo(frames * 2u);
+    for (const auto& cue : vfx::portable::loadAudio(effect)) {
+        const auto offset = static_cast<std::size_t>(std::max(0, cue.startMs)) * framesPerMillisecond;
+        if (!cue.clip || offset >= frames) continue;
+        const auto source = cue.clip->samples();
+        const auto channels = cue.clip->channels();
+        const auto count = std::min(frames - offset, cue.clip->frameCount());
+        for (std::size_t i = 0; i < count; ++i) {
+            stereo[(offset + i) * 2u] += source[i * channels];
+            stereo[(offset + i) * 2u + 1u] += source[i * channels + channels - 1u];
+        }
+    }
+    for (auto& sample : stereo) sample = std::clamp(sample, -1.0f, 1.0f);
+    std::shared_ptr<const AudioClip> track;
+    std::string error;
+    if (!AudioClip::create(sampleRate, 2, stereo, track, &error)) throw std::runtime_error(error);
+    return track;
+}
+
 constexpr BattlePreviewAsset catalog[] = {
     {"vfx/bite-attack", "Bite - Attack", "Battle VFX/Bite", "bite/attack.vfx.json", "Bite jaws"},
     {"vfx/bite-damage", "Bite - Damage", "Battle VFX/Bite", "bite/damage.vfx.json", "Bite impact"},
@@ -241,6 +268,9 @@ EditorProjectAsset BattleAssetPreview::asset(std::size_t index) const noexcept {
 }
 void BattleAssetPreview::resetSelection() {
     releaseScope();
+    sound(EditorAssetPreviewSoundAction::Disable);
+    audioTrack_.reset();
+    soundOnly_ = false;
     selected_.reset();
     effect_.reset();
     model_.reset();
@@ -252,6 +282,23 @@ void BattleAssetPreview::resetSelection() {
     seconds_ = 0;
     activeElements_ = bones_ = 0;
     clip_ = -1;
+}
+
+bool BattleAssetPreview::selectSound(const char* id, const char* description, const std::filesystem::path& path,
+                                     std::string* error) {
+    resetSelection();
+    try {
+        audioTrack_ = vfx::portable::loadPcmWav(path);
+        require(bool(audioTrack_), "The sound file is unavailable.");
+        soundOnly_ = true;
+        selected_ = Selection{id, description};
+        options_.animationPlaying = false;
+        if (error) error->clear();
+        return true;
+    } catch (const std::exception& exception) {
+        if (error) *error = exception.what();
+        return false;
+    }
 }
 
 bool BattleAssetPreview::selectScene(const BattlePreviewAsset& entry, std::shared_ptr<const GltfSceneAsset> asset,
@@ -400,6 +447,7 @@ void BattleAssetPreview::frameAsset(std::optional<ScenePreviewBounds> bounds) {
 }
 
 float BattleAssetPreview::duration() const noexcept {
+    if (soundOnly_) return static_cast<float>(audioTrack_->frameCount()) / engine::audio::sampleRate;
     if (effect_) return effect_->effect().durationMs / 1000.0f;
     if (model_ && clip_ >= 0) return model_->animations[clip_].durationSec;
     return 0;
@@ -407,7 +455,8 @@ float BattleAssetPreview::duration() const noexcept {
 EditorProjectAssetPreviewInfo BattleAssetPreview::info() const noexcept {
     if (!selected_) return {};
     EditorProjectAssetPreviewInfo result;
-    result.kind = model_ ? EditorProjectAssetPreviewKind::AnimatedScene : EditorProjectAssetPreviewKind::VisualEffect;
+    result.kind = soundOnly_ ? EditorProjectAssetPreviewKind::Sound
+        : model_ ? EditorProjectAssetPreviewKind::AnimatedScene : EditorProjectAssetPreviewKind::VisualEffect;
     result.assetId = selected_->id;
     result.status = model_ && !preparedScene_ ? "Recovered Colosseum model and animations. Some source materials are approximate."
                                               : selected_->description;
@@ -419,7 +468,7 @@ EditorProjectAssetPreviewInfo BattleAssetPreview::info() const noexcept {
         result.boneCount = bones_;
     }
     result.activeElementCount = activeElements_;
-    result.animationCount = model_ ? model_->animations.size() : 1;
+    result.animationCount = model_ ? model_->animations.size() : effect_ ? 1 : 0;
     result.animationIndex = clip_;
     result.animationTimeSeconds = seconds_;
     result.animationDurationSeconds = duration();
@@ -442,18 +491,87 @@ void BattleAssetPreview::setOptions(const EditorProjectAssetPreviewOptions& opti
         clip_ = options.animationIndex;
         seconds_ = 0;
     }
+    if (soundOnly_ && options.animationPlaying && !options_.animationPlaying &&
+        !options.seekRequested && seconds_ >= duration()) seconds_ = 0.0f;
+    if (options.seekRequested || options.animationPlaying != options_.animationPlaying ||
+        options.playbackSpeed != options_.playbackSpeed) stopSound();
     options_ = options;
     if (options.seekRequested && std::isfinite(options.seekTimeSeconds))
         seconds_ = std::clamp(options.seekTimeSeconds, 0.0f, duration());
 }
+
+void BattleAssetPreview::stopSound() {
+    audioOutput_.stopAll();
+    soundStarted_ = false;
+    soundPeak_ = 0.0f;
+    soundRemainder_ = 0.0;
+}
+
+EditorAssetPreviewSoundInfo BattleAssetPreview::sound(EditorAssetPreviewSoundAction action) {
+    const auto cues = soundOnly_ ? 1u : effect_ ? static_cast<std::uint32_t>(effect_->effect().audio.size()) : 0u;
+    if (action == EditorAssetPreviewSoundAction::Disable) {
+        stopSound();
+        audioOutput_.shutdown();
+        soundEnabled_ = false;
+        soundStatus_.clear();
+    } else if (action == EditorAssetPreviewSoundAction::Enable && cues && !soundEnabled_) {
+        soundStatus_.clear();
+        try {
+            if (!audioTrack_) audioTrack_ = mixPreviewTrack(effect_->effect());
+            soundEnabled_ = true;
+            audioOutput_.start(&soundStatus_);
+        } catch (const std::exception& error) {
+            soundStatus_ = error.what();
+        }
+    }
+    return {cues, soundEnabled_, audioOutput_.deviceReady(), soundPeak_,
+        soundStatus_.empty() ? nullptr : soundStatus_.c_str()};
+}
+
+void BattleAssetPreview::updateSound(float seconds) {
+    if (!soundEnabled_ || !audioTrack_ || seconds <= 0.0f ||
+        options_.playbackSpeed < .1f || options_.playbackSpeed > 3.0f) return;
+    using namespace engine::audio;
+    if (!soundStarted_) {
+        const auto frame = static_cast<double>(seconds_) * sampleRate;
+        const auto limit = static_cast<double>(audioTrack_->frameCount());
+        if (soundOnly_ && frame >= limit) return;
+        AudioVoiceId voice;
+        std::string diagnostic;
+        soundStarted_ = audioMixer_.play(audioTrack_, {.gain = .65f, .loop = !soundOnly_,
+            .startFrame = std::fmod(frame, limit), .playbackRate = options_.playbackSpeed}, voice, &diagnostic);
+        if (!soundStarted_) {
+            soundStatus_ = std::move(diagnostic);
+            return;
+        }
+    }
+    const auto frames = static_cast<double>(std::min(seconds, .1f)) * sampleRate + soundRemainder_;
+    auto remaining = static_cast<std::size_t>(frames);
+    soundRemainder_ = frames - static_cast<double>(remaining);
+    while (remaining > 0) {
+        const auto block = std::min<std::size_t>(4096u, remaining);
+        std::string diagnostic;
+        if (!audioOutput_.pump(block, &diagnostic)) {
+            soundStatus_ = std::move(diagnostic);
+            audioOutput_.shutdown();
+            return;
+        }
+        soundPeak_ = std::max(soundPeak_, audioOutput_.lastPeak());
+        remaining -= block;
+    }
+}
+
 void BattleAssetPreview::update(float seconds) {
     if (selected_ && options_.animationPlaying && duration() > 0 && std::isfinite(seconds) &&
-        std::isfinite(options_.playbackSpeed))
-        seconds_ = std::fmod(seconds_ + std::max(0.0f, seconds) *
-            std::max(0.0f, options_.playbackSpeed), duration());
+        std::isfinite(options_.playbackSpeed)) {
+        updateSound(seconds);
+        const auto next = seconds_ + std::max(0.0f, seconds) * std::max(0.0f, options_.playbackSpeed);
+        seconds_ = soundOnly_ ? std::min(next, duration()) : std::fmod(next, duration());
+        if (soundOnly_ && seconds_ >= duration()) options_.animationPlaying = false;
+    }
 }
 void BattleAssetPreview::render(const EditorProjectRenderContext& context) {
-    if (!selected_ || !context.renderer || !context.viewProjectionMatrix4x4) return;
+    if (!selected_ || soundOnly_ || !context.renderer || !context.viewProjectionMatrix4x4) return;
     if (!scopeOwner_) {
         scopeOwner_ = dynamic_cast<IWorldResourceScope*>(context.renderer);
         require(scopeOwner_ != nullptr, "Preview renderer has no resource-scope support.");

@@ -131,10 +131,50 @@ int main(int argc, char** argv) {
         check(preview.asset(999).id == nullptr, "Invalid catalog index");
         check(!preview.select("colosseum/../../private", &error) && !preview.info().ready,
             "Unknown selection retained a misleading preview");
+        using namespace engine::editor;
+        SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+        check(preview.select("vfx/growl-attack", &error), "Growl preview unavailable");
+        auto sound = preview.sound(EditorAssetPreviewSoundAction::Query);
+        check(sound.cueCount > 0 && !sound.enabled && !sound.deviceReady, "Paired audio must start muted");
+        preview.update(.05f);
+        check(preview.sound(EditorAssetPreviewSoundAction::Query).peak == 0, "Muted effect produced PCM");
+        sound = preview.sound(EditorAssetPreviewSoundAction::Enable);
+        check(sound.enabled && sound.deviceReady, "Could not start the SDL dummy output");
+        for (int i = 0; i < 12; ++i) preview.update(.02f);
+        check(preview.sound(EditorAssetPreviewSoundAction::Query).peak > .01f, "Authored Growl audio was silent");
+        EditorProjectAssetPreviewOptions transport{.playbackSpeed = .5f, .seekTimeSeconds = .1f,
+            .seekRequested = true, .animationPlaying = false};
+        preview.setOptions(transport);
+        preview.update(.05f);
+        check(preview.sound(EditorAssetPreviewSoundAction::Query).peak == 0 &&
+            std::abs(preview.info().animationTimeSeconds - .1f) < .0001f, "Pausing or seeking left stale audio");
+        transport.seekRequested = false;
+        transport.animationPlaying = true;
+        preview.setOptions(transport);
+        preview.update(.05f);
+        check(std::abs(preview.info().animationTimeSeconds - .125f) < .0001f, "Sound preview changed the playback rate");
+        sound = preview.sound(EditorAssetPreviewSoundAction::Disable);
+        check(!sound.enabled && !sound.deviceReady && sound.peak == 0, "Mute did not release preview audio");
+        const auto wav = std::filesystem::path(argv[1]) / "effects/colosseum/growl/audio/attack.wav";
+        check(preview.selectSound("test/sound", "Preview clip", wav, &error), "Sound-only preview failed to load");
+        check(preview.info().kind == EditorProjectAssetPreviewKind::Sound && preview.info().animationCount == 0,
+            "Sound-only asset used a model preview");
+        preview.sound(EditorAssetPreviewSoundAction::Enable);
+        preview.update(.1f);
+        check(preview.info().animationTimeSeconds == 0, "Opening a sound played without a transport action");
+        preview.setOptions(EditorProjectAssetPreviewOptions{});
+        for (int i = 0; i < 100; ++i) preview.update(.04f);
+        check(preview.info().animationTimeSeconds == preview.info().animationDurationSeconds &&
+            preview.sound(EditorAssetPreviewSoundAction::Query).peak > .01f, "One-shot playback looped or remained silent");
+        preview.setOptions(EditorProjectAssetPreviewOptions{});
+        preview.update(.04f);
+        check(std::abs(preview.info().animationTimeSeconds - .04f) < .0001f, "Finished sound did not restart");
+        check(preview.select("vfx/tackle-damage", &error) &&
+            !preview.sound(EditorAssetPreviewSoundAction::Query).deviceReady, "Switching assets left a sound device open");
         preview.configure(argv[1], "missing-preview-directory");
         check(!preview.select("colosseum/umbreon", &error) && error.find("missing") != std::string::npos,
             "Missing optional model must fail at selection");
-        std::cout << "PASS 13 VFX assets, 10 model entries, selection/errors and playback controls"
+        std::cout << "PASS 16 VFX assets, 10 models, synchronized preview sound and one-shot playback"
                   << (argc > 2 ? "; original and shiny model rigs loaded\n" : "; private model loading checked separately\n");
         return 0;
     } catch (const std::exception& error) {

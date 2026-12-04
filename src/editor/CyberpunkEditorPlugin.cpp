@@ -55,6 +55,50 @@ struct ReferenceAsset {
     }
 };
 
+struct SoundAsset {
+    std::string id, name, path;
+    const char* folder;
+    const char* description;
+};
+
+std::vector<SoundAsset> projectSounds(const std::filesystem::path& projectRoot) {
+    std::vector<SoundAsset> assets;
+    const auto add = [&](const std::filesystem::path& path, std::string id, std::string name,
+                         const char* folder, const char* description) {
+        std::error_code error;
+        if (std::filesystem::is_regular_file(path, error) &&
+            std::ranges::find(assets, id, &SoundAsset::id) == assets.end()) {
+            assets.push_back({std::move(id), std::move(name), path.generic_string(), folder, description});
+        }
+    };
+    const auto cast = env::get("PHLOSION_BATTLE_SCENE_JSON");
+    const auto modelRoot = env::get("PHLOSION_BATTLE_POKEMON_ROOT");
+    std::ifstream input(cast ? std::filesystem::path(*cast) : projectRoot / "config/scenes/outskirt_battle_preview.json");
+    if (input) {
+        const auto scene = nlohmann::json::parse(input, nullptr, false);
+        if (scene.is_object() && scene.contains("actors") && scene["actors"].is_array()) {
+            for (const auto& actor : scene["actors"]) {
+                if (!actor.is_object()) continue;
+                const auto file = actor.find("cry_file"), name = actor.find("display_name");
+                if (file == actor.end() || !file->is_string() || name == actor.end() || !name->is_string()) continue;
+                const std::filesystem::path path(file->get<std::string>());
+                if (path.empty() || path.has_root_path() ||
+                    std::ranges::find(path, std::filesystem::path("..")) != path.end()) continue;
+                add((modelRoot ? std::filesystem::path(*modelRoot) : projectRoot) / path,
+                    "sound/cry/" + path.stem().string(), name->get<std::string>() + " Cry",
+                    "Sound Effects/Pokemon Cries", "Species cry used in the Outskirt battle.");
+            }
+        }
+    }
+    constexpr std::array weather{std::pair{"wash", "Rain Wash"}, std::pair{"patter", "Rain Patter"},
+                                std::pair{"drip", "Rain Drips"}, std::pair{"roof", "Rain on Roof"}};
+    for (const auto& [file, name] : weather) {
+        add(projectRoot / "content/audio/weather" / (std::string(file) + ".wav"), "sound/weather/" + std::string(file),
+            name, "Sound Effects/Weather", "Recorded rain layer used by the weather mixer.");
+    }
+    return assets;
+}
+
 std::vector<ReferenceAsset> referenceAssets(const nlohmann::json& location) {
     using namespace cyberpunk::field;
     std::vector<ReferenceAsset> assets;
@@ -177,6 +221,9 @@ std::vector<std::string> battleCastAssetIds(const cyberpunk::battle::presentatio
     std::vector<std::string> ids;
     for(const auto& actor:document["actors"]) {
         if(!actor.is_object()) continue;
+        if (const auto cry = actor.find("cry_file"); cry != actor.end() && cry->is_string()) {
+            ids.push_back("sound/cry/" + std::filesystem::path(cry->get<std::string>()).stem().string());
+        }
         if(const auto native=actor.find("native_object");native!=actor.end()&&native->is_string()&&inputs.pokemonRoot) {
             const auto path=(std::filesystem::path(*inputs.pokemonRoot)/native->get<std::string>()).lexically_normal();
             const auto relative=path.lexically_relative(projectRoot);
@@ -214,6 +261,7 @@ public:
         try {
         engine::assets::ResourceBankScope assetPreparation(assetBank_);
         if(context.projectRoot) projectRoot_=std::filesystem::path(context.projectRoot).lexically_normal();
+        soundAssets_=projectSounds(projectRoot_);
         traceEditorLoad_ = env::flagEnabled("PHLOSION_EDITOR_LOAD_TIMINGS");
         assetPreview_.configure(env::get("PHLOSION_VFX_LIBRARY_ROOT").value_or(""),
             env::get("PHLOSION_COLOSSEUM_MODEL_ROOT").value_or(""));
@@ -638,7 +686,7 @@ public:
     }
     std::size_t assetCount() const noexcept override {
         const auto parts=editorStationAssembly();
-        return cyberpunk::editor::battlePreviewAssets().size()+referenceAssets_.size()+std::size_t(scrubSource()!=nullptr)
+        return cyberpunk::editor::battlePreviewAssets().size()+soundAssets_.size()+referenceAssets_.size()+std::size_t(scrubSource()!=nullptr)
             +std::size_t(canPlaceStationProp())
             +stationSurfaces_.size()+std::size_t(hasStationEnvironment())+static_cast<std::size_t>(std::ranges::count_if(parts,[this](const auto& part) {
                 return presentation_->stationAssetPart(part.assetId)==&part;
@@ -648,6 +696,12 @@ public:
         const auto previewCount=cyberpunk::editor::battlePreviewAssets().size();
         if(index<previewCount) return assetPreview_.asset(index);
         index-=previewCount;
+        if (index < soundAssets_.size()) {
+            const auto& sound = soundAssets_[index];
+            return {sound.id.c_str(), sound.name.c_str(), "Sound Effect", sound.folder, sound.path.c_str(),
+                sound.description, true, false};
+        }
+        index-=soundAssets_.size();
         if(index<referenceAssets_.size()) {
             const auto& entry=referenceAssets_[index];
             return {entry.id.c_str(),entry.name.c_str(),entry.type,entry.folder,entry.path.c_str(),
@@ -696,6 +750,10 @@ public:
     }
     bool selectAssetPreview(const char* id,const char*,std::string* error) override {
         const std::string_view asset=id?id:"";
+        if (const auto entry = std::ranges::find(soundAssets_, asset, &SoundAsset::id); entry != soundAssets_.end()) {
+            engine::assets::ResourceBankScope preparation(assetBank_);
+            return assetPreview_.selectSound(entry->id.c_str(), entry->description, entry->path, error);
+        }
         if(const auto entry=std::ranges::find(referenceAssets_,asset,&ReferenceAsset::id);entry!=referenceAssets_.end()) {
             engine::assets::ResourceBankScope preparation(assetBank_);
             return assetPreview_.selectSceneFile(entry->preview(),entry->path,entry->clip,error);
@@ -722,6 +780,13 @@ public:
         return assetPreview_.select(asset,error);
     }
     engine::editor::EditorProjectAssetPreviewInfo assetPreviewInfo() const noexcept override { return assetPreview_.info(); }
+    engine::editor::EditorAssetPreviewSoundInfo assetPreviewSound(engine::editor::EditorAssetPreviewSoundAction action) {
+        if (action == engine::editor::EditorAssetPreviewSoundAction::Enable) {
+            engine::assets::ResourceBankScope preparation(assetBank_);
+            return assetPreview_.sound(action);
+        }
+        return assetPreview_.sound(action);
+    }
     bool describeAssetParts(std::string_view id,std::string& records) const {
         if(hasStationEnvironment()) {
             if(id==stationEnvironmentAssetId) {
@@ -1200,6 +1265,7 @@ private:
     int frames_=0;
     std::chrono::steady_clock::time_point cameraUpdateTime_{};
     cyberpunk::editor::BattleAssetPreview assetPreview_;
+    std::vector<SoundAsset> soundAssets_;
     std::vector<ReferenceAsset> referenceAssets_;
     std::filesystem::path projectRoot_;
     std::vector<std::string> battleCastAssets_;
@@ -1234,6 +1300,10 @@ PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionDescribeEditorAssetPartsV1(const eng
 PHLOSION_EDITOR_PROJECT_EXPORT void phlosionDescribeEditorAssetBrowserV1(const engine::editor::IEditorProjectRuntime* runtime,
     std::string* records) {
     if(records) static_cast<const Runtime*>(runtime)->describeAssetBrowser(*records);
+}
+PHLOSION_EDITOR_PROJECT_EXPORT engine::editor::EditorAssetPreviewSoundInfo phlosionEditorAssetPreviewSoundV1(
+    engine::editor::IEditorProjectRuntime* runtime, engine::editor::EditorAssetPreviewSoundAction action) {
+    return static_cast<Runtime*>(runtime)->assetPreviewSound(action);
 }
 PHLOSION_EDITOR_PROJECT_EXPORT engine::editor::EditorAssetPartImage phlosionEditorAssetPartImageV1(
     const engine::editor::IEditorProjectRuntime* runtime,const char* id,const char* key) {

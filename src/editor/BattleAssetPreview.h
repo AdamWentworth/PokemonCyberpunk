@@ -2,6 +2,7 @@
 
 #include "engine/editor/EditorAssetParts.h"
 #include "engine/editor/EditorProjectPlugin.h"
+#include "engine/audio/SdlAudioOutput.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
 #include "engine/vfx/portable/PortableEffect.h"
 #include "editor/ColosseumMaterialColors.h"
@@ -49,6 +50,7 @@ public:
     void configure(std::filesystem::path library, std::filesystem::path models);
     engine::editor::EditorProjectAsset asset(std::size_t index) const noexcept;
     bool select(std::string_view id, std::string* error);
+    bool selectSound(const char* id, const char* description, const std::filesystem::path&, std::string* error);
     bool selectScene(const BattlePreviewAsset& entry, std::shared_ptr<const engine::render::gltf::scene::GltfSceneAsset> asset,
         std::span<const int> excludedNodes, std::string* error, std::optional<ScenePreviewBounds> bounds = {},
         int startClip = engine::render::gltf::scene::kBindPoseClip);
@@ -56,6 +58,7 @@ public:
     engine::editor::EditorProjectAssetPreviewInfo info() const noexcept;
     engine::editor::EditorProjectAssetAnimation animation(std::size_t index) const noexcept;
     void setOptions(const engine::editor::EditorProjectAssetPreviewOptions& options);
+    engine::editor::EditorAssetPreviewSoundInfo sound(engine::editor::EditorAssetPreviewSoundAction);
     void update(float seconds);
     void render(const engine::editor::EditorProjectRenderContext& context);
     const engine::render::gltf::scene::GltfSceneAsset* inspectedModel(std::string_view id) const noexcept;
@@ -63,6 +66,8 @@ public:
 private:
     void releaseScope();
     void resetSelection();
+    void stopSound();
+    void updateSound(float seconds);
     float duration() const noexcept;
     void frameAsset(std::optional<ScenePreviewBounds> bounds = {});
     std::filesystem::path libraryRoot_, modelRoot_;
@@ -70,6 +75,15 @@ private:
     struct Selection { const char* id; const char* description; };
     std::optional<Selection> selected_;
     std::unique_ptr<vfx::portable::PortableEffect> effect_;
+    std::shared_ptr<const engine::audio::AudioClip> audioTrack_;
+    bool soundOnly_ = false;
+    bool soundEnabled_ = false;
+    bool soundStarted_ = false;
+    float soundPeak_ = 0.0f;
+    double soundRemainder_ = 0.0;
+    std::string soundStatus_;
+    engine::audio::AudioMixer audioMixer_;
+    engine::audio::SdlAudioOutput audioOutput_{audioMixer_};
     std::shared_ptr<const engine::render::gltf::scene::GltfSceneAsset> model_;
     engine::render::gltf::scene::GltfScenePose pose_;
     std::vector<int> excludedNodes_;
