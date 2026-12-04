@@ -21,6 +21,7 @@ public:
     void cancel() { draft_=saved_;change_=Change::Edit; }
     bool stageReset(const char*,std::string*);
     bool stageDuplicate(const char*,std::string*,std::string*);
+    bool stageFolderMove(const engine::editor::EditorProjectLayoutObjectCommand&,std::string*);
     bool stageRemove(const char*,std::string*);
     bool stageHistory(bool redo,std::string*);
     bool canUndo() const { return !undo_.empty(); }

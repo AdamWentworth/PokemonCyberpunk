@@ -298,6 +298,9 @@ public:
     bool deleteLayoutObject(const char* id,std::string* error) override {
         return layoutEditor_.stageRemove(id,error)&&saveLayoutDraft(error);
     }
+    bool reparentLayoutObject(const engine::editor::EditorProjectLayoutObjectCommand& command,std::string* error) override {
+        return layoutEditor_.stageFolderMove(command,error)&&saveLayoutDraft(error);
+    }
     bool canUndoSceneEdit() const noexcept override { return layoutEditor_.canUndo(); }
     bool canRedoSceneEdit() const noexcept override { return layoutEditor_.canRedo(); }
     bool undoSceneEdit(std::string* error) override { return layoutEditor_.stageHistory(false,error)&&saveLayoutDraft(error); }

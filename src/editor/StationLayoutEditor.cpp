@@ -57,7 +57,7 @@ std::string addMarkerPost(field::StationLayout& layout,glm::vec2 position) {
         auto id="marker-post-"+std::to_string(ordinal);
         if(std::ranges::find(layout.markerPosts,id,&field::StationLayoutPoint::id)==layout.markerPosts.end()&&
            std::ranges::find(layout.boundary,id,&field::StationLayoutPoint::id)==layout.boundary.end()) {
-            layout.markerPosts.push_back({id,position});
+            layout.markerPosts.push_back({id,position,std::nullopt});
             return id;
         }
     }
@@ -151,7 +151,7 @@ bool StationLayoutEditor::stageReset(const char* id,std::string* error) {
                 post!=draft_.markerPosts.end()) {
             const auto original=std::ranges::find(initial_.markerPosts,post->id,&field::StationLayoutPoint::id);
             if(original==initial_.markerPosts.end()) throw std::runtime_error("Use Undo or Delete for newly placed marker posts");
-            *post=*original;
+            post->position=original->position;
         }
         else {
             auto i=index(id);auto it=std::find_if(initial_.boundary.begin(),initial_.boundary.end(),[&](const auto& p){return p.id==id;});
@@ -168,7 +168,9 @@ bool StationLayoutEditor::stageDuplicate(const char* id,std::string* created,std
         if(auto post=std::ranges::find(draft_.markerPosts,selected,&field::StationLayoutPoint::id);
            post!=draft_.markerPosts.end()) {
             const auto position=nearbyMarkerPosition(draft_,post->position+glm::vec2(1,0));
+            auto folder=post->editorFolder;
             auto newId=addMarkerPost(draft_,position);
+            draft_.markerPosts.back().editorFolder=std::move(folder);
             if(created) *created=std::move(newId);
             return;
         }
@@ -181,6 +183,19 @@ bool StationLayoutEditor::stageDuplicate(const char* id,std::string* created,std
         }
         draft_.boundary.insert(draft_.boundary.begin()+i+1,p);
         if(created) *created=std::move(p.id);
+    });
+}
+bool StationLayoutEditor::stageFolderMove(const engine::editor::EditorProjectLayoutObjectCommand& command,std::string* error) {
+    return attempt(error,[&] {
+        requireCleanDraft();
+        const std::string_view selected=command.stableId?command.stableId:"";
+        auto candidate=saved_;
+        const auto post=std::ranges::find(candidate.markerPosts,selected,&field::StationLayoutPoint::id);
+        if(post==candidate.markerPosts.end()||!command.value) throw std::runtime_error("Select a station marker post to move.");
+        const std::string_view folder=command.value;
+        post->editorFolder=folder=="Station props" ? std::nullopt : std::optional<std::string>(folder);
+        candidate.validate();
+        draft_=std::move(candidate);
     });
 }
 bool StationLayoutEditor::stageRemove(const char* id,std::string* error) {
@@ -230,7 +245,7 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
     o.stableId=arena?"arena":field?"field":point->id.c_str();
     o.displayName=arena?"Battle arena":field?"Field approach":o.stableId;
     o.typeName=arena?"Battle area":field?"Overworld spawns":markerPost?"Marker post":"Boundary point";
-    o.categoryPath=markerPost?"Station props":"Outskirt layout";
+    o.categoryPath=markerPost?(point->editorFolder?point->editorFolder->c_str():"Station props"):"Outskirt layout";
     o.coordinateSystem="World metres (X / height / Z)";o.translationLabel="Position (X / height / Z)";
     o.inspectorTitle=o.displayName;
     o.inspectorSummary=arena?"Moves the battle cast, cameras and effects independently of the overworld.":
@@ -241,6 +256,7 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
     o.resetLabel="Restore position from scene open";
     o.capabilities=EditorProjectLayoutTranslate|EditorProjectLayoutLockTranslationY|EditorProjectLayoutReset;
     if(!arena&&!field) o.capabilities|=EditorProjectLayoutDuplicate|EditorProjectLayoutDelete;
+    if(markerPost) o.capabilities|=EditorProjectLayoutReparent;
     o.viewportMask=EditorProjectLayoutViewportScene;
     o.translationSnap={.25f,0,.25f};o.fineTranslationSnap={.05f,0,.05f};
     o.translation={p.x,kLayoutHeight,p.y};o.sourceTranslation=o.translation;
@@ -258,7 +274,7 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
             if(markerPost) o.capabilities&=~EditorProjectLayoutReset;
         }
     }
-    o.hasOverride|=o.translation!=o.sourceTranslation;
+    o.hasOverride|=o.translation!=o.sourceTranslation||(markerPost&&point->editorFolder.has_value());
     auto project=[&](glm::vec3 at) {
         auto clip=vp_*glm::vec4(at,1);auto ndc=glm::vec3(clip)/clip.w;
         return glm::vec2((ndc.x*.5f+.5f)*width_,(.5f-ndc.y*.5f)*height_);

@@ -3,6 +3,7 @@
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
+#include <string_view>
 #include <unordered_set>
 
 namespace cyberpunk::field {
@@ -17,13 +18,31 @@ glm::vec2 point(const nlohmann::json& j) {
     return {j[0].get<float>(),j[1].get<float>()};
 }
 bool finite(glm::vec2 p) { return std::isfinite(p.x)&&std::isfinite(p.y)&&std::abs(p.x)<=150&&std::abs(p.y)<=150; }
-void readPoints(const nlohmann::json& values,std::vector<StationLayoutPoint>& points) {
+bool validFolder(std::string_view path) {
+    if(path.empty()) return true;
+    if(path.size()>256||std::ranges::any_of(path,[](unsigned char c){return c<32||c=='\\';})) return false;
+    while(!path.empty()) {
+        const auto split=path.find('/');
+        const auto part=path.substr(0,split);
+        if(part.empty()||part=="."||part==".."||part.front()==' '||part.back()==' ') return false;
+        if(split==std::string_view::npos) return true;
+        path.remove_prefix(split+1);
+    }
+    return false;
+}
+void readPoints(const nlohmann::json& values,std::vector<StationLayoutPoint>& points,bool folders=false) {
     require(values.is_array(),"Station layout points must be an array");
-    for(const auto& value:values) points.push_back({value.at("id").get<std::string>(),point(value.at("position"))});
+    for(const auto& value:values) {
+        auto& post=points.emplace_back(value.at("id").get<std::string>(),point(value.at("position")),std::nullopt);
+        if(folders&&value.contains("editor_folder")) post.editorFolder=value.at("editor_folder").get<std::string>();
+    }
 }
 nlohmann::json writePoints(const std::vector<StationLayoutPoint>& points) {
     auto values=nlohmann::json::array();
-    for(const auto& p:points) values.push_back({{"id",p.id},{"position",{p.position.x,p.position.y}}});
+    for(const auto& p:points) {
+        values.push_back({{"id",p.id},{"position",{p.position.x,p.position.y}}});
+        if(p.editorFolder) values.back()["editor_folder"]=*p.editorFolder;
+    }
     return values;
 }
 bool crossesRectangle(glm::vec2 a,glm::vec2 b,glm::vec2 low,glm::vec2 high) {
@@ -80,6 +99,7 @@ void StationLayout::validate() const {
         require(!post.id.empty()&&post.id!="arena"&&post.id!="field"&&ids.insert(post.id).second,
             "Station marker post IDs must be unique across the layout");
         require(finite(post.position),"Station marker positions must be finite and within 150 metres");
+        require(!post.editorFolder||validFolder(*post.editorFolder),"Use folder names separated by /, or clear the path to move to the scene root.");
     }
     // Protect the complete footprints, including concave boundary edits between their corners.
     for(auto rectangle:{glm::vec4(-22.7f,-32.7f,-9.3f,-15.3f),glm::vec4(-7.5f,-29.8f,7.5f,-20.5f)}) {
@@ -112,7 +132,7 @@ StationLayout StationLayout::parse(const nlohmann::json& j) {
     StationLayout result;result.arena=point(j.at("arena_center"));
     result.fieldCenter=point(j.at("field_center"));
     readPoints(j.at("boundary"),result.boundary);
-    if(j.contains("marker_posts")) readPoints(j.at("marker_posts"),result.markerPosts);
+    if(j.contains("marker_posts")) readPoints(j.at("marker_posts"),result.markerPosts,true);
     result.validate();return result;
 }
 StationLayout StationLayout::load(const std::filesystem::path& path) {

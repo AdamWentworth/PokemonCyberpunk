@@ -4,12 +4,14 @@
 #include <cstddef>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <nlohmann/json.hpp>
 
 namespace cyberpunk::field {
 struct StationLayoutPoint {
     std::string id;
     glm::vec2 position{};
+    std::optional<std::string> editorFolder{};
     bool operator==(const StationLayoutPoint&) const = default;
 };
 struct StationBoundaryBox {

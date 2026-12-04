@@ -140,6 +140,14 @@ int main(int argc,char** argv) try {
     reopened.bind(path.string());CHECK(reopened.count()==9);
     const auto marker=reopened.object(8);
     CHECK(std::string_view(marker.stableId)==created);
+    CHECK(marker.capabilities&engine::editor::EditorProjectLayoutReparent);
+    CHECK(!editor.stageFolderMove({"arena","Station props"},&error)&&!editor.hasDraft());
+    CHECK(!editor.stageFolderMove({created.c_str(),"Props//Roadside"},&error)&&!editor.hasDraft());
+    CHECK(editor.stageFolderMove({created.c_str(),"Station props/Roadside"},&error)&&editor.commit(&error));
+    reopened.bind(path.string());
+    CHECK(std::string_view(reopened.object(8).categoryPath)=="Station props/Roadside");
+    CHECK(reopened.draft().markerPosts.front().position==withMarker.markerPosts.front().position);
+    CHECK(undo()&&StationLayout::load(path)==withMarker);
     auto markerMove=edit;markerMove.stableId=created.c_str();markerMove.translation={-6,.3f,-19.5f};
     CHECK(editor.preview(markerMove,&error)&&editor.postsDraft());
     CHECK(StationLayout::load(path)==withMarker);
