@@ -167,6 +167,44 @@ bool battleNavigationEnabled(const engine::editor::EditorSdlGameInputContext& c)
     return c.windowFocused && c.activeGameViewport && c.viewportFocused &&
            !c.textEditing && c.viewport.width > 0 && c.viewport.height > 0;
 }
+std::vector<std::string> battleCastAssetIds(const cyberpunk::battle::presentation::BattleConstructionInputs& inputs,
+                                           const std::filesystem::path& projectRoot) {
+    if(!inputs.castScene) return {};
+    std::ifstream file(*inputs.castScene);
+    if(!file) return {};
+    const auto document=nlohmann::json::parse(file,nullptr,false);
+    if(!document.is_object()||!document.contains("actors")||!document["actors"].is_array()) return {};
+    std::vector<std::string> ids;
+    for(const auto& actor:document["actors"]) {
+        if(!actor.is_object()) continue;
+        if(const auto native=actor.find("native_object");native!=actor.end()&&native->is_string()&&inputs.pokemonRoot) {
+            const auto path=(std::filesystem::path(*inputs.pokemonRoot)/native->get<std::string>()).lexically_normal();
+            const auto relative=path.lexically_relative(projectRoot);
+            if(!relative.empty()&&*relative.begin()!="..") ids.push_back(relative.generic_string());
+            continue;
+        }
+        const auto model=actor.find("model");
+        if(model==actor.end()||!model->is_string()) continue;
+        const auto catalog=cyberpunk::editor::battlePreviewAssets();
+        const auto match=std::ranges::find_if(catalog,[&](const auto& asset) {
+            return asset.model&&*model==asset.relativePath;
+        });
+        if(match!=catalog.end()) ids.emplace_back(match->id);
+    }
+    return ids;
+}
+
+using CommandField=engine::editor::EditorProjectCommandField;
+using FieldKind=engine::editor::EditorProjectCommandFieldKind;
+constexpr std::array dressingFields{
+    CommandField{"center-x","Center X","East/west center in metres.",FieldKind::Float,false,-5,-150,150,.5f},
+    CommandField{"center-z","Center Z","North/south center in metres.",FieldKind::Float,false,-20,-150,150,.5f},
+    CommandField{"width","Width","East/west size in metres.",FieldKind::Float,false,38,1,100,1},
+    CommandField{"depth","Depth","North/south size in metres.",FieldKind::Float,false,26,1,100,1},
+    CommandField{"count","Target copies","The desired number of rocks and shrubs in this area.",FieldKind::Float,false,12,1,64,1},
+    CommandField{"seed","Seed","Reuse a seed to reproduce a preview with the same saved layout.",FieldKind::Float,false,2026,0,1000000,1},
+};
+
 class Runtime final : public engine::editor::IEditorProjectRuntime {
     engine::assets::ResourceBank assetBank_;
     std::chrono::steady_clock::time_point lastAssetTrim_{};
@@ -175,6 +213,7 @@ public:
     bool open(const engine::editor::EditorProjectOpenContext& context,std::string* outError) override {
         try {
         engine::assets::ResourceBankScope assetPreparation(assetBank_);
+        if(context.projectRoot) projectRoot_=std::filesystem::path(context.projectRoot).lexically_normal();
         traceEditorLoad_ = env::flagEnabled("PHLOSION_EDITOR_LOAD_TIMINGS");
         assetPreview_.configure(env::get("PHLOSION_VFX_LIBRARY_ROOT").value_or(""),
             env::get("PHLOSION_COLOSSEUM_MODEL_ROOT").value_or(""));
@@ -472,7 +511,9 @@ public:
         return object;
     }
     bool previewLayoutObjectOverride(const engine::editor::EditorProjectLayoutEdit& e,std::string* error) override { return layoutEditor_.preview(e,error); }
-    bool commitLayoutObjectOverride(const char*,std::string* error) override { return saveLayoutDraft(error); }
+    bool commitLayoutObjectOverride(const char*,std::string* error) override {
+        return !layoutEditor_.dressingPreviewCount()&&saveLayoutDraft(error);
+    }
     bool setLayoutObjectOverride(const engine::editor::EditorProjectLayoutEdit& e,std::string* error) override {
         return layoutEditor_.preview(e,error)&&commitLayoutObjectOverride(e.stableId,error);
     }
@@ -481,10 +522,12 @@ public:
     }
     bool previewLayoutTransforms(std::span<const engine::editor::EditorProjectLayoutEdit> edits,std::string* error) {
         if(!edits.empty()) return layoutEditor_.stageBatch(edits,error);
-        layoutEditor_.cancel();
+        if(!layoutEditor_.dressingPreviewCount()) layoutEditor_.cancel();
         return true;
     }
-    void cancelLayoutObjectOverride(const char*) override { layoutEditor_.cancel(); }
+    void cancelLayoutObjectOverride(const char*) override {
+        if(!layoutEditor_.dressingPreviewCount()) layoutEditor_.cancel();
+    }
     bool resetLayoutObjectOverride(const char* id,std::string* error) override {
         return layoutEditor_.stageReset(id,error)&&saveLayoutDraft(error);
     }
@@ -508,18 +551,31 @@ public:
     bool layoutOverlayVisible() const noexcept override { return layoutEditor_.overlay; }
     void setLayoutOverlayVisible(bool visible) override { layoutEditor_.overlay=visible; }
     bool graphicsControls() const noexcept { return encounterMode_||battleMode_||(session_&&session_->caseName()=="outskirt"); }
-    std::size_t projectCommandCount() const noexcept override { return graphicsControls()?(1+unsigned(!comparison_)+unsigned(layoutEditor_.available())):0; }
+    std::size_t projectCommandCount() const noexcept override {
+        return graphicsControls() ? 1+unsigned(!comparison_)+unsigned(layoutEditor_.available())+
+            (canDressForecourt() ? 3 : 0) : 0;
+    }
     engine::editor::EditorProjectCommand projectCommand(std::size_t i) const noexcept override {
         if(i==0 && graphicsControls()) return {.id="graphics-settings",.displayName="Graphics settings",.category="Game",
             .description="Open the graphics panel in the Game viewport.",.buttonLabel="Open graphics"};
         if(i==1 && graphicsControls() && !comparison_)return {.id="weather-controls",.displayName="Weather controls",.category="Game",
             .description="See current weather and change weather, mist or time in the Game viewport.",.buttonLabel="Open weather"};
-        if(i==std::size_t(comparison_?1:2) && layoutEditor_.available()) return {.id="station-layout-view",.displayName="Layout plan / free camera",.category="Outskirt layout",
+        const std::size_t layoutCommand=comparison_?1:2;
+        if(i==layoutCommand && layoutEditor_.available()) return {.id="station-layout-view",.displayName="Layout plan / free camera",.category="Outskirt layout",
             .description="Switch the Scene viewport between the overhead layout and the editor camera.",.buttonLabel="Switch view"};
+        if(canDressForecourt()) {
+            if(i==layoutCommand+1) return {.id="forecourt-preview",.displayName="Preview Forecourt Dressing",.category="Outskirt layout",
+                .description="Preview rocks and shrubs inside a rectangular area. Apply commits the preview as one edit.",
+                .buttonLabel="Preview dressing",.fields=dressingInputs_.data(),.fieldCount=dressingInputs_.size()};
+            if(i==layoutCommand+2) return {.id="forecourt-apply",.displayName="Apply Forecourt Dressing",.category="Outskirt layout",
+                .description="Keep the preview as individually editable actors in the scene.",.buttonLabel="Apply dressing"};
+            if(i==layoutCommand+3) return {.id="forecourt-cancel",.displayName="Cancel Forecourt Dressing",.category="Outskirt layout",
+                .description="Discard the preview and return to the saved layout.",.buttonLabel="Cancel dressing"};
+        }
         return {};
     }
-    bool executeProjectCommand(const char* id,const engine::editor::EditorProjectCommandValue*,std::size_t,
-        engine::editor::EditorProjectCommandResult& result,std::string*) override {
+    bool executeProjectCommand(const char* id,const engine::editor::EditorProjectCommandValue* values,std::size_t count,
+        engine::editor::EditorProjectCommandResult& result,std::string* error) override {
         if(!id)return false;
         if(std::string_view(id)=="graphics-settings" && graphicsControls()) {
             weatherControls_.close();graphicsMenu_.open();result={.status="Graphics settings opened in the Game viewport"};return true;
@@ -531,7 +587,54 @@ public:
         if(std::string(id)=="station-layout-view") {
             layoutEditor_.planView=!layoutEditor_.planView;result={.status="Layout view changed",.sceneChanged=true};return true;
         }
+        if(canDressForecourt()) {
+            const std::string_view command(id);
+            if(command=="forecourt-preview") return previewForecourt({values,count},result,error);
+            if(command=="forecourt-apply"||command=="forecourt-cancel") {
+                const auto copies=layoutEditor_.dressingPreviewCount();
+                if(!copies) {
+                    if(error) *error="Preview forecourt dressing first.";
+                    return false;
+                }
+                if(command=="forecourt-apply") {
+                    if(!saveLayoutDraft(error)) return false;
+                    commandStatus_="Placed "+std::to_string(copies)+" forecourt actors. Use Undo to remove the batch.";
+                } else {
+                    layoutEditor_.cancel();
+                    commandStatus_="Forecourt dressing preview discarded.";
+                }
+                result={.status=commandStatus_.c_str(),.sceneChanged=true};
+                return true;
+            }
+        }
         return false;
+    }
+    void describeAssetBrowser(std::string& records) const {
+        std::vector<std::string> library;
+        for(const auto& asset:cyberpunk::editor::battlePreviewAssets()) library.emplace_back(asset.id);
+        for(const auto& asset:referenceAssets_) library.push_back(asset.id);
+
+        auto used=battleCastAssets_;
+        if(hasStationEnvironment()) {
+            used.emplace_back(stationEnvironmentAssetId);
+            if(scrubSource()) used.emplace_back(stationScrub.id);
+            for(const auto& part:stationSurfaces_) used.push_back(part.id);
+        }
+        if(const auto* scene=session_?session_->encounterScene():nullptr) {
+            std::set<std::filesystem::path> models;
+            const auto add=[&](const std::string& path) {
+                if(!path.empty()) models.insert(std::filesystem::path(path).lexically_normal());
+            };
+            add(scene->environmentPath);
+            if(scene->interior) {
+                add(scene->interior->environment);
+                for(const auto& resident:scene->interior->residents) add(resident.model);
+            }
+            if(scene->story) for(const auto& actor:scene->story->actors) add(actor.model);
+            for(const auto& asset:referenceAssets_)
+                if(models.contains(std::filesystem::path(asset.path).lexically_normal())) used.push_back(asset.id);
+        }
+        records=nlohmann::json{{"library_ids",library},{"used_ids",used}}.dump();
     }
     std::size_t assetCount() const noexcept override {
         const auto parts=editorStationAssembly();
@@ -816,6 +919,36 @@ private:
     bool canPlaceStationProp() const noexcept { return activeScene_=="fixture/scene" && layoutEditor_.available(); }
     bool hasStationEnvironment() const noexcept { return canPlaceStationProp() && presentation_ && presentation_->outdoorAsset(); }
     const char* scrubSource() const noexcept { return hasStationEnvironment()?presentation_->scrubSource():nullptr; }
+    bool canDressForecourt() const noexcept {
+        return scrubSource()&&presentation_->stationAssetPart(cyberpunk::field::stationDesertStoneAssetId);
+    }
+    bool previewForecourt(std::span<const engine::editor::EditorProjectCommandValue> values,
+                          engine::editor::EditorProjectCommandResult& result,std::string* error) {
+        auto fields=dressingInputs_;
+        for(auto& field:fields) {
+            const auto input=std::ranges::find_if(values,[&](const auto& value) {
+                return value.id&&std::string_view(value.id)==field.id;
+            });
+            if(input==values.end()) continue;
+            const float value=input->floatValue;
+            if(!std::isfinite(value)||value<field.minimumFloat||value>field.maximumFloat) {
+                if(error) *error=std::string(field.displayName)+" is out of range.";
+                return false;
+            }
+            field.defaultFloat=value;
+        }
+        const cyberpunk::editor::ForecourtDressing settings{
+            {fields[0].defaultFloat,fields[1].defaultFloat},{fields[2].defaultFloat,fields[3].defaultFloat},
+            static_cast<unsigned>(std::lround(fields[4].defaultFloat)),
+            static_cast<unsigned>(std::lround(fields[5].defaultFloat))};
+        if(!layoutEditor_.previewDressing(settings,session_->encounterScene()->collisionBoxes,error)) return false;
+        dressingInputs_=fields;
+        const auto placed=layoutEditor_.dressingPreviewCount();
+        commandStatus_="Previewing "+std::to_string(placed)+" of "+std::to_string(settings.count)+
+            " forecourt props. Apply or cancel in Project Tools.";
+        result={.status=commandStatus_.c_str(),.sceneChanged=true};
+        return true;
+    }
     std::span<const cyberpunk::field::presentation::StationAssemblyPart> editorStationAssembly() const noexcept {
         return hasStationEnvironment()?presentation_->stationAssembly():std::span<const cyberpunk::field::presentation::StationAssemblyPart>{};
     }
@@ -981,6 +1114,7 @@ private:
             battleInputs.layout=session->encounterScene()->layout;
             battleInputs.rainStyle=rainStyle;
             battleInputs.rainCover=presentation->rainCover();
+            auto castAssets=battleCastAssetIds(battleInputs,projectRoot_);
             const bool eagerBattle=env::flagEnabled("PHLOSION_CYBERPUNK_EAGER_BATTLE_PREPARATION");
             auto encounter=eagerBattle ? createEncounter(*session,battleInputs) : nullptr;
             const auto encounterReady = loadTimestamp();
@@ -1003,6 +1137,7 @@ private:
             session_=std::move(session);
             presentation_=std::move(presentation);
             stationSurfaces_=std::move(stationSurfaces);
+            battleCastAssets_=std::move(castAssets);
             encounter_=std::move(encounter);
             pendingEncounter_.reset();
             if (!eagerBattle) pendingEncounter_.emplace(std::move(battleInputs));
@@ -1066,6 +1201,10 @@ private:
     std::chrono::steady_clock::time_point cameraUpdateTime_{};
     cyberpunk::editor::BattleAssetPreview assetPreview_;
     std::vector<ReferenceAsset> referenceAssets_;
+    std::filesystem::path projectRoot_;
+    std::vector<std::string> battleCastAssets_;
+    std::array<CommandField,dressingFields.size()> dressingInputs_=dressingFields;
+    std::string commandStatus_;
 };
 engine::editor::IEditorProjectRuntime* create(){return new Runtime;}
 void destroy(engine::editor::IEditorProjectRuntime* r){delete r;cyberpunk::battle::presentation::BattlePerformance::flush();}
@@ -1091,6 +1230,10 @@ PHLOSION_EDITOR_PROJECT_EXPORT const char* phlosionEditorSceneParentV1(const eng
 PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionDescribeEditorAssetPartsV1(const engine::editor::IEditorProjectRuntime* runtime,
     const char* id,std::string* records) {
     return id&&records&&static_cast<const Runtime*>(runtime)->describeAssetParts(id,*records);
+}
+PHLOSION_EDITOR_PROJECT_EXPORT void phlosionDescribeEditorAssetBrowserV1(const engine::editor::IEditorProjectRuntime* runtime,
+    std::string* records) {
+    if(records) static_cast<const Runtime*>(runtime)->describeAssetBrowser(*records);
 }
 PHLOSION_EDITOR_PROJECT_EXPORT engine::editor::EditorAssetPartImage phlosionEditorAssetPartImageV1(
     const engine::editor::IEditorProjectRuntime* runtime,const char* id,const char* key) {

@@ -21,6 +21,7 @@
     {
       "id": "autochess-pokemon",
       "root": "content/autochess",
+      "asset_browser_origin": "library",
       "asset_browser_folder": "Characters/Pokemon",
       "asset_browser_exclude": [
         "objects/growl_*_mesh-*/growl_*_mesh.phlo",
@@ -32,6 +33,7 @@
       "required": true
     }
   ],
+  "asset_browser_workspace": ".phlosion/workspace",
   "startup_scene": {
     "scene_id": "fixture/scene"
   },

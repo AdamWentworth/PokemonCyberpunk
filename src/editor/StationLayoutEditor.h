@@ -4,7 +4,14 @@
 #include "engine/editor/EditorProjectPlugin.h"
 #include <span>
 
+namespace cyberpunk::field { struct CourseBox; }
+
 namespace cyberpunk::editor {
+struct ForecourtDressing {
+    glm::vec2 center{-5,-20}, size{38,26};
+    unsigned count=12, seed=2026;
+};
+
 class StationLayoutEditor {
 public:
     void bind(const std::string& path);
@@ -15,6 +22,9 @@ public:
     bool stageBatch(std::span<const engine::editor::EditorProjectLayoutEdit>,std::string*);
     bool stageProp(std::string* created,std::string* error,std::optional<glm::vec2> position=std::nullopt,
         field::StationPropKind kind=field::StationPropKind::MarkerPost);
+    bool previewDressing(const ForecourtDressing&,std::span<const field::CourseBox>,
+                         std::string* error);
+    std::size_t dressingPreviewCount() const;
     bool hasDraft() const { return available() && draft_!=saved_; }
     bool onlyPropsChanged() const;
     bool savesTo(const std::string& path) const { return available() && path_==path; }
@@ -38,7 +48,7 @@ public:
             ? &draft_ : nullptr;
     }
 private:
-    enum class Change { Edit,Undo,Redo };
+    enum class Change { Edit,Dressing,Undo,Redo };
     void requireCleanDraft() const;
     bool persist(const field::StationLayout&,std::string*);
     std::size_t index(const std::string&) const;

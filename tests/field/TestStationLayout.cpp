@@ -1,5 +1,6 @@
 #include "editor/StationLayoutEditor.h"
 #include "engine/collision/CollisionWorld.h"
+#include "game/field/ExplorationScene.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <algorithm>
@@ -210,6 +211,39 @@ int main(int argc,char** argv) try {
     for(int i=0;i<7;++i) CHECK(undo());
     CHECK(readLayoutBytes()==beforeBatch);
 
+    CHECK(editor.stageProp(&created,&error,glm::vec2(-5,-20),StationPropKind::FuelPump)&&editor.commit(&error));
+    const auto beforeDressing=readLayoutBytes();
+    const auto savedDressing=editor.draft();
+    const cyberpunk::editor::ForecourtDressing dressing;
+    const std::array obstacles{CourseBox{"Rock",{10,.25f,-25},{1,.5f,1}}};
+    CHECK(editor.previewDressing(dressing,obstacles,&error));
+    const auto preview=editor.draft();
+    CHECK(editor.dressingPreviewCount()==dressing.count&&editor.onlyPropsChanged());
+    CHECK(preview.props.front()==savedDressing.props.front()&&readLayoutBytes()==beforeDressing);
+    CHECK(!editor.preview(edit,&error)&&editor.draft()==preview);
+    auto overRoad=dressing;
+    overRoad.center={0,-10};overRoad.size={2,2};
+    CHECK(!editor.previewDressing(overRoad,obstacles,&error)&&editor.draft()==preview);
+    CHECK(std::ranges::count(preview.props,StationPropKind::DesertStone,&StationLayoutPoint::propKind)==4);
+    CHECK(std::ranges::count(preview.props,StationPropKind::DesertScrub,&StationLayoutPoint::propKind)==8);
+    for(const auto& prop:std::span(preview.props).subspan(1)) {
+        CHECK(stationDressingGroundClear(prop.position,.95f));
+        CHECK(preview.contains(prop.position,.95f));
+        const glm::vec2 low(9,-26),high(11,-24);
+        CHECK(glm::distance(prop.position,glm::clamp(prop.position,low,high))>=.9f);
+        CHECK(prop.editorFolder=="Exterior/Road and Forecourt/Generated Dressing");
+    }
+    editor.cancel();
+    CHECK(editor.dressingPreviewCount()==0&&editor.draft()==savedDressing&&readLayoutBytes()==beforeDressing);
+    auto differentSeed=dressing;
+    ++differentSeed.seed;
+    CHECK(editor.previewDressing(differentSeed,obstacles,&error)&&editor.draft()!=preview);
+    CHECK(editor.previewDressing(dressing,obstacles,&error)&&editor.draft()==preview);
+    CHECK(editor.commit(&error)&&editor.dressingPreviewCount()==0&&StationLayout::load(path)==preview);
+    CHECK(undo()&&readLayoutBytes()==beforeDressing&&editor.draft()==savedDressing);
+    CHECK(redo()&&StationLayout::load(path)==preview);
+    CHECK(undo()&&undo()&&readLayoutBytes()==beforeBatch);
+
     {std::ofstream f(path);f<<layout.json().dump(4);}
     const auto external=readLayoutBytes();
     CHECK(editor.stageHistory(true,&error)&&editor.onlyPropsChanged()&&readLayoutBytes()==external);
@@ -221,6 +255,10 @@ int main(int argc,char** argv) try {
     CHECK(error.find("changed on disk")!=std::string::npos);
     CHECK(editor.stageProp(&created,&error)&&!editor.commit(&error));
     CHECK(readLayoutBytes()==external&&!editor.propsDraft());
+    CHECK(editor.previewDressing(dressing,obstacles,&error)&&!editor.commit(&error));
+    CHECK(editor.dressingPreviewCount()==dressing.count&&readLayoutBytes()==external&&editor.canRedo());
+    editor.cancel();
+    CHECK(!editor.propsDraft());
     std::filesystem::remove(path);
     std::cout<<"PASS field/battle placement, independent decorative markers, open perimeter exits, persistence, undo/redo and conflict protection\n";
     return 0;

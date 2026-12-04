@@ -1,5 +1,6 @@
 #include "game/field/StationLayout.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
@@ -8,6 +9,11 @@
 
 namespace cyberpunk::field {
 namespace {
+constexpr std::array buildingFootprints{glm::vec4(-22.7f,-32.7f,-9.3f,-15.3f),
+    glm::vec4(-7.5f,-29.8f,7.5f,-20.5f)};
+constexpr float roadShoulderWidth=4.3f;
+float roadCenterZ(float x) { return -(10.5f+2.8f*std::tanh(x/45.f)); }
+
 void require(bool ok,const char* message) { if(!ok) throw std::runtime_error(message); }
 float cross(glm::vec2 a,glm::vec2 b) { return a.x*b.y-a.y*b.x; }
 float distance(glm::vec2 p,glm::vec2 a,glm::vec2 b) {
@@ -106,7 +112,7 @@ void StationLayout::validate() const {
         require(stationPropAssetId(post.propKind),"Unknown placed station prop");
     }
     // Protect the complete footprints, including concave boundary edits between their corners.
-    for(auto rectangle:{glm::vec4(-22.7f,-32.7f,-9.3f,-15.3f),glm::vec4(-7.5f,-29.8f,7.5f,-20.5f)}) {
+    for(auto rectangle:buildingFootprints) {
         const glm::vec2 low(rectangle.x,rectangle.y),high(rectangle.z,rectangle.w);
         require(contains(low)&&contains(high),"The boundary must enclose both buildings with one metre of clearance");
         for(std::size_t i=0;i<boundary.size();++i)
@@ -121,9 +127,19 @@ void StationLayout::validate() const {
         "Spawn positions must remain inside the boundary");
     // North pair of Pokemon needs ground clearance from the existing road shoulder.
     for(float x:{arena.x-5.7f,arena.x+5.7f}) {
-        const float roadZ=-(10.5f+2.8f*std::tanh(x/45.f));
-        require(arena.y-2.625f>roadZ+4.3f+.6f,"Arena is too close to the road; move it south");
+        require(arena.y-2.625f>roadCenterZ(x)+roadShoulderWidth+.6f,
+            "Arena is too close to the road; move it south");
     }
+}
+bool stationDressingGroundClear(glm::vec2 point,float clearance) {
+    const float lane=std::abs(point.y-roadCenterZ(point.x))-roadShoulderWidth;
+    // Match the flared entrance exclusion in tools/outskirt_road_layout.py.
+    const float entrance=std::max({std::abs(point.x+16)-7,9+point.y,-point.y-18.8f});
+    if(std::min(lane,entrance)<=clearance) return false;
+    return std::ranges::none_of(buildingFootprints,[&](glm::vec4 footprint) {
+        const glm::vec2 low{footprint.x,footprint.y},high{footprint.z,footprint.w};
+        return glm::distance(point,glm::clamp(point,low,high))<=clearance;
+    });
 }
 nlohmann::json StationLayout::json() const {
     nlohmann::json result={{"schema","cyberpunk-station-layout-v1"},{"arena_center",{arena.x,arena.y}},
@@ -177,8 +193,7 @@ std::vector<StationBoundaryBox> StationLayout::boxes() const {
         const float yaw=std::atan2(-d.y,d.x);
         const auto previous=boundary[(i+boundary.size()-1)%boundary.size()].position;
         const bool corner=std::abs(cross(glm::normalize(p.position-previous),d))>.05f;
-        const float roadZ=-(10.5f+2.8f*std::tanh(p.position.x/45.f));
-        const bool roadside=std::abs(p.position.y-roadZ)<6;
+        const bool roadside=std::abs(p.position.y-roadCenterZ(p.position.x))<6;
         if(!corner&&!roadside) continue;
         // Sparse corner/road posts only: no rails or hidden wall collision.
         const auto at=p.position;const float h=1.15f;

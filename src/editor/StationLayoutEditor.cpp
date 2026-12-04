@@ -1,8 +1,10 @@
 #include "editor/StationLayoutEditor.h"
 #include "engine/core/ConditionalFileWrite.h"
+#include "game/field/ExplorationScene.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include <fstream>
+#include <random>
 #include <stdexcept>
 #include <string_view>
 #include <unordered_set>
@@ -79,6 +81,30 @@ std::string addProp(field::StationLayout& layout,glm::vec2 position,field::Stati
         }
     }
 }
+float dressingRadius(field::StationPropKind kind) {
+    switch(kind) {
+    case field::StationPropKind::DesertScrub: return .8f;
+    case field::StationPropKind::FuelPump: return .7f;
+    default: return .55f;
+    }
+}
+
+bool canScatterAt(const field::StationLayout& layout,std::span<const field::CourseBox> obstacles,
+                  glm::vec2 position,float radius) {
+    if(!layout.contains(position,radius+.4f)||!field::stationDressingGroundClear(position,radius+.4f))
+        return false;
+    for(const auto spawn:{layout.playerSpawn(),layout.willieSpawn()})
+        if(glm::distance(position,{spawn.x,spawn.z})<2.5f+radius) return false;
+    if(occupiedByProp(layout,position)) return false;
+    if(std::ranges::any_of(layout.props,[&](const auto& prop) {
+        return glm::distance(position,prop.position)<radius+dressingRadius(prop.propKind)+.35f;
+    })) return false;
+    return std::ranges::none_of(obstacles,[&](const field::CourseBox& box) {
+        if(box.sensor||box.center.y-box.half.y>1.f||box.center.y+box.half.y<=.05f) return false;
+        const glm::vec2 center{box.center.x,box.center.z},half{box.half.x,box.half.z};
+        return glm::distance(position,glm::clamp(position,center-half,center+half))<radius+.35f;
+    });
+}
 }
 void StationLayoutEditor::bind(const std::string& path) {
     if(path.empty()) { path_.clear();undo_.clear();redo_.clear();change_=Change::Edit;return; }
@@ -109,6 +135,7 @@ bool StationLayoutEditor::persist(const field::StationLayout& value,std::string*
 bool StationLayoutEditor::preview(const engine::editor::EditorProjectLayoutEdit& edit,std::string* error) {
     return attempt(error,[&] {
         if(!available()) throw std::runtime_error("No station layout is active");
+        if(dressingPreviewCount()) throw std::runtime_error("Apply or cancel the forecourt dressing preview first");
         setPosition(draft_,edit);
     });
 }
@@ -155,12 +182,54 @@ bool StationLayoutEditor::commit(std::string* error) {
     auto next=draft_;
     auto& history=change_==Change::Undo?redo_:undo_;
     history.push_back(saved_);
-    if(!persist(next,error)) {history.pop_back();cancel();return false;}
+    if(!persist(next,error)) {
+        history.pop_back();
+        if(change_!=Change::Dressing) cancel();
+        return false;
+    }
     if(change_==Change::Undo) undo_.pop_back();
     else if(change_==Change::Redo) redo_.pop_back();
     else redo_.clear();
     if(undo_.size()>64) undo_.erase(undo_.begin());
     saved_=std::move(next);change_=Change::Edit;return true;
+}
+std::size_t StationLayoutEditor::dressingPreviewCount() const {
+    return available()&&change_==Change::Dressing ? draft_.props.size()-saved_.props.size() : 0;
+}
+
+bool StationLayoutEditor::previewDressing(const ForecourtDressing& settings,
+                                         std::span<const field::CourseBox> obstacles,std::string* error) {
+    return attempt(error,[&] {
+        if(!dressingPreviewCount()) requireCleanDraft();
+        if(!glm::all(glm::lessThanEqual(glm::abs(settings.center),glm::vec2(150)))||
+           !glm::all(glm::greaterThanEqual(settings.size,glm::vec2(1)))||
+           !glm::all(glm::lessThanEqual(settings.size,glm::vec2(100)))||
+           settings.count==0||settings.count>field::StationLayout::maxProps)
+            throw std::runtime_error("Choose a valid forecourt area and prop count");
+        const auto count=std::min<std::size_t>(settings.count,field::StationLayout::maxProps-saved_.props.size());
+        if(!count) throw std::runtime_error("The station already has 64 placed props");
+
+        auto candidate=saved_;
+        std::mt19937 random(settings.seed);
+        // Sample a quarter-metre grid so the same seed produces the same candidates on each platform.
+        const glm::ivec2 low=glm::ivec2(glm::ceil((settings.center-settings.size*.5f)*4.f));
+        const glm::ivec2 high=glm::ivec2(glm::floor((settings.center+settings.size*.5f)*4.f));
+        const glm::uvec2 steps(high-low+1);
+        std::size_t added=0;
+        for(std::size_t trial=0;trial<count*150&&added<count;++trial) {
+            const auto x=random()%steps.x;
+            const auto z=random()%steps.y;
+            const glm::vec2 position=glm::vec2(low+glm::ivec2(x,z))*.25f;
+            const auto kind=added%3==0?field::StationPropKind::DesertStone:field::StationPropKind::DesertScrub;
+            if(!canScatterAt(candidate,obstacles,position,dressingRadius(kind))) continue;
+            addProp(candidate,position,kind,"Exterior/Road and Forecourt/Generated Dressing");
+            ++added;
+        }
+        if(!added) throw std::runtime_error("No clear ground in this area. Move or enlarge the preview area.");
+        candidate.validate();
+        draft_=std::move(candidate);
+        change_=Change::Dressing;
+    });
 }
 bool StationLayoutEditor::stageReset(const char* id,std::string* error) {
     return attempt(error,[&] {
@@ -347,6 +416,13 @@ void StationLayoutEditor::drawGuides(IRenderBackend& renderer,const glm::mat4& v
     for(int i=0;i<64;i+=2) {
         float a=i*6.2831853f/64,b=(i+1)*6.2831853f/64;
         line(draft_.arena+18.f*glm::vec2(std::cos(a),std::sin(a)),draft_.arena+18.f*glm::vec2(std::cos(b),std::sin(b)),{.55f,.5f,.65f});
+    }
+    for(const auto& prop:std::span(draft_.props).last(dressingPreviewCount())) {
+        const auto color=prop.propKind==field::StationPropKind::DesertScrub
+            ? glm::vec3(.22f,1,.48f) : glm::vec3(1,.88f,.64f);
+        const auto p=prop.position;
+        line(p-glm::vec2(.55f,0),p+glm::vec2(.55f,0),color);
+        line(p-glm::vec2(0,.55f),p+glm::vec2(0,.55f),color);
     }
     IRenderBackend::WorldTextureData material;
     material.materialMode=255;

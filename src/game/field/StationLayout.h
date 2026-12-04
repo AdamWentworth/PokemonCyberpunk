@@ -69,4 +69,5 @@ struct StationLayout {
     static StationLayout load(const std::filesystem::path&);
 };
 std::filesystem::path stationLayoutPath(const std::filesystem::path& encounter);
+bool stationDressingGroundClear(glm::vec2 point, float clearance);
 } // namespace cyberpunk::field
