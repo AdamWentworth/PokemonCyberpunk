@@ -42,6 +42,9 @@ public:
     const camera::ExplorationCameraSettings& settings() const { return rig_.settings(); }
     const OutskirtEncounterScene* encounterScene() const { return encounterScene_ ? &*encounterScene_ : nullptr; }
     void setStationProps(std::vector<StationLayoutPoint> posts) noexcept;
+    bool prepareLandscape(const std::optional<engine::scene::LandscapeTerrain>&, collision::ColliderId&, std::string*);
+    void discardLandscape(collision::ColliderId);
+    void replaceLandscape(std::optional<engine::scene::LandscapeTerrain>, collision::ColliderId);
     void setStationActors(std::vector<StationActor>) noexcept;
     float requestedMotionAmount() const { return requestedMotionAmount_; }
     bool canInteract() const;
@@ -85,6 +88,7 @@ private:
     input::InputActions actions_{{128, 32, 32}};
     std::unique_ptr<input::SdlGameInput> input_;
     collision::CollisionWorld world_;
+    collision::ColliderId landscapeCollider_;
     StationActorRuntime placedActors_;
     collision::CharacterId playerId_, npcId_;
     collision::CharacterState playerState_, npcState_;

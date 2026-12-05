@@ -1,6 +1,7 @@
 #pragma once
 #include <glm/glm.hpp>
 #include "engine/scene/ActorComponents.h"
+#include "engine/scene/LandscapeTerrain.h"
 #include "game/field/WorldMapTravel.h"
 #include <cstddef>
 #include <filesystem>
@@ -105,6 +106,7 @@ struct StationLayout {
     std::vector<StationLayoutPoint> boundary;
     std::vector<StationLayoutPoint> props;
     std::vector<StationActor> actors{};
+    std::optional<engine::scene::LandscapeTerrain> landscape;
     StationPlayerStart playerStart;
     std::map<std::string,float,std::less<>> wesOverrides, willieOverrides;
     bool operator==(const StationLayout&) const = default;

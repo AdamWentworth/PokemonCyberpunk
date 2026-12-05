@@ -46,7 +46,8 @@ public:
         const cyberpunk::environment::RainPresentation& rain = {},
         const camera::ExplorationCameraPose* reviewCamera=nullptr,const float* reviewMatrix=nullptr,
         bool captureMotion=true,unsigned motionView=0,const StationLayout* boundaryDraft=nullptr,
-        std::optional<std::span<const StationActor>> actorDraft={});
+        std::optional<std::span<const StationActor>> actorDraft={},
+        const std::optional<engine::scene::LandscapeTerrain>* landscapeDraft=nullptr);
     void prewarmAtmosphere(IRenderBackend& renderer);
     nlohmann::json environmentState() const;
     nlohmann::json rainState() const { return rain_?rain_->state():nlohmann::json(); }
@@ -133,6 +134,11 @@ private:
     std::optional<StationLayout> boundaryDraft_;
     std::unique_ptr<StationBoundary> previewBoundary_;
     render::WorldResourceScopeId previewBoundaryScope_ = 0;
+    render::WorldResourceScopeId landscapeScope_ = 0;
+    std::optional<engine::scene::LandscapeTerrain> landscapeSnapshot_;
+    std::shared_ptr<const render::gltf::scene::GltfSceneAsset> landscapeAsset_;
+    void updateLandscape(const std::optional<engine::scene::LandscapeTerrain>*);
+    void releaseLandscape();
     std::uint64_t boundaryRevision_ = 0;
     void updateBoundaryPreview(const StationLayout*);
     void releaseBoundaryPreviewScope();

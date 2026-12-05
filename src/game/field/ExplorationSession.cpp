@@ -92,8 +92,10 @@ ExplorationSession::ExplorationSession(std::string name, bool automation,
     npcSettings.collideWithCharacters = outskirt;
     require(world_.createCharacter(npcSettings, encounterScene_ ? encounterScene_->willieSpawn :
         case_ == "outskirt" ? glm::vec3(-5,.9f,3) : glm::vec3(-1,.9f,3),npcId_,&error),error);
-    if(encounterScene_&&encounterScene_->layout)
+    if(encounterScene_&&encounterScene_->layout) {
+        require(prepareLandscape(encounterScene_->layout->landscape,landscapeCollider_,&error),error);
         placedActors_.bind(encounterScene_->layout->actors,world_,encounterScene_->placedPlayerPawn);
+    }
     reset(false); resets_ = 0;
     if (encounterScene_)
         travel_ = std::make_unique<field::WorldMapTravel>(encounterScene_->exitEdges);
@@ -114,6 +116,30 @@ ExplorationSession::ExplorationSession(std::string name, bool automation,
         require(interiorWorld_->createCharacter(playerSettings,room.insideSpawn,interiorPlayerId_,&error),error);
     }
 }
+bool ExplorationSession::prepareLandscape(const std::optional<engine::scene::LandscapeTerrain>& terrain,
+    collision::ColliderId& collider,std::string* error) {
+    collider={};
+    if(!terrain) {
+        if(error) error->clear();
+        return true;
+    }
+    std::vector<glm::vec3> positions;
+    positions.reserve(terrain->heights.size());
+    for(int z=0;z<terrain->rows;++z) for(int x=0;x<terrain->columns;++x)
+        positions.push_back(terrain->vertex(x,z));
+    const auto triangles=terrain->indices();
+    return world_.addTriangleMesh({},positions,triangles,collider,error);
+}
+void ExplorationSession::discardLandscape(collision::ColliderId collider) {
+    if(collider) world_.remove(collider);
+}
+void ExplorationSession::replaceLandscape(std::optional<engine::scene::LandscapeTerrain> terrain,collision::ColliderId collider) {
+    assert(encounterScene_&&encounterScene_->layout);
+    discardLandscape(landscapeCollider_);
+    landscapeCollider_=collider;
+    encounterScene_->layout->landscape=std::move(terrain);
+}
+
 void ExplorationSession::setStationProps(std::vector<StationLayoutPoint> posts) noexcept {
     assert(encounterScene_ && encounterScene_->layout);
     encounterScene_->layout->props=std::move(posts);

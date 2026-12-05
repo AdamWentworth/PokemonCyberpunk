@@ -200,6 +200,7 @@ bool StationLayout::contains(glm::vec2 p,float clearance) const {
     return inside;
 }
 void StationLayout::validate() const {
+    if(landscape) landscape->validate();
     require(boundary.size()>=3&&boundary.size()<=48,"Use 3 to 48 boundary points");
     require(finite(arena),"Arena position must be finite and within 150 metres");
     require(finite(fieldCenter),"Field approach position must be finite and within 150 metres");
@@ -348,6 +349,11 @@ nlohmann::json StationLayout::json() const {
         result["scene_actors"]=nlohmann::json::array();
         for(const auto& actor:actors) result["scene_actors"].push_back(writeActor(actor));
     }
+    if(landscape) {
+        result["landscape"]={{"columns",landscape->columns},{"rows",landscape->rows},
+            {"origin",coordinates(landscape->origin)},{"spacing",landscape->spacing},
+            {"heights",landscape->heights},{"gravel",landscape->gravel}};
+    }
     return result;
 }
 StationLayout StationLayout::parse(const nlohmann::json& j) {
@@ -383,6 +389,21 @@ StationLayout StationLayout::parse(const nlohmann::json& j) {
     if(j.contains("scene_actors")) {
         require(j["scene_actors"].is_array(),"Scene actors must be an array");
         for(const auto& value:j["scene_actors"]) result.actors.push_back(readActor(value));
+    }
+    if(const auto terrain=j.find("landscape");terrain!=j.end()) {
+        auto patch=engine::scene::LandscapeTerrain::make(terrain->at("columns").get<int>(),terrain->at("rows").get<int>(),
+            vector3(terrain->at("origin")),terrain->at("spacing").get<float>());
+        const auto& heights=terrain->at("heights");
+        const auto& gravel=terrain->at("gravel");
+        require(heights.is_array()&&gravel.is_array()&&heights.size()==patch.heights.size()&&
+            gravel.size()==patch.gravel.size(),"Landscape data must match the grid size");
+        for(std::size_t i=0;i<patch.heights.size();++i) {
+            const auto& weight=gravel[i];
+            require(weight.is_number_integer()&&weight>=0&&weight<=255,"Invalid landscape layer weight");
+            patch.heights[i]=heights[i].get<float>();
+            patch.gravel[i]=weight.get<std::uint8_t>();
+        }
+        result.landscape=std::move(patch);
     }
     result.validate();return result;
 }

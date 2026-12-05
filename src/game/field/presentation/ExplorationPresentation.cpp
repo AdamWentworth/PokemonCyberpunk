@@ -1,5 +1,6 @@
 #include <charconv>
 #include "engine/render/gltf/PrimitiveSceneAssets.h"
+#include "engine/render/gltf/LandscapeSceneAsset.h"
 #include "game/environment/WorldEnvironmentDiagnostics.h"
 #include "engine/render/gltf/GltfSceneLod.h"
 #include "engine/render/WorldDiffuseProbes.h"
@@ -372,11 +373,33 @@ void ExplorationPresentation::updateBoundaryPreview(const StationLayout* draft) 
     previewBoundary_=std::move(boundary);
 }
 
+void ExplorationPresentation::releaseLandscape() {
+    if(landscapeScope_&&!scopes_->requestWorldResourceScopeRelease(landscapeScope_)) std::terminate();
+    landscapeScope_=0;
+    landscapeAsset_.reset();
+    landscapeSnapshot_.reset();
+}
+void ExplorationPresentation::updateLandscape(const std::optional<engine::scene::LandscapeTerrain>* terrain) {
+    if(!terrain||!*terrain) {
+        if(landscapeAsset_) releaseLandscape();
+        return;
+    }
+    if(*terrain==landscapeSnapshot_) return;
+    auto next=render::gltf::scene::makeLandscapeSceneAsset(**terrain);
+    auto snapshot=**terrain;
+    const auto scope=scopes_->createWorldResourceScope(16u*1024u*1024u);
+    require(scope!=0,"Could not allocate the landscape geometry scope");
+    releaseLandscape();
+    landscapeScope_=scope;
+    landscapeAsset_=std::move(next);
+    landscapeSnapshot_=std::move(snapshot);
+}
 void ExplorationPresentation::release() {
     if(auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(scopes_))
         for(std::uint64_t view=1;view<=motionViews_.size();++view)
             surface->releaseWorldTemporalView(std::uint64_t(scope_)*8+view);
     releaseBoundaryPreviewScope();
+    releaseLandscape();
     if (scopes_ && scope_) { if (!scopes_->requestWorldResourceScopeRelease(scope_)) std::terminate(); scope_=0; scopes_=nullptr; }
     interiorPrepared_ = false;
     motionHistory_.clear();motionActors_.clear();motionFrame_=0;motionViews_={};
@@ -487,7 +510,8 @@ nlohmann::json ExplorationPresentation::environmentState() const {
 void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::field::ExplorationSession& s,int width,int height,
     const cyberpunk::environment::WorldEnvironmentSnapshot& environment,const cyberpunk::environment::RainPresentation& rain,
     const camera::ExplorationCameraPose* reviewCamera,const float* reviewMatrix,bool captureMotion,unsigned motionView,
-    const StationLayout* boundaryDraft,std::optional<std::span<const StationActor>> actorDraft) {
+    const StationLayout* boundaryDraft,std::optional<std::span<const StationActor>> actorDraft,
+    const std::optional<engine::scene::LandscapeTerrain>* landscapeDraft) {
     engine::render::RenderPhaseScope viewPhase(renderer,"field-view");
     framePreparation_={};frameCollection_={};
     const auto settingsRevision=cyberpunk::settings::graphicsPreferences().revision();
@@ -502,6 +526,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     const auto* stationScene=s.encounterScene();
     const auto* stationLayout=boundaryDraft ? boundaryDraft :
         stationScene&&stationScene->layout ? &*stationScene->layout : nullptr;
+    updateLandscape(s.indoors()?nullptr:landscapeDraft?landscapeDraft:stationLayout?&stationLayout->landscape:nullptr);
     if(!boundaryDraft && stationScene && stationScene->layout && stationScene->layout->props!=initialStationProps_)
         boundaryDraft=&*stationScene->layout;
     updateBoundaryPreview(boundaryDraft);
@@ -763,6 +788,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         }
         GltfSceneViewFamily family(&collectionScheduler_);
         std::size_t collectedField=0;
+        std::optional<std::size_t> collectedLandscape;
         struct PreparedStationProp {
             std::size_t collected=0;
             std::string_view id;
@@ -778,6 +804,12 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             std::string error;
             require(family.collect(s.indoors()?interiorAsset_:outskirt_,
                 s.indoors()?interiorPose_:outskirtPose_,options.instanceTransform,collectedField,&error),error);
+            if(landscapeAsset_) {
+                GltfScenePose pose;
+                require(sampleGltfScenePose(landscapeAsset_,0,kBindPoseClip,pose,&error),error);
+                collectedLandscape.emplace();
+                require(family.collect(landscapeAsset_,pose,options.instanceTransform,*collectedLandscape,&error),error);
+            }
             for(auto& actor:preparedActors) {
                 std::array<float,16> placement;
                 std::copy_n(glm::value_ptr(actor.placement),16,placement.begin());
@@ -884,6 +916,16 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         std::vector<GltfSceneViewRequest> requests;
         if(hasStatic)requests.push_back({collectedField,options});
         if(casters!=render::WorldShadowCasters::Static) {
+            if(collectedLandscape) {
+                auto landscapeOptions=options;
+                landscapeOptions.resourceScope=landscapeScope_;
+                landscapeOptions.excludedNodes={};
+                landscapeOptions.emissiveFactors={};
+                landscapeOptions.baseColorFactors={};
+                landscapeOptions.probeEmissionChannels={};
+                landscapeOptions.motionObject=motionObject("authored-landscape");
+                requests.push_back({*collectedLandscape,landscapeOptions});
+            }
             for(const auto& prop:preparedProps) {
                 auto propOptions=options;
                 if(prop.asset) propOptions.excludedNodes=prop.asset->excludedNodes;

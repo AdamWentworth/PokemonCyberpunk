@@ -3,6 +3,7 @@
 #include "engine/render/IWorldLocalShadow.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
 #include "engine/render/gltf/PrimitiveSceneAssets.h"
+#include "engine/render/gltf/LandscapeSceneAsset.h"
 #include "game/field/ExplorationScene.h"
 #include "game/environment/OutskirtLighting.h"
 #include "game/environment/WorldEnvironment.h"
@@ -553,11 +554,82 @@ int main(int argc,char** argv) try {
     CHECK(placementWorld.rayCast({-3,3,-22},{0,-3,0},hit,{},&error)&&!hit);
     CHECK(editor.stageRemove(railEnd.c_str(),&error)&&editor.commit(&error));
     CHECK(std::get<StationCamera>(editor.actor(rail)->settings).railEnd.empty());
+    using Terrain=engine::scene::LandscapeTerrain;
+    using BrushTool=engine::scene::LandscapeTool;
+    using StrokePhase=engine::editor::EditorLandscapeStrokePhase;
+    using engine::editor::EditorLandscapeStroke;
+    auto terrain=Terrain::make(11,17,{8.5f,.45f,-31},.5f);
+    const glm::vec2 center{11,-27};
+    const auto flat=terrain.heightAt(center);
+    CHECK(flat && *flat==.45f);
+    rejects([] { (void)Terrain::make(130,16,{},1); });
+    CHECK(editor.stageLandscape(terrain,&error)&&editor.onlyLandscapeChanged()&&editor.commit(&error));
+    const glm::vec3 look(center.x,0,center.y);
+    const auto plan=glm::ortho(-8.f,8.f,-8.f,8.f,.1f,50.f)*
+        glm::lookAt(look+glm::vec3(0,20,0),look,glm::vec3(0,0,-1));
+    editor.project(plan,700,420);
+    EditorLandscapeStroke brush{.phase=StrokePhase::Begin,.pixel={350,210,700,420},.brush={BrushTool::Raise,2,.8f}};
+    CHECK(editor.previewLandscapeStroke(brush,&error));
+    CHECK(editor.draft().landscape->heightAt(center).value()>.9f);
+    CHECK(StationLayout::load(path).landscape->heightAt(center)==flat);
+    brush.phase=StrokePhase::Move;
+    brush.pixel.x=370;
+    CHECK(editor.previewLandscapeStroke(brush,&error));
+    editor.endLandscapeStroke();
+    CHECK(editor.onlyLandscapeChanged()&&editor.commit(&error));
+    const auto sculpted=editor.draft().landscape;
+    CHECK(StationLayout::load(path).landscape==sculpted);
+    CHECK(undo()&&editor.draft().landscape->heightAt(center)==flat);
+    CHECK(editor.stageHistory(true,&error)&&editor.commit(&error)&&editor.draft().landscape==sculpted);
+
+    brush.phase=StrokePhase::Begin;brush.pixel.x=350;brush.brush={BrushTool::Gravel,2,.7f};
+    CHECK(editor.previewLandscapeStroke(brush,&error));
+    CHECK(editor.draft().landscape->gravelAt(center)>.69f);
+    editor.cancelLandscapeStroke();
+    CHECK(!editor.hasDraft()&&editor.draft().landscape==sculpted);
+    CHECK(editor.previewLandscapeStroke(brush,&error));
+    editor.endLandscapeStroke();
+    CHECK(editor.commit(&error));
+    const auto painted=StationLayout::load(path).landscape;
+    CHECK(painted&&painted->gravelAt(center)>.69f && painted->heightAt(center)==sculpted->heightAt(center));
+    CHECK(painted->gravelAt(glm::vec2(8.5f,-31))==0);
+
+    const auto geometry=makeLandscapeSceneAsset(*painted);
+    const auto unpainted=makeLandscapeSceneAsset(*sculpted);
+    CHECK(geometry->generation!=0 && geometry->generation!=unpainted->generation);
+    CHECK(geometry->materials.front().baseColor.rgba!=unpainted->materials.front().baseColor.rgba);
+    CHECK(geometry->primitives.front().triangleCount==320);
+    CollisionWorld ground;
+    std::vector<glm::vec3> vertices;
+    for(const auto& v:geometry->primitives.front().vertices) vertices.emplace_back(v.x,v.y,v.z);
+    engine::collision::ColliderId groundId;
+    CHECK(ground.addTriangleMesh({},vertices,geometry->primitives.front().indices,groundId,&error));
+    CHECK(ground.rayCast({center.x,5,center.y},{0,-9,0},hit,{},&error)&&hit);
+    CHECK(std::abs(hit->point.y-painted->heightAt(center).value())<.001f);
+    CHECK(ground.rayCast({center.x+.12f,5,center.y+.14f},{0,-9,0},hit,{},&error)&&hit);
+    CHECK(std::abs(hit->point.y-painted->heightAt(center+glm::vec2(.12f,.14f)).value())<.001f);
+    CHECK(!painted->hit({0,5,0},{0,-5,0}));
+    auto smoothing=*painted;
+    const auto peak=smoothing.heightAt(center).value();
+    CHECK(smoothing.dab(center,{BrushTool::Smooth,2,1},0));
+    CHECK(smoothing.heightAt(center).value()<=peak);
+    CHECK(smoothing.dab(center,{BrushTool::Flatten,2,1},.45f)&&std::abs(smoothing.heightAt(center).value()-.45f)<.001f);
+
+    CHECK(editor.stageLandscape({},&error)&&editor.commit(&error));
+    CHECK(!StationLayout::load(path).landscape);
+    CHECK(undo()&&editor.draft().landscape==painted);
     if(argc==3) {
+        auto populated=qualified;
+        populated.landscape=painted;
+        auto player=std::ranges::find(populated.actors,pawn,&StationActor::id);
+        CHECK(player!=populated.actors.end());
+        player->position={center.x,painted->heightAt(center).value(),center.y};
+        populated.validate();
         std::ofstream fixture(argv[2]);
-        fixture<<qualified.json().dump(2)<<'\n';
+        fixture<<populated.json().dump(2)<<'\n';
         CHECK(fixture.good());
     }
+    std::cout<<"PASS landscape baking, viewport brush, painting, saved scene, undo, and matching terrain collision\n";
     std::filesystem::remove(path);
     std::cout<<"PASS full placement actor catalog, primitives, collision, cameras, lights, volumes, and save/reopen\n";
     std::cout<<"PASS field/battle placement, independent decorative markers, open perimeter exits, persistence, undo/redo and conflict protection\n";

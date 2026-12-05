@@ -17,6 +17,7 @@
 #include "game/environment/WeatherAudio.h"
 #include "engine/editor/EditorProjectPlugin.h"
 #include "engine/editor/EditorSceneView.h"
+#include "engine/editor/EditorLandscape.h"
 #include "engine/vfx/portable/PortableEffect.h"
 
 #include <algorithm>
@@ -430,7 +431,8 @@ public:
             std::optional<std::span<const cyberpunk::field::StationActor>> actorDraft;
             if(layoutEditor_.available()) actorDraft=std::span(layoutEditor_.draft().actors);
             presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,worldEnvironment_->rainSnapshot(),
-                &pose,glm::value_ptr(vp),true,1,layoutEditor_.propsDraft(),actorDraft);
+                &pose,glm::value_ptr(vp),true,1,layoutEditor_.propsDraft(),actorDraft,
+                layoutEditor_.available()?&layoutEditor_.draft().landscape:nullptr);
             if(!viewingActorCamera_) layoutEditor_.drawGuides(*c.renderer,vp,c.surfaceWidth,c.surfaceHeight,*scene);
             traceLocation(*c.renderer);
             return;
@@ -571,7 +573,8 @@ public:
     }
     std::size_t layoutObjectCount() const noexcept override {
         const bool hasStarts=session_&&session_->encounterScene();
-        return layoutEditor_.count()+editorStationAssembly().size()+(hasStarts?2+outlinerRows_.size():0);
+        const bool authoredLandscape=layoutEditor_.available()&&layoutEditor_.draft().landscape.has_value();
+        return layoutEditor_.count()+editorStationAssembly().size()+(hasStarts?2+outlinerRows_.size():0)+authoredLandscape;
     }
     engine::editor::EditorProjectLayoutObject layoutObject(std::size_t i) const noexcept override {
         const auto editableCount=layoutEditor_.count();
@@ -586,6 +589,21 @@ public:
                 }
             }
             return object;
+        }
+        if(layoutEditor_.available()&&layoutEditor_.draft().landscape) {
+            if(i==editableCount) {
+                const auto info=landscapeInfo();
+                engine::editor::EditorProjectLayoutObject landscape{.stableId=info.objectId,
+                    .displayName="Landscape",.typeName="Landscape",.coordinateSystem="World metres",
+                    .targetKind="terrain",.categoryPath="Environment",.inspectorSummary="Use Landscape mode to sculpt the ground and paint sand or gravel.",
+                    .capabilities=engine::editor::EditorProjectLayoutReadOnlyDetails,
+                    .translation={info.origin[0],info.origin[1],info.origin[2]},
+                    .boundsMinimum={info.minimum[0],info.minimum[1],info.minimum[2]},
+                    .boundsMaximum={info.maximum[0],info.maximum[1],info.maximum[2]}};
+                layoutEditor_.projectHandle(landscape);
+                return landscape;
+            }
+            --i;
         }
         const auto parts=editorStationAssembly();
         const auto index=i-editableCount;
@@ -1242,6 +1260,61 @@ public:
         if(hasWesMesh()) used.emplace_back(wesCharacterMesh.id);
         records=nlohmann::json{{"library_ids",library},{"used_ids",used}}.dump();
     }
+    engine::editor::EditorLandscapeInfo landscapeInfo() const {
+        engine::editor::EditorLandscapeInfo info;
+        info.available=canPlaceStationProp()&&!comparison_;
+        if(!info.available) return info;
+        const auto& terrain=layoutEditor_.draft().landscape;
+        if(!terrain) {
+            // A small, open patch east of the existing fuel station.
+            info.columns=11;info.rows=17;info.spacing=.5f;
+            info.origin[0]=8.5f;info.origin[1]=.45f;info.origin[2]=-31;
+            return info;
+        }
+        info.exists=true;info.objectId="outskirt/authored-landscape";info.columns=terrain->columns;info.rows=terrain->rows;info.spacing=terrain->spacing;
+        const auto extrema=std::ranges::minmax_element(terrain->heights);
+        const auto maximum=terrain->upperCorner();
+        const auto copy=[](glm::vec3 value,float* out){out[0]=value.x;out[1]=value.y;out[2]=value.z;};
+        copy(terrain->origin,info.origin);
+        copy(terrain->origin+glm::vec3(0,*extrema.min,0),info.minimum);
+        copy(maximum+glm::vec3(0,*extrema.max,0),info.maximum);
+        return info;
+    }
+
+    bool createLandscape(const engine::editor::EditorLandscapeCreate& request,std::string* error) {
+        try {
+            if(!landscapeInfo().available||layoutEditor_.draft().landscape)
+                throw std::runtime_error("Open Outskirt Stand and remove its editable landscape before creating another.");
+            if((request.heights==nullptr)!=(request.heightCount==0))
+                throw std::runtime_error("The heightmap samples are missing.");
+            auto terrain=engine::scene::LandscapeTerrain::make(request.columns,request.rows,glm::make_vec3(request.origin),
+                request.spacing,std::span<const float>(request.heights,request.heightCount));
+            return layoutEditor_.stageLandscape(std::move(terrain),error)&&saveLayoutDraft(error);
+        } catch(const std::exception& exception) {
+            if(error) *error=exception.what();
+            return false;
+        }
+    }
+
+    bool removeLandscape(std::string* error) {
+        if(!landscapeInfo().exists) return false;
+        return layoutEditor_.stageLandscape({},error)&&saveLayoutDraft(error);
+    }
+
+    bool landscapeStroke(const engine::editor::EditorLandscapeStroke& stroke,std::string* error) {
+        using Phase=engine::editor::EditorLandscapeStrokePhase;
+        if(stroke.phase==Phase::Cancel) {
+            layoutEditor_.cancelLandscapeStroke();
+            return true;
+        }
+        if(!canPlaceStationProp()||comparison_) return false;
+        if(stroke.phase==Phase::End) {
+            layoutEditor_.endLandscapeStroke();
+            return saveLayoutDraft(error);
+        }
+        return layoutEditor_.previewLandscapeStroke(stroke,error);
+    }
+
     engine::editor::EditorPlaceActorCatalog placeActorCatalog() const {
         placeActorEntries_.clear();
         if(!canPlaceStationProp()) return {};
@@ -1733,6 +1806,8 @@ private:
     bool saveLayoutDraft(std::string* error) {
         if(!layoutEditor_.hasDraft()) { if(error) error->clear();return true; }
         const auto* current=session_?session_->encounterScene():nullptr;
+        if(layoutEditor_.onlyLandscapeChanged()&&current&&current->layout&&layoutEditor_.savesTo(current->layoutPath))
+            return saveLandscapeDraft(error);
         if(layoutEditor_.onlyPropsChanged() && current && current->layout && layoutEditor_.savesTo(current->layoutPath))
             return savePropDraft(error);
         const auto hasComponents=[](const auto& actors){
@@ -1744,6 +1819,29 @@ private:
         if(loadLocation(activeScene_,error,&layoutEditor_.draft())) return true;
         layoutEditor_.cancel();
         return false;
+    }
+
+    bool saveLandscapeDraft(std::string* error) {
+        engine::collision::ColliderId replacement;
+        try {
+            auto terrain=layoutEditor_.draft().landscape;
+            if(!session_->prepareLandscape(terrain,replacement,error)) {
+                layoutEditor_.cancel();
+                return false;
+            }
+            if(!layoutEditor_.commit(error)) {
+                session_->discardLandscape(replacement);
+                return false;
+            }
+            session_->replaceLandscape(std::move(terrain),replacement);
+            locationDraws_=0;
+            return true;
+        } catch(const std::exception& exception) {
+            session_->discardLandscape(replacement);
+            layoutEditor_.cancel();
+            if(error) *error=exception.what();
+            return false;
+        }
     }
 
     bool saveActorDraft(const cyberpunk::field::StationLayout& current,std::string* error) {
@@ -2083,6 +2181,19 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneActorAuthoring* 
             return actors&&count&&name&&static_cast<Runtime*>(r)->saveActorPrefab({actors,count},name,error);
         }};
     return &authoring;
+}
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorLandscapeTools* phlosionEditorLandscapeToolsV1() {
+    using namespace engine::editor;
+    static const EditorLandscapeTools tools{
+        [](const IEditorProjectRuntime* r){return static_cast<const Runtime*>(r)->landscapeInfo();},
+        [](IEditorProjectRuntime* r,const EditorLandscapeCreate* request,std::string* error){
+            return request&&static_cast<Runtime*>(r)->createLandscape(*request,error);
+        },
+        [](IEditorProjectRuntime* r,std::string* error){return static_cast<Runtime*>(r)->removeLandscape(error);},
+        [](IEditorProjectRuntime* r,const EditorLandscapeStroke* stroke,std::string* error){
+            return stroke&&static_cast<Runtime*>(r)->landscapeStroke(*stroke,error);
+        }};
+    return &tools;
 }
 PHLOSION_EDITOR_PROJECT_EXPORT engine::editor::EditorPlaceActorCatalog phlosionEditorPlaceActorCatalogV1(
     const engine::editor::IEditorProjectRuntime* runtime) {

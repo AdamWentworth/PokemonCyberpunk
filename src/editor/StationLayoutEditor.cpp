@@ -150,6 +150,7 @@ bool canScatterAt(const field::StationLayout& layout,std::span<const field::Cour
 }
 }
 void StationLayoutEditor::bind(const std::string& path) {
+    endLandscapeStroke();
     if(path.empty()) { path_.clear();undo_.clear();redo_.clear();change_=Change::Edit;return; }
     const auto bytes=read(path);
     if(path==path_&&bytes==disk_) return;
@@ -187,16 +188,74 @@ void StationLayoutEditor::requireCleanDraft() const {
     if(hasDraft()) throw std::runtime_error("Finish or cancel the current layout preview first");
 }
 bool StationLayoutEditor::onlyPropsChanged() const {
-    return available() && draft_.props!=saved_.props && draft_.boundary==saved_.boundary &&
+    return available() && draft_.landscape==saved_.landscape && draft_.props!=saved_.props && draft_.boundary==saved_.boundary &&
         draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter && draft_.actors==saved_.actors &&
         draft_.playerStart==saved_.playerStart && draft_.wesOverrides==saved_.wesOverrides &&
         draft_.willieOverrides==saved_.willieOverrides;
 }
 bool StationLayoutEditor::onlyActorsChanged() const {
-    return available() && draft_.actors!=saved_.actors && draft_.boundary==saved_.boundary &&
+    return available() && draft_.landscape==saved_.landscape && draft_.actors!=saved_.actors && draft_.boundary==saved_.boundary &&
         draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter && draft_.props==saved_.props &&
         draft_.playerStart==saved_.playerStart && draft_.wesOverrides==saved_.wesOverrides &&
         draft_.willieOverrides==saved_.willieOverrides;
+}
+bool StationLayoutEditor::onlyLandscapeChanged() const {
+    return available() && draft_.landscape!=saved_.landscape && draft_.boundary==saved_.boundary &&
+        draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter && draft_.props==saved_.props &&
+        draft_.actors==saved_.actors && draft_.playerStart==saved_.playerStart &&
+        draft_.wesOverrides==saved_.wesOverrides && draft_.willieOverrides==saved_.willieOverrides;
+}
+bool StationLayoutEditor::stageLandscape(std::optional<engine::scene::LandscapeTerrain> terrain,std::string* error) {
+    return attempt(error,[&] {
+        requireCleanDraft();
+        if(terrain) terrain->validate();
+        draft_.landscape=std::move(terrain);
+    });
+}
+bool StationLayoutEditor::previewLandscapeStroke(const engine::editor::EditorLandscapeStroke& stroke,std::string* error) {
+    using Phase=engine::editor::EditorLandscapeStrokePhase;
+    if(error) error->clear();
+    if(stroke.phase==Phase::Leave) {
+        landscapeBrushCenter_.reset();
+        return true;
+    }
+    const auto ray=viewportSegment(stroke.pixel);
+    const auto hit=ray&&draft_.landscape ? draft_.landscape->hit(ray->first,ray->second) : std::nullopt;
+    if(!hit) {
+        landscapeBrushCenter_.reset();
+        return false;
+    }
+    if(!std::isfinite(stroke.brush.radius)||stroke.brush.radius<.25f||stroke.brush.radius>64) return false;
+    const glm::vec2 point(hit->x,hit->z);
+    landscapeBrushCenter_=point;
+    landscapeBrushRadius_=stroke.brush.radius;
+    if(stroke.phase==Phase::Hover) return true;
+    if(stroke.phase==Phase::Begin) {
+        return attempt(error,[&] {
+            requireCleanDraft();
+            landscapeFlattenHeight_=hit->y;
+            landscapeLastDab_=point;
+            draft_.landscape->dab(point,stroke.brush,landscapeFlattenHeight_);
+        });
+    }
+    if(stroke.phase!=Phase::Move||!landscapeLastDab_) return false;
+    const auto from=*landscapeLastDab_;
+    const float step=std::max(stroke.brush.radius*.22f,.12f);
+    const float distance=glm::distance(from,point);
+    if(distance<step*.45f) return true;
+    const int count=std::clamp(static_cast<int>(std::ceil(distance/step)),1,64);
+    for(int i=1;i<=count;++i)
+        draft_.landscape->dab(glm::mix(from,point,float(i)/count),stroke.brush,landscapeFlattenHeight_);
+    landscapeLastDab_=point;
+    return true;
+}
+void StationLayoutEditor::endLandscapeStroke() {
+    landscapeLastDab_.reset();
+    landscapeBrushCenter_.reset();
+}
+void StationLayoutEditor::cancelLandscapeStroke() {
+    if(landscapeLastDab_) cancel();
+    else endLandscapeStroke();
 }
 bool StationLayoutEditor::stageBatch(std::span<const engine::editor::EditorProjectLayoutEdit> edits,std::string* error) {
     return attempt(error,[&] {
@@ -604,7 +663,7 @@ bool StationLayoutEditor::stageHistory(bool redo,std::string* error) {
     });
 }
 void StationLayoutEditor::project(const glm::mat4& vp,int width,int height) { vp_=vp;width_=width;height_=height; }
-std::optional<glm::vec2> StationLayoutEditor::dropPosition(const engine::editor::EditorSceneAssetDrop& drop) const {
+std::optional<std::pair<glm::vec3,glm::vec3>> StationLayoutEditor::viewportSegment(const engine::editor::EditorSceneAssetDrop& drop) const {
     if(!available()||width_<=0||height_<=0||drop.width!=width_||drop.height!=height_||
        !std::isfinite(drop.x)||!std::isfinite(drop.y)||drop.x<0||drop.y<0||drop.x>=width_||drop.y>=height_) return {};
     const auto inverse=glm::inverse(vp_);
@@ -612,8 +671,13 @@ std::optional<glm::vec2> StationLayoutEditor::dropPosition(const engine::editor:
     const auto nearClip=inverse*glm::vec4(ndc,-1,1);
     const auto farClip=inverse*glm::vec4(ndc,1,1);
     if(std::abs(nearClip.w)<1e-6f||std::abs(farClip.w)<1e-6f) return {};
-    const auto nearPoint=glm::vec3(nearClip)/nearClip.w;
-    const auto ray=glm::vec3(farClip)/farClip.w-nearPoint;
+    return std::pair{glm::vec3(nearClip)/nearClip.w,glm::vec3(farClip)/farClip.w};
+}
+std::optional<glm::vec2> StationLayoutEditor::dropPosition(const engine::editor::EditorSceneAssetDrop& drop) const {
+    const auto segment=viewportSegment(drop);
+    if(!segment) return {};
+    const auto nearPoint=segment->first;
+    const auto ray=segment->second-nearPoint;
     if(std::abs(ray.y)<1e-6f) return {};
     const auto distance=(kLayoutHeight-nearPoint.y)/ray.y;
     if(distance<0||distance>1) return {};
@@ -777,6 +841,16 @@ void StationLayoutEditor::drawGuides(IRenderBackend& renderer,const glm::mat4& v
             }
         }
     };
+    if(landscapeBrushCenter_&&draft_.landscape) {
+        constexpr int segments=48;
+        for(int i=0;i<segments;++i) {
+            const float a=glm::two_pi<float>()*i/segments,b=glm::two_pi<float>()*(i+1)/segments;
+            const auto start=*landscapeBrushCenter_+landscapeBrushRadius_*glm::vec2(std::cos(a),std::sin(a));
+            const auto end=*landscapeBrushCenter_+landscapeBrushRadius_*glm::vec2(std::cos(b),std::sin(b));
+            if(const auto y=draft_.landscape->heightAt((start+end)*.5f))
+                line(start,end,{.36f,1.f,.78f},*y+.04f);
+        }
+    }
     const auto startArrow=[&](glm::vec3 center,float yaw,glm::vec3 color) {
         const glm::vec2 p(center.x,center.z),forward(std::sin(yaw),std::cos(yaw));
         const glm::vec2 side(forward.y,-forward.x),tip=p+forward*1.6f;

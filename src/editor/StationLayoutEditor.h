@@ -1,6 +1,7 @@
 #pragma once
 #include "game/field/StationLayout.h"
 #include "engine/editor/EditorAssetPlacement.h"
+#include "engine/editor/EditorLandscape.h"
 #include "engine/editor/EditorProjectPlugin.h"
 #include <span>
 
@@ -45,9 +46,14 @@ public:
     bool hasDraft() const { return available() && draft_!=saved_; }
     bool onlyPropsChanged() const;
     bool onlyActorsChanged() const;
+    bool onlyLandscapeChanged() const;
+    bool stageLandscape(std::optional<engine::scene::LandscapeTerrain>,std::string*);
+    bool previewLandscapeStroke(const engine::editor::EditorLandscapeStroke&,std::string*);
+    void endLandscapeStroke();
+    void cancelLandscapeStroke();
     bool savesTo(const std::string& path) const { return available() && path_==path; }
     bool commit(std::string*);
-    void cancel() { draft_=saved_;change_=Change::Edit; }
+    void cancel() { draft_=saved_;change_=Change::Edit;endLandscapeStroke(); }
     bool stageReset(const char*,std::string*);
     bool stageDuplicate(const char*,std::string*,std::string*);
     bool stageFolderMove(const engine::editor::EditorProjectLayoutObjectCommand&,std::string*);
@@ -68,12 +74,15 @@ public:
 private:
     enum class Change { Edit,Dressing,Undo,Redo };
     void requireCleanDraft() const;
+    std::optional<std::pair<glm::vec3,glm::vec3>> viewportSegment(const engine::editor::EditorSceneAssetDrop&) const;
     bool persist(const field::StationLayout&,std::string*);
     std::size_t index(const std::string&) const;
     std::string path_,disk_;
     field::StationLayout saved_,draft_,initial_;
     std::vector<field::StationLayout> undo_,redo_;
     Change change_=Change::Edit;
+    std::optional<glm::vec2> landscapeBrushCenter_, landscapeLastDab_;
+    float landscapeBrushRadius_=0, landscapeFlattenHeight_=0;
     glm::mat4 vp_{1};int width_=0,height_=0;
 };
 }
