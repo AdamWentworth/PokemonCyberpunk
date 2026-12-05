@@ -42,11 +42,21 @@ constexpr float stationMeshPropHeight(StationPropKind kind) {
     return kind==StationPropKind::FuelPump?.16f:.02f;
 }
 
+constexpr bool stationFoliageKind(StationPropKind kind) {
+    return kind==StationPropKind::DesertScrub || kind==StationPropKind::DesertStone;
+}
+
+struct StationFoliageTransform {
+    float scale=1, yaw=0;
+    bool operator==(const StationFoliageTransform&) const = default;
+};
+
 struct StationLayoutPoint {
     std::string id;
     glm::vec2 position{};
     std::optional<std::string> editorFolder{};
     StationPropKind propKind=StationPropKind::MarkerPost;
+    std::optional<StationFoliageTransform> foliage{};
     bool operator==(const StationLayoutPoint&) const = default;
 };
 struct StationBoundaryBox {
@@ -100,7 +110,8 @@ struct StationPlayerStart {
 };
 
 struct StationLayout {
-    static constexpr std::size_t maxProps=64;
+    static constexpr std::size_t maxProps=64, maxFoliage=512;
+    std::size_t foliageCount() const;
     glm::vec2 arena{-8,-2};
     glm::vec2 fieldCenter{-8,-17};
     std::vector<StationLayoutPoint> boundary;
@@ -115,6 +126,7 @@ struct StationLayout {
     glm::vec3 playerSpawn() const { return defaultPlayerSpawn()+glm::vec3(playerStart.offset.x,0,playerStart.offset.y); }
     glm::vec3 willieSpawn() const { return {fieldCenter.x-1.25f,.9f,fieldCenter.y}; }
     bool contains(glm::vec2 point, float clearance=0) const;
+    float propHeight(const StationLayoutPoint&) const;
     void validate() const;
     nlohmann::json json() const;
     std::vector<WorldMapTravel::ExitEdge> exits() const;

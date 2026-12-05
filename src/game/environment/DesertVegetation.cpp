@@ -258,7 +258,7 @@ void DesertVegetation::setPlacedScrub(std::span<const ScrubPlacement> placed) {
     d.placedScrub.assign(placed.begin(),placed.end());
     shrub->plants.resize(authoredCount);
     for(const auto& copy:d.placedScrub) {
-        shrub->plants.push_back(makePlant(*shrub,copy.position,0,kScrubScale,copy.identity));
+        shrub->plants.push_back(makePlant(*shrub,copy.position,copy.yaw,kScrubScale*copy.scale,copy.identity));
     }
     d.plants+=d.placedScrub.size();
     d.activeViews=0;

@@ -636,12 +636,13 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             return it->second;
         };
         if(foliage_&&foliage_->scrubSource()) {
-            std::array<cyberpunk::environment::ScrubPlacement,StationLayout::maxProps> placements;
+            std::array<cyberpunk::environment::ScrubPlacement,StationLayout::maxProps+StationLayout::maxFoliage> placements;
             std::size_t count=0;
             if(stationLayout) for(const auto& prop:stationLayout->props) {
                 if(prop.propKind==StationPropKind::DesertScrub) {
                     placements[count++]={motionObject(prop.id),
-                        {prop.position.x,stationMeshPropHeight(prop.propKind),prop.position.y}};
+                        {prop.position.x,stationLayout->propHeight(prop),prop.position.y},
+                        prop.foliage?glm::radians(prop.foliage->yaw):0.f,prop.foliage?prop.foliage->scale:1.f};
                 }
             }
             foliage_->setPlacedScrub(std::span(placements).first(count));
@@ -821,8 +822,13 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     const auto* asset=stationAssetPart(stationPropAssetId(prop.propKind));
                     if(!asset) continue;
                     PreparedStationProp prepared{.id=prop.id,.asset=asset};
-                    const auto placement=glm::translate(glm::mat4(1),
-                        glm::vec3(prop.position.x,stationMeshPropHeight(prop.propKind),prop.position.y)-asset->origin);
+                    auto placement=glm::translate(glm::mat4(1),
+                        glm::vec3(prop.position.x,stationLayout->propHeight(prop),prop.position.y));
+                    if(prop.foliage) {
+                        placement=glm::rotate(placement,glm::radians(prop.foliage->yaw),glm::vec3(0,1,0));
+                        placement=glm::scale(placement,glm::vec3(prop.foliage->scale));
+                    }
+                    placement=glm::translate(placement,-asset->origin);
                     std::copy_n(glm::value_ptr(placement),16,prepared.placement.begin());
                     require(family.collect(outskirt_,outskirtPose_,prepared.placement,prepared.collected,&error),error);
                     preparedProps.push_back(std::move(prepared));

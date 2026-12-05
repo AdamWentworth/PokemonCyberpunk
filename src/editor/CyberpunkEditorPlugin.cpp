@@ -17,7 +17,7 @@
 #include "game/environment/WeatherAudio.h"
 #include "engine/editor/EditorProjectPlugin.h"
 #include "engine/editor/EditorSceneView.h"
-#include "engine/editor/EditorLandscape.h"
+#include "engine/editor/EditorFoliage.h"
 #include "engine/vfx/portable/PortableEffect.h"
 
 #include <algorithm>
@@ -1315,6 +1315,45 @@ public:
         return layoutEditor_.previewLandscapeStroke(stroke,error);
     }
 
+    engine::editor::EditorFoliageInfo foliageInfo() const {
+        foliageTypes_.clear();
+        if(!canPlaceStationProp()||comparison_||!session_||!session_->encounterScene()||
+           session_->encounterScene()->story||session_->indoors()) return {};
+        using namespace cyberpunk::field;
+        const auto append=[&](StationPropKind kind,const char* name) {
+            const auto count=std::ranges::count_if(layoutEditor_.draft().props,
+                [kind](const auto& prop) { return prop.foliage&&prop.propKind==kind; });
+            foliageTypes_.push_back({stationPropAssetId(kind),name,static_cast<std::size_t>(count)});
+        };
+        if(scrubSource()) append(StationPropKind::DesertScrub,"Desert Scrub");
+        if(presentation_&&presentation_->stationAssetPart(stationDesertStoneAssetId))
+            append(StationPropKind::DesertStone,"Desert Stone");
+        return {foliageTypes_,!foliageTypes_.empty()};
+    }
+
+    bool foliageStroke(const engine::editor::EditorFoliageStroke& stroke,std::string* error) {
+        using Phase=engine::editor::EditorLandscapeStrokePhase;
+        if(stroke.phase==Phase::Cancel) {
+            layoutEditor_.cancelFoliageStroke();
+            return true;
+        }
+        if(stroke.phase==Phase::Leave)
+            return layoutEditor_.previewFoliageStroke(stroke,{},error);
+        const auto info=foliageInfo();
+        if(!info.available) {
+            layoutEditor_.cancelFoliageStroke();
+            return false;
+        }
+        if(stroke.phase==Phase::End) {
+            layoutEditor_.endFoliageStroke();
+            return saveLayoutDraft(error);
+        }
+        if(!std::ranges::all_of(stroke.brush.assets,[&](const auto& id) {
+            return std::ranges::any_of(info.types,[&](const auto& entry) { return id==entry.assetId; });
+        })) return false;
+        return layoutEditor_.previewFoliageStroke(stroke,session_->encounterScene()->collisionBoxes,error);
+    }
+
     engine::editor::EditorPlaceActorCatalog placeActorCatalog() const {
         placeActorEntries_.clear();
         if(!canPlaceStationProp()) return {};
@@ -2129,6 +2168,7 @@ private:
     std::vector<cyberpunk::editor::WesDetailsReference> wesReference_;
     mutable std::vector<engine::editor::EditorSceneInspectorField> wesInspector_;
     mutable std::string wesMeshName_;
+    mutable std::vector<engine::editor::EditorFoliageType> foliageTypes_;
     std::array<CommandField,dressingFields.size()> dressingInputs_=dressingFields;
     std::string commandStatus_;
 };
@@ -2182,6 +2222,17 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneActorAuthoring* 
         }};
     return &authoring;
 }
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorFoliageTools* phlosionEditorFoliageToolsV1() {
+    using namespace engine::editor;
+    static const EditorFoliageTools tools{
+        [](const IEditorProjectRuntime* r) { return static_cast<const Runtime*>(r)->foliageInfo(); },
+        [](IEditorProjectRuntime* r,const EditorFoliageStroke* stroke,std::string* error) {
+            return stroke&&static_cast<Runtime*>(r)->foliageStroke(*stroke,error);
+        }
+    };
+    return &tools;
+}
+
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorLandscapeTools* phlosionEditorLandscapeToolsV1() {
     using namespace engine::editor;
     static const EditorLandscapeTools tools{

@@ -76,6 +76,11 @@ void setPosition(field::StationLayout& layout,const engine::editor::EditorProjec
         layout.playerStart.offset=position-glm::vec2(origin.x,origin.z);
         return;
     }
+    const auto prop=std::ranges::find(layout.props,id,&field::StationLayoutPoint::id);
+    if(prop!=layout.props.end()&&prop->foliage) {
+        prop->position=position;
+        return;
+    }
     if(edit.translation[1]!=kLayoutHeight) throw std::runtime_error("Station layout points have a fixed height");
     if(id=="arena") layout.arena=position;
     else if(id=="field") layout.fieldCenter=position;
@@ -103,8 +108,11 @@ glm::vec2 nearbyPropPosition(const field::StationLayout& layout,glm::vec2 anchor
 }
 
 std::string addProp(field::StationLayout& layout,glm::vec2 position,field::StationPropKind kind,
-                    std::optional<std::string> folder={}) {
-    if(layout.props.size()>=field::StationLayout::maxProps)
+                    std::optional<std::string> folder={},std::optional<field::StationFoliageTransform> foliage={}) {
+    const auto painted=layout.foliageCount();
+    if(foliage&&painted>=field::StationLayout::maxFoliage)
+        throw std::runtime_error("The station already has 512 painted foliage instances");
+    if(!foliage&&layout.props.size()-painted>=field::StationLayout::maxProps)
         throw std::runtime_error("The station already has 64 placed props");
     if(occupiedByProp(layout,position)) throw std::runtime_error("Choose a position clear of the other station props");
     const bool marker=kind==field::StationPropKind::MarkerPost;
@@ -119,7 +127,7 @@ std::string addProp(field::StationLayout& layout,glm::vec2 position,field::Stati
                 return prop.propKind!=field::StationPropKind::MarkerPost;
             }):
                 layout.props.end();
-            layout.props.insert(end,{id,position,std::move(folder),kind});
+            layout.props.insert(end,{id,position,std::move(folder),kind,foliage});
             return id;
         }
     }
@@ -140,7 +148,8 @@ bool canScatterAt(const field::StationLayout& layout,std::span<const field::Cour
         if(glm::distance(position,{spawn.x,spawn.z})<2.5f+radius) return false;
     if(occupiedByProp(layout,position)) return false;
     if(std::ranges::any_of(layout.props,[&](const auto& prop) {
-        return glm::distance(position,prop.position)<radius+dressingRadius(prop.propKind)+.35f;
+        const auto scale=prop.foliage?prop.foliage->scale:1.f;
+        return glm::distance(position,prop.position)<radius+dressingRadius(prop.propKind)*scale+.35f;
     })) return false;
     return std::ranges::none_of(obstacles,[&](const field::CourseBox& box) {
         if(box.sensor||box.center.y-box.half.y>1.f||box.center.y+box.half.y<=.05f) return false;
@@ -151,6 +160,7 @@ bool canScatterAt(const field::StationLayout& layout,std::span<const field::Cour
 }
 void StationLayoutEditor::bind(const std::string& path) {
     endLandscapeStroke();
+    endFoliageStroke();
     if(path.empty()) { path_.clear();undo_.clear();redo_.clear();change_=Change::Edit;return; }
     const auto bytes=read(path);
     if(path==path_&&bytes==disk_) return;
@@ -257,6 +267,120 @@ void StationLayoutEditor::cancelLandscapeStroke() {
     if(landscapeLastDab_) cancel();
     else endLandscapeStroke();
 }
+bool StationLayoutEditor::previewFoliageStroke(const engine::editor::EditorFoliageStroke& stroke,
+    std::span<const field::CourseBox> obstacles,std::string* error) {
+    using Phase=engine::editor::EditorLandscapeStrokePhase;
+    using Tool=engine::editor::EditorFoliageTool;
+    if(error) error->clear();
+    if(stroke.phase==Phase::Leave) {
+        foliageBrushCenter_.reset();
+        if(foliageStrokeActive_) foliageLastDab_.reset();
+        return true;
+    }
+    const auto& brush=stroke.brush;
+    if(!available()||brush.assets.empty()||brush.assets.size()>8||!std::isfinite(brush.radius)||
+       brush.radius<.5f||brush.radius>24||!std::isfinite(brush.density)||brush.density<.05f||brush.density>4||
+       !std::isfinite(brush.minimumScale)||!std::isfinite(brush.maximumScale)||
+       brush.minimumScale<.25f||brush.maximumScale>4||brush.maximumScale<brush.minimumScale) return false;
+
+    const auto ray=viewportSegment(stroke.pixel);
+    const auto terrain=ray&&draft_.landscape?draft_.landscape->hit(ray->first,ray->second):std::nullopt;
+    std::optional<glm::vec2> point;
+    if(terrain) {
+        if(brush.landscape) point=glm::vec2(terrain->x,terrain->z);
+    } else if(brush.ground) {
+        const auto ground=dropPosition(stroke.pixel);
+        if(ground&&(!draft_.landscape||!draft_.landscape->heightAt(*ground))) point=ground;
+    }
+    if(!point||!draft_.contains(*point)) {
+        foliageBrushCenter_.reset();
+        if(foliageStrokeActive_) foliageLastDab_.reset();
+        return false;
+    }
+
+    foliageBrushCenter_=point;
+    foliageRadius_=brush.tool==Tool::Single?.5f:brush.radius;
+    foliageErasing_=brush.tool==Tool::Erase;
+    if(stroke.phase==Phase::Hover) return true;
+    if(stroke.phase==Phase::Begin) return attempt(error,[&] {
+        requireCleanDraft();
+        if(brush.tool!=Tool::Erase&&draft_.foliageCount()>=field::StationLayout::maxFoliage)
+            throw std::runtime_error("The station already has 512 painted foliage instances");
+        foliageDab(*point,brush,obstacles);
+        foliageLastDab_=point;
+        foliageStrokeActive_=true;
+    });
+    if(stroke.phase!=Phase::Move||!foliageStrokeActive_) return false;
+    if(brush.tool==Tool::Single) return true;
+    if(!foliageLastDab_) {
+        foliageDab(*point,brush,obstacles);
+        foliageLastDab_=point;
+        return true;
+    }
+    const auto from=*foliageLastDab_;
+    const auto distance=glm::distance(from,*point);
+    const float stride=brush.radius*.5f;
+    const int count=std::min(static_cast<int>(distance/stride),64);
+    if(count==0) return true;
+    for(int step=1;step<=count;++step)
+        foliageDab(glm::mix(from,*point,std::min(step*stride/distance,1.f)),brush,obstacles);
+    foliageLastDab_=glm::mix(from,*point,std::min(count*stride/distance,1.f));
+    return true;
+}
+
+void StationLayoutEditor::foliageDab(glm::vec2 center,const engine::editor::EditorFoliageBrush& brush,
+    std::span<const field::CourseBox> obstacles) {
+    using Tool=engine::editor::EditorFoliageTool;
+    const auto acceptsSurface=[&](glm::vec2 position) {
+        return draft_.landscape&&draft_.landscape->heightAt(position) ? brush.landscape : brush.ground;
+    };
+    const auto enabled=[&](field::StationPropKind kind) {
+        return std::ranges::find(brush.assets,field::stationPropAssetId(kind))!=brush.assets.end();
+    };
+    if(brush.tool==Tool::Erase) {
+        std::erase_if(draft_.props,[&](const auto& prop) {
+            return prop.foliage&&enabled(prop.propKind)&&acceptsSurface(prop.position)&&
+                glm::distance(center,prop.position)<=brush.radius;
+        });
+        return;
+    }
+
+    std::vector<field::StationPropKind> types;
+    for(auto kind:{field::StationPropKind::DesertStone,field::StationPropKind::DesertScrub})
+        if(enabled(kind)) types.push_back(kind);
+    if(types.empty()) return;
+    auto count=draft_.foliageCount();
+    const int desired=brush.tool==Tool::Single ? 1 : std::clamp(
+        int(std::round(glm::pi<float>()*brush.radius*brush.radius*brush.density*.36f)),1,64);
+    const auto seed=static_cast<unsigned>(std::lround((center.x+150)*400))^
+        (static_cast<unsigned>(std::lround((center.y+150)*400))*0x9e3779b9u);
+    std::mt19937 random(seed);
+    std::uniform_real_distribution<float> unit(0.f,1.f);
+    const auto target=std::min(field::StationLayout::maxFoliage,count+desired);
+    for(int sample=0;sample<(brush.tool==Tool::Single?1:desired*8)&&count<target;++sample) {
+        const auto kind=types[random()%types.size()];
+        const float angle=unit(random)*glm::two_pi<float>();
+        const float offset=sample==0?0.f:std::sqrt(unit(random))*brush.radius;
+        const auto position=center+offset*glm::vec2(std::cos(angle),std::sin(angle));
+        const float scale=std::lerp(brush.minimumScale,brush.maximumScale,unit(random));
+        if(!acceptsSurface(position)||!canScatterAt(draft_,obstacles,position,dressingRadius(kind)*scale)) continue;
+        addProp(draft_,position,kind,"Environment/Foliage",
+            field::StationFoliageTransform{scale,brush.randomYaw?unit(random)*360.f:0.f});
+        ++count;
+    }
+}
+
+void StationLayoutEditor::endFoliageStroke() {
+    foliageBrushCenter_.reset();
+    foliageLastDab_.reset();
+    foliageStrokeActive_=false;
+}
+
+void StationLayoutEditor::cancelFoliageStroke() {
+    if(foliageStrokeActive_) cancel();
+    else endFoliageStroke();
+}
+
 bool StationLayoutEditor::stageBatch(std::span<const engine::editor::EditorProjectLayoutEdit> edits,std::string* error) {
     return attempt(error,[&] {
         requireCleanDraft();
@@ -534,7 +658,7 @@ bool StationLayoutEditor::previewDressing(const ForecourtDressing& settings,
            !glm::all(glm::lessThanEqual(settings.size,glm::vec2(100)))||
            settings.count==0||settings.count>field::StationLayout::maxProps)
             throw std::runtime_error("Choose a valid forecourt area and prop count");
-        const auto count=std::min<std::size_t>(settings.count,field::StationLayout::maxProps-saved_.props.size());
+        const auto count=std::min<std::size_t>(settings.count,field::StationLayout::maxProps-(saved_.props.size()-saved_.foliageCount()));
         if(!count) throw std::runtime_error("The station already has 64 placed props");
 
         auto candidate=saved_;
@@ -599,7 +723,7 @@ bool StationLayoutEditor::stageDuplicate(const char* id,std::string* created,std
         if(auto post=std::ranges::find(draft_.props,selected,&field::StationLayoutPoint::id);
            post!=draft_.props.end()) {
             const auto position=nearbyPropPosition(draft_,post->position+glm::vec2(1,0));
-            auto newId=addProp(draft_,position,post->propKind,post->editorFolder);
+            auto newId=addProp(draft_,position,post->propKind,post->editorFolder,post->foliage);
             if(created) *created=std::move(newId);
             return;
         }
@@ -741,6 +865,7 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
     o.typeName=arena?"Battle area":field?"Overworld spawns":pump?"Fuel pump mesh":stone?"Stone mesh":
         scrub?"Vegetation":markerPost?"Marker post":"Boundary point";
     if(markerPost) o.prefabAssetId=field::stationPropAssetId(point->propKind);
+    if(markerPost&&point->foliage) o.typeName=stone?"Painted stone":"Painted scrub";
     if(stone) o.targetKind="rock";
     o.categoryPath=markerPost?(point->editorFolder?point->editorFolder->c_str():defaultPropFolder(point->propKind)):
         arena?"Battlefield Layout":field?"Characters":"Environment/World Map Exits";
@@ -766,6 +891,12 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
     o.boundsMinimum={p.x-.4f,0,p.y-.4f};o.boundsMaximum={p.x+.4f,1,p.y+.4f};
     if(pump) {o.boundsMinimum={p.x-.65f,0,p.y-.65f};o.boundsMaximum={p.x+.65f,2.4f,p.y+.65f};}
     if(scrub) {o.boundsMinimum={p.x-.85f,0,p.y-.85f};o.boundsMaximum={p.x+.85f,1.1f,p.y+.85f};}
+    if(markerPost&&point->foliage) {
+        const float y=draft_.propHeight(*point), radius=(scrub?.85f:.55f)*point->foliage->scale;
+        o.translation[1]=y;
+        o.boundsMinimum={p.x-radius,y,p.y-radius};
+        o.boundsMaximum={p.x+radius,y+radius*1.4f,p.y+radius};
+    }
     if(arena) {
         const auto half=field::stationBattleGuideHalfSize;
         o.boundsMinimum={p.x-half.x,0,p.y-half.y};
@@ -849,6 +980,17 @@ void StationLayoutEditor::drawGuides(IRenderBackend& renderer,const glm::mat4& v
             const auto end=*landscapeBrushCenter_+landscapeBrushRadius_*glm::vec2(std::cos(b),std::sin(b));
             if(const auto y=draft_.landscape->heightAt((start+end)*.5f))
                 line(start,end,{.36f,1.f,.78f},*y+.04f);
+        }
+    }
+    if(foliageBrushCenter_) {
+        constexpr int segments=48;
+        const auto color=foliageErasing_?glm::vec3(1,.46f,.24f):glm::vec3(.65f,1,.35f);
+        for(int i=0;i<segments;++i) {
+            const float a=glm::two_pi<float>()*i/segments,b=glm::two_pi<float>()*(i+1)/segments;
+            const auto start=*foliageBrushCenter_+foliageRadius_*glm::vec2(std::cos(a),std::sin(a));
+            const auto end=*foliageBrushCenter_+foliageRadius_*glm::vec2(std::cos(b),std::sin(b));
+            const auto h=draft_.landscape?draft_.landscape->heightAt((start+end)*.5f):std::nullopt;
+            line(start,end,color,h.value_or(0.f)+.06f);
         }
     }
     const auto startArrow=[&](glm::vec3 center,float yaw,glm::vec3 color) {

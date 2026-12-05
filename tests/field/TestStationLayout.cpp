@@ -618,9 +618,70 @@ int main(int argc,char** argv) try {
     CHECK(editor.stageLandscape({},&error)&&editor.commit(&error));
     CHECK(!StationLayout::load(path).landscape);
     CHECK(undo()&&editor.draft().landscape==painted);
+    using engine::editor::EditorFoliageStroke;
+    using engine::editor::EditorFoliageTool;
+    const auto beforeFoliage=editor.draft();
+    CHECK(beforeFoliage.foliageCount()==0);
+    EditorFoliageStroke foliage{.phase=StrokePhase::Begin,.pixel={350,210,700,420},
+        .brush={.tool=EditorFoliageTool::Single,.assets={stationDesertScrubAssetId},
+                .radius=2,.density=.7f,.minimumScale=.8f,.maximumScale=.8f,
+                .landscape=false,.ground=true,.randomYaw=false}};
+    CHECK(!editor.previewFoliageStroke(foliage,{},&error));
+    CHECK(!editor.hasDraft());
+    foliage.brush.landscape=true;
+    foliage.brush.ground=false;
+    CHECK(editor.previewFoliageStroke(foliage,{},&error));
+    CHECK(editor.draft().foliageCount()==1 && StationLayout::load(path)==beforeFoliage);
+    const auto instance=editor.draft().props.back();
+    CHECK(instance.foliage && instance.foliage->scale==.8f && instance.foliage->yaw==0);
+    CHECK(instance.propKind==StationPropKind::DesertScrub &&
+        std::abs(editor.draft().propHeight(instance)-painted->heightAt(instance.position).value()-.02f)<.001f);
+    foliage.phase=StrokePhase::Move;
+    foliage.pixel.x=390;
+    CHECK(editor.previewFoliageStroke(foliage,{},&error)&&editor.draft().foliageCount()==1);
+    editor.cancelFoliageStroke();
+    CHECK(!editor.hasDraft() && StationLayout::load(path)==beforeFoliage);
+    foliage.phase=StrokePhase::Begin;
+    foliage.pixel.x=350;
+    CHECK(editor.previewFoliageStroke(foliage,{},&error));
+    editor.endFoliageStroke();
+    CHECK(editor.onlyPropsChanged() && editor.commit(&error));
+    auto savedFoliage=editor.draft();
+    CHECK(StationLayout::load(path)==savedFoliage);
+    CHECK(undo()&&editor.draft()==beforeFoliage);
+    CHECK(redo()&&editor.draft()==savedFoliage);
+
+    foliage.brush.tool=EditorFoliageTool::Paint;
+    foliage.brush.assets={stationDesertStoneAssetId};
+    foliage.brush.radius=3;
+    foliage.brush.density=2;
+    foliage.brush.randomYaw=true;
+    CHECK(editor.previewFoliageStroke(foliage,{},&error));
+    foliage.phase=StrokePhase::Move;
+    foliage.pixel.y=266;
+    CHECK(editor.previewFoliageStroke(foliage,{},&error));
+    editor.endFoliageStroke();
+    CHECK(editor.draft().foliageCount()>2 && editor.commit(&error));
+    savedFoliage=editor.draft();
+
+    foliage.phase=StrokePhase::Begin;
+    foliage.pixel.y=210;
+    foliage.brush.tool=EditorFoliageTool::Erase;
+    foliage.brush.radius=12;
+    foliage.brush.assets={stationDesertScrubAssetId};
+    CHECK(editor.previewFoliageStroke(foliage,{},&error));
+    editor.endFoliageStroke();
+    CHECK(editor.commit(&error) && editor.draft().foliageCount()+1==savedFoliage.foliageCount());
+    CHECK(std::ranges::all_of(beforeFoliage.props,[&](const auto& authored) {
+        return std::ranges::find(editor.draft().props,authored)!=editor.draft().props.end();
+    }));
+    CHECK(undo()&&StationLayout::load(path)==savedFoliage);
+    std::cout<<"PASS foliage paint, surface filters, scale, terrain grounding, erase, undo and reopen\\n";
+
     if(argc==3) {
         auto populated=qualified;
         populated.landscape=painted;
+        for(const auto& prop:savedFoliage.props) if(prop.foliage) populated.props.push_back(prop);
         auto player=std::ranges::find(populated.actors,pawn,&StationActor::id);
         CHECK(player!=populated.actors.end());
         player->position={center.x,painted->heightAt(center).value(),center.y};

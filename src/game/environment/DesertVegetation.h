@@ -15,6 +15,7 @@ namespace cyberpunk::environment {
 struct ScrubPlacement {
     std::uint64_t identity;
     glm::vec3 position;
+    float yaw=0, scale=1;
     bool operator==(const ScrubPlacement&) const = default;
 };
 

@@ -172,6 +172,7 @@ nlohmann::json writePoints(const std::vector<StationLayoutPoint>& points) {
         values.push_back({{"id",p.id},{"position",{p.position.x,p.position.y}}});
         if(p.editorFolder) values.back()["editor_folder"]=*p.editorFolder;
         if(p.propKind!=StationPropKind::MarkerPost) values.back()["asset_id"]=stationPropAssetId(p.propKind);
+        if(p.foliage) values.back()["foliage"]={{"scale",p.foliage->scale},{"yaw",p.foliage->yaw}};
     }
     return values;
 }
@@ -225,13 +226,20 @@ void StationLayout::validate() const {
         }
     }
     require(perimeter<=500,"Keep the perimeter within 500 metres");
-    require(props.size()<=maxProps,"Use at most 64 placed station props");
+    const auto painted=foliageCount();
+    require(props.size()-painted<=maxProps,"Use at most 64 placed station props");
+    require(painted<=maxFoliage,"Use at most 512 painted foliage instances");
     for(const auto& post:props) {
         require(!post.id.empty()&&post.id!="arena"&&post.id!="field"&&ids.insert(post.id).second,
             "Station prop IDs must be unique across the layout");
         require(finite(post.position),"Station prop positions must be finite and within 150 metres");
         require(!post.editorFolder||validFolder(*post.editorFolder),"Use folder names separated by /, or clear the path to move to the scene root.");
         require(stationPropAssetId(post.propKind),"Unknown placed station prop");
+        if(post.foliage) {
+            require(stationFoliageKind(post.propKind),"This prop cannot be painted as foliage");
+            require(std::isfinite(post.foliage->scale)&&post.foliage->scale>=.25f&&post.foliage->scale<=4.f&&
+                std::isfinite(post.foliage->yaw)&&std::abs(post.foliage->yaw)<=360.f,"Invalid foliage transform");
+        }
     }
     require(actors.size()<=96,"Use at most 96 placed scene actors");
     unsigned lights=0,weatherActors=0;
@@ -321,6 +329,15 @@ void StationLayout::validate() const {
             "Arena is too close to the road; move it south");
     }
 }
+std::size_t StationLayout::foliageCount() const {
+    return std::ranges::count_if(props,[](const auto& prop) { return prop.foliage.has_value(); });
+}
+
+float StationLayout::propHeight(const StationLayoutPoint& prop) const {
+    const float ground=prop.foliage&&landscape ? landscape->heightAt(prop.position).value_or(0.f) : 0.f;
+    return ground+stationMeshPropHeight(prop.propKind);
+}
+
 bool stationDressingGroundClear(glm::vec2 point,float clearance) {
     const float lane=std::abs(point.y-roadCenterZ(point.x))-roadShoulderWidth;
     // Match the flared entrance exclusion in tools/outskirt_road_layout.py.
@@ -384,6 +401,8 @@ StationLayout StationLayout::parse(const nlohmann::json& j) {
             require(kind.has_value(),"Unknown placed station prop");
             auto& prop=result.props.emplace_back(value.at("id").get<std::string>(),point(value.at("position")),std::nullopt,*kind);
             if(value.contains("editor_folder")) prop.editorFolder=value.at("editor_folder").get<std::string>();
+            if(const auto foliage=value.find("foliage");foliage!=value.end())
+                prop.foliage=StationFoliageTransform{foliage->at("scale").get<float>(),foliage->at("yaw").get<float>()};
         }
     }
     if(j.contains("scene_actors")) {

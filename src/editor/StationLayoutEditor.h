@@ -1,7 +1,7 @@
 #pragma once
 #include "game/field/StationLayout.h"
 #include "engine/editor/EditorAssetPlacement.h"
-#include "engine/editor/EditorLandscape.h"
+#include "engine/editor/EditorFoliage.h"
 #include "engine/editor/EditorProjectPlugin.h"
 #include <span>
 
@@ -51,9 +51,12 @@ public:
     bool previewLandscapeStroke(const engine::editor::EditorLandscapeStroke&,std::string*);
     void endLandscapeStroke();
     void cancelLandscapeStroke();
+    bool previewFoliageStroke(const engine::editor::EditorFoliageStroke&,std::span<const field::CourseBox>,std::string*);
+    void endFoliageStroke();
+    void cancelFoliageStroke();
     bool savesTo(const std::string& path) const { return available() && path_==path; }
     bool commit(std::string*);
-    void cancel() { draft_=saved_;change_=Change::Edit;endLandscapeStroke(); }
+    void cancel() { draft_=saved_;change_=Change::Edit;endLandscapeStroke();endFoliageStroke(); }
     bool stageReset(const char*,std::string*);
     bool stageDuplicate(const char*,std::string*,std::string*);
     bool stageFolderMove(const engine::editor::EditorProjectLayoutObjectCommand&,std::string*);
@@ -75,6 +78,7 @@ private:
     enum class Change { Edit,Dressing,Undo,Redo };
     void requireCleanDraft() const;
     std::optional<std::pair<glm::vec3,glm::vec3>> viewportSegment(const engine::editor::EditorSceneAssetDrop&) const;
+    void foliageDab(glm::vec2,const engine::editor::EditorFoliageBrush&,std::span<const field::CourseBox>);
     bool persist(const field::StationLayout&,std::string*);
     std::size_t index(const std::string&) const;
     std::string path_,disk_;
@@ -83,6 +87,9 @@ private:
     Change change_=Change::Edit;
     std::optional<glm::vec2> landscapeBrushCenter_, landscapeLastDab_;
     float landscapeBrushRadius_=0, landscapeFlattenHeight_=0;
+    std::optional<glm::vec2> foliageBrushCenter_, foliageLastDab_;
+    float foliageRadius_=0;
+    bool foliageStrokeActive_=false, foliageErasing_=false;
     glm::mat4 vp_{1};int width_=0,height_=0;
 };
 }
