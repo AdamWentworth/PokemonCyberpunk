@@ -410,6 +410,7 @@ nlohmann::json StationLayout::json() const {
         result["landscape"]={{"columns",landscape->columns},{"rows",landscape->rows},
             {"origin",coordinates(landscape->origin)},{"spacing",landscape->spacing},
             {"heights",landscape->heights},{"gravel",landscape->gravel}};
+        if(!landscape->hasPaintMaterial) result["landscape"]["material"]=nullptr;
         if(landscape->surface!=engine::scene::LandscapeSurface{}) {
             const auto& surface=landscape->surface;
             result["landscape"]["surface"]={{"sand_rgb",surface.sandRgb},{"gravel_rgb",surface.gravelRgb},
@@ -480,6 +481,10 @@ StationLayout StationLayout::parse(const nlohmann::json& j) {
             patch.heights[i]=heights[i].get<float>();
             patch.gravel[i]=weight.get<std::uint8_t>();
         }
+        const auto material=terrain->find("material");
+        require(material==terrain->end()||material->is_null(),"Unknown Landscape material");
+        // Legacy terrain saved before the material choice displayed Sand and Gravel.
+        patch.hasPaintMaterial=material==terrain->end();
         if(const auto surface=terrain->find("surface");surface!=terrain->end()) {
             const auto rgb=[](const nlohmann::json& value) {
                 require(value.is_array()&&value.size()==3,"Landscape color needs three RGB channels");

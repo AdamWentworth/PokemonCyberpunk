@@ -584,12 +584,26 @@ int main(int argc,char** argv) try {
     CHECK(editor.previewLandscapeStroke(brush,&error));
     editor.endLandscapeStroke();
     CHECK(editor.onlyLandscapeChanged()&&editor.commit(&error));
-    const auto sculpted=editor.draft().landscape;
+    auto sculpted=editor.draft().landscape;
     CHECK(StationLayout::load(path).landscape==sculpted);
     CHECK(undo()&&editor.draft().landscape->heightAt(center)==flat);
     CHECK(editor.stageHistory(true,&error)&&editor.commit(&error)&&editor.draft().landscape==sculpted);
 
     brush.phase=StrokePhase::Begin;brush.pixel.x=350;brush.brush={BrushTool::Gravel,2,.7f};
+    CHECK(!editor.previewLandscapeStroke(brush,&error)&&!editor.hasDraft());
+    CHECK(!StationLayout::load(path).landscape->hasPaintMaterial);
+    const auto blockout=makeLandscapeSceneAsset(*sculpted);
+    const auto plane=primitiveSceneAsset("primitive/plane");
+    CHECK(!blockout->materials.front().hasBaseColorMap);
+    CHECK(blockout->materials.front().baseColorFactor==plane->materials.front().baseColorFactor);
+    const std::array firstDab{center};
+    const std::array paintStrokes{engine::editor::EditorLandscapePlanStroke{brush.brush,firstDab}};
+    CHECK(!editor.stageLandscapePlan({.strokes=paintStrokes},&error)&&!editor.hasDraft());
+    auto legacy=editor.draft().json();
+    legacy["landscape"].erase("material");
+    CHECK(StationLayout::parse(legacy).landscape->hasPaintMaterial);
+    sculpted->hasPaintMaterial=true;
+    CHECK(editor.stageLandscape(sculpted,&error)&&editor.commit(&error));
     CHECK(editor.previewLandscapeStroke(brush,&error));
     CHECK(editor.draft().landscape->gravelAt(center)>.69f);
     editor.cancelLandscapeStroke();

@@ -316,6 +316,8 @@ bool StationLayoutEditor::stageLandscapePlan(const engine::editor::EditorLandsca
         if(!terrain) throw std::runtime_error("Create a Landscape before applying strokes.");
         for(const auto& stroke:plan.strokes) {
             const auto& brush=stroke.brush;
+            if(!terrain->hasPaintMaterial&&engine::scene::landscapePaintTool(brush.tool))
+                throw std::runtime_error("Choose a Landscape paint material before painting.");
             if(stroke.points.empty() || !(brush.radius>=.25f&&brush.radius<=64&&
                 brush.strength>=.01f&&brush.strength<=2))
                 throw std::runtime_error("Invalid Landscape stroke or brush settings.");
@@ -343,6 +345,11 @@ bool StationLayoutEditor::previewLandscapeStroke(const engine::editor::EditorLan
     const auto hit=ray&&draft_.landscape ? draft_.landscape->hit(ray->first,ray->second) : std::nullopt;
     if(!hit) {
         landscapeBrushCenter_.reset();
+        return false;
+    }
+    if(!draft_.landscape->hasPaintMaterial&&engine::scene::landscapePaintTool(stroke.brush.tool)) {
+        landscapeBrushCenter_.reset();
+        if(error) *error="Choose a Landscape paint material before painting.";
         return false;
     }
     if(!std::isfinite(stroke.brush.radius)||stroke.brush.radius<.25f||stroke.brush.radius>64) return false;
@@ -631,6 +638,7 @@ bool StationLayoutEditor::stageActor(const field::StationActorPreset& preset,std
         requireCleanDraft();
         auto candidate=saved_;
         auto at=preset.position;
+        if(candidate.authoredOnly&&std::string_view(preset.id)=="primitive/plane") at=glm::vec3(0);
         if(position) {at.x=position->x;at.z=position->y;}
         const bool weather=std::holds_alternative<field::StationWeather>(preset.settings);
         const auto id=weather?"actor/weather":nextActorId(candidate,preset.settings);

@@ -949,8 +949,14 @@ public:
 
     engine::editor::EditorSceneInspectorFields actorInspector(std::string_view id) const {
         if(id==landscapeId&&canPlaceStationProp()&&!comparison_&&layoutEditor_.draft().landscape) {
-            const auto& surface=layoutEditor_.draft().landscape->surface;
+            const auto& terrain=*layoutEditor_.draft().landscape;
+            const auto& surface=terrain.surface;
             componentInspector_.clear();
+            componentInspector_.push_back({"Landscape surface",{.id="landscape-material",.displayName="Material"},
+                terrain.hasPaintMaterial?"Sand and Gravel":"None",true});
+            componentInspector_.push_back({"Landscape surface",{.id="use-sand-and-gravel",
+                .displayName="Use Sand and Gravel",.defaultBoolean=terrain.hasPaintMaterial}});
+            if(!terrain.hasPaintMaterial) return {componentInspector_.data(),componentInspector_.size()};
             for(const auto& property:landscapeColorProperties) {
                 componentInspector_.push_back({property.section,{.id=property.id,.displayName=property.label,
                     .kind=FieldKind::Float,.defaultFloat=static_cast<float>((surface.*property.color)[property.channel]),
@@ -1199,6 +1205,14 @@ public:
         const std::string_view key=value.id?value.id:"";
         if(actor==landscapeId&&canPlaceStationProp()&&!comparison_&&layoutEditor_.draft().landscape) {
             auto patch=*layoutEditor_.draft().landscape;
+            if(key=="use-sand-and-gravel") {
+                patch.hasPaintMaterial=value.booleanValue;
+                return layoutEditor_.stageLandscape(std::move(patch),error)&&saveLayoutDraft(error);
+            }
+            if(!patch.hasPaintMaterial) {
+                if(error) *error="Choose a Landscape paint material before editing its colors.";
+                return false;
+            }
             const float number=value.floatValue;
             if(key=="surface-roughness") {
                 patch.surface.roughness=number;
@@ -1385,6 +1399,12 @@ public:
         return info;
     }
 
+    const char* landscapeMaterialName() const {
+        if(!layoutEditor_.available()) return nullptr;
+        const auto& terrain=layoutEditor_.draft().landscape;
+        return terrain&&terrain->hasPaintMaterial?"Sand and Gravel":nullptr;
+    }
+
     engine::editor::EditorLandscapePlanState landscapePlanState() const {
         auto info=landscapeInfo();
         if(!info.available) return {info,"unavailable"};
@@ -1397,6 +1417,7 @@ public:
         data.f32(terrain->spacing);
         for(const float height:terrain->heights) data.f32(height==0 ? 0.f : height);
         data.raw(terrain->gravel.data(),terrain->gravel.size());
+        if(!terrain->hasPaintMaterial) data.i32(0);
         if(terrain->surface!=engine::scene::LandscapeSurface{}) {
             for(const int channel:terrain->surface.sandRgb) data.i32(channel);
             for(const int channel:terrain->surface.gravelRgb) data.i32(channel);
@@ -2586,6 +2607,11 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorLandscapePlanTools* p
             return static_cast<Runtime*>(runtime)->applyLandscapePlan(plan,write,proposed,error);
         }};
     return &tools;
+}
+
+PHLOSION_EDITOR_PROJECT_EXPORT const char* phlosionEditorLandscapeMaterialNameV1(
+    const engine::editor::IEditorProjectRuntime* runtime) {
+    return static_cast<const Runtime*>(runtime)->landscapeMaterialName();
 }
 
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorLandscapeTools* phlosionEditorLandscapeToolsV1() {
