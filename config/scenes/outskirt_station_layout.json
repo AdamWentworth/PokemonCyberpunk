@@ -1,13 +1,59 @@
 {
-  "schema": "cyberpunk-station-layout-v1",
-  "arena_center": [-8.0, -2.0],
-  "field_center": [-8.0, -17.0],
+  "arena_center": [
+    -8.0,
+    -2.0
+  ],
   "boundary": [
-    {"id": "north-west", "position": [-28.0, -33.0]},
-    {"id": "north-east", "position": [14.0, -33.0]},
-    {"id": "east-road-north", "position": [14.0, -15.663158]},
-    {"id": "south-east", "position": [14.0, -7.050099]},
-    {"id": "south-west", "position": [-28.0, -4.604817]},
-    {"id": "west-road-north", "position": [-28.0, -13.348428]}
-  ]
+    {
+      "id": "north-west",
+      "position": [
+        -28.0,
+        -33.0
+      ]
+    },
+    {
+      "id": "north-east",
+      "position": [
+        14.0,
+        -33.0
+      ]
+    },
+    {
+      "id": "east-road-north",
+      "position": [
+        14.0,
+        -15.663158416748047
+      ]
+    },
+    {
+      "id": "south-east",
+      "position": [
+        14.0,
+        -7.050098896026611
+      ]
+    },
+    {
+      "id": "south-west",
+      "position": [
+        -28.0,
+        -4.604816913604736
+      ]
+    },
+    {
+      "id": "west-road-north",
+      "position": [
+        -28.0,
+        -13.348427772521973
+      ]
+    }
+  ],
+  "field_center": [
+    -8.0,
+    -17.0
+  ],
+  "schema": "cyberpunk-station-layout-v1",
+  "wes_overrides": {
+    "capsule-radius": 0.3400000035762787,
+    "walk-speed": 1.899999976158142
+  }
 }
