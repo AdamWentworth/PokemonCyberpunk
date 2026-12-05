@@ -2,6 +2,7 @@
 #include "game/field/StationLayout.h"
 #include "engine/editor/EditorAssetPlacement.h"
 #include "engine/editor/EditorFoliage.h"
+#include "engine/editor/EditorModeling.h"
 #include "engine/editor/EditorProjectPlugin.h"
 #include <span>
 
@@ -54,9 +55,13 @@ public:
     bool previewFoliageStroke(const engine::editor::EditorFoliageStroke&,std::span<const field::CourseBox>,std::string*);
     void endFoliageStroke();
     void cancelFoliageStroke();
+    bool previewModeling(const engine::editor::EditorModelingStroke&,std::string*);
+    bool finishModeling(std::string* created,std::string* error);
+    void clearModeling(bool cancelStroke);
+    void drawModelingGuide(IRenderBackend&,const glm::mat4&,int width,int height) const;
     bool savesTo(const std::string& path) const { return available() && path_==path; }
     bool commit(std::string*);
-    void cancel() { draft_=saved_;change_=Change::Edit;endLandscapeStroke();endFoliageStroke(); }
+    void cancel() { draft_=saved_;change_=Change::Edit;endLandscapeStroke();endFoliageStroke();clearModeling(true); }
     bool stageReset(const char*,std::string*);
     bool stageDuplicate(const char*,std::string*,std::string*);
     bool stageFolderMove(const engine::editor::EditorProjectLayoutObjectCommand&,std::string*);
@@ -90,6 +95,9 @@ private:
     std::optional<glm::vec2> foliageBrushCenter_, foliageLastDab_;
     float foliageRadius_=0;
     bool foliageStrokeActive_=false, foliageErasing_=false;
+    std::optional<glm::vec2> modelingStart_;
+    std::optional<engine::editor::EditorModelingFootprint> modelingPreview_;
+    engine::editor::EditorModelingBrush modelingBrush_;
     glm::mat4 vp_{1};int width_=0,height_=0;
 };
 }

@@ -30,6 +30,27 @@ std::shared_ptr<const audio::AudioClip> clip(std::string_view asset) {
 }
 }
 
+namespace {
+bool meshCollider(const StationActor& actor,float extraYaw,collision::CollisionWorld& world,
+                  collision::ColliderId& out,std::string* error) {
+    const auto& c=parts(actor);
+    const auto half=c.mesh->half*c.mesh->scale;
+    collision::StaticColliderDesc d;
+    d.rotation=glm::angleAxis(glm::radians(c.mesh->yaw+extraYaw),up);
+    if(const auto primitive=render::gltf::scene::primitiveSceneAsset(c.mesh->asset)) {
+        const auto dimensions=scene::primitiveMeshDimensions(*c.mesh);
+        const auto& mesh=primitive->primitives.front();
+        std::vector<glm::vec3> vertices;
+        vertices.reserve(mesh.vertices.size());
+        for(const auto& vertex:mesh.vertices) vertices.push_back(dimensions*glm::vec3(vertex.x,vertex.y,vertex.z));
+        d.position=actor.position;
+        return world.addTriangleMesh(d,vertices,mesh.indices,out,error);
+    }
+    d.position=actor.position+d.rotation*glm::vec3(c.hinge?half.x:0,half.y,0);
+    return world.addBox(d,half,out,error);
+}
+}
+
 const scene::EnvironmentVolume* stationEnvironmentAt(std::span<const StationActor> actors,glm::vec3 position,
     scene::EnvironmentVolumeMode mode) {
     const scene::EnvironmentVolume* best=nullptr;
@@ -45,8 +66,10 @@ const scene::EnvironmentVolume* stationEnvironmentAt(std::span<const StationActo
 
 void StationActorRuntime::bind(std::span<const StationActor> actors,collision::CollisionWorld& world,
     std::string_view controlledPawn) {
+    std::string blockoutError;
+    require(prepareBlockout(actors,world,blockoutColliders_,&blockoutError),blockoutError);
     for(const auto& actor:actors) {
-        if(!actor.enabled||actor.id==controlledPawn) continue;
+        if(!actor.enabled||actor.id==controlledPawn||isStationBlockoutActor(actor)) continue;
         if(std::holds_alternative<StationCamera>(actor.settings)) cameras_.push_back(actor);
         if(isStationCameraTarget(actor)) cameraTargets_.push_back(actor);
         const auto* c=std::get_if<scene::ActorComponents>(&actor.settings);
@@ -81,25 +104,43 @@ void StationActorRuntime::bind(std::span<const StationActor> actors,collision::C
 void StationActorRuntime::updateBody(Instance& instance,collision::CollisionWorld& world) {
     const auto& c=parts(instance.actor);
     if(!c.mesh||!c.mesh->solid) return;
-    const auto half=c.mesh->half*c.mesh->scale;
-    collision::StaticColliderDesc d;
-    d.rotation=glm::angleAxis(glm::radians(c.mesh->yaw+instance.yaw),up);
-    d.position=instance.actor.position+d.rotation*glm::vec3(c.hinge?half.x:0,half.y,0);
     collision::ColliderId replacement;
     std::string error;
-    if(const auto primitive=render::gltf::scene::primitiveSceneAsset(c.mesh->asset)) {
-        const auto dimensions=scene::primitiveMeshDimensions(*c.mesh);
-        const auto& mesh=primitive->primitives.front();
-        std::vector<glm::vec3> vertices;
-        vertices.reserve(mesh.vertices.size());
-        for(const auto& vertex:mesh.vertices) vertices.push_back(dimensions*glm::vec3(vertex.x,vertex.y,vertex.z));
-        d.position=instance.actor.position;
-        require(world.addTriangleMesh(d,vertices,mesh.indices,replacement,&error),error);
-    } else {
-        require(world.addBox(d,half,replacement,&error),error);
-    }
+    require(meshCollider(instance.actor,instance.yaw,world,replacement,&error),error);
     if(instance.solid) world.remove(instance.solid);
     instance.solid=replacement;
+}
+
+bool StationActorRuntime::prepareBlockout(std::span<const StationActor> actors,collision::CollisionWorld& world,
+    std::vector<collision::ColliderId>& prepared,std::string* error) {
+    std::vector<collision::ColliderId> pending;
+    try {
+        pending.reserve(actors.size());
+        for(const auto& actor:actors) {
+            if(!actor.enabled||!isStationBlockoutActor(actor)||!parts(actor).mesh->solid) continue;
+            collision::ColliderId collider;
+            if(!meshCollider(actor,0,world,collider,error)) {
+                discardBlockout(world,pending);
+                return false;
+            }
+            pending.push_back(collider);
+        }
+    } catch(const std::exception& exception) {
+        discardBlockout(world,pending);
+        if(error) *error=exception.what();
+        return false;
+    }
+    prepared=std::move(pending);
+    return true;
+}
+
+void StationActorRuntime::discardBlockout(collision::CollisionWorld& world,std::span<const collision::ColliderId> colliders) {
+    for(auto collider:colliders) world.remove(collider);
+}
+
+void StationActorRuntime::replaceBlockout(collision::CollisionWorld& world,std::vector<collision::ColliderId> colliders) {
+    discardBlockout(world,blockoutColliders_);
+    blockoutColliders_=std::move(colliders);
 }
 
 void StationActorRuntime::reset(collision::CollisionWorld& world) {

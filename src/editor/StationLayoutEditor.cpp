@@ -1,5 +1,7 @@
 #include "editor/StationLayoutEditor.h"
 #include "engine/core/ConditionalFileWrite.h"
+#include "engine/scene/PrimitiveRamp.h"
+#include <glm/gtc/quaternion.hpp>
 #include "game/field/ExplorationScene.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <glm/gtc/constants.hpp>
@@ -161,6 +163,7 @@ bool canScatterAt(const field::StationLayout& layout,std::span<const field::Cour
 void StationLayoutEditor::bind(const std::string& path) {
     endLandscapeStroke();
     endFoliageStroke();
+    clearModeling(true);
     if(path.empty()) { path_.clear();undo_.clear();redo_.clear();change_=Change::Edit;return; }
     const auto bytes=read(path);
     if(path==path_&&bytes==disk_) return;
@@ -379,6 +382,118 @@ void StationLayoutEditor::endFoliageStroke() {
 void StationLayoutEditor::cancelFoliageStroke() {
     if(foliageStrokeActive_) cancel();
     else endFoliageStroke();
+}
+
+bool StationLayoutEditor::previewModeling(const engine::editor::EditorModelingStroke& stroke,std::string* error) {
+    using Phase=engine::editor::EditorLandscapeStrokePhase;
+    if(error) error->clear();
+    modelingPreview_.reset();
+    const auto ray=viewportSegment(stroke.pixel);
+    if(!ray) return false;
+    const auto delta=ray->second-ray->first;
+    if(std::abs(delta.y)<1e-6f) return false;
+    const float time=(stroke.brush.base-ray->first.y)/delta.y;
+    if(time<0||time>1) return false;
+    const auto hit=ray->first+time*delta;
+    const glm::vec2 cursor(hit.x,hit.z);
+    if(stroke.phase==Phase::Move&&!modelingStart_) return false;
+    const auto preview=engine::editor::modelingFootprint(modelingStart_.value_or(cursor),cursor,stroke.brush);
+    if(!preview) return false;
+    if(stroke.phase==Phase::Begin) {
+        if(!attempt(error,[&] {requireCleanDraft();})) return false;
+        modelingStart_=cursor;
+    }
+    modelingBrush_=stroke.brush;
+    modelingPreview_=preview;
+    return true;
+}
+
+bool StationLayoutEditor::finishModeling(std::string* created,std::string* error) {
+    using Shape=engine::editor::EditorModelingShape;
+    if(created) created->clear();
+    if(error) error->clear();
+    const auto footprint=modelingStart_?modelingPreview_:std::nullopt;
+    clearModeling(true);
+    if(!footprint) return false;
+
+    struct ShapeInfo { const char* id; const char* name; glm::vec3 tint; };
+    const auto info=[&]() -> ShapeInfo {
+        switch(modelingBrush_.shape) {
+        case Shape::Block:return {"blockout/block","Block",{.65f,.76f,.85f}};
+        case Shape::Platform:return {"blockout/platform","Platform",{.58f,.72f,.58f}};
+        case Shape::Road:return {"blockout/road","Road",{.39f,.46f,.53f}};
+        case Shape::Wall:return {"blockout/wall","Wall",{.82f,.68f,.54f}};
+        case Shape::Ramp:return {"blockout/ramp","Ramp",{.64f,.67f,.78f}};
+        }
+        return {};
+    }();
+    if(!info.id) return false;
+    const auto center=(footprint->minimum+footprint->maximum)*.5f;
+    ActorComponents components;
+    components.mesh=engine::scene::StaticMesh{
+        .asset=modelingBrush_.shape==Shape::Ramp?"primitive/ramp":"primitive/cube",
+        .half=footprint->dimensions*.5f,.yaw=footprint->yaw,.solid=modelingBrush_.solid,.tint=info.tint};
+    const field::StationActorPreset preset{info.id,info.name,"Environment/Blockout",
+        {center.x,modelingBrush_.base,center.y},std::move(components)};
+    return stageActor(preset,std::nullopt,created,error);
+}
+
+void StationLayoutEditor::clearModeling(bool cancelStroke) {
+    modelingPreview_.reset();
+    if(cancelStroke) modelingStart_.reset();
+}
+
+void StationLayoutEditor::drawModelingGuide(IRenderBackend& renderer,const glm::mat4& vp,int width,int height) const {
+    if(!modelingPreview_) return;
+    const auto& preview=*modelingPreview_;
+    const float spacing=modelingBrush_.grid;
+    const float heightOnGrid=modelingBrush_.base+.035f;
+    const auto center=(preview.minimum+preview.maximum)*.5f;
+    const auto gridCenter=glm::floor(center/spacing)*spacing;
+    std::vector<IRenderBackend::WorldMeshVertex> vertices;
+    std::vector<std::uint32_t> indices;
+    auto segment=[&](glm::vec3 a,glm::vec3 b,glm::vec3 color,float thickness) {
+        const glm::vec3 horizontal{b.z-a.z,0,a.x-b.x};
+        const auto normal=glm::dot(horizontal,horizontal)>1e-8f?
+            glm::normalize(horizontal)*thickness:glm::vec3(thickness,0,0);
+        const std::array corners{a-normal,b-normal,b+normal,a+normal};
+        const auto first=static_cast<std::uint32_t>(vertices.size());
+        for(const auto& p:corners) vertices.push_back({p.x,p.y,p.z,0,0,color.r,color.g,color.b,1});
+        for(auto index:std::array{0,1,2,0,2,3,2,1,0,3,2,0}) indices.push_back(first+index);
+    };
+    constexpr int cells=10;
+    const float extent=cells*spacing;
+    for(int i=-cells;i<=cells;++i) {
+        const auto tint=i==0?glm::vec3(.29f,.55f,.62f):glm::vec3(.24f,.35f,.38f);
+        const auto x=gridCenter.x+i*spacing,z=gridCenter.y+i*spacing;
+        segment({x,heightOnGrid,gridCenter.y-extent},{x,heightOnGrid,gridCenter.y+extent},tint,spacing*.012f);
+        segment({gridCenter.x-extent,heightOnGrid,z},{gridCenter.x+extent,heightOnGrid,z},tint,spacing*.012f);
+    }
+    const auto outline=modelingStart_?glm::vec3(.25f,1.f,.78f):glm::vec3(.41f,.82f,1.f);
+    constexpr std::array<glm::vec3,8> box{{
+        {-.5f,0,-.5f},{.5f,0,-.5f},{.5f,0,.5f},{-.5f,0,.5f},
+        {-.5f,1,-.5f},{.5f,1,-.5f},{.5f,1,.5f},{-.5f,1,.5f}}};
+    constexpr std::array<std::array<int,2>,12> boxEdges{{
+        {0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}}};
+    const auto rotation=glm::angleAxis(glm::radians(preview.yaw),glm::vec3(0,1,0));
+    const glm::vec3 origin{center.x,heightOnGrid,center.y};
+    const auto draw=[&](const auto& points,const auto& edges) {
+        for(const auto& edge:edges) {
+            const auto a=origin+rotation*(points[edge[0]]*preview.dimensions);
+            const auto b=origin+rotation*(points[edge[1]]*preview.dimensions);
+            segment(a,b,outline,.025f);
+        }
+    };
+    if(modelingBrush_.shape==engine::editor::EditorModelingShape::Ramp)
+        draw(engine::scene::kRampVertices,engine::scene::kRampEdges);
+    else draw(box,boxEdges);
+
+    IRenderBackend::WorldTextureData material;
+    material.materialMode=255;
+    material.alphaMode=2;
+    material.depthTestEnabled=0;
+    renderer.drawWorldIndexedMeshTextured(vertices.data(),vertices.size(),indices.data(),indices.size(),
+        &material,glm::value_ptr(vp),width,height);
 }
 
 bool StationLayoutEditor::stageBatch(std::span<const engine::editor::EditorProjectLayoutEdit> edits,std::string* error) {
@@ -844,8 +959,16 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
         }
         if(weather) result.viewportMask=EditorProjectLayoutViewportNone;
         else {
-            const auto half=c?engine::scene::actorBounds(*c):glm::vec3(.35f);
+            auto half=c?engine::scene::actorBounds(*c):glm::vec3(.35f);
             const auto boundsCenter=actor.position+(c&&(c->mesh||c->character)?glm::vec3(0,half.y,0):glm::vec3{});
+            if(isStationBlockoutActor(actor)) {
+                const auto yaw=glm::radians(std::get<ActorComponents>(actor.settings).mesh->yaw);
+                const glm::vec2 horizontal=
+                    glm::abs(glm::vec2(std::cos(yaw),std::sin(yaw)))*half.x+
+                    glm::abs(glm::vec2(std::sin(yaw),std::cos(yaw)))*half.z;
+                half.x=horizontal.x;
+                half.z=horizontal.y;
+            }
             result.boundsMinimum={boundsCenter.x-half.x,boundsCenter.y-half.y,boundsCenter.z-half.z};
             result.boundsMaximum={boundsCenter.x+half.x,boundsCenter.y+half.y,boundsCenter.z+half.z};
             projectHandle(result);

@@ -46,6 +46,16 @@ public:
     void discardLandscape(collision::ColliderId);
     void replaceLandscape(std::optional<engine::scene::LandscapeTerrain>, collision::ColliderId);
     void setStationActors(std::vector<StationActor>) noexcept;
+    bool prepareBlockout(std::span<const StationActor> actors,std::vector<engine::collision::ColliderId>& out,
+                         std::string* error) {
+        return StationActorRuntime::prepareBlockout(actors,world_,out,error);
+    }
+    void discardBlockout(std::span<const engine::collision::ColliderId> colliders) {
+        StationActorRuntime::discardBlockout(world_,colliders);
+    }
+    void replaceBlockout(std::vector<engine::collision::ColliderId> colliders) {
+        placedActors_.replaceBlockout(world_,std::move(colliders));
+    }
     float requestedMotionAmount() const { return requestedMotionAmount_; }
     bool canInteract() const;
     bool takeEncounterRequest();

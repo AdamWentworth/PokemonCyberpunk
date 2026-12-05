@@ -12,6 +12,10 @@ public:
     void bind(std::span<const StationActor> actors,engine::collision::CollisionWorld& world,
         std::string_view controlledPawn={});
     void reset(engine::collision::CollisionWorld& world);
+    static bool prepareBlockout(std::span<const StationActor>,engine::collision::CollisionWorld&,
+        std::vector<engine::collision::ColliderId>& prepared,std::string* error);
+    static void discardBlockout(engine::collision::CollisionWorld&,std::span<const engine::collision::ColliderId>);
+    void replaceBlockout(engine::collision::CollisionWorld&,std::vector<engine::collision::ColliderId>);
     bool step(engine::collision::CollisionWorld& world,const engine::collision::CharacterTriggerSample& sample,
         glm::vec3 position,bool interact,float delta);
     void listen(glm::vec3 position,glm::vec3 right,float ambientGain);
@@ -35,6 +39,7 @@ private:
     void updateBody(Instance&,engine::collision::CollisionWorld&);
     void startSound(Instance&,bool loop);
     std::vector<Instance> instances_;
+    std::vector<engine::collision::ColliderId> blockoutColliders_;
     std::vector<StationActor> cameras_, cameraTargets_;
     std::vector<TriggerNotification> notifications_;
     engine::audio::AudioMixer mixer_;

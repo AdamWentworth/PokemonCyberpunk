@@ -21,6 +21,7 @@
 #include "engine/vfx/portable/PortableEffect.h"
 
 #include <algorithm>
+#include <ranges>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -433,7 +434,10 @@ public:
             presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,worldEnvironment_->rainSnapshot(),
                 &pose,glm::value_ptr(vp),true,1,layoutEditor_.propsDraft(),actorDraft,
                 layoutEditor_.available()?&layoutEditor_.draft().landscape:nullptr);
-            if(!viewingActorCamera_) layoutEditor_.drawGuides(*c.renderer,vp,c.surfaceWidth,c.surfaceHeight,*scene);
+            if(!viewingActorCamera_) {
+                layoutEditor_.drawGuides(*c.renderer,vp,c.surfaceWidth,c.surfaceHeight,*scene);
+                layoutEditor_.drawModelingGuide(*c.renderer,vp,c.surfaceWidth,c.surfaceHeight);
+            }
             traceLocation(*c.renderer);
             return;
         }
@@ -1315,6 +1319,25 @@ public:
         return layoutEditor_.previewLandscapeStroke(stroke,error);
     }
 
+    bool modelingAvailable() const {
+        return canEditPlayerStart()&&!session_->indoors();
+    }
+
+    bool modelingStroke(const engine::editor::EditorModelingStroke& stroke,std::string* created,std::string* error) {
+        using Phase=engine::editor::EditorLandscapeStrokePhase;
+        if(stroke.phase==Phase::Cancel||stroke.phase==Phase::Leave) {
+            layoutEditor_.clearModeling(stroke.phase==Phase::Cancel);
+            return true;
+        }
+        if(!modelingAvailable()) {
+            layoutEditor_.clearModeling(true);
+            return false;
+        }
+        if(stroke.phase==Phase::End)
+            return layoutEditor_.finishModeling(created,error)&&saveLayoutDraft(error);
+        return layoutEditor_.previewModeling(stroke,error);
+    }
+
     engine::editor::EditorFoliageInfo foliageInfo() const {
         foliageTypes_.clear();
         if(!canPlaceStationProp()||comparison_||!session_||!session_->encounterScene()||
@@ -1852,9 +1875,14 @@ private:
         const auto hasComponents=[](const auto& actors){
             return std::ranges::any_of(actors,[](const auto& actor){return std::holds_alternative<engine::scene::ActorComponents>(actor.settings);});
         };
-        if(layoutEditor_.onlyActorsChanged()&&current&&current->layout&&layoutEditor_.savesTo(current->layoutPath)&&
-            !hasComponents(current->layout->actors)&&!hasComponents(layoutEditor_.draft().actors))
-            return saveActorDraft(*current->layout,error);
+        if(layoutEditor_.onlyActorsChanged()&&current&&current->layout&&layoutEditor_.savesTo(current->layoutPath)) {
+            const auto& before=current->layout->actors;
+            const auto& after=layoutEditor_.draft().actors;
+            const auto other=[](const auto& actor) { return !cyberpunk::field::isStationBlockoutActor(actor); };
+            if(std::ranges::equal(before|std::views::filter(other),after|std::views::filter(other)))
+                return saveBlockoutDraft(error);
+            if(!hasComponents(before)&&!hasComponents(after)) return saveActorDraft(*current->layout,error);
+        }
         if(loadLocation(activeScene_,error,&layoutEditor_.draft())) return true;
         layoutEditor_.cancel();
         return false;
@@ -1877,6 +1905,34 @@ private:
             return true;
         } catch(const std::exception& exception) {
             session_->discardLandscape(replacement);
+            layoutEditor_.cancel();
+            if(error) *error=exception.what();
+            return false;
+        }
+    }
+
+    bool saveBlockoutDraft(std::string* error) {
+        std::vector<engine::collision::ColliderId> prepared;
+        try {
+            auto actors=layoutEditor_.draft().actors;
+            auto pendingActors=pendingEncounter_&&pendingEncounter_->layout?actors:std::vector<cyberpunk::field::StationActor>{};
+            auto battleActors=encounter_?actors:std::vector<cyberpunk::field::StationActor>{};
+            if(!session_->prepareBlockout(actors,prepared,error)) {
+                layoutEditor_.cancel();
+                return false;
+            }
+            if(!layoutEditor_.commit(error)) {
+                session_->discardBlockout(prepared);
+                return false;
+            }
+            session_->replaceBlockout(std::move(prepared));
+            session_->setStationActors(std::move(actors));
+            if(pendingEncounter_&&pendingEncounter_->layout) pendingEncounter_->layout->actors=std::move(pendingActors);
+            if(encounter_) encounter_->replaceStationActors(std::move(battleActors));
+            locationDraws_=0;
+            return true;
+        } catch(const std::exception& exception) {
+            session_->discardBlockout(prepared);
             layoutEditor_.cancel();
             if(error) *error=exception.what();
             return false;
@@ -2222,6 +2278,17 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneActorAuthoring* 
         }};
     return &authoring;
 }
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorModelingTools* phlosionEditorModelingToolsV1() {
+    using namespace engine::editor;
+    static const EditorModelingTools tools{
+        [](const IEditorProjectRuntime* r) { return static_cast<const Runtime*>(r)->modelingAvailable(); },
+        [](IEditorProjectRuntime* r,const EditorModelingStroke* stroke,std::string* created,std::string* error) {
+            return stroke&&static_cast<Runtime*>(r)->modelingStroke(*stroke,created,error);
+        }
+    };
+    return &tools;
+}
+
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorFoliageTools* phlosionEditorFoliageToolsV1() {
     using namespace engine::editor;
     static const EditorFoliageTools tools{

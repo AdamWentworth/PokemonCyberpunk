@@ -88,6 +88,12 @@ struct StationActor {
     StationActorSettings settings;
     bool operator==(const StationActor&) const = default;
 };
+inline bool isStationBlockoutActor(const StationActor& actor) {
+    if(!actor.preset.starts_with("blockout/")) return false;
+    const auto* parts=std::get_if<engine::scene::ActorComponents>(&actor.settings);
+    return parts&&parts->mesh&&(parts->mesh->asset=="primitive/cube"||parts->mesh->asset=="primitive/ramp")&&
+        *parts==engine::scene::ActorComponents{.mesh=parts->mesh};
+}
 std::span<const StationActorPreset> stationActorPresets();
 const StationActorPreset* stationActorPreset(std::string_view id);
 const StationActor* stationMarker(std::span<const StationActor>,std::string_view role,float slot=0);

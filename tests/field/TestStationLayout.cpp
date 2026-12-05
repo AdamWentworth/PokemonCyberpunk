@@ -405,20 +405,24 @@ int main(int argc,char** argv) try {
     CHECK(!StationLayout::load(path).json().contains("player_start"));
     verifyActorRuntime();
     const auto beforeWes=StationLayout::load(path);
-    CHECK(!beforeWes.json().contains("wes_overrides"));
+    auto withFov=beforeWes;
+    const float newFov=withFov.wesOverrides["fov"]==63?61.f:63.f;
+    withFov.wesOverrides["fov"]=newFov;
+    auto withWalk=withFov;
+    const float newWalk=withWalk.wesOverrides["walk-speed"]==3?2.5f:3.f;
+    withWalk.wesOverrides["walk-speed"]=newWalk;
     CHECK(!editor.stageCharacterOverride(true,"not-a-character-property",45,&error)&&!editor.hasDraft());
     CHECK(!editor.stageCharacterOverride(true,"fov",151,&error)&&!editor.hasDraft());
-    CHECK(editor.stageCharacterOverride(true,"fov",63,&error)&&editor.commit(&error));
-    CHECK(editor.stageCharacterOverride(true,"walk-speed",3,&error)&&editor.commit(&error));
-    CHECK(StationLayout::load(path).wesOverrides.at("walk-speed")==3);
-    CHECK(undo()&&StationLayout::load(path).wesOverrides.size()==1);
-    CHECK(StationLayout::load(path).wesOverrides.at("fov")==63);
+    CHECK(editor.stageCharacterOverride(true,"fov",newFov,&error)&&editor.commit(&error));
+    CHECK(editor.stageCharacterOverride(true,"walk-speed",newWalk,&error)&&editor.commit(&error));
+    CHECK(StationLayout::load(path)==withWalk);
+    CHECK(undo()&&StationLayout::load(path)==withFov);
     CHECK(undo()&&StationLayout::load(path)==beforeWes);
-    CHECK(redo()&&StationLayout::load(path).wesOverrides.at("fov")==63);
+    CHECK(redo()&&StationLayout::load(path)==withFov);
     CHECK(!editor.stageCharacterOverride(false,"fov",63,&error));
     CHECK(editor.stageCharacterOverride(false,"capsule-radius",.3f,&error)&&editor.commit(&error));
     CHECK(StationLayout::load(path).willieOverrides.at("capsule-radius")==.3f);
-    CHECK(StationLayout::load(path).wesOverrides.at("fov")==63);
+    CHECK(StationLayout::load(path).wesOverrides.at("fov")==newFov);
     CHECK(editor.stageResetCharacterOverrides(false,&error)&&editor.commit(&error));
     CHECK(StationLayout::load(path).willieOverrides.empty());
     CHECK(undo()&&StationLayout::load(path).willieOverrides.at("capsule-radius")==.3f);
@@ -678,8 +682,83 @@ int main(int argc,char** argv) try {
     CHECK(undo()&&StationLayout::load(path)==savedFoliage);
     std::cout<<"PASS foliage paint, surface filters, scale, terrain grounding, erase, undo and reopen\\n";
 
+    using namespace engine::editor;
+    const auto beforeBlockout=editor.draft();
+    const glm::vec3 blockoutLook{4,0,-24};
+    const auto blockoutPlan=glm::ortho(-8.f,8.f,-8.f,8.f,.1f,50.f)*
+        glm::lookAt(blockoutLook+glm::vec3(0,20,0),blockoutLook,glm::vec3(0,0,-1));
+    editor.project(blockoutPlan,700,420);
+    const auto pixel=[&](glm::vec2 point) {
+        const auto projected=blockoutPlan*glm::vec4(point.x,0,point.y,1);
+        return EditorSceneAssetDrop{(projected.x*.5f+.5f)*700,(.5f-projected.y*.5f)*420,700,420};
+    };
+    EditorModelingStroke rampStroke{.phase=StrokePhase::Begin,.pixel=pixel({3.25f,-24.75f}),
+        .brush={.shape=EditorModelingShape::Ramp,.grid=.5f,.base=.05f,.height=1.2f}};
+    auto dragRamp=[&] {
+        rampStroke.phase=StrokePhase::Begin;
+        rampStroke.pixel=pixel({3.25f,-24.75f});
+        CHECK(editor.previewModeling(rampStroke,&error));
+        rampStroke.phase=StrokePhase::Move;
+        rampStroke.pixel=pixel({4.75f,-21.25f});
+        CHECK(editor.previewModeling(rampStroke,&error));
+        CHECK(!editor.hasDraft()&&StationLayout::load(path)==beforeBlockout);
+    };
+    dragRamp();
+    editor.clearModeling(true);
+    CHECK(!editor.finishModeling(&created,&error));
+    dragRamp();
+    CHECK(editor.finishModeling(&created,&error)&&editor.onlyActorsChanged()&&editor.commit(&error));
+    const auto rampId=created;
+    const auto ramp=*editor.actor(rampId);
+    CHECK(isStationBlockoutActor(ramp)&&ramp.folder=="Environment/Blockout"&&ramp.position==glm::vec3(4,.05f,-23));
+    const auto rampMesh=std::get<engine::scene::ActorComponents>(ramp.settings).mesh.value();
+    CHECK(rampMesh.asset=="primitive/ramp"&&rampMesh.half==glm::vec3(1,.6f,2)&&rampMesh.yaw==0);
+    CHECK(StationLayout::load(path)==editor.draft());
+    CHECK(undo()&&!editor.actor(rampId));
+    CHECK(redo()&&*editor.actor(rampId)==ramp);
+
+    EditorModelingStroke roadStroke{.phase=StrokePhase::Begin,.pixel=pixel({3.25f,-26.75f}),
+        .brush={.shape=EditorModelingShape::Road,.grid=.5f,.base=.05f,.height=.15f,.solid=false}};
+    CHECK(editor.previewModeling(roadStroke,&error));
+    roadStroke.phase=StrokePhase::Move;
+    roadStroke.pixel=pixel({4.75f,-25.25f});
+    CHECK(editor.previewModeling(roadStroke,&error));
+    CHECK(editor.finishModeling(&created,&error)&&editor.commit(&error));
+    const auto road=*editor.actor(created);
+    CHECK(isStationBlockoutActor(road)&&!std::get<engine::scene::ActorComponents>(road.settings).mesh->solid);
+    CHECK(StationLayout::load(path)==editor.draft());
+
+    using engine::collision::CharacterId;
+    using engine::collision::CharacterState;
+    using engine::collision::ColliderId;
+    CollisionWorld blockoutWorld;
+    ColliderId blockoutGround;
+    CHECK(blockoutWorld.addBox({.position={4,-.2f,-24}},{6,.2f,6},blockoutGround,&error));
+    StationActorRuntime blockoutActors;
+    blockoutActors.bind(std::array{ramp,road},blockoutWorld);
+    CHECK(blockoutWorld.colliderCount()==2);
+    CHECK(blockoutWorld.rayCast({4,3,-23},{0,-4,0},hit,{},&error)&&hit&&std::abs(hit->point.y-.65f)<.005f);
+    CHECK(blockoutWorld.rayCast({4,3,-21.5f},{0,-4,0},hit,{},&error)&&hit&&std::abs(hit->point.y-1.1f)<.005f);
+    CharacterId walker;
+    CharacterState walking;
+    CHECK(blockoutWorld.createCharacter({},{4,.903f,-26},walker,&error));
+    for(int step=0;step<120;++step)
+        CHECK(blockoutWorld.stepCharacter(walker,{.move={0,1}},walking,&error));
+    CHECK(walking.center.z>-22.8f && walking.center.y>1.4f);
+    std::vector<ColliderId> replacement;
+    CHECK(StationActorRuntime::prepareBlockout(std::array{road},blockoutWorld,replacement,&error));
+    CHECK(replacement.empty()&&blockoutWorld.colliderCount()==2);
+    blockoutActors.replaceBlockout(blockoutWorld,std::move(replacement));
+    CHECK(blockoutWorld.colliderCount()==1);
+    std::cout<<"PASS modeling grid, saved blockout actors, cancellation, undo/redo and walkable ramp\\n";
+
     if(argc==3) {
         auto populated=qualified;
+        auto fixtureRamp=ramp,fixtureRoad=road;
+        fixtureRamp.id="actor/modeling-ramp";
+        fixtureRoad.id="actor/modeling-road";
+        populated.actors.push_back(fixtureRamp);
+        populated.actors.push_back(fixtureRoad);
         populated.landscape=painted;
         for(const auto& prop:savedFoliage.props) if(prop.foliage) populated.props.push_back(prop);
         auto player=std::ranges::find(populated.actors,pawn,&StationActor::id);
