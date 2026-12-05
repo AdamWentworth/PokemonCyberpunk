@@ -26,6 +26,9 @@ class OutdoorFoliage {
 public:
     OutdoorFoliage(const std::string& scenePath,const std::string& profileId);
     const char* scrubSource() const noexcept { return vegetation_?vegetation_->scrubSource():nullptr; }
+    std::vector<ScrubPlacement> authoredShrubs() const {
+        return !disabled_&&vegetation_?vegetation_->authoredShrubs():std::vector<ScrubPlacement>{};
+    }
     auto scrubPreview() const {
         return vegetation_?vegetation_->scrubPreview():std::shared_ptr<const engine::render::gltf::scene::GltfSceneAsset>{};
     }

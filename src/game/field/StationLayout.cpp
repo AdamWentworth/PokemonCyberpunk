@@ -1,4 +1,5 @@
 #include "game/field/StationLayout.h"
+#include "game/field/WesProperties.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -207,8 +208,16 @@ void StationLayout::validate() const {
             require(!crossesRectangle(at,at,low,high),"Keep the field approach clear of the buildings");
         }
     }
-    require(contains({playerSpawn().x,playerSpawn().z},1)&&contains({willieSpawn().x,willieSpawn().z},1),
+    require(finite(playerStart.offset)&&inRange(playerStart.yawDegrees,-360,360),
+        "Player Start offset or facing is out of range");
+    for(const auto& [id,value]:wesOverrides) {
+        const auto* property=findWesProperty(id);
+        require(property&&inRange(value,property->minimum,property->maximum),"Invalid Wes character override");
+    }
+    const auto player=playerSpawn(),willie=willieSpawn();
+    require(contains({player.x,player.z},1)&&contains({willie.x,willie.z},1),
         "Spawn positions must remain inside the boundary");
+    require(glm::distance(player,willie)>=1.f,"Keep Player Start at least one metre from Willie Start");
     // North pair of Pokemon needs ground clearance from the existing road shoulder.
     for(float x:{arena.x-5.7f,arena.x+5.7f}) {
         require(arena.y-2.625f>roadCenterZ(x)+roadShoulderWidth+.6f,
@@ -231,6 +240,11 @@ nlohmann::json StationLayout::json() const {
     std::vector<StationLayoutPoint> markers,publishedProps;
     for(const auto& prop:props)
         (prop.propKind==StationPropKind::MarkerPost?markers:publishedProps).push_back(prop);
+    if(!wesOverrides.empty()) result["wes_overrides"]=wesOverrides;
+    if(playerStart!=StationPlayerStart{}) {
+        result["player_start"]={{"offset",{playerStart.offset.x,playerStart.offset.y}},
+            {"yaw_degrees",playerStart.yawDegrees}};
+    }
     if(!markers.empty()) result["marker_posts"]=writePoints(markers);
     if(!publishedProps.empty()) result["placed_props"]=writePoints(publishedProps);
     if(!actors.empty()) {
@@ -243,6 +257,15 @@ StationLayout StationLayout::parse(const nlohmann::json& j) {
     require(j.at("schema")=="cyberpunk-station-layout-v1","Unsupported station layout schema");
     StationLayout result;result.arena=point(j.at("arena_center"));
     result.fieldCenter=point(j.at("field_center"));
+    if(j.contains("wes_overrides")) {
+        const auto& wes=j.at("wes_overrides");
+        require(wes.is_object(),"Wes overrides must be an object");
+        result.wesOverrides=wes.get<decltype(result.wesOverrides)>();
+    }
+    if(j.contains("player_start")) {
+        const auto& start=j.at("player_start");
+        result.playerStart={point(start.at("offset")),start.at("yaw_degrees").get<float>()};
+    }
     readPoints(j.at("boundary"),result.boundary);
     if(j.contains("marker_posts")) readPoints(j.at("marker_posts"),result.props,StationPropKind::MarkerPost);
     if(j.contains("placed_props")) {

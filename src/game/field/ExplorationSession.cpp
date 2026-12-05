@@ -27,7 +27,7 @@ ExplorationSession::ExplorationSession(OutskirtEncounterScene scene, bool automa
 ExplorationSession::ExplorationSession(std::string name, bool automation,
     camera::ExplorationCameraSettings settings, std::optional<OutskirtEncounterScene> scene)
     : case_(std::move(name)), automation_(automation), encounterScene_(std::move(scene)),
-      rig_(encounterScene_ ? configuredCameraSettings(encounterScene_->camera) : settings) {
+      rig_(encounterScene_ ? encounterScene_->camera : settings) {
     using namespace input;
     std::string error;
     require(actions_.define({"move", ActionKind::Axis2D, {KeyBinding{InputEvent::Key::W,{0,-1}},
@@ -85,8 +85,7 @@ ExplorationSession::ExplorationSession(std::string name, bool automation,
             require(world_.addBox(d,box.half,collider,&error),error);
         }
     }
-    collision::CharacterSettings playerSettings;
-    if (encounterScene_) { playerSettings.walkSpeed = encounterScene_->walkSpeed; playerSettings.runSpeed = encounterScene_->runSpeed; }
+    auto playerSettings=encounterScene_ ? encounterScene_->playerController : collision::CharacterSettings{};
     playerSettings.collideWithCharacters = outskirt;
     require(world_.createCharacter(playerSettings,encounterScene_ ? encounterScene_->playerSpawn : caseSpawn(case_),playerId_,&error),error);
     collision::CharacterSettings npcSettings;
@@ -185,8 +184,7 @@ void ExplorationSession::reset(bool safe) {
     if (input_) { input_->takeLookDelta(); input_->takeZoomDelta(); }
     // Recreate characters to clear their trigger history; immutable authored rig settings survive.
     world_.removeCharacter(playerId_); world_.removeCharacter(npcId_);
-    collision::CharacterSettings playerSettings;
-    if (encounterScene_) { playerSettings.walkSpeed = encounterScene_->walkSpeed; playerSettings.runSpeed = encounterScene_->runSpeed; }
+    auto playerSettings=encounterScene_ ? encounterScene_->playerController : collision::CharacterSettings{};
     playerSettings.collideWithCharacters = case_ == "outskirt" || encounterScene_.has_value();
     require(world_.createCharacter(playerSettings,encounterScene_ ? encounterScene_->playerSpawn :
         safe && case_ != "outskirt" ? caseSpawn("walk") : caseSpawn(case_),playerId_,&error),error);
@@ -198,7 +196,7 @@ void ExplorationSession::reset(bool safe) {
     require(world_.characterState(npcId_,npcState_,&error),error);
     require(rig_.reset(playerState_.center,aspect_,pose_,&world_,&error),error);
     sensorActive_ = false; encounterRequested_ = false; npcStall_ = 0; npcWait_ = 0; ++resets_;
-    playerFacing_ = 0;
+    playerFacing_ = encounterScene_ ? encounterScene_->playerYawRadians : outskirtPlayerStartYawRadians;
     requestedMotionAmount_ = 0.0f; appliedMove_ = {}; appliedRun_ = false;
     record("reset");
 }
@@ -323,9 +321,9 @@ void ExplorationSession::tick() {
             requestedMotionAmount_ = outskirtMotionAmount(magnitude);
             run = requestedMotionAmount_ > 1.0f;
             const float speed = outskirtDesiredSpeed(requestedMotionAmount_,
-                encounterScene_->walkSpeed, encounterScene_->runSpeed);
+                encounterScene_->playerController.walkSpeed, encounterScene_->playerController.runSpeed);
             inputMove = magnitude > 0.0f ? stick / magnitude *
-                (speed / (run ? encounterScene_->runSpeed : encounterScene_->walkSpeed)) : glm::vec2(0.0f);
+                (speed / (run ? encounterScene_->playerController.runSpeed : encounterScene_->playerController.walkSpeed)) : glm::vec2(0.0f);
         }
     }
     require(camera::cameraRelativeMove(inputMove,pose_.yawRadians,movement,&error),error);

@@ -154,7 +154,8 @@ add_executable(CyberpunkRuntime src/runtime/CyberpunkRuntimeMain.cpp)
 add_dependencies(CyberpunkRuntime CyberpunkModelMaterialShaders)
 target_link_libraries(CyberpunkRuntime PRIVATE cyberpunk_game)
 add_library(CyberpunkEditorPlugin MODULE src/editor/CyberpunkEditorPlugin.cpp
-    src/editor/BattleAssetPreview.cpp src/editor/RainComparisonControls.cpp src/editor/StationLayoutEditor.cpp)
+    src/editor/BattleAssetPreview.cpp src/editor/OutskirtOutliner.cpp
+    src/editor/RainComparisonControls.cpp src/editor/StationLayoutEditor.cpp)
 add_dependencies(CyberpunkEditorPlugin CyberpunkModelMaterialShaders)
 target_link_libraries(CyberpunkEditorPlugin PRIVATE cyberpunk_game engine_editor_core Phlosion::VfxLibraryBridge)
 target_compile_definitions(CyberpunkEditorPlugin PRIVATE

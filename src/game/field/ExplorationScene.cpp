@@ -1,4 +1,5 @@
 #include "game/field/ExplorationScene.h"
+#include "game/field/WesProperties.h"
 #include "engine/core/Environment.h"
 #include "engine/render/gltf/GltfSceneAsset.h"
 #include <algorithm>
@@ -52,6 +53,7 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inp
         result.layout=unsavedLayout?*unsavedLayout:StationLayout::load(layoutPath);
         result.layoutPath=layoutPath.string();
         result.playerSpawn=result.layout->playerSpawn();result.willieSpawn=result.layout->willieSpawn();
+        result.playerYawRadians=glm::radians(result.layout->playerStart.yawDegrees);
         result.exitEdges=result.layout->exits();
     }
     field::WorldMapTravel validateBoundary(result.exitEdges);
@@ -66,10 +68,26 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inp
     result.camera.followHalfLifeSeconds = camera.at("follow_half_life_seconds").get<float>();
     result.camera.farPlane = camera.at("far_plane").get<float>();
     const auto& locomotion = scene.at("locomotion");
-    result.walkSpeed = locomotion.at("walk_speed").get<float>();
-    result.runSpeed = locomotion.at("run_speed").get<float>();
-    require(std::isfinite(result.walkSpeed) && std::isfinite(result.runSpeed) &&
-            result.walkSpeed > 0.0f && result.runSpeed > result.walkSpeed,
+    auto& movement=result.playerController;
+    movement.walkSpeed = locomotion.at("walk_speed").get<float>();
+    movement.runSpeed = locomotion.at("run_speed").get<float>();
+    result.camera=configuredCameraSettings(result.camera);
+    if(result.layout) {
+        for(const auto& [id,value]:result.layout->wesOverrides) {
+            const auto* property=findWesProperty(id);
+            wesPropertyValue(result,*property)=property->angleDegrees?glm::radians(value):value;
+        }
+    }
+    const collision::CharacterSettings defaultController;
+    const float heightChange=result.playerCapsuleHalfHeight-
+        (defaultController.radius+defaultController.cylinderHalfHeight);
+    require(result.playerCapsuleHalfHeight>=movement.radius,"Wes's capsule half height cannot be smaller than its radius");
+    movement.cylinderHalfHeight=result.playerCapsuleHalfHeight-movement.radius;
+    result.playerSpawn.y+=heightChange;
+    require(result.camera.minDistance<=result.camera.desiredDistance &&
+        result.camera.desiredDistance<=result.camera.maxDistance,"Target arm length must be inside Wes's zoom limits");
+    require(std::isfinite(movement.walkSpeed) && std::isfinite(movement.runSpeed) &&
+            movement.walkSpeed > 0.0f && movement.runSpeed > movement.walkSpeed,
             "Invalid Outskirt locomotion speeds");
     require(std::isfinite(result.camera.pivotOffset.x) &&
             std::isfinite(result.camera.pivotOffset.y) &&
@@ -112,7 +130,8 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inp
     if (!inputs.story.empty()) {
         require(!inputs.storyRoot.empty(), "Outskirt story requires a content root");
         result.story = loadOutskirtStory(inputs.story, inputs.storyRoot);
-        result.playerSpawn = result.story->wesSpawn;
+        result.playerSpawn = result.story->wesSpawn + glm::vec3(0,heightChange,0);
+        result.playerYawRadians = outskirtPlayerStartYawRadians;
         result.willieSpawn = result.story->willieSpawn;
         result.willieYawRadians = result.story->willieYaw;
     }

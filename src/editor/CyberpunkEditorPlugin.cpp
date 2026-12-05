@@ -3,10 +3,13 @@
 #include "game/battle/BattleEncounter.h"
 #include "game/battle/presentation/BattlePerformance.h"
 #include "editor/BattleAssetPreview.h"
+#include "editor/OutskirtOutliner.h"
 #include "editor/RainComparisonControls.h"
 #include "editor/StationLayoutEditor.h"
+#include "editor/WesDetailsReference.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include "game/field/presentation/ExplorationPresentation.h"
+#include "game/field/WesProperties.h"
 #include "engine/core/Environment.h"
 #include "game/environment/WorldEnvironmentInput.h"
 #include "game/environment/WeatherControls.h"
@@ -38,6 +41,9 @@ using LoadClock = std::chrono::steady_clock;
 constexpr cyberpunk::editor::BattlePreviewAsset stationEnvironment{
     stationEnvironmentAssetId,"Outskirt Stand","Environment/Outskirt Stand",nullptr,
     "Prepared Outskirt Stand environment with its authored materials.",true};
+constexpr cyberpunk::editor::BattlePreviewAsset wesCharacterMesh{
+    "outskirt/wes-model","Wes Gameplay Mesh","Characters/Wes",nullptr,
+    "The skeletal mesh and locomotion clips used by Wes in Outskirt gameplay.",true};
 constexpr char fuelStationCategory[]="Environment/Fuel Station";
 constexpr char groundCategory[]="Environment/Ground";
 constexpr cyberpunk::editor::BattlePreviewAsset stationScrub{
@@ -211,15 +217,18 @@ bool battleNavigationEnabled(const engine::editor::EditorSdlGameInputContext& c)
     return c.windowFocused && c.activeGameViewport && c.viewportFocused &&
            !c.textEditing && c.viewport.width > 0 && c.viewport.height > 0;
 }
+nlohmann::json editorBattleCast(const std::optional<std::string>& path) {
+    if(!path) return nlohmann::json::array();
+    std::ifstream file(*path);
+    if(!file) return nlohmann::json::array();
+    auto document=nlohmann::json::parse(file,nullptr,false);
+    if(!document.is_object()||!document.contains("actors")||!document["actors"].is_array()) return nlohmann::json::array();
+    return std::move(document["actors"]);
+}
 std::vector<std::string> battleCastAssetIds(const cyberpunk::battle::presentation::BattleConstructionInputs& inputs,
-                                           const std::filesystem::path& projectRoot) {
-    if(!inputs.castScene) return {};
-    std::ifstream file(*inputs.castScene);
-    if(!file) return {};
-    const auto document=nlohmann::json::parse(file,nullptr,false);
-    if(!document.is_object()||!document.contains("actors")||!document["actors"].is_array()) return {};
+                                           const nlohmann::json& cast,const std::filesystem::path& projectRoot) {
     std::vector<std::string> ids;
-    for(const auto& actor:document["actors"]) {
+    for(const auto& actor:cast) {
         if(!actor.is_object()) continue;
         if (const auto cry = actor.find("cry_file"); cry != actor.end() && cry->is_string()) {
             ids.push_back("sound/cry/" + std::filesystem::path(cry->get<std::string>()).stem().string());
@@ -262,6 +271,12 @@ public:
         engine::assets::ResourceBankScope assetPreparation(assetBank_);
         if(context.projectRoot) projectRoot_=std::filesystem::path(context.projectRoot).lexically_normal();
         soundAssets_=projectSounds(projectRoot_);
+        try {
+            wesReference_=cyberpunk::editor::loadWesDetailsReference(projectRoot_);
+        } catch(const nlohmann::json::exception& error) {
+            std::cerr<<"Wes Details reference could not be loaded: "<<error.what()<<'\n';
+            wesReference_.clear();
+        }
         traceEditorLoad_ = env::flagEnabled("PHLOSION_EDITOR_LOAD_TIMINGS");
         assetPreview_.configure(env::get("PHLOSION_VFX_LIBRARY_ROOT").value_or(""),
             env::get("PHLOSION_COLOSSEUM_MODEL_ROOT").value_or(""));
@@ -308,6 +323,8 @@ public:
         if(battleMode_ || encounterMode_) {
             auto inputs=cyberpunk::battle::presentation::BattleConstructionInputs::fromEnvironment();
             if(presentation_) inputs.rainCover=presentation_->rainCover();
+            if(const auto* scene=session_?session_->encounterScene():nullptr)
+                outlinerRows_=cyberpunk::editor::outskirtOutlinerRows(*scene,editorBattleCast(inputs.castScene),true);
             encounter_=std::make_unique<cyberpunk::battle::BattleEncounter>(session_.get(),
                 env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")=="1",inputs);
         }
@@ -365,10 +382,11 @@ public:
     void render(const engine::editor::EditorProjectRenderContext& c) override {
         engine::assets::ResourceBankScope assetContext(assetBank_);
         if(!c.renderer)return;
-        if(layoutEditor_.available()) {
+        if(const auto* scene=session_?session_->encounterScene():nullptr;
+           scene&&(layoutEditor_.available()||!battle())) {
             auto pose=session_->cameraPose();
             glm::mat4 vp(1);
-            const bool planView=layoutEditor_.planView&&!viewingActorCamera_;
+            const bool planView=layoutEditor_.available()&&layoutEditor_.planView&&!viewingActorCamera_;
             if(planView) {
                 auto position=c.cameraWorldPosition3?glm::make_vec3(c.cameraWorldPosition3):stationHomePosition();
                 auto target=c.cameraTarget3?glm::make_vec3(c.cameraTarget3):stationPlanTarget;
@@ -381,11 +399,18 @@ public:
                 const float halfHeight=std::clamp(stationPlanHeightAtDistance(distance),.25f,160.f);
                 // Tilt close views below the canopy so a framed pump is visible in the plan.
                 const float overhead=glm::smoothstep(4.f,16.f,distance);
-                const float pitch=glm::radians(glm::mix(20.f,90.f,overhead));
-                const glm::vec3 back{0,std::sin(pitch),std::cos(pitch)};
+                const glm::vec3 offset=position-target;
+                const float horizontal=glm::length(glm::vec2(offset.x,offset.z));
+                const auto radial=horizontal>1e-4f?glm::vec3(offset.x,0,offset.z)/horizontal:glm::vec3(0,0,1);
+                const float homeElevation=std::atan2(.6f,.8f);
+                const float closePitch=std::clamp(glm::radians(20.f)+std::atan2(offset.y,horizontal)-homeElevation,
+                    glm::radians(5.f),glm::radians(85.f));
+                const float pitch=glm::mix(closePitch,glm::half_pi<float>(),overhead);
+                const auto back=radial*std::cos(pitch)+glm::vec3(0,std::sin(pitch),0);
                 pose.lookTarget={target.x,glm::mix(target.y,0.f,overhead),target.z};
                 pose.position=pose.lookTarget+back*glm::mix(distance,75.f,overhead);
-                pose.forward=-back;pose.up={0,back.z,-back.y};
+                pose.forward=-back;
+                pose.up=-radial*std::sin(pitch)+glm::vec3(0,std::cos(pitch),0);
                 const float halfX=halfHeight*c.surfaceWidth/std::max(1,c.surfaceHeight);
                 vp=glm::ortho(-halfX,halfX,-halfHeight,halfHeight,.1f,200.f)*glm::lookAt(pose.position,pose.lookTarget,pose.up);
             } else {
@@ -399,9 +424,11 @@ public:
             // The overhead authoring view is orthographic; source rain requires
             // perspective depth. Keep the layout readable without changing weather.
             if(planView) environment.rainIntensity=0;
+            std::optional<std::span<const cyberpunk::field::StationActor>> actorDraft;
+            if(layoutEditor_.available()) actorDraft=std::span(layoutEditor_.draft().actors);
             presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,worldEnvironment_->rainSnapshot(),
-                &pose,glm::value_ptr(vp),true,1,layoutEditor_.propsDraft(),std::span(layoutEditor_.draft().actors));
-            if(!viewingActorCamera_) layoutEditor_.drawGuides(*c.renderer,vp,c.surfaceWidth,c.surfaceHeight);
+                &pose,glm::value_ptr(vp),true,1,layoutEditor_.propsDraft(),actorDraft);
+            if(!viewingActorCamera_) layoutEditor_.drawGuides(*c.renderer,vp,c.surfaceWidth,c.surfaceHeight,*scene);
             traceLocation(*c.renderer);
             return;
         }
@@ -511,16 +538,27 @@ public:
         return child==parts.end()?nullptr:child->parentId;
     }
     bool beginEditorSceneView(engine::editor::EditorSceneCameraPose& pose) const {
-        if(activeScene_!="fixture/scene"||!layoutEditor_.available()) return false;
-        pose.position=coordinates(stationHomePosition());
-        pose.target=coordinates(stationPlanTarget);
-        pose.verticalFovDegrees=stationPlanFov;
+        if(!session_||!session_->encounterScene()) return false;
+        if(activeScene_=="fixture/scene"&&layoutEditor_.available()) {
+            pose.position=coordinates(stationHomePosition());
+            pose.target=coordinates(stationPlanTarget);
+            pose.verticalFovDegrees=stationPlanFov;
+        } else {
+            const auto& home=session_->cameraPose();
+            pose.position=coordinates(home.position);
+            pose.target=coordinates(home.actualDistance>1e-3f?home.pivot:home.lookTarget);
+            pose.verticalFovDegrees=home.verticalFovDegrees;
+            pose.nearPlane=home.nearPlane;
+            pose.farPlane=home.farPlane;
+        }
         return true;
     }
     bool editorBounds(std::string_view id,engine::editor::EditorSceneWorldBounds& bounds) const {
         for(std::size_t i=0;i<layoutObjectCount();++i) {
             const auto object=layoutObject(i);
             if(object.stableId&&id==object.stableId) {
+                if(object.boundsMinimum==object.boundsMaximum&&object.viewportMask==engine::editor::EditorProjectLayoutViewportNone)
+                    return false;
                 bounds.minimum=object.boundsMinimum;
                 bounds.maximum=object.boundsMaximum;
                 return true;
@@ -528,7 +566,10 @@ public:
         }
         return false;
     }
-    std::size_t layoutObjectCount() const noexcept override { return layoutEditor_.count()+editorStationAssembly().size(); }
+    std::size_t layoutObjectCount() const noexcept override {
+        const bool hasStarts=session_&&session_->encounterScene();
+        return layoutEditor_.count()+editorStationAssembly().size()+(hasStarts?2+outlinerRows_.size():0);
+    }
     engine::editor::EditorProjectLayoutObject layoutObject(std::size_t i) const noexcept override {
         const auto editableCount=layoutEditor_.count();
         if(i<editableCount) {
@@ -544,16 +585,84 @@ public:
             return object;
         }
         const auto parts=editorStationAssembly();
-        if(i-editableCount>=parts.size()) return {};
-        const auto& part=parts[i-editableCount];
+        const auto index=i-editableCount;
+        if(index>=parts.size()) {
+            const auto* scene=session_?session_->encounterScene():nullptr;
+            const auto startIndex=index-parts.size();
+            if(!scene) return {};
+            if(startIndex>=2) {
+                const auto rowIndex=startIndex-2;
+                if(rowIndex>=outlinerRows_.size()) return {};
+                auto row=outlinerRows_[rowIndex].object(*session_);
+                const std::string_view actor(row.stableId);
+                if(actor=="outskirt/wes") {
+                    row.inspectorSummary="Playable trainer with a skeletal mesh, grounded controller and third-person camera.";
+                    row.prefabAssetId=hasWesMesh()?wesCharacterMesh.id:nullptr;
+                    const std::array half{scene->playerController.radius,scene->playerCapsuleHalfHeight,scene->playerController.radius};
+                    for(std::size_t axis=0;axis<half.size();++axis) {
+                        row.boundsMinimum[axis]=row.translation[axis]-half[axis];
+                        row.boundsMaximum[axis]=row.translation[axis]+half[axis];
+                    }
+                    if(canEditPlayerStart()) row.capabilities &= ~engine::editor::EditorProjectLayoutReadOnlyDetails;
+                }
+                if(actor=="outskirt/day-night"||actor=="outskirt/rain") {
+                    if(stationWeatherEditorActor()) {
+                        row.capabilities &= ~engine::editor::EditorProjectLayoutReadOnlyDetails;
+                        row.reason="Changes save to the scene's active World Environment.";
+                    }
+                }
+                if(row.viewportMask&engine::editor::EditorProjectLayoutViewportScene) layoutEditor_.projectHandle(row);
+                return row;
+            }
+            const bool player=startIndex==0;
+            if(player&&canEditPlayerStart()) return layoutEditor_.playerStartObject();
+            const auto center=player?scene->playerSpawn:scene->willieSpawn;
+            const auto yaw=player?scene->playerYawRadians:scene->willieYawRadians;
+            engine::editor::EditorProjectLayoutObject start{
+                .stableId=player?cyberpunk::editor::playerStartId:"outskirt/willie-start",
+                .displayName=player?"Player Start":"Willie Start",
+                .typeName=player?"Player Start":"Character Start",
+                .coordinateSystem="World metres (X / height / Z)",
+                .reason=scene->story?"Set by the Outskirt opening story.":scene->layout?
+                    "Follows Field approach under Characters.":"Set by the encounter scene.",
+                .categoryPath=player?"":"Characters",
+                .inspectorSummary=player?"Wes spawns here when the Outskirt opening loads.":"Willie starts here when the Outskirt opening loads.",
+                .viewportHint="Frame this start to see its position and facing.",
+                .capabilities=engine::editor::EditorProjectLayoutReadOnlyDetails,.sourceTranslation=coordinates(center),
+                .sourceRotationDegrees={0,glm::degrees(yaw),0},.translation=coordinates(center),
+                .rotationDegrees={0,glm::degrees(yaw),0},
+                .boundsMinimum=coordinates(center-glm::vec3(.45f,.9f,.45f)),
+                .boundsMaximum=coordinates(center+glm::vec3(.45f,.9f,.45f))};
+            layoutEditor_.projectHandle(start);
+            return start;
+        }
+        const auto& part=parts[index];
         const auto bounds=localTerrainBounds(part).value_or(std::pair{part.minimum,part.maximum});
+        const std::string_view partId(part.id),group(part.folder);
+        const bool door=partId=="outskirt/front-door"||partId=="outskirt/rear-door";
+        const bool forecourt=partId=="outskirt/forecourt-ground";
+        const char* role=nullptr;
+        if(partId.starts_with("outskirt/road")) role="road";
+        else if(group==cyberpunk::field::presentation::stationTerrainFolder) role="terrain";
+        else if(partId=="outskirt/stand-shell"||partId=="outskirt/fuel-canopy") role="building";
+        else if(partId.starts_with("outskirt/fuel-pump-")) role="fuel-pump";
+        else if(partId.starts_with("outskirt/window-")) role="window";
+        else if(partId.ends_with("-sign")) role="sign";
+        else if(partId.starts_with("outskirt/porch-light-")||group=="Fuel Station/Canopy Fixtures") role="light-fixture";
+        else if(partId=="outskirt/desert-stone") role="rock";
+        const char* folder=part.folder;
+        if(forecourt) folder="";
+        else if(group==cyberpunk::field::presentation::stationTerrainFolder) folder="Road";
+        else if(group=="Exterior/Outskirt Stand") folder="Outskirt Stand";
+        else if(partId=="outskirt/desert-stone") folder="Environment/Forecourt Detail";
         engine::editor::EditorProjectLayoutObject object{
-            .stableId=part.id,.displayName=part.label,.typeName="Static Mesh",
+            .stableId=part.id,.displayName=forecourt?"Forecourt Ground":part.label,.typeName=door?"Door Mesh":"Static Mesh",
             .coordinateSystem="World metres (X / height / Z)",
-            .reason="Part of the prepared station assembly.",
-            .categoryPath=part.folder,.prefabAssetId=part.assetId,
+            .reason="Part of the prepared station assembly.",.targetKind=role,
+            .categoryPath=folder,.prefabAssetId=part.assetId,
             .inspectorTitle=part.label,.inspectorSummary="Original station part from the prepared environment.",
-            .viewportHint="Frame this part or browse its reusable source asset.",.capabilities=0u,
+            .viewportHint="Frame this part or browse its reusable source asset.",
+            .capabilities=engine::editor::EditorProjectLayoutReadOnlyDetails,
             .sourceTranslation=coordinates(part.origin),.translation=coordinates(part.origin),
             .boundsMinimum=coordinates(bounds.first),.boundsMaximum=coordinates(bounds.second)};
         layoutEditor_.projectHandle(object);
@@ -601,13 +710,233 @@ public:
     bool undoSceneEdit(std::string* error) override { return layoutEditor_.stageHistory(false,error)&&saveLayoutDraft(error); }
     bool redoSceneEdit(std::string* error) override { return layoutEditor_.stageHistory(true,error)&&saveLayoutDraft(error); }
     engine::editor::EditorProjectCommand actorDetails(const char* id) const {
-        actorFields_=layoutEditor_.actorFields(id?id:"");
-        return {.fields=actorFields_.data(),.fieldCount=actorFields_.size()};
+        const std::string_view actor=id?id:"";
+        actorFields_=layoutEditor_.actorFields(actor);
+        const char* category=nullptr;
+        if(const auto* item=layoutEditor_.actor(actor)) {
+            category=std::holds_alternative<cyberpunk::field::StationCamera>(item->settings)?"Camera":
+                std::holds_alternative<cyberpunk::field::StationAreaLight>(item->settings)?"Light":"Weather Override";
+        }
+        const auto numeric=[](const char* key,const char* label,float value) {
+            return CommandField{.id=key,.displayName=label,.kind=FieldKind::Float,.defaultFloat=value};
+        };
+        const auto toggle=[](const char* key,const char* label,bool value) {
+            return CommandField{.id=key,.displayName=label,.defaultBoolean=value};
+        };
+        const auto result=[&] {
+            return engine::editor::EditorProjectCommand{.category=category,.fields=actorFields_.data(),
+                .fieldCount=actorFields_.size()};
+        };
+        if(!actorFields_.empty()||!actor.starts_with("outskirt/")) return result();
+        if(actor=="outskirt/day-night"||actor=="outskirt/rain") {
+            if(const auto* weather=stationWeatherEditorActor()) {
+                const bool rain=actor=="outskirt/rain";
+                category=rain?"Precipitation":"World Clock";
+                actorFields_=layoutEditor_.actorFields(weather->id);
+                std::erase_if(actorFields_,[rain](const CommandField& field) {
+                    const std::string_view key(field.id);
+                    return (key=="rain"||key=="mist")!=rain;
+                });
+                return result();
+            }
+        }
+        if(const auto row=std::ranges::find(outlinerRows_,actor,&cyberpunk::editor::OutskirtOutlinerRow::id);
+           row!=outlinerRows_.end()&&!row->details.empty()) {
+            category=row->detailCategory;
+            actorFields_=row->details;
+            return result();
+        }
+        if(const auto* scene=session_?session_->encounterScene():nullptr) {
+            if(actor==cyberpunk::editor::playerStartId||actor=="outskirt/willie-start") {
+                category="Spawn";
+                if(actor==cyberpunk::editor::playerStartId&&canEditPlayerStart()) {
+                    actorFields_={{.id="facing",.displayName="Starting yaw (degrees)",.kind=FieldKind::Float,
+                        .defaultFloat=layoutEditor_.draft().playerStart.yawDegrees,.minimumFloat=-360,
+                        .maximumFloat=360,.stepFloat=1}};
+                } else {
+                    const auto yaw=actor==cyberpunk::editor::playerStartId?scene->playerYawRadians:scene->willieYawRadians;
+                    actorFields_={numeric("facing","Starting yaw (degrees)",glm::degrees(yaw))};
+                }
+                return result();
+            }
+            if(actor=="outskirt/wes") {
+                category="Movement";
+                actorFields_={numeric("walk-speed","Walk speed (m/s)",scene->playerController.walkSpeed),
+                    numeric("run-speed","Run speed (m/s)",scene->playerController.runSpeed)};
+                return result();
+            }
+            if(actor=="outskirt/willie") {
+                category="Interaction";
+                actorFields_={numeric("interaction-radius","Interaction radius (m)",scene->interactionRadius)};
+                return result();
+            }
+        }
+        const auto parts=editorStationAssembly();
+        if(const auto part=std::ranges::find_if(parts,[&](const auto& entry){return actor==entry.id;});part!=parts.end()) {
+            category=actor=="outskirt/front-door"||actor=="outskirt/rear-door"?"Door Mesh Bounds":"Mesh Bounds";
+            const auto bounds=localTerrainBounds(*part).value_or(std::pair{part->minimum,part->maximum});
+            const auto size=bounds.second-bounds.first;
+            actorFields_={numeric("width","Width along X (m)",size.x),numeric("height","Height (m)",size.y),
+                numeric("depth","Depth along Z (m)",size.z)};
+            return result();
+        }
+        if(!worldEnvironment_) return result();
+        const auto& world=*worldEnvironment_;
+        if(actor=="outskirt/day-night") {
+            category="World Clock";
+            actorFields_={numeric("time","Time of day (hours)",static_cast<float>(world.hour())),
+                toggle("cycling","Day/night cycle",world.cycling())};
+        } else if(actor=="outskirt/rain") {
+            category="Precipitation";
+            actorFields_={numeric("rain","Rain intensity",static_cast<float>(world.rainIntensity())),
+                numeric("wetness","Surface wetness",static_cast<float>(world.surfaceWetness())),
+                numeric("puddles","Puddle amount",static_cast<float>(world.puddleAmount())),
+                toggle("mist","Mist enabled",world.mistEnabled())};
+        } else if(actor=="outskirt/weather-audio"&&presentation_&&session_) {
+            category="Weather Audio";
+            const auto wind=world.windMetresPerSecond();
+            const auto frame=presentation_->weatherAudioFrame(session_->cameraPose(),session_->indoors(),{wind[0],0,wind[1]});
+            actorFields_={numeric("sources","Resolved rain sources",static_cast<float>(frame.sources.size())),
+                numeric("wind-exposure","Wind exposure",frame.windExposure),
+                toggle("indoors","Listener indoors",frame.indoors)};
+        } else if(actor=="outskirt/sky"||actor=="outskirt/skylight"||actor=="outskirt/sun"||
+                  actor=="outskirt/moonlight"||actor=="outskirt/moon"||actor=="outskirt/exposure") {
+            const auto state=world.snapshot();
+            if(actor=="outskirt/exposure") {
+                category="Exposure";
+                actorFields_={numeric("exposure","Exposure",state.exposure)};
+            } else if(actor=="outskirt/sky") {
+                category="Atmosphere";
+                actorFields_={numeric("sky-intensity","Sky intensity",state.skyIntensity),
+                    numeric("cloud-coverage","Cloud coverage",state.cloudCoverage),
+                    numeric("haze-density","Haze density",state.hazeDensity)};
+            } else if(actor=="outskirt/skylight") {
+                category="Ambient Lighting";
+                actorFields_={numeric("ambient-r","Ambient red",state.ambientRadiance[0]),
+                    numeric("ambient-g","Ambient green",state.ambientRadiance[1]),
+                    numeric("ambient-b","Ambient blue",state.ambientRadiance[2])};
+            } else if(actor=="outskirt/moon") {
+                category="Moon Appearance";
+                actorFields_={numeric("angular-radius","Angular radius (degrees)",glm::degrees(state.moonAngularRadius))};
+            } else {
+                category="Directional Lighting";
+                const bool sun=actor=="outskirt/sun";
+                const auto& direction=sun?state.sunDirection:state.moonDirection;
+                const auto& radiance=sun?state.sunRadiance:state.moonRadiance;
+                actorFields_={numeric("direction-x","Direction X",direction[0]),
+                    numeric("direction-y","Direction Y",direction[1]),numeric("direction-z","Direction Z",direction[2]),
+                    numeric("red","Linear radiance R",radiance[0]),numeric("green","Linear radiance G",radiance[1]),
+                    numeric("blue","Linear radiance B",radiance[2])};
+            }
+        }
+        return result();
     }
+    engine::editor::EditorSceneInspectorFields actorInspector(std::string_view id) const {
+        if(id!="outskirt/wes"||!session_||!session_->encounterScene()) return {};
+        const auto& scene=*session_->encounterScene();
+        wesInspector_.clear();
+        using engine::editor::EditorSceneInspectorField;
+        const auto text=[&](const char* section,const char* key,const char* label,const char* value) {
+            wesInspector_.push_back(EditorSceneInspectorField{section,{.id=key,.displayName=label},value,true});
+        };
+        const auto number=[&](const char* section,const char* key,const char* label,float value) {
+            wesInspector_.push_back(EditorSceneInspectorField{section,{.id=key,.displayName=label,
+                .kind=FieldKind::Float,.defaultFloat=value},nullptr,true});
+        };
+        constexpr auto mesh="Skeletal Mesh";
+        constexpr auto animation="Animation";
+        if(hasWesMesh()) {
+            const auto& model=*presentation_->wesAsset();
+            wesMeshName_=std::filesystem::path(model.sourcePath).filename().string();
+            text(mesh,"mesh-source","Mesh package",wesMeshName_.c_str());
+            number(mesh,"mesh-sections","Mesh primitives",static_cast<float>(model.primitives.size()));
+            number(mesh,"mesh-materials","Materials",static_cast<float>(model.materials.size()));
+            number(mesh,"mesh-skins","Skins",static_cast<float>(model.skins.size()));
+            if(!model.skins.empty())
+                number(mesh,"mesh-joints","Joints in primary skin",static_cast<float>(model.skins.front().joints.size()));
+            text(animation,"locomotion-driver","Locomotion","Speed-driven idle, walk and run blend");
+            number(animation,"animation-clips","Imported clips",static_cast<float>(model.animations.size()));
+            if(model.animations.size()>=4) {
+                constexpr std::array names{"Idle","Walk","Run"};
+                constexpr std::array keys{"idle-clip","walk-clip","run-clip"};
+                for(std::size_t i=0;i<names.size();++i)
+                    text(animation,keys[i],names[i],model.animations[i+1].name.c_str());
+            }
+        }
+        constexpr auto collision="Capsule Collision";
+        text(collision,"collision-response","Collision response","Blocks world geometry and other characters");
+        text(cyberpunk::field::wesMovement,"facing-mode","Facing","Orient toward movement");
+        for(const auto& property:cyberpunk::field::wesProperties) {
+            const auto value=cyberpunk::field::wesPropertyValue(scene,property);
+            wesInspector_.push_back(EditorSceneInspectorField{property.section,{.id=property.id,
+                .displayName=property.label,.description="Saved on Wes in the Outskirt scene layout and used in game.",
+                .kind=FieldKind::Float,.defaultFloat=property.angleDegrees?glm::degrees(value):value,
+                .minimumFloat=property.minimum,.maximumFloat=property.maximum,.stepFloat=property.step}});
+        }
+        number(cyberpunk::field::wesCamera,"aspect-ratio","Current aspect ratio",session_->cameraPose().aspectRatio);
+        text("Input","move-binding","Move","W / A / S / D  |  Left stick");
+        text("Input","run-binding","Run","Left Shift  |  Push left stick fully");
+        text("Input","look-binding","Look","Right mouse drag  |  Right stick");
+        text("Input","interact-binding","Interact","E  |  Controller south button");
+        const auto nativeCount=wesInspector_.size();
+        wesInspector_.reserve(nativeCount+wesReference_.size());
+        for(const auto& reference:wesReference_) {
+            const auto nativeEnd=wesInspector_.begin()+nativeCount;
+            const auto match=reference.nativeId.empty()?nativeEnd:
+                std::find_if(wesInspector_.begin(),nativeEnd,[&](const EditorSceneInspectorField& entry) {
+                    return reference.nativeId==entry.field.id;
+                });
+            if(match!=nativeEnd) {
+                auto mapped=*match;
+                mapped.section=reference.section.c_str();
+                mapped.field.id=reference.id.c_str();
+                mapped.field.displayName=reference.label.c_str();
+                mapped.field.description=reference.description.c_str();
+                wesInspector_.push_back(mapped);
+            } else {
+                wesInspector_.push_back(EditorSceneInspectorField{reference.section.c_str(),
+                    {.id=reference.id.c_str(),.displayName=reference.label.c_str(),.description=reference.description.c_str()},
+                    reference.referenceValue.c_str(),true});
+            }
+        }
+        return {wesInspector_.data(),wesInspector_.size()};
+    }
+
     bool setActorDetail(const char* id,const engine::editor::EditorProjectCommandValue& value,std::string* error) {
-        return layoutEditor_.stageActorField(id?id:"",value,error)&&saveLayoutDraft(error);
+        const std::string_view actor=id?id:"";
+        const std::string_view key=value.id?value.id:"";
+        if(actor=="outskirt/wes"&&canEditPlayerStart()) {
+            auto native=key;
+            if(key.starts_with("ue/")) {
+                const auto mapped=std::ranges::find(wesReference_,key,&cyberpunk::editor::WesDetailsReference::id);
+                if(mapped!=wesReference_.end()) native=mapped->nativeId;
+            }
+            if(cyberpunk::field::findWesProperty(native))
+                return layoutEditor_.stageWesOverride(native,value.floatValue,error)&&saveLayoutDraft(error);
+        }
+        if(actor==cyberpunk::editor::playerStartId&&canEditPlayerStart()&&key=="facing")
+            return layoutEditor_.stagePlayerStartYaw(value.floatValue,error)&&saveLayoutDraft(error);
+        if((actor=="outskirt/rain"&&(key=="rain"||key=="mist"))||
+           (actor=="outskirt/day-night"&&(key=="hour"||key=="cycle"))) {
+            if(const auto* weather=stationWeatherEditorActor())
+                return layoutEditor_.stageActorField(weather->id,value,error)&&saveLayoutDraft(error);
+        }
+        if(actor.starts_with("outskirt/")) {
+            if(error) *error="These values are supplied by the active scene.";
+            return false;
+        }
+        return layoutEditor_.stageActorField(actor,value,error)&&saveLayoutDraft(error);
     }
     bool actorCameraPose(const char* id,engine::editor::EditorSceneCameraPose& pose) const {
+        if(id&&std::string_view(id)=="outskirt/wes"&&session_&&session_->encounterScene()) {
+            const auto& follow=session_->cameraPose();
+            pose.position=coordinates(follow.position);
+            pose.target=coordinates(follow.lookTarget);
+            pose.verticalFovDegrees=follow.verticalFovDegrees;
+            pose.nearPlane=follow.nearPlane;
+            pose.farPlane=follow.farPlane;
+            return true;
+        }
         const auto* actor=layoutEditor_.actor(id?id:"");
         const auto* camera=actor&&actor->enabled?std::get_if<cyberpunk::field::StationCamera>(&actor->settings):nullptr;
         if(!camera) return false;
@@ -703,11 +1032,13 @@ public:
             for(const auto& asset:referenceAssets_)
                 if(models.contains(std::filesystem::path(asset.path).lexically_normal())) used.push_back(asset.id);
         }
+        if(hasWesMesh()) used.emplace_back(wesCharacterMesh.id);
         records=nlohmann::json{{"library_ids",library},{"used_ids",used}}.dump();
     }
     std::size_t assetCount() const noexcept override {
         const auto parts=editorStationAssembly();
         return cyberpunk::editor::battlePreviewAssets().size()+soundAssets_.size()+referenceAssets_.size()+std::size_t(scrubSource()!=nullptr)
+            +std::size_t(hasWesMesh())
             +std::size_t(canPlaceStationProp())
             +(canPlaceStationProp()?cyberpunk::field::stationActorPresets().size():0)
             +stationSurfaces_.size()+std::size_t(hasStationEnvironment())+static_cast<std::size_t>(std::ranges::count_if(parts,[this](const auto& part) {
@@ -718,6 +1049,8 @@ public:
         const auto previewCount=cyberpunk::editor::battlePreviewAssets().size();
         if(index<previewCount) return assetPreview_.asset(index);
         index-=previewCount;
+        if(hasWesMesh()&&index--==0) return {wesCharacterMesh.id,wesCharacterMesh.name,"Skeletal Mesh",
+            wesCharacterMesh.category,presentation_->wesAsset()->sourcePath.c_str(),wesCharacterMesh.description,true,false};
         if(canPlaceStationProp()) {
             const auto presets=cyberpunk::field::stationActorPresets();
             if(index<presets.size()) {
@@ -795,6 +1128,8 @@ public:
             engine::assets::ResourceBankScope preparation(assetBank_);
             return assetPreview_.selectSceneFile(entry->preview(),entry->path,entry->clip,error);
         }
+        if(asset==wesCharacterMesh.id&&hasWesMesh())
+            return assetPreview_.selectScene(wesCharacterMesh,presentation_->wesAsset(),{},error);
         if(asset==stationScrub.id&&scrubSource()) {
             return assetPreview_.selectScene(stationScrub,presentation_->scrubPreview(),{},error);
         }
@@ -825,6 +1160,10 @@ public:
         return assetPreview_.sound(action);
     }
     bool describeAssetParts(std::string_view id,std::string& records) const {
+        if(id==wesCharacterMesh.id&&hasWesMesh()) {
+            records=cyberpunk::editor::describeModelParts(*presentation_->wesAsset(),{});
+            return true;
+        }
         if(hasStationEnvironment()) {
             if(id==stationEnvironmentAssetId) {
                 records=cyberpunk::editor::describeModelParts(*presentation_->outdoorAsset(),presentation_->outdoorBackdropNodes(),true);
@@ -842,6 +1181,7 @@ public:
         return false;
     }
     engine::editor::EditorAssetPartImage assetPartImage(std::string_view id,std::string_view key) const {
+        if(id==wesCharacterMesh.id&&hasWesMesh()) return cyberpunk::editor::modelPartImage(*presentation_->wesAsset(),key);
         if(hasStationEnvironment()) {
             if(id==stationEnvironmentAssetId||presentation_->stationAssetPart(id)) {
                 return cyberpunk::editor::modelPartImage(*presentation_->outdoorAsset(),key);
@@ -1021,6 +1361,19 @@ public:
     }
 private:
     bool canPlaceStationProp() const noexcept { return activeScene_=="fixture/scene" && layoutEditor_.available(); }
+    bool hasWesMesh() const noexcept { return presentation_&&presentation_->wesAsset(); }
+    bool canEditPlayerStart() const noexcept {
+        const auto* scene=session_?session_->encounterScene():nullptr;
+        return canPlaceStationProp()&&!comparison_&&scene&&scene->layout&&!scene->story;
+    }
+    const cyberpunk::field::StationActor* stationWeatherEditorActor() const {
+        if(!canPlaceStationProp()||comparison_) return nullptr;
+        const auto& actors=layoutEditor_.draft().actors;
+        const auto weather=std::ranges::find_if(actors,[](const auto& actor) {
+            return actor.enabled&&std::holds_alternative<cyberpunk::field::StationWeather>(actor.settings);
+        });
+        return weather==actors.end()?nullptr:&*weather;
+    }
     bool hasStationEnvironment() const noexcept { return canPlaceStationProp() && presentation_ && presentation_->outdoorAsset(); }
     const char* scrubSource() const noexcept { return hasStationEnvironment()?presentation_->scrubSource():nullptr; }
     bool canDressForecourt() const noexcept {
@@ -1256,7 +1609,12 @@ private:
             battleInputs.layout=session->encounterScene()->layout;
             battleInputs.rainStyle=rainStyle;
             battleInputs.rainCover=presentation->rainCover();
-            auto castAssets=battleCastAssetIds(battleInputs,projectRoot_);
+            const auto cast=editorBattleCast(battleInputs.castScene);
+            auto castAssets=battleCastAssetIds(battleInputs,cast,projectRoot_);
+            const auto& scene=*session->encounterScene();
+            auto outlinerRows=cyberpunk::editor::outskirtOutlinerRows(scene,cast,true);
+            if(id=="fixture/scene" && scene.layout)
+                cyberpunk::editor::appendOutskirtDressing(outlinerRows,*scene.layout,*presentation);
             const bool eagerBattle=env::flagEnabled("PHLOSION_CYBERPUNK_EAGER_BATTLE_PREPARATION");
             auto encounter=eagerBattle ? createEncounter(*session,battleInputs) : nullptr;
             const auto encounterReady = loadTimestamp();
@@ -1282,6 +1640,7 @@ private:
             session_=std::move(session);
             presentation_=std::move(presentation);
             stationSurfaces_=std::move(stationSurfaces);
+            outlinerRows_=std::move(outlinerRows);
             battleCastAssets_=std::move(castAssets);
             encounter_=std::move(encounter);
             pendingEncounter_.reset();
@@ -1351,6 +1710,10 @@ private:
     std::vector<ReferenceAsset> referenceAssets_;
     std::filesystem::path projectRoot_;
     std::vector<std::string> battleCastAssets_;
+    std::vector<cyberpunk::editor::OutskirtOutlinerRow> outlinerRows_;
+    std::vector<cyberpunk::editor::WesDetailsReference> wesReference_;
+    mutable std::vector<engine::editor::EditorSceneInspectorField> wesInspector_;
+    mutable std::string wesMeshName_;
     std::array<CommandField,dressingFields.size()> dressingInputs_=dressingFields;
     std::string commandStatus_;
 };
@@ -1383,6 +1746,10 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorProjectPluginContract
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSdlGameInputExtension* phlosionEditorSdlGameInput(){return &extension;}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneViewExtension* phlosionEditorSceneView(){return &sceneView;}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneActorTools* phlosionEditorSceneActorToolsV1(){return &sceneActorTools;}
+PHLOSION_EDITOR_PROJECT_EXPORT engine::editor::EditorSceneInspectorFields phlosionEditorSceneInspectorV1(
+    const engine::editor::IEditorProjectRuntime* runtime,const char* id) {
+    return id?static_cast<const Runtime*>(runtime)->actorInspector(id):engine::editor::EditorSceneInspectorFields{};
+}
 PHLOSION_EDITOR_PROJECT_EXPORT const char* phlosionEditorSceneParentV1(const engine::editor::IEditorProjectRuntime* runtime,const char* id) {
     return id?static_cast<const Runtime*>(runtime)->sceneParent(id):nullptr;
 }

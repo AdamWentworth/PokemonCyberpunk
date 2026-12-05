@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <memory>
 #include <span>
+#include <vector>
 #include <glm/vec3.hpp>
 #include <nlohmann/json.hpp>
 
@@ -23,6 +24,7 @@ public:
     ~DesertVegetation();
     const char* scrubSource() const noexcept;
     std::shared_ptr<const engine::render::gltf::scene::GltfSceneAsset> scrubPreview() const;
+    std::vector<ScrubPlacement> authoredShrubs() const;
     void setPlacedScrub(std::span<const ScrubPlacement>);
     void prewarm(IRenderBackend&,engine::render::WorldResourceScopeId) const;
     // CPU-only family collection; complete before any view submits GPU work.

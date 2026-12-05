@@ -26,6 +26,7 @@ struct OutskirtEncounterScene {
     std::optional<cyberpunk::environment::OutdoorProfile> outdoorProfile;
     glm::vec3 playerSpawn{-2.0f, 0.9f, 3.0f};
     glm::vec3 willieSpawn{-5.0f, 0.9f, 3.0f};
+    float playerYawRadians = 0.0f;
     float willieYawRadians = 0.0f;
     float interactionRadius = 2.0f;
     std::string willieModel;
@@ -33,8 +34,8 @@ struct OutskirtEncounterScene {
     std::vector<std::string> collisionMeshNodes;
     std::vector<CourseBox> collisionBoxes;
     camera::ExplorationCameraSettings camera;
-    float walkSpeed = 2.0f;
-    float runSpeed = 4.5f;
+    collision::CharacterSettings playerController;
+    float playerCapsuleHalfHeight = playerController.radius + playerController.cylinderHalfHeight;
     std::vector<field::WorldMapTravel::ExitEdge> exitEdges;
     std::shared_ptr<const OutskirtStoryDefinition> story;
     std::shared_ptr<const OutskirtInteriorDefinition> interior;
@@ -51,6 +52,7 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& = O
                                                 const StationLayout* unsavedLayout = nullptr);
 void addOutskirtSurfaceCollision(collision::CollisionWorld& world,
                                 const std::vector<std::string>& names, const std::string& environmentPath = {}, const environment::OutdoorProfile* profile = nullptr);
+inline constexpr float outskirtPlayerStartYawRadians = 0.0f;
 inline constexpr double fixedDeltaSeconds = 1.0 / 60.0;
 inline constexpr float fixedDelta = static_cast<float>(fixedDeltaSeconds);
 } // namespace cyberpunk::field

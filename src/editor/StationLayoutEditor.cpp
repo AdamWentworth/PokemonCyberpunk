@@ -13,9 +13,9 @@ namespace {
 const char* defaultPropFolder(field::StationPropKind kind) {
     switch(kind) {
     case field::StationPropKind::FuelPump:return "Fuel Station/Placed Copies";
-    case field::StationPropKind::DesertStone:return "Exterior/Road and Forecourt/Placed Dressing";
-    case field::StationPropKind::DesertScrub:return "Exterior/Road and Forecourt/Placed Dressing";
-    default:return "Station props";
+    case field::StationPropKind::DesertStone:return "Environment/Forecourt Detail/Placed Dressing";
+    case field::StationPropKind::DesertScrub:return "Environment/Forecourt Detail/Placed Dressing";
+    default:return "Environment/Marker Posts";
     }
 }
 constexpr float kLayoutHeight=.3f;
@@ -48,11 +48,17 @@ void setPosition(field::StationLayout& layout,const engine::editor::EditorProjec
         layout.validate();
         return;
     }
-    if(edit.translation[1]!=kLayoutHeight) throw std::runtime_error("Station layout points have a fixed height");
+    const std::string_view id(edit.stableId);
     const glm::vec2 position{edit.translation[0],edit.translation[2]};
     if(!std::isfinite(position.x)||!std::isfinite(position.y)||std::abs(position.x)>150||std::abs(position.y)>150)
         throw std::runtime_error("Keep layout points within 150 metres");
-    const std::string_view id(edit.stableId);
+    if(id==playerStartId) {
+        const auto origin=layout.defaultPlayerSpawn();
+        if(edit.translation[1]!=origin.y) throw std::runtime_error("Player Start sits at the grounded spawn height");
+        layout.playerStart.offset=position-glm::vec2(origin.x,origin.z);
+        return;
+    }
+    if(edit.translation[1]!=kLayoutHeight) throw std::runtime_error("Station layout points have a fixed height");
     if(id=="arena") layout.arena=position;
     else if(id=="field") layout.fieldCenter=position;
     else if(auto point=std::ranges::find(layout.boundary,id,&field::StationLayoutPoint::id);
@@ -164,11 +170,13 @@ void StationLayoutEditor::requireCleanDraft() const {
 }
 bool StationLayoutEditor::onlyPropsChanged() const {
     return available() && draft_.props!=saved_.props && draft_.boundary==saved_.boundary &&
-        draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter && draft_.actors==saved_.actors;
+        draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter && draft_.actors==saved_.actors &&
+        draft_.playerStart==saved_.playerStart && draft_.wesOverrides==saved_.wesOverrides;
 }
 bool StationLayoutEditor::onlyActorsChanged() const {
     return available() && draft_.actors!=saved_.actors && draft_.boundary==saved_.boundary &&
-        draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter && draft_.props==saved_.props;
+        draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter && draft_.props==saved_.props &&
+        draft_.playerStart==saved_.playerStart && draft_.wesOverrides==saved_.wesOverrides;
 }
 bool StationLayoutEditor::stageBatch(std::span<const engine::editor::EditorProjectLayoutEdit> edits,std::string* error) {
     return attempt(error,[&] {
@@ -178,9 +186,11 @@ bool StationLayoutEditor::stageBatch(std::span<const engine::editor::EditorProje
         for(const auto& edit:edits) {
             if(!edit.stableId||!objects.insert(edit.stableId).second)
                 throw std::runtime_error("A layout batch requires distinct object IDs");
+            const auto rotation=std::string_view(edit.stableId)==playerStartId
+                ? std::array{0.f,candidate.playerStart.yawDegrees,0.f} : std::array<float,3>{};
             if(edit.scale!=std::array<float,3>{1,1,1} ||
                 (findActor(candidate,edit.stableId)==candidate.actors.end() &&
-                 (edit.rotationDegrees!=std::array<float,3>{}||edit.suppressed)))
+                 (edit.rotationDegrees!=rotation||edit.suppressed)))
                 throw std::runtime_error("Station layout batches only move points on the X/Z plane");
             setPosition(candidate,edit);
         }
@@ -274,6 +284,26 @@ bool StationLayoutEditor::stageActorField(std::string_view id,const engine::edit
     });
 }
 
+bool StationLayoutEditor::stagePlayerStartYaw(float yaw,std::string* error) {
+    return attempt(error,[&] {
+        requireCleanDraft();
+        auto candidate=saved_;
+        candidate.playerStart.yawDegrees=yaw;
+        candidate.validate();
+        draft_=std::move(candidate);
+    });
+}
+
+bool StationLayoutEditor::stageWesOverride(std::string_view id,float value,std::string* error) {
+    return attempt(error,[&] {
+        requireCleanDraft();
+        auto candidate=saved_;
+        candidate.wesOverrides.insert_or_assign(std::string(id),value);
+        candidate.validate();
+        draft_=std::move(candidate);
+    });
+}
+
 bool StationLayoutEditor::stageActorName(const engine::editor::EditorProjectLayoutObjectCommand& command,std::string* error) {
     return attempt(error,[&] {
         requireCleanDraft();
@@ -343,7 +373,7 @@ bool StationLayoutEditor::previewDressing(const ForecourtDressing& settings,
             const glm::vec2 position=glm::vec2(low+glm::ivec2(x,z))*.25f;
             const auto kind=added%3==0?field::StationPropKind::DesertStone:field::StationPropKind::DesertScrub;
             if(!canScatterAt(candidate,obstacles,position,dressingRadius(kind))) continue;
-            addProp(candidate,position,kind,"Exterior/Road and Forecourt/Generated Dressing");
+            addProp(candidate,position,kind,"Environment/Forecourt Detail/Generated Dressing");
             ++added;
         }
         if(!added) throw std::runtime_error("No clear ground in this area. Move or enlarge the preview area.");
@@ -356,7 +386,8 @@ bool StationLayoutEditor::stageReset(const char* id,std::string* error) {
     return attempt(error,[&] {
         requireCleanDraft();
         if(!id) throw std::runtime_error("Select a layout object");
-        if(std::string(id)=="arena") draft_.arena=initial_.arena;
+        if(std::string_view(id)==playerStartId) draft_.playerStart=initial_.playerStart;
+        else if(std::string_view(id)=="arena") draft_.arena=initial_.arena;
         else if(std::string(id)=="field") draft_.fieldCenter=initial_.fieldCenter;
         else if(auto post=std::ranges::find(draft_.props,std::string_view(id),&field::StationLayoutPoint::id);
                 post!=draft_.props.end()) {
@@ -471,8 +502,9 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
         const auto* light=std::get_if<field::StationAreaLight>(&actor.settings);
         const auto* weather=std::get_if<field::StationWeather>(&actor.settings);
         const auto* title=weather?"World Environment":light?"Area Light":"Camera";
+        const char* folder=weather&&actor.folder=="Environment"?"Weather":actor.folder.c_str();
         EditorProjectLayoutObject result{.stableId=actor.id.c_str(),.displayName=actor.name.c_str(),.typeName=title,
-            .coordinateSystem="World metres (X / height / Z)",.categoryPath=actor.folder.c_str(),
+            .coordinateSystem="World metres (X / height / Z)",.categoryPath=folder,
             .prefabAssetId=actor.preset.c_str(),.capabilities=EditorProjectLayoutRename|EditorProjectLayoutReparent|
                 EditorProjectLayoutDelete|EditorProjectLayoutSuppress|
                 (weather?0u:EditorProjectLayoutTranslate|EditorProjectLayoutDuplicate)|(light?EditorProjectLayoutRotate:0u)};
@@ -500,7 +532,11 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
     o.typeName=arena?"Battle area":field?"Overworld spawns":pump?"Fuel pump mesh":stone?"Stone mesh":
         scrub?"Vegetation":markerPost?"Marker post":"Boundary point";
     if(markerPost) o.prefabAssetId=field::stationPropAssetId(point->propKind);
-    o.categoryPath=markerPost?(point->editorFolder?point->editorFolder->c_str():defaultPropFolder(point->propKind)):"Outskirt layout";
+    if(stone) o.targetKind="rock";
+    o.categoryPath=markerPost?(point->editorFolder?point->editorFolder->c_str():defaultPropFolder(point->propKind)):
+        arena?"Battlefield Layout":field?"Characters":"Environment/World Map Exits";
+    if(markerPost && std::string_view(o.categoryPath)=="Exterior/Road and Forecourt/Generated Dressing")
+        o.categoryPath="Environment/Forecourt Detail/Generated Dressing";
     o.coordinateSystem="World metres (X / height / Z)";o.translationLabel="Position (X / height / Z)";
     o.inspectorTitle=o.displayName;
     o.inspectorSummary=arena?"Moves the battle cast, cameras and effects independently of the overworld.":
@@ -521,7 +557,11 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
     o.boundsMinimum={p.x-.4f,0,p.y-.4f};o.boundsMaximum={p.x+.4f,1,p.y+.4f};
     if(pump) {o.boundsMinimum={p.x-.65f,0,p.y-.65f};o.boundsMaximum={p.x+.65f,2.4f,p.y+.65f};}
     if(scrub) {o.boundsMinimum={p.x-.85f,0,p.y-.85f};o.boundsMaximum={p.x+.85f,1.1f,p.y+.85f};}
-    if(arena) {o.boundsMinimum={p.x-8,0,p.y-4};o.boundsMaximum={p.x+8,1,p.y+4};}
+    if(arena) {
+        const auto half=field::stationBattleGuideHalfSize;
+        o.boundsMinimum={p.x-half.x,0,p.y-half.y};
+        o.boundsMaximum={p.x+half.x,1,p.y+half.y};
+    }
     if(arena) o.sourceTranslation={initial_.arena.x,kLayoutHeight,initial_.arena.y};
     else if(field) o.sourceTranslation={initial_.fieldCenter.x,kLayoutHeight,initial_.fieldCenter.y};
     else {
@@ -538,6 +578,28 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
     projectHandle(o);
     return o;
 }
+engine::editor::EditorProjectLayoutObject StationLayoutEditor::playerStartObject() const {
+    using namespace engine::editor;
+    const auto center=draft_.playerSpawn();
+    const auto offset=initial_.playerStart.offset;
+    const auto source=draft_.defaultPlayerSpawn()+glm::vec3(offset.x,0,offset.y);
+    EditorProjectLayoutObject result{
+        .stableId=playerStartId,.displayName="Player Start",.typeName="Player Start",
+        .coordinateSystem="World metres (X / height / Z)",
+        .inspectorSummary="Sets where Wes spawns and faces when the Outskirt opening loads.",
+        .viewportHint="Drag X or Z to position Player Start. Set facing in the Spawn section.",
+        .resetLabel="Restore start from scene open",
+        .capabilities=EditorProjectLayoutTranslate|EditorProjectLayoutLockTranslationY|EditorProjectLayoutReset,
+        .translationSnap={.25f,0,.25f},.fineTranslationSnap={.05f,0,.05f},
+        .sourceTranslation={source.x,source.y,source.z},.sourceRotationDegrees={0,initial_.playerStart.yawDegrees,0},
+        .translation={center.x,center.y,center.z},.rotationDegrees={0,draft_.playerStart.yawDegrees,0},
+        .boundsMinimum={center.x-.45f,center.y-.9f,center.z-.45f},
+        .boundsMaximum={center.x+.45f,center.y+.9f,center.z+.45f},
+        .hasOverride=draft_.playerStart!=initial_.playerStart};
+    projectHandle(result);
+    return result;
+}
+
 void StationLayoutEditor::projectHandle(engine::editor::EditorProjectLayoutObject& o) const {
     auto project=[&](glm::vec3 at) {
         auto clip=vp_*glm::vec4(at,1);auto ndc=glm::vec3(clip)/clip.w;
@@ -553,8 +615,9 @@ void StationLayoutEditor::projectHandle(engine::editor::EditorProjectLayoutObjec
         if(length>.001f) {o.viewportAxisDirections[axis*2]=delta.x/length;o.viewportAxisDirections[axis*2+1]=delta.y/length;o.viewportSourceUnitsPerPixel[axis]=1/length;}
     }
 }
-void StationLayoutEditor::drawGuides(IRenderBackend& renderer,const glm::mat4& vp,int width,int height) const {
-    if(!overlay||!available()) return;
+void StationLayoutEditor::drawGuides(IRenderBackend& renderer,const glm::mat4& vp,int width,int height,
+                                     const field::OutskirtEncounterScene& scene) const {
+    if(!overlay) return;
     std::vector<IRenderBackend::WorldMeshVertex> vertices;
     std::vector<std::uint32_t> indices;
     auto line=[&](glm::vec2 a,glm::vec2 b,glm::vec3 color,float height=.28f) {
@@ -569,37 +632,53 @@ void StationLayoutEditor::drawGuides(IRenderBackend& renderer,const glm::mat4& v
             }
         }
     };
-    for(std::size_t i=0;i<draft_.boundary.size();++i) line(draft_.boundary[i].position,
-        draft_.boundary[(i+1)%draft_.boundary.size()].position,{1,.65f,.12f});
-    line(draft_.fieldCenter-glm::vec2(1.5f,0),draft_.fieldCenter+glm::vec2(1.5f,0),{.1f,.85f,1});
-    line(draft_.fieldCenter-glm::vec2(0,1.5f),draft_.fieldCenter+glm::vec2(0,1.5f),{.1f,.85f,1});
-    glm::vec2 corners[]={{-8,-4},{8,-4},{8,4},{-8,4}};
-    for(int i=0;i<4;++i) line(draft_.arena+corners[i],draft_.arena+corners[(i+1)%4],{.9f,.3f,.8f});
-    for(int i=0;i<64;i+=2) {
-        float a=i*6.2831853f/64,b=(i+1)*6.2831853f/64;
-        line(draft_.arena+18.f*glm::vec2(std::cos(a),std::sin(a)),draft_.arena+18.f*glm::vec2(std::cos(b),std::sin(b)),{.55f,.5f,.65f});
-    }
-    for(const auto& prop:std::span(draft_.props).last(dressingPreviewCount())) {
-        const auto color=prop.propKind==field::StationPropKind::DesertScrub
-            ? glm::vec3(.22f,1,.48f) : glm::vec3(1,.88f,.64f);
-        const auto p=prop.position;
-        line(p-glm::vec2(.55f,0),p+glm::vec2(.55f,0),color);
-        line(p-glm::vec2(0,.55f),p+glm::vec2(0,.55f),color);
-    }
-    for(const auto& actor:draft_.actors) {
-        if(std::holds_alternative<field::StationWeather>(actor.settings)) continue;
-        const glm::vec2 p(actor.position.x,actor.position.z);
-        const auto y=actor.position.y;
-        const auto* camera=std::get_if<field::StationCamera>(&actor.settings);
-        const auto color=!actor.enabled?glm::vec3(.45f):camera?glm::vec3(.3f,.8f,1):glm::vec3(1,.83f,.31f);
-        line(p-glm::vec2(.5f,0),p+glm::vec2(.5f,0),color,y);
-        line(p-glm::vec2(0,.5f),p+glm::vec2(0,.5f),color,y);
-        if(camera) {
-            const auto forward=field::stationCameraForward(*camera);
-            const auto heading=glm::normalize(glm::vec2(forward.x,forward.z));
-            const glm::vec2 edge(-heading.y,heading.x);
-            line(p,p+heading*1.7f+edge*.7f,color,y);
-            line(p,p+heading*1.7f-edge*.7f,color,y);
+    const auto startArrow=[&](glm::vec3 center,float yaw,glm::vec3 color) {
+        const glm::vec2 p(center.x,center.z),forward(std::sin(yaw),std::cos(yaw));
+        const glm::vec2 side(forward.y,-forward.x),tip=p+forward*1.6f;
+        const float y=center.y;
+        line(p-side*.32f,p+side*.32f,color,y);
+        line(p,tip,color,y);
+        line(tip,tip-forward*.48f+side*.32f,color,y);
+        line(tip,tip-forward*.48f-side*.32f,color,y);
+    };
+    const bool layoutSpawns=available()&&!scene.story;
+    startArrow(layoutSpawns?draft_.playerSpawn():scene.playerSpawn,
+        layoutSpawns?glm::radians(draft_.playerStart.yawDegrees):scene.playerYawRadians,{.32f,1,.61f});
+    startArrow(layoutSpawns?draft_.willieSpawn():scene.willieSpawn,scene.willieYawRadians,{.82f,.55f,1});
+    if(available()) {
+        for(std::size_t i=0;i<draft_.boundary.size();++i) line(draft_.boundary[i].position,
+            draft_.boundary[(i+1)%draft_.boundary.size()].position,{1,.65f,.12f});
+        line(draft_.fieldCenter-glm::vec2(1.5f,0),draft_.fieldCenter+glm::vec2(1.5f,0),{.1f,.85f,1});
+        line(draft_.fieldCenter-glm::vec2(0,1.5f),draft_.fieldCenter+glm::vec2(0,1.5f),{.1f,.85f,1});
+        const auto half=field::stationBattleGuideHalfSize;
+        const glm::vec2 corners[]={{-half.x,-half.y},{half.x,-half.y},{half.x,half.y},{-half.x,half.y}};
+        for(int i=0;i<4;++i) line(draft_.arena+corners[i],draft_.arena+corners[(i+1)%4],{.9f,.3f,.8f});
+        for(int i=0;i<64;i+=2) {
+            float a=i*6.2831853f/64,b=(i+1)*6.2831853f/64;
+            line(draft_.arena+18.f*glm::vec2(std::cos(a),std::sin(a)),draft_.arena+18.f*glm::vec2(std::cos(b),std::sin(b)),{.55f,.5f,.65f});
+        }
+        for(const auto& prop:std::span(draft_.props).last(dressingPreviewCount())) {
+            const auto color=prop.propKind==field::StationPropKind::DesertScrub
+                ? glm::vec3(.22f,1,.48f) : glm::vec3(1,.88f,.64f);
+            const auto p=prop.position;
+            line(p-glm::vec2(.55f,0),p+glm::vec2(.55f,0),color);
+            line(p-glm::vec2(0,.55f),p+glm::vec2(0,.55f),color);
+        }
+        for(const auto& actor:draft_.actors) {
+            if(std::holds_alternative<field::StationWeather>(actor.settings)) continue;
+            const glm::vec2 p(actor.position.x,actor.position.z);
+            const auto y=actor.position.y;
+            const auto* camera=std::get_if<field::StationCamera>(&actor.settings);
+            const auto color=!actor.enabled?glm::vec3(.45f):camera?glm::vec3(.3f,.8f,1):glm::vec3(1,.83f,.31f);
+            line(p-glm::vec2(.5f,0),p+glm::vec2(.5f,0),color,y);
+            line(p-glm::vec2(0,.5f),p+glm::vec2(0,.5f),color,y);
+            if(camera) {
+                const auto forward=field::stationCameraForward(*camera);
+                const auto heading=glm::normalize(glm::vec2(forward.x,forward.z));
+                const glm::vec2 edge(-heading.y,heading.x);
+                line(p,p+heading*1.7f+edge*.7f,color,y);
+                line(p,p+heading*1.7f-edge*.7f,color,y);
+            }
         }
     }
     IRenderBackend::WorldTextureData material;

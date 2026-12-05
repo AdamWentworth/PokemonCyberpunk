@@ -4,9 +4,14 @@
 #include "engine/editor/EditorProjectPlugin.h"
 #include <span>
 
-namespace cyberpunk::field { struct CourseBox; }
+namespace cyberpunk::field {
+struct CourseBox;
+struct OutskirtEncounterScene;
+}
 
 namespace cyberpunk::editor {
+inline constexpr char playerStartId[]="outskirt/player-start";
+
 struct ForecourtDressing {
     glm::vec2 center{-5,-20}, size{38,26};
     unsigned count=12, seed=2026;
@@ -18,6 +23,7 @@ public:
     bool available() const { return !path_.empty(); }
     std::size_t count() const { return available()?draft_.boundary.size()+draft_.props.size()+draft_.actors.size()+2:0; }
     engine::editor::EditorProjectLayoutObject object(std::size_t) const;
+    engine::editor::EditorProjectLayoutObject playerStartObject() const;
     bool preview(const engine::editor::EditorProjectLayoutEdit&,std::string*);
     bool stageBatch(std::span<const engine::editor::EditorProjectLayoutEdit>,std::string*);
     bool stageProp(std::string* created,std::string* error,std::optional<glm::vec2> position=std::nullopt,
@@ -27,6 +33,8 @@ public:
     std::vector<engine::editor::EditorProjectCommandField> actorFields(std::string_view) const;
     bool stageActorField(std::string_view,const engine::editor::EditorProjectCommandValue&,std::string*);
     bool stageActorName(const engine::editor::EditorProjectLayoutObjectCommand&,std::string*);
+    bool stagePlayerStartYaw(float,std::string*);
+    bool stageWesOverride(std::string_view,float,std::string*);
     bool previewDressing(const ForecourtDressing&,std::span<const field::CourseBox>,
                          std::string* error);
     std::size_t dressingPreviewCount() const;
@@ -46,7 +54,7 @@ public:
     void project(const glm::mat4&,int width,int height);
     void projectHandle(engine::editor::EditorProjectLayoutObject&) const;
     std::optional<glm::vec2> dropPosition(const engine::editor::EditorSceneAssetDrop&) const;
-    void drawGuides(IRenderBackend&,const glm::mat4&,int width,int height) const;
+    void drawGuides(IRenderBackend&,const glm::mat4&,int width,int height,const field::OutskirtEncounterScene&) const;
     bool overlay=true,planView=true;
     const field::StationLayout& draft() const { return draft_; }
     const field::StationLayout* propsDraft() const {

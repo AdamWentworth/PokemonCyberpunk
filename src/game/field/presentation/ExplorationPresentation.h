@@ -70,10 +70,14 @@ public:
     nlohmann::json imports() const;
     nlohmann::json animationState() const;
     const auto& outdoorAsset() const { return outskirt_; }
+    const auto& wesAsset() const { return wes_; }
     std::span<const int> outdoorBackdropNodes() const { return atmosphereBackdropNodes_; }
     std::span<const StationAssemblyPart> stationAssembly() const { return stationAssembly_; }
     const StationAssemblyPart* stationAssetPart(std::string_view assetId) const;
     const char* scrubSource() const noexcept { return foliage_?foliage_->scrubSource():nullptr; }
+    std::vector<environment::ScrubPlacement> authoredShrubs() const {
+        return foliage_?foliage_->authoredShrubs():std::vector<environment::ScrubPlacement>{};
+    }
     auto scrubPreview() const {
         return foliage_?foliage_->scrubPreview():std::shared_ptr<const render::gltf::scene::GltfSceneAsset>{};
     }

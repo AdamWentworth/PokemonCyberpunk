@@ -74,7 +74,7 @@ private:
     std::unique_ptr<collision::CollisionWorld> interiorWorld_;
     std::unique_ptr<camera::ExplorationCameraRig> interiorRig_;
     collision::CharacterId interiorPlayerId_;
-    float playerFacing_ = 0;
+    float playerFacing_ = outskirtPlayerStartYawRadians;
     std::unique_ptr<field::WorldMapTravel> travel_;
     std::unique_ptr<field::FieldMenu> fieldMenu_;
     cyberpunk::field::presentation::FieldMenuAudio fieldAudio_;

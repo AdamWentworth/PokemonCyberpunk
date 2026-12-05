@@ -617,7 +617,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 if (faceMovement_) {
                     const auto* encounter = s.encounterScene();
                     const float amount = cyberpunk::field::outskirtAnimationAmount(speed, s.requestedMotionAmount(),
-                        encounter->walkSpeed, encounter->runSpeed);
+                        encounter->playerController.walkSpeed, encounter->playerController.runSpeed);
                     const float walkDuration = wes_->animations[2].durationSec;
                     const float runDuration = wes_->animations[3].durationSec;
                     require(walkDuration > 0.0f && runDuration > 0.0f &&
@@ -640,8 +640,10 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             require(sampleGltfSceneBlendedPose(wes_, wesFrame_.pose, pose, &error), error);
             ++framePreparation_[1];
             if (faceMovement_) wesFacingRadians_ = s.playerFacing();
+            const auto* encounter=s.encounterScene();
+            const float capsuleHalfHeight=encounter?encounter->playerCapsuleHalfHeight:.9f;
             const glm::mat4 placement = glm::translate(glm::mat4(1),
-                glm::vec3(center.x, center.y - .9f, center.z)) *
+                glm::vec3(center.x, center.y - capsuleHalfHeight, center.z)) *
                 glm::rotate(glm::mat4(1), faceMovement_ ? wesFacingRadians_ : 0.0f,
                             glm::vec3(0, 1, 0));
             preparedActors.push_back({wes_,std::move(pose),placement,"wes",true,false});

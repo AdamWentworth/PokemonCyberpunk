@@ -234,6 +234,20 @@ const char* DesertVegetation::scrubSource() const noexcept {
         ? data_->sourcePath.c_str():nullptr;
 }
 
+std::vector<ScrubPlacement> DesertVegetation::authoredShrubs() const {
+    const auto& data = *data_;
+    std::vector<ScrubPlacement> authored;
+    if (data.disabled) return authored;
+    for (const auto& species : data.species) {
+        if (species.id == "grass") continue;
+        const auto addedCopies = species.id == kScrubSpecies ? data.placedScrub.size() : 0;
+        for (const auto& plant : std::span(species.plants).first(species.plants.size()-addedCopies)) {
+            authored.push_back({plant.motionId,plant.position});
+        }
+    }
+    return authored;
+}
+
 void DesertVegetation::setPlacedScrub(std::span<const ScrubPlacement> placed) {
     auto& d=*data_;
     if(std::ranges::equal(placed,d.placedScrub)) return;

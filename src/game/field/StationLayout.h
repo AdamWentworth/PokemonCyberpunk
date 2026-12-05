@@ -3,6 +3,7 @@
 #include "game/field/WorldMapTravel.h"
 #include <cstddef>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -87,6 +88,14 @@ const StationActorPreset* stationActorPreset(std::string_view id);
 glm::vec3 stationCameraForward(const StationCamera&);
 const StationWeather* stationWeather(std::span<const StationActor>);
 
+inline constexpr glm::vec2 stationBattleGuideHalfSize{8,4};
+
+struct StationPlayerStart {
+    glm::vec2 offset{};
+    float yawDegrees=0;
+    bool operator==(const StationPlayerStart&) const = default;
+};
+
 struct StationLayout {
     static constexpr std::size_t maxProps=64;
     glm::vec2 arena{-8,-2};
@@ -94,9 +103,12 @@ struct StationLayout {
     std::vector<StationLayoutPoint> boundary;
     std::vector<StationLayoutPoint> props;
     std::vector<StationActor> actors{};
+    StationPlayerStart playerStart;
+    std::map<std::string,float,std::less<>> wesOverrides;
     bool operator==(const StationLayout&) const = default;
     glm::vec3 arenaOffset() const { return {arena.x,0,arena.y}; }
-    glm::vec3 playerSpawn() const { return {fieldCenter.x+1,.9f,fieldCenter.y}; }
+    glm::vec3 defaultPlayerSpawn() const { return {fieldCenter.x+1,.9f,fieldCenter.y}; }
+    glm::vec3 playerSpawn() const { return defaultPlayerSpawn()+glm::vec3(playerStart.offset.x,0,playerStart.offset.y); }
     glm::vec3 willieSpawn() const { return {fieldCenter.x-1.25f,.9f,fieldCenter.y}; }
     bool contains(glm::vec2 point, float clearance=0) const;
     void validate() const;
