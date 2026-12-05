@@ -617,7 +617,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 if (faceMovement_) {
                     const auto* encounter = s.encounterScene();
                     const float amount = cyberpunk::field::outskirtAnimationAmount(speed, s.requestedMotionAmount(),
-                        encounter->playerController.walkSpeed, encounter->playerController.runSpeed);
+                        encounter->player.controller.walkSpeed, encounter->player.controller.runSpeed);
                     const float walkDuration = wes_->animations[2].durationSec;
                     const float runDuration = wes_->animations[3].durationSec;
                     require(walkDuration > 0.0f && runDuration > 0.0f &&
@@ -641,7 +641,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             ++framePreparation_[1];
             if (faceMovement_) wesFacingRadians_ = s.playerFacing();
             const auto* encounter=s.encounterScene();
-            const float capsuleHalfHeight=encounter?encounter->playerCapsuleHalfHeight:.9f;
+            const float capsuleHalfHeight=encounter?encounter->player.capsuleHalfHeight:.9f;
             const glm::mat4 placement = glm::translate(glm::mat4(1),
                 glm::vec3(center.x, center.y - capsuleHalfHeight, center.z)) *
                 glm::rotate(glm::mat4(1), faceMovement_ ? wesFacingRadians_ : 0.0f,
@@ -669,7 +669,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 ++framePreparation_[1];
                 const glm::vec3 npc = s.npc().center;
                 const glm::mat4 williePlacement = glm::translate(glm::mat4(1),
-                    glm::vec3(npc.x, npc.y - .9f, npc.z)) *
+                    glm::vec3(npc.x, npc.y - s.encounterScene()->willie.capsuleHalfHeight, npc.z)) *
                     glm::rotate(glm::mat4(1), willieYawRadians_, glm::vec3(0, 1, 0));
                 preparedActors.push_back({willie_,std::move(williePose),williePlacement,"willie",false,true});
             }

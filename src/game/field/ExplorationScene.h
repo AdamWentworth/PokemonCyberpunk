@@ -1,6 +1,7 @@
 #pragma once
 #include "engine/camera/ExplorationCamera.h"
 #include "engine/collision/CollisionWorld.h"
+#include "game/field/CharacterPrefab.h"
 #include "game/field/WorldMapTravel.h"
 #include "game/field/StationLayout.h"
 #include "game/field/OutskirtStory.h"
@@ -33,9 +34,8 @@ struct OutskirtEncounterScene {
     std::string willieIdleAnimation;
     std::vector<std::string> collisionMeshNodes;
     std::vector<CourseBox> collisionBoxes;
-    camera::ExplorationCameraSettings camera;
-    collision::CharacterSettings playerController;
-    float playerCapsuleHalfHeight = playerController.radius + playerController.cylinderHalfHeight;
+    engine::character::CharacterTuning player, willie;
+    CharacterPrefab playerPrefab, williePrefab;
     std::vector<field::WorldMapTravel::ExitEdge> exitEdges;
     std::shared_ptr<const OutskirtStoryDefinition> story;
     std::shared_ptr<const OutskirtInteriorDefinition> interior;
@@ -45,11 +45,11 @@ camera::ExplorationCameraSettings cameraSettings();
 camera::ExplorationCameraSettings configuredCameraSettings(
     camera::ExplorationCameraSettings settings = cameraSettings());
 struct OutskirtSceneInputs {
-    std::string encounter, environment, castRoot, profile, story, storyRoot, interior, interiorRoot;
+    std::string encounter, environment, castRoot, profile, story, storyRoot, interior, interiorRoot, characterPrefabs;
     static OutskirtSceneInputs fromEnvironment();
 };
 OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& = OutskirtSceneInputs::fromEnvironment(),
-                                                const StationLayout* unsavedLayout = nullptr);
+                                                const StationLayout* unsavedLayout = nullptr, const CharacterPrefabEdit* unsavedPrefab = nullptr);
 void addOutskirtSurfaceCollision(collision::CollisionWorld& world,
                                 const std::vector<std::string>& names, const std::string& environmentPath = {}, const environment::OutdoorProfile* profile = nullptr);
 inline constexpr float outskirtPlayerStartYawRadians = 0.0f;

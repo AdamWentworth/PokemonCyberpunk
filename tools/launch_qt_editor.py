@@ -94,6 +94,7 @@ def project_environment(configuration, *, catalog=None, editor=None):
         PHLOSION_FIELD_UI_ROOT=paths["FieldUiRoot"],
         PHLOSION_EXPLORATION_CASE="outskirt-encounter",
         PHLOSION_OUTSKIRT_LOCATION="station",
+        PHLOSION_OUTSKIRT_CHARACTER_PREFAB_ROOT=PROJECT / "config/characters",
     )
     if editor is not None:
         for directory in (editor.parent, editor.parent.parent):

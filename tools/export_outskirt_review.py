@@ -217,7 +217,8 @@ def launcher(stage, paths, settings):
         if not re.fullmatch(r"[A-Za-z0-9_. /-]+", value):
             raise ValueError(f"Unsupported review setting: {name}")
     unbound = ("PHLOSION_VULKAN_SHADER_DIR", "PHLOSION_OUTSKIRT_STORY_JSON", "PHLOSION_OUTSKIRT_INTERIOR_JSON",
-               "PHLOSION_MODEL_PROBE_ROOT", "PHLOSION_EDITOR_LOCATIONS_JSON")
+               "PHLOSION_MODEL_PROBE_ROOT", "PHLOSION_EDITOR_LOCATIONS_JSON",
+               "PHLOSION_OUTSKIRT_CHARACTER_PREFAB_ROOT")
     if linux:
         lines = ["#!/bin/sh", "set -eu", 'cd -- "$(dirname -- "$0")"', "unset " + " ".join(unbound)]
         for name, value in bindings:
@@ -267,6 +268,12 @@ def stage_review(stage, inputs, layout_bytes, pinned_checkout):
     stage_vfx(stage, Path(inputs["PHLOSION_VFX_LIBRARY_ROOT"]), stage / project_paths["PHLOSION_BATTLE_RULES_JSON"],
               pinned_checkout)
     project_paths["PHLOSION_VFX_LIBRARY_ROOT"] = "vfx"
+    if inputs.get("PHLOSION_OUTSKIRT_CHARACTER_PREFAB_ROOT"):
+        for character in ("wes", "willie"):
+            require_file = contained(stage, f"config/characters/{character}.character.json")
+            if not require_file.is_file():
+                raise ValueError(f"Missing review character prefab: {require_file.name}")
+        project_paths["PHLOSION_OUTSKIRT_CHARACTER_PREFAB_ROOT"] = "config/characters"
     verify_move_sequences(read_json(stage / project_paths["PHLOSION_BATTLE_RULES_JSON"]), stage / "vfx")
     launcher(stage, project_paths, {name: str(inputs[name]) for name in PRESENTATION_SETTINGS if inputs.get(name) is not None})
 

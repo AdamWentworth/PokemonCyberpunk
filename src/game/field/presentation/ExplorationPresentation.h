@@ -71,6 +71,7 @@ public:
     nlohmann::json animationState() const;
     const auto& outdoorAsset() const { return outskirt_; }
     const auto& wesAsset() const { return wes_; }
+    const auto& willieAsset() const { return willie_; }
     std::span<const int> outdoorBackdropNodes() const { return atmosphereBackdropNodes_; }
     std::span<const StationAssemblyPart> stationAssembly() const { return stationAssembly_; }
     const StationAssemblyPart* stationAssetPart(std::string_view assetId) const;

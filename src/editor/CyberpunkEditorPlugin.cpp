@@ -9,7 +9,7 @@
 #include "editor/WesDetailsReference.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include "game/field/presentation/ExplorationPresentation.h"
-#include "game/field/WesProperties.h"
+#include "engine/core/ConditionalFileWrite.h"
 #include "engine/core/Environment.h"
 #include "game/environment/WorldEnvironmentInput.h"
 #include "game/environment/WeatherControls.h"
@@ -598,12 +598,24 @@ public:
                 if(actor=="outskirt/wes") {
                     row.inspectorSummary="Playable trainer with a skeletal mesh, grounded controller and third-person camera.";
                     row.prefabAssetId=hasWesMesh()?wesCharacterMesh.id:nullptr;
-                    const std::array half{scene->playerController.radius,scene->playerCapsuleHalfHeight,scene->playerController.radius};
+                    const std::array half{scene->player.controller.radius,scene->player.capsuleHalfHeight,scene->player.controller.radius};
                     for(std::size_t axis=0;axis<half.size();++axis) {
                         row.boundsMinimum[axis]=row.translation[axis]-half[axis];
                         row.boundsMaximum[axis]=row.translation[axis]+half[axis];
                     }
-                    if(canEditPlayerStart()) row.capabilities &= ~engine::editor::EditorProjectLayoutReadOnlyDetails;
+                }
+                if(actor=="outskirt/wes"||actor=="outskirt/willie") {
+                    const bool player=actor=="outskirt/wes";
+                    if(canPlaceStationProp()&&!comparison_&&(player||!scene->williePrefab.path.empty()))
+                        row.capabilities &= ~engine::editor::EditorProjectLayoutReadOnlyDetails;
+                    if(!player) {
+                        const auto radius=scene->willie.controller.radius;
+                        const std::array half{radius,scene->willie.capsuleHalfHeight,radius};
+                        for(std::size_t axis=0;axis<half.size();++axis) {
+                            row.boundsMinimum[axis]=row.translation[axis]-half[axis];
+                            row.boundsMaximum[axis]=row.translation[axis]+half[axis];
+                        }
+                    }
                 }
                 if(actor=="outskirt/day-night"||actor=="outskirt/rain") {
                     if(stationWeatherEditorActor()) {
@@ -761,8 +773,8 @@ public:
             }
             if(actor=="outskirt/wes") {
                 category="Movement";
-                actorFields_={numeric("walk-speed","Walk speed (m/s)",scene->playerController.walkSpeed),
-                    numeric("run-speed","Run speed (m/s)",scene->playerController.runSpeed)};
+                actorFields_={numeric("walk-speed","Walk speed (m/s)",scene->player.controller.walkSpeed),
+                    numeric("run-speed","Run speed (m/s)",scene->player.controller.runSpeed)};
                 return result();
             }
             if(actor=="outskirt/willie") {
@@ -831,9 +843,25 @@ public:
         }
         return result();
     }
+    engine::editor::EditorSceneActorPrefab actorPrefab(std::string_view id) const {
+        const bool player=id=="outskirt/wes";
+        if((!player&&id!="outskirt/willie")||!canPlaceStationProp()||comparison_||!session_) return {};
+        const auto* scene=session_->encounterScene();
+        if(!scene||!scene->layout) return {};
+        const auto& prefab=player?scene->playerPrefab:scene->williePrefab;
+        const auto& overrides=player?scene->layout->wesOverrides:scene->layout->willieOverrides;
+        return prefab.path.empty()?engine::editor::EditorSceneActorPrefab{}:engine::editor::EditorSceneActorPrefab{
+            player?"prefab/wes":"prefab/willie",prefab.name.c_str(),!overrides.empty()};
+    }
+
     engine::editor::EditorSceneInspectorFields actorInspector(std::string_view id) const {
-        if(id!="outskirt/wes"||!session_||!session_->encounterScene()) return {};
+        const bool player=id=="outskirt/wes"||id=="prefab/wes";
+        const bool defaults=id.starts_with("prefab/");
+        if((!player&&id!="outskirt/willie"&&id!="prefab/willie")||!session_||!session_->encounterScene()) return {};
         const auto& scene=*session_->encounterScene();
+        const auto& prefab=player?scene.playerPrefab:scene.williePrefab;
+        if((defaults&&prefab.path.empty())||(!player&&prefab.path.empty())) return {};
+        const auto& tuning=defaults?prefab.defaults:(player?scene.player:scene.willie);
         wesInspector_.clear();
         using engine::editor::EditorSceneInspectorField;
         const auto text=[&](const char* section,const char* key,const char* label,const char* value) {
@@ -845,8 +873,10 @@ public:
         };
         constexpr auto mesh="Skeletal Mesh";
         constexpr auto animation="Animation";
-        if(hasWesMesh()) {
-            const auto& model=*presentation_->wesAsset();
+        if(!prefab.name.empty())
+            text("Character Prefab","prefab-name",defaults?"Editing shared defaults":"Source prefab",prefab.name.c_str());
+        if(!defaults&&presentation_&&(player?presentation_->wesAsset():presentation_->willieAsset())) {
+            const auto& model=*(player?presentation_->wesAsset():presentation_->willieAsset());
             wesMeshName_=std::filesystem::path(model.sourcePath).filename().string();
             text(mesh,"mesh-source","Mesh package",wesMeshName_.c_str());
             number(mesh,"mesh-sections","Mesh primitives",static_cast<float>(model.primitives.size()));
@@ -854,26 +884,38 @@ public:
             number(mesh,"mesh-skins","Skins",static_cast<float>(model.skins.size()));
             if(!model.skins.empty())
                 number(mesh,"mesh-joints","Joints in primary skin",static_cast<float>(model.skins.front().joints.size()));
-            text(animation,"locomotion-driver","Locomotion","Speed-driven idle, walk and run blend");
+            text(animation,"locomotion-driver","Locomotion",player?"Speed-driven idle, walk and run blend":"Stationary character");
+            if(!player) text(animation,"idle-clip","Idle",scene.willieIdleAnimation.c_str());
             number(animation,"animation-clips","Imported clips",static_cast<float>(model.animations.size()));
-            if(model.animations.size()>=4) {
+            if(player&&model.animations.size()>=4) {
                 constexpr std::array names{"Idle","Walk","Run"};
                 constexpr std::array keys{"idle-clip","walk-clip","run-clip"};
                 for(std::size_t i=0;i<names.size();++i)
                     text(animation,keys[i],names[i],model.animations[i+1].name.c_str());
             }
         }
-        constexpr auto collision="Capsule Collision";
-        text(collision,"collision-response","Collision response","Blocks world geometry and other characters");
-        text(cyberpunk::field::wesMovement,"facing-mode","Facing","Orient toward movement");
-        for(const auto& property:cyberpunk::field::wesProperties) {
-            const auto value=cyberpunk::field::wesPropertyValue(scene,property);
-            wesInspector_.push_back(EditorSceneInspectorField{property.section,{.id=property.id,
-                .displayName=property.label,.description="Saved on Wes in the Outskirt scene layout and used in game.",
-                .kind=FieldKind::Float,.defaultFloat=property.angleDegrees?glm::degrees(value):value,
-                .minimumFloat=property.minimum,.maximumFloat=property.maximum,.stepFloat=property.step}});
+        namespace character=engine::character;
+        const auto addField=[&](const char* section,const char* id,const char* label,float value,
+            float minimum,float maximum,float step) {
+            const char* description=defaults?"Shared default used by instances of this prefab.":
+                "Current instance value. Editing saves a scene override.";
+            wesInspector_.push_back(EditorSceneInspectorField{section,{.id=id,.displayName=label,
+                .description=description,.kind=FieldKind::Float,.defaultFloat=value,
+                .minimumFloat=minimum,.maximumFloat=maximum,.stepFloat=step}});
+        };
+        if(!defaults) text(character::capsuleSection,"collision-response","Collision response","Blocks world geometry and other characters");
+        if(player&&!defaults) text(character::movementSection,"facing-mode","Facing","Orient toward movement");
+        for(const auto& property:character::characterProperties) {
+            if(!cyberpunk::field::hasCharacterProperty(property,player)) continue;
+            const auto raw=character::characterPropertyValue(tuning,property);
+            addField(property.section,property.id,property.label,property.angleDegrees?glm::degrees(raw):raw,
+                property.minimum,property.maximum,property.step);
         }
-        number(cyberpunk::field::wesCamera,"aspect-ratio","Current aspect ratio",session_->cameraPose().aspectRatio);
+        if(!player) return {wesInspector_.data(),wesInspector_.size()};
+        addField("Interaction","interaction-radius","Willie interaction radius (m)",
+            defaults?prefab.interactionRadius:scene.interactionRadius,.51f,4.99f,.05f);
+        if(defaults) return {wesInspector_.data(),wesInspector_.size()};
+        number(character::cameraSection,"aspect-ratio","Current aspect ratio",session_->cameraPose().aspectRatio);
         text("Input","move-binding","Move","W / A / S / D  |  Left stick");
         text("Input","run-binding","Run","Left Shift  |  Push left stick fully");
         text("Input","look-binding","Look","Right mouse drag  |  Right stick");
@@ -905,14 +947,30 @@ public:
     bool setActorDetail(const char* id,const engine::editor::EditorProjectCommandValue& value,std::string* error) {
         const std::string_view actor=id?id:"";
         const std::string_view key=value.id?value.id:"";
-        if(actor=="outskirt/wes"&&canEditPlayerStart()) {
+        if(canPlaceStationProp()&&!comparison_&&session_&&session_->encounterScene()&&
+            (actor=="outskirt/wes"||actor=="outskirt/willie"||actor=="prefab/wes"||actor=="prefab/willie")) {
+            const bool player=actor=="outskirt/wes"||actor=="prefab/wes";
+            const auto& scene=*session_->encounterScene();
+            const auto& prefab=player?scene.playerPrefab:scene.williePrefab;
+            if(!actor.starts_with("prefab/")&&key==engine::editor::kEditorSceneResetActorOverrides)
+                return layoutEditor_.stageResetCharacterOverrides(player,error)&&saveLayoutDraft(error);
             auto native=key;
             if(key.starts_with("ue/")) {
                 const auto mapped=std::ranges::find(wesReference_,key,&cyberpunk::editor::WesDetailsReference::id);
                 if(mapped!=wesReference_.end()) native=mapped->nativeId;
             }
-            if(cyberpunk::field::findWesProperty(native))
-                return layoutEditor_.stageWesOverride(native,value.floatValue,error)&&saveLayoutDraft(error);
+            if(cyberpunk::field::validCharacterOverride(native,value.floatValue,player)) {
+                if(!actor.starts_with("prefab/"))
+                    return layoutEditor_.stageCharacterOverride(player,native,value.floatValue,error)&&saveLayoutDraft(error);
+                if(!prefab.path.empty()&&!layoutEditor_.hasDraft()) {
+                    auto payload=nlohmann::json::parse(prefab.bytes);
+                    payload.at("defaults")[std::string(native)]=value.floatValue;
+                    const cyberpunk::field::CharacterPrefabEdit edit{prefab,payload.dump(2)+"\n"};
+                    return loadLocation(activeScene_,error,nullptr,&edit);
+                }
+            }
+            if(error) *error="Invalid character property or a layout edit is still pending.";
+            return false;
         }
         if(actor==cyberpunk::editor::playerStartId&&canEditPlayerStart()&&key=="facing")
             return layoutEditor_.stagePlayerStartYaw(value.floatValue,error)&&saveLayoutDraft(error);
@@ -1542,7 +1600,8 @@ private:
         return traceEditorLoad_ ? LoadClock::now() : LoadClock::time_point{};
     }
 
-    bool loadLocation(const std::string& id,std::string* error,const cyberpunk::field::StationLayout* unsavedLayout=nullptr) {
+    bool loadLocation(const std::string& id,std::string* error,const cyberpunk::field::StationLayout* unsavedLayout=nullptr,
+                      const cyberpunk::field::CharacterPrefabEdit* unsavedPrefab=nullptr) {
         try {
             const auto started = loadTimestamp();
             engine::assets::ResourceBankScope assetPreparation(assetBank_);
@@ -1574,7 +1633,7 @@ private:
             inputs.interiorRoot=location.value("interior_root","");
             const auto sessionStarted = loadTimestamp();
             auto session=std::make_unique<cyberpunk::field::ExplorationSession>(
-                cyberpunk::field::loadOutskirtEncounterScene(inputs,unsavedLayout),automation_);
+                cyberpunk::field::loadOutskirtEncounterScene(inputs,unsavedLayout,unsavedPrefab),automation_);
             session->setTrace(env::get("PHLOSION_EXPLORATION_TRACE").value_or(""));
             const auto sessionReady = loadTimestamp();
             auto presentation=std::make_unique<cyberpunk::field::presentation::ExplorationPresentation>(
@@ -1632,6 +1691,18 @@ private:
                 if(!layoutEditor_.savesTo(layoutPath)) throw std::runtime_error("The station layout path changed. Reopen the location before editing it.");
                 if(!layoutEditor_.commit(error)) return false;
             } else layoutEditor_.bind(layoutPath);
+            if(unsavedPrefab) {
+                using engine::files::ConditionalWriteResult;
+                const auto& original=unsavedPrefab->original;
+                const auto& staged=scene.playerPrefab.path==original.path?scene.playerPrefab:scene.williePrefab;
+                if(staged.path!=original.path||staged.bytes!=unsavedPrefab->replacement)
+                    throw std::runtime_error("The active character prefab changed. Reopen the scene.");
+                const auto saved=engine::files::writeTextFileIfUnchanged(original.path,original.bytes,staged.bytes);
+                if(saved==ConditionalWriteResult::Changed)
+                    throw std::runtime_error("The character prefab changed on disk. Reopen the scene.");
+                if(saved!=ConditionalWriteResult::Saved)
+                    throw std::runtime_error("Could not save the character prefab.");
+            }
             if(id!=activeScene_) layoutEditor_.planView=!comparison;
             // Keep the current scene usable if any replacement input fails to load.
             encounter_.reset();
@@ -1749,6 +1820,10 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneActorTools* phlo
 PHLOSION_EDITOR_PROJECT_EXPORT engine::editor::EditorSceneInspectorFields phlosionEditorSceneInspectorV1(
     const engine::editor::IEditorProjectRuntime* runtime,const char* id) {
     return id?static_cast<const Runtime*>(runtime)->actorInspector(id):engine::editor::EditorSceneInspectorFields{};
+}
+PHLOSION_EDITOR_PROJECT_EXPORT engine::editor::EditorSceneActorPrefab phlosionEditorSceneActorPrefabV1(
+    const engine::editor::IEditorProjectRuntime* runtime,const char* id) {
+    return id?static_cast<const Runtime*>(runtime)->actorPrefab(id):engine::editor::EditorSceneActorPrefab{};
 }
 PHLOSION_EDITOR_PROJECT_EXPORT const char* phlosionEditorSceneParentV1(const engine::editor::IEditorProjectRuntime* runtime,const char* id) {
     return id?static_cast<const Runtime*>(runtime)->sceneParent(id):nullptr;

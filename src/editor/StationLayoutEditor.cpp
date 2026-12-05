@@ -171,12 +171,14 @@ void StationLayoutEditor::requireCleanDraft() const {
 bool StationLayoutEditor::onlyPropsChanged() const {
     return available() && draft_.props!=saved_.props && draft_.boundary==saved_.boundary &&
         draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter && draft_.actors==saved_.actors &&
-        draft_.playerStart==saved_.playerStart && draft_.wesOverrides==saved_.wesOverrides;
+        draft_.playerStart==saved_.playerStart && draft_.wesOverrides==saved_.wesOverrides &&
+        draft_.willieOverrides==saved_.willieOverrides;
 }
 bool StationLayoutEditor::onlyActorsChanged() const {
     return available() && draft_.actors!=saved_.actors && draft_.boundary==saved_.boundary &&
         draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter && draft_.props==saved_.props &&
-        draft_.playerStart==saved_.playerStart && draft_.wesOverrides==saved_.wesOverrides;
+        draft_.playerStart==saved_.playerStart && draft_.wesOverrides==saved_.wesOverrides &&
+        draft_.willieOverrides==saved_.willieOverrides;
 }
 bool StationLayoutEditor::stageBatch(std::span<const engine::editor::EditorProjectLayoutEdit> edits,std::string* error) {
     return attempt(error,[&] {
@@ -294,12 +296,22 @@ bool StationLayoutEditor::stagePlayerStartYaw(float yaw,std::string* error) {
     });
 }
 
-bool StationLayoutEditor::stageWesOverride(std::string_view id,float value,std::string* error) {
+bool StationLayoutEditor::stageCharacterOverride(bool player,std::string_view id,float value,std::string* error) {
     return attempt(error,[&] {
         requireCleanDraft();
         auto candidate=saved_;
-        candidate.wesOverrides.insert_or_assign(std::string(id),value);
+        auto& overrides=player?candidate.wesOverrides:candidate.willieOverrides;
+        overrides.insert_or_assign(std::string(id),value);
         candidate.validate();
+        draft_=std::move(candidate);
+    });
+}
+
+bool StationLayoutEditor::stageResetCharacterOverrides(bool player,std::string* error) {
+    return attempt(error,[&] {
+        requireCleanDraft();
+        auto candidate=saved_;
+        (player?candidate.wesOverrides:candidate.willieOverrides).clear();
         draft_=std::move(candidate);
     });
 }

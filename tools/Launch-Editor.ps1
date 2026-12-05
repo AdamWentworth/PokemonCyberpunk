@@ -549,6 +549,7 @@ if (!$OutskirtBlockout) {
     Write-PreparedJson $catalogPath $locations
     $inputs.PHLOSION_EDITOR_LOCATIONS_JSON = $catalogPath
 }
+$inputs.PHLOSION_OUTSKIRT_CHARACTER_PREFAB_ROOT = Join-Path $projectRoot "config/characters"
 $inputs.PHLOSION_OUTSKIRT_STORY_JSON = if ($SkipOpening) { $null } else { $paths.StoryScene }
 $inputs.PHLOSION_OUTSKIRT_STORY_ROOT = if ($SkipOpening) { $null } else { $paths.StoryRoot }
 $inputs.PHLOSION_OUTSKIRT_INTERIOR_JSON = if ($SkipOpening) { $null } else { $paths.InteriorScene }

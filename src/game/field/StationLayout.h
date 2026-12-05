@@ -104,7 +104,7 @@ struct StationLayout {
     std::vector<StationLayoutPoint> props;
     std::vector<StationActor> actors{};
     StationPlayerStart playerStart;
-    std::map<std::string,float,std::less<>> wesOverrides;
+    std::map<std::string,float,std::less<>> wesOverrides, willieOverrides;
     bool operator==(const StationLayout&) const = default;
     glm::vec3 arenaOffset() const { return {arena.x,0,arena.y}; }
     glm::vec3 defaultPlayerSpawn() const { return {fieldCenter.x+1,.9f,fieldCenter.y}; }

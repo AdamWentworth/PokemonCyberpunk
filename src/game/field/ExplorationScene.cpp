@@ -1,15 +1,39 @@
 #include "game/field/ExplorationScene.h"
-#include "game/field/WesProperties.h"
 #include "engine/core/Environment.h"
 #include "engine/render/gltf/GltfSceneAsset.h"
 #include <algorithm>
 #include <fstream>
+#include <iterator>
 #include <stdexcept>
 #include <unordered_set>
 
 namespace cyberpunk::field {
 namespace {
 void require(bool ok, const std::string& error) { if (!ok) throw std::runtime_error(error); }
+
+void loadCharacterPrefab(CharacterPrefab& prefab, const std::filesystem::path& path,
+    bool player, const CharacterPrefabEdit* edit) {
+    std::ifstream file(path, std::ios::binary);
+    require(bool(file), "Cannot read character prefab: " + path.string());
+    const std::string bytes{std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
+    prefab.path = path;
+    prefab.bytes = edit && edit->original.path == path ? edit->replacement : bytes;
+    const auto json = nlohmann::json::parse(prefab.bytes);
+    require(json.at("schema") == "phlosion-character-prefab-v1", "Unexpected character prefab schema");
+    prefab.name = json.at("name").get<std::string>();
+    require(!prefab.name.empty(), "Character prefab needs a name");
+    if (!player) {
+        prefab.model = json.at("model").get<std::string>();
+        prefab.idleAnimation = json.at("idle_animation").get<std::string>();
+        const std::filesystem::path model(prefab.model);
+        require(!model.empty() && !model.has_root_path() && !prefab.idleAnimation.empty() &&
+            std::ranges::find(model, std::filesystem::path("..")) == model.end(),
+            "Character prefab needs a cast-relative model and idle animation");
+    }
+    const auto& overrides = json.at("defaults");
+    require(overrides.is_object(), "Character prefab defaults must be an object");
+    applyCharacterOverrides(prefab.defaults, prefab.interactionRadius, overrides.get<CharacterOverrides>(), player);
+}
 }
 OutskirtSceneInputs OutskirtSceneInputs::fromEnvironment() {
     return {env::get("PHLOSION_OUTSKIRT_ENCOUNTER_JSON").value_or(""),
@@ -19,9 +43,11 @@ OutskirtSceneInputs OutskirtSceneInputs::fromEnvironment() {
         env::get("PHLOSION_OUTSKIRT_STORY_JSON").value_or(""),
         env::get("PHLOSION_OUTSKIRT_STORY_ROOT").value_or(""),
         env::get("PHLOSION_OUTSKIRT_INTERIOR_JSON").value_or(""),
-        env::get("PHLOSION_OUTSKIRT_INTERIOR_ROOT").value_or("")};
+        env::get("PHLOSION_OUTSKIRT_INTERIOR_ROOT").value_or(""),
+        env::get("PHLOSION_OUTSKIRT_CHARACTER_PREFAB_ROOT").value_or("")};
 }
-OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inputs,const StationLayout* unsavedLayout) {
+OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inputs,const StationLayout* unsavedLayout,
+    const CharacterPrefabEdit* unsavedPrefab) {
     require(!inputs.encounter.empty(), "Outskirt encounter requires a scene path");
     std::ifstream file(inputs.encounter);
     require(bool(file), "Cannot read Outskirt encounter scene: " + inputs.encounter);
@@ -60,38 +86,41 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inp
     result.willieModel = scene.at("willie_model").get<std::string>();
     result.willieIdleAnimation = scene.at("willie_idle_animation").get<std::string>();
     const auto& camera = scene.at("camera");
-    result.camera = cameraSettings();
-    result.camera.pivotOffset = position(camera.at("pivot_offset"));
-    result.camera.desiredDistance = camera.at("distance").get<float>();
-    result.camera.initialPitchRadians = camera.at("pitch_radians").get<float>();
-    result.camera.initialYawRadians = camera.at("yaw_radians").get<float>();
-    result.camera.followHalfLifeSeconds = camera.at("follow_half_life_seconds").get<float>();
-    result.camera.farPlane = camera.at("far_plane").get<float>();
+    auto& view = result.player.camera;
+    view = cameraSettings();
+    view.pivotOffset = position(camera.at("pivot_offset"));
+    view.desiredDistance = camera.at("distance").get<float>();
+    view.initialPitchRadians = camera.at("pitch_radians").get<float>();
+    view.initialYawRadians = camera.at("yaw_radians").get<float>();
+    view.followHalfLifeSeconds = camera.at("follow_half_life_seconds").get<float>();
+    view.farPlane = camera.at("far_plane").get<float>();
     const auto& locomotion = scene.at("locomotion");
-    auto& movement=result.playerController;
+    auto& movement=result.player.controller;
     movement.walkSpeed = locomotion.at("walk_speed").get<float>();
     movement.runSpeed = locomotion.at("run_speed").get<float>();
-    result.camera=configuredCameraSettings(result.camera);
-    if(result.layout) {
-        for(const auto& [id,value]:result.layout->wesOverrides) {
-            const auto* property=findWesProperty(id);
-            wesPropertyValue(result,*property)=property->angleDegrees?glm::radians(value):value;
-        }
+    result.playerPrefab.defaults = result.player;
+    result.playerPrefab.interactionRadius = result.interactionRadius;
+    if (!inputs.characterPrefabs.empty()) {
+        const std::filesystem::path prefabs(inputs.characterPrefabs);
+        loadCharacterPrefab(result.playerPrefab, prefabs / "wes.character.json", true, unsavedPrefab);
+        loadCharacterPrefab(result.williePrefab, prefabs / "willie.character.json", false, unsavedPrefab);
+        result.willieModel = result.williePrefab.model;
+        result.willieIdleAnimation = result.williePrefab.idleAnimation;
     }
-    const collision::CharacterSettings defaultController;
-    const float heightChange=result.playerCapsuleHalfHeight-
-        (defaultController.radius+defaultController.cylinderHalfHeight);
-    require(result.playerCapsuleHalfHeight>=movement.radius,"Wes's capsule half height cannot be smaller than its radius");
-    movement.cylinderHalfHeight=result.playerCapsuleHalfHeight-movement.radius;
-    result.playerSpawn.y+=heightChange;
-    require(result.camera.minDistance<=result.camera.desiredDistance &&
-        result.camera.desiredDistance<=result.camera.maxDistance,"Target arm length must be inside Wes's zoom limits");
-    require(std::isfinite(movement.walkSpeed) && std::isfinite(movement.runSpeed) &&
-            movement.walkSpeed > 0.0f && movement.runSpeed > movement.walkSpeed,
-            "Invalid Outskirt locomotion speeds");
-    require(std::isfinite(result.camera.pivotOffset.x) &&
-            std::isfinite(result.camera.pivotOffset.y) &&
-            std::isfinite(result.camera.pivotOffset.z), "Invalid Outskirt camera pivot");
+
+    result.player = result.playerPrefab.defaults;
+    result.player.camera = configuredCameraSettings(result.player.camera);
+    result.interactionRadius = result.playerPrefab.interactionRadius;
+    result.willie = result.williePrefab.defaults;
+    const CharacterOverrides noOverrides;
+    applyCharacterOverrides(result.player, result.interactionRadius,
+        result.layout ? result.layout->wesOverrides : noOverrides, true);
+    applyCharacterOverrides(result.willie, result.interactionRadius,
+        result.layout ? result.layout->willieOverrides : noOverrides, false);
+    const float heightChange = result.player.capsuleHalfHeight - .9f;
+    const float willieHeightChange = result.willie.capsuleHalfHeight - .9f;
+    result.playerSpawn.y += heightChange;
+    result.willieSpawn.y += willieHeightChange;
     const auto& collision = scene.at("collision");
     const auto& meshNodes = collision.at("mesh_nodes");
     require(meshNodes.is_array() && !meshNodes.empty(), "Outskirt collision needs mesh nodes");
@@ -132,7 +161,7 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inp
         result.story = loadOutskirtStory(inputs.story, inputs.storyRoot);
         result.playerSpawn = result.story->wesSpawn + glm::vec3(0,heightChange,0);
         result.playerYawRadians = outskirtPlayerStartYawRadians;
-        result.willieSpawn = result.story->willieSpawn;
+        result.willieSpawn = result.story->willieSpawn + glm::vec3(0,willieHeightChange,0);
         result.willieYawRadians = result.story->willieYaw;
     }
     if (!inputs.interior.empty()) {

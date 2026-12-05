@@ -34,7 +34,8 @@ public:
     bool stageActorField(std::string_view,const engine::editor::EditorProjectCommandValue&,std::string*);
     bool stageActorName(const engine::editor::EditorProjectLayoutObjectCommand&,std::string*);
     bool stagePlayerStartYaw(float,std::string*);
-    bool stageWesOverride(std::string_view,float,std::string*);
+    bool stageCharacterOverride(bool player, std::string_view id, float value, std::string* error);
+    bool stageResetCharacterOverrides(bool player, std::string* error);
     bool previewDressing(const ForecourtDressing&,std::span<const field::CourseBox>,
                          std::string* error);
     std::size_t dressingPreviewCount() const;

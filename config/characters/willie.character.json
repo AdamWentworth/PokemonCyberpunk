@@ -1,0 +1,10 @@
+{
+  "schema": "phlosion-character-prefab-v1",
+  "name": "Willie",
+  "model": "willie/output/willie_engine.glb",
+  "idle_animation": "rider_m_a1_1_Idle",
+  "defaults": {
+    "capsule-radius": 0.35,
+    "capsule-half-height": 0.9
+  }
+}

@@ -1,5 +1,5 @@
 #include "game/field/StationLayout.h"
-#include "game/field/WesProperties.h"
+#include "game/field/CharacterPrefab.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -210,10 +210,10 @@ void StationLayout::validate() const {
     }
     require(finite(playerStart.offset)&&inRange(playerStart.yawDegrees,-360,360),
         "Player Start offset or facing is out of range");
-    for(const auto& [id,value]:wesOverrides) {
-        const auto* property=findWesProperty(id);
-        require(property&&inRange(value,property->minimum,property->maximum),"Invalid Wes character override");
-    }
+    for(const auto& [id,value]:wesOverrides)
+        require(validCharacterOverride(id,value,true),"Invalid Wes character override");
+    for(const auto& [id,value]:willieOverrides)
+        require(validCharacterOverride(id,value,false),"Invalid Willie character override");
     const auto player=playerSpawn(),willie=willieSpawn();
     require(contains({player.x,player.z},1)&&contains({willie.x,willie.z},1),
         "Spawn positions must remain inside the boundary");
@@ -241,6 +241,7 @@ nlohmann::json StationLayout::json() const {
     for(const auto& prop:props)
         (prop.propKind==StationPropKind::MarkerPost?markers:publishedProps).push_back(prop);
     if(!wesOverrides.empty()) result["wes_overrides"]=wesOverrides;
+    if(!willieOverrides.empty()) result["willie_overrides"]=willieOverrides;
     if(playerStart!=StationPlayerStart{}) {
         result["player_start"]={{"offset",{playerStart.offset.x,playerStart.offset.y}},
             {"yaw_degrees",playerStart.yawDegrees}};
@@ -261,6 +262,11 @@ StationLayout StationLayout::parse(const nlohmann::json& j) {
         const auto& wes=j.at("wes_overrides");
         require(wes.is_object(),"Wes overrides must be an object");
         result.wesOverrides=wes.get<decltype(result.wesOverrides)>();
+    }
+    if(j.contains("willie_overrides")) {
+        const auto& willie=j.at("willie_overrides");
+        require(willie.is_object(),"Willie overrides must be an object");
+        result.willieOverrides=willie.get<decltype(result.willieOverrides)>();
     }
     if(j.contains("player_start")) {
         const auto& start=j.at("player_start");
