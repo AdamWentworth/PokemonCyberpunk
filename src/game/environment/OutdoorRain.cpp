@@ -157,7 +157,8 @@ std::optional<engine::render::RainHit> OutdoorRain::query(glm::vec3 origin,glm::
     return engine::render::RainHit{hit->point,hit->normal,hit->fraction,0,!hybrid_||hit->collider.userData==1};
 }
 void OutdoorRain::prepareSceneFog(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,
-    const engine::render::WorldEnvironmentLighting& environment,const engine::render::WorldTemporalView& view) {
+    const engine::render::WorldEnvironmentLighting& environment,const engine::render::WorldTemporalView& view,
+    std::span<const engine::render::WorldFogParticle> actorParticles,std::span<const engine::render::WorldFogBox> actorFog) {
     sceneFogLighting_={};sceneFogFrame_=~std::uint64_t{0};sceneFogView_=0;sceneFogParticles_=sceneFogBoxes_=0;
     if(!environment.enabled||!environment.volumetricFogDeferred) {
         if(auto* fog=dynamic_cast<engine::render::IWorldPrecipitationLighting*>(&renderer))fog->bindWorldFog(nullptr);
@@ -194,6 +195,8 @@ void OutdoorRain::prepareSceneFog(IRenderBackend& renderer,engine::render::World
     update.medium.distantGroundIrradiance=environment.ambientRadiance;
     update.medium.distantGroundScale=.25f;
     if(environment.blowingDustWeight>0)sandstormProfile().fog(update);
+    update.medium.particles.insert(update.medium.particles.begin(),actorParticles.begin(),actorParticles.end());
+    update.medium.boxes.insert(update.medium.boxes.begin(),actorFog.begin(),actorFog.end());
     sceneFogParticles_=update.medium.particles.size();sceneFogBoxes_=update.medium.boxes.size();
     if(!settings::graphicsSettings().fog) {
         dynamic_cast<engine::render::IWorldPrecipitationLighting&>(renderer).bindWorldFog(&update);

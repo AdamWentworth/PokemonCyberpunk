@@ -102,6 +102,8 @@ std::vector<SoundAsset> projectSounds(const std::filesystem::path& projectRoot) 
         add(projectRoot / "content/audio/weather" / (std::string(file) + ".wav"), "sound/weather/" + std::string(file),
             name, "Sound Effects/Weather", "Recorded rain layer used by the weather mixer.");
     }
+    add(projectRoot/"content/audio/actors/hinge.wav","sound/actor/hinge","Door Hinge",
+        "Sound Effects/Props","Dry hinge squeak and latch click.");
     return assets;
 }
 
@@ -271,6 +273,7 @@ public:
         engine::assets::ResourceBankScope assetPreparation(assetBank_);
         if(context.projectRoot) projectRoot_=std::filesystem::path(context.projectRoot).lexically_normal();
         soundAssets_=projectSounds(projectRoot_);
+        loadActorPrefabs();
         try {
             wesReference_=cyberpunk::editor::loadWesDetailsReference(projectRoot_);
         } catch(const nlohmann::json::exception& error) {
@@ -855,6 +858,28 @@ public:
     }
 
     engine::editor::EditorSceneInspectorFields actorInspector(std::string_view id) const {
+        if(const auto* item=layoutEditor_.actor(id)) if(const auto* c=std::get_if<engine::scene::ActorComponents>(&item->settings)) {
+            using engine::editor::EditorSceneInspectorField;
+            componentInspector_.clear();
+            engine::scene::actorProperties(*c,[&](auto group,auto key,auto label,float v,float low,float high,float step){
+                componentInspector_.push_back({group,{.id=key,.displayName=label,.kind=FieldKind::Float,
+                    .defaultFloat=v,.minimumFloat=low,.maximumFloat=high,.stepFloat=step}});
+            },[&](auto group,auto key,auto label,bool v){
+                componentInspector_.push_back({group,{.id=key,.displayName=label,.defaultBoolean=v}});
+            });
+            const auto text=[&](const char* section,const char* id,const char* label,const std::string& value){
+                componentInspector_.push_back(EditorSceneInspectorField{section,{.id=id,.displayName=label},value.c_str(),true});
+            };
+            if(c->mesh) {
+                text("Static Mesh","mesh-asset","Mesh asset",c->mesh->asset);
+                text("Material","material-asset","Opaque material override",c->mesh->material);
+            }
+            if(c->trigger) {text("Trigger","trigger-action","Action",c->trigger->action);text("Trigger","trigger-target","Target actor",c->trigger->target);}
+            if(c->emitter) {text("Emitter","sound-asset","Sound asset",c->emitter->sound);text("Emitter","effect-asset","Effect asset",c->emitter->effect);}
+            if(c->marker) text("Marker","marker-role","Role",c->marker->role);
+            if(c->character) text("Character","character-model","Model",c->character->model);
+            return {componentInspector_.data(),componentInspector_.size()};
+        }
         const bool player=id=="outskirt/wes"||id=="prefab/wes";
         const bool defaults=id.starts_with("prefab/");
         if((!player&&id!="outskirt/willie"&&id!="prefab/willie")||!session_||!session_->encounterScene()) return {};
@@ -944,6 +969,129 @@ public:
         return {wesInspector_.data(),wesInspector_.size()};
     }
 
+    const engine::scene::ActorComponents* engineActor(std::string_view id) const {
+        const auto* item=layoutEditor_.actor(id);
+        return item&&canPlaceStationProp()&&!comparison_?std::get_if<engine::scene::ActorComponents>(&item->settings):nullptr;
+    }
+
+    bool actorLinks(std::string_view id,std::string& records) const {
+        if(!canPlaceStationProp()||comparison_) return false;
+        const auto* selected=layoutEditor_.actor(id);
+        if(!selected) return false;
+        const auto* c=std::get_if<engine::scene::ActorComponents>(&selected->settings);
+        const auto* camera=std::get_if<cyberpunk::field::StationCamera>(&selected->settings);
+        if(!c&&!camera) return false;
+        using nlohmann::json;
+        const auto choice=[](std::string_view id,std::string_view label){return json{{"id",id},{"label",label}};};
+        auto links=json::array();
+        const auto add=[&](const char* id,const char* label,const std::string& value,json options){
+            links.push_back({{"id",id},{"label",label},{"value",value},{"options",std::move(options)}});
+        };
+        if(camera) {
+            auto targets=json::array({choice("","None")});
+            for(const auto& target:layoutEditor_.draft().actors)
+                if(cyberpunk::field::isStationCameraTarget(target)) targets.push_back(choice(target.id,target.name));
+            add("look-at","Aim target",camera->lookAt,targets);
+            if(camera->railSeconds) add("rail-end","Rail endpoint",camera->railEnd,std::move(targets));
+            records=links.dump();
+            return true;
+        }
+        if(c->mesh) {
+            auto meshes=json::array();
+            for(const auto& preset:cyberpunk::field::stationActorPresets()) {
+                const auto* templateComponents=std::get_if<engine::scene::ActorComponents>(&preset.settings);
+                if(templateComponents&&templateComponents->mesh&&engine::scene::isPrimitiveMesh(*templateComponents->mesh))
+                    meshes.push_back(choice(preset.id,preset.name));
+            }
+            std::set<std::string_view> seen;
+            for(const auto& part:editorStationAssembly())
+                if(seen.insert(part.assetId).second) meshes.push_back(choice(part.assetId,part.label));
+            add("mesh","Mesh asset",c->mesh->asset,std::move(meshes));
+            auto materials=json::array({choice("","Authored materials")});
+            if(presentation_&&presentation_->outdoorAsset()) {
+                const auto& available=presentation_->outdoorAsset()->materials;
+                for(std::size_t index=0;index<available.size();++index)
+                    if(available[index].alphaMode==0)
+                        materials.push_back(choice("station/material/"+std::to_string(index),
+                            available[index].name.empty()?"Material "+std::to_string(index):available[index].name));
+            }
+            if(!engine::scene::isPrimitiveMesh(*c->mesh))
+                add("material","Opaque material override",c->mesh->material,std::move(materials));
+        }
+        if(c->trigger) {
+            auto actions=json::array({choice("event","Emit overlap event"),choice("camera","Switch camera while inside"),
+                choice("battle","Start battle"),choice("door","Toggle door on entry"),choice("emitter","Activate emitter on entry")});
+            add("action","Trigger action",c->trigger->action,std::move(actions));
+            auto targets=json::array({choice("","None")});
+            for(const auto& actor:layoutEditor_.draft().actors) {
+                const auto* parts=std::get_if<engine::scene::ActorComponents>(&actor.settings);
+                if(actor.id!=id&&((c->trigger->action=="camera"&&std::holds_alternative<cyberpunk::field::StationCamera>(actor.settings))||
+                   (parts&&((c->trigger->action=="door"&&parts->hinge)||(c->trigger->action=="emitter"&&parts->emitter)))))
+                    targets.push_back(choice(actor.id,actor.name));
+            }
+            if(c->trigger->action=="camera"||c->trigger->action=="door"||c->trigger->action=="emitter")
+                add("target","Trigger target",c->trigger->target,std::move(targets));
+        }
+        if(c->character)
+            add("model","Character model",c->character->model,json::array({choice("wes","Wes"),choice("willie","Willie")}));
+        if(c->emitter) {
+            auto sounds=json::array({choice("","None")});
+            for(const auto& sound:soundAssets_)
+                if(sound.id.starts_with("sound/weather/")||sound.id.starts_with("sound/actor/"))
+                    sounds.push_back(choice(sound.id,sound.name));
+            add("sound","Sound asset",c->emitter->sound,std::move(sounds));
+            add("effect","Effect asset",c->emitter->effect,json::array({choice("","None"),choice("steam","Steam")}));
+        }
+        records=links.dump();
+        return true;
+    }
+
+    bool setActorLink(std::string_view id,std::string_view key,std::string_view value,std::string* error) {
+        if(!canPlaceStationProp()||comparison_||!layoutEditor_.actor(id)) {
+            if(error) *error="Select an editable scene actor.";
+            return false;
+        }
+        return layoutEditor_.stageActorLink(id,key,value,error)&&saveLayoutDraft(error);
+    }
+
+    bool saveActorPrefab(std::span<const char* const> ids,std::string_view name,std::string* error) {
+        try {
+            if(ids.empty()||ids.size()>24||name.empty()||name.size()>70||projectRoot_.empty())
+                throw std::runtime_error("Select 1 to 24 actors and choose a short prefab name.");
+            std::string slug="actor-";
+            for(const unsigned char ch:name) {
+                if(ch==' '||ch=='-'||ch=='_') slug+='-';
+                else if((ch>='a'&&ch<='z')||(ch>='0'&&ch<='9')) slug+=char(ch);
+                else if(ch>='A'&&ch<='Z') slug+=char(ch-'A'+'a');
+                else throw std::runtime_error("Use letters, numbers, spaces, hyphens or underscores in the prefab name.");
+            }
+            auto actors=nlohmann::json::array();
+            glm::vec3 base(0);
+            for(const auto* id:ids) {
+                const auto* c=id?engineActor(id):nullptr;
+                const auto* actor=c?layoutEditor_.actor(id):nullptr;
+                if(!actor) throw std::runtime_error("Select only scene component actors");
+                if(actors.empty()) base={actor->position.x,0,actor->position.z};
+                auto components=*c;
+                if(components.trigger&&!components.trigger->target.empty()&&
+                    std::ranges::none_of(ids,[&](const char* target){return target&&components.trigger->target==target;}))
+                    components.trigger->target.clear();
+                const auto offset=actor->position-base;
+                actors.push_back({{"id",actor->id},{"name",actor->name},{"offset",{offset.x,offset.y,offset.z}},
+                    {"components",engine::scene::encodeActorComponents(components)}});
+            }
+            const auto folder=projectRoot_/"config/actor-prefabs";
+            std::filesystem::create_directories(folder);
+            const auto file=folder/(slug+".actor.json");
+            const nlohmann::json data={{"schema","phlosion.actor-prefab/v1"},{"name",name},{"actors",std::move(actors)}};
+            if(engine::files::writeTextFileIfUnchanged(file,std::nullopt,data.dump(2)+"\n")!=engine::files::ConditionalWriteResult::Saved)
+                throw std::runtime_error("The prefab already exists or cannot be saved.");
+            loadActorPrefabs();
+            if(error) error->clear();
+            return true;
+        } catch(const std::exception& e) {if(error) *error=e.what();return false;}
+    }
+
     bool setActorDetail(const char* id,const engine::editor::EditorProjectCommandValue& value,std::string* error) {
         const std::string_view actor=id?id:"";
         const std::string_view key=value.id?value.id:"";
@@ -999,8 +1147,9 @@ public:
         const auto* camera=actor&&actor->enabled?std::get_if<cyberpunk::field::StationCamera>(&actor->settings):nullptr;
         if(!camera) return false;
         pose.position=coordinates(actor->position);
-        pose.target=coordinates(actor->position+cyberpunk::field::stationCameraForward(*camera)*8.f);
-        pose.verticalFovDegrees=camera->fieldOfView;
+        const auto view=cyberpunk::field::stationCameraView(*actor,layoutEditor_.draft().actors);
+        pose.target=coordinates(view.position+view.forward*8.f);
+        pose.verticalFovDegrees=view.fieldOfView;
         return true;
     }
     void setCameraViewing(bool viewing) { viewingActorCamera_=viewing; }
@@ -1093,12 +1242,54 @@ public:
         if(hasWesMesh()) used.emplace_back(wesCharacterMesh.id);
         records=nlohmann::json{{"library_ids",library},{"used_ids",used}}.dump();
     }
+    engine::editor::EditorPlaceActorCatalog placeActorCatalog() const {
+        placeActorEntries_.clear();
+        if(!canPlaceStationProp()) return {};
+        constexpr auto all=engine::editor::kEditorPlaceActorAllClasses;
+        for(const auto& preset:cyberpunk::field::stationActorPresets()) {
+            if(std::holds_alternative<cyberpunk::field::StationWeather>(preset.settings)) continue;
+            const auto* components=std::get_if<engine::scene::ActorComponents>(&preset.settings);
+            const char* group="Basic";
+            if(std::holds_alternative<cyberpunk::field::StationCamera>(preset.settings)||
+                std::string_view(preset.folder).starts_with("Cinematics/")) group="Cinematics";
+            else if(std::holds_alternative<cyberpunk::field::StationAreaLight>(preset.settings)) group="Lights";
+            else if(components) {
+                if(components->mesh) group=engine::scene::isPrimitiveMesh(*components->mesh)?"Shapes":all;
+                else if(components->pointLight||components->directionalLight||components->skyLight) group="Lights";
+                else if(components->fog) group="Visual Effects";
+                else if(components->trigger||components->environment) group="Volumes";
+                else if(components->emitter) group=components->emitter->effect.empty()?all:"Visual Effects";
+            }
+            if(components&&components->character) {
+                const bool wes=components->character->model=="wes";
+                if(!presentation_||(wes?!presentation_->wesAsset():!presentation_->willieAsset())) continue;
+                if(std::string_view(preset.id)=="actors/wes-character"||std::string_view(preset.id)=="actors/willie-character")
+                    group=all;
+            }
+            placeActorEntries_.push_back({preset.id,preset.name,group});
+            if(components&&((components->pointLight&&!components->pointLight->cone)||
+                (components->trigger&&!components->mesh&&components->trigger->action=="event")))
+                placeActorEntries_.push_back({preset.id,preset.name,"Basic"});
+            if(components&&components->trigger&&components->trigger->action=="camera")
+                placeActorEntries_.push_back({preset.id,preset.name,"Cinematics"});
+            if(components&&components->fog) placeActorEntries_.push_back({preset.id,preset.name,"Volumes"});
+            if(components&&components->environment&&components->environment->mode==engine::scene::EnvironmentVolumeMode::Exposure)
+                placeActorEntries_.push_back({preset.id,preset.name,"Visual Effects"});
+        }
+        for(const auto& prefab:actorPrefabs_)
+            placeActorEntries_.push_back({prefab.id.c_str(),prefab.name.c_str(),all});
+        return {placeActorEntries_.data(),placeActorEntries_.size()};
+    }
     std::size_t assetCount() const noexcept override {
         const auto parts=editorStationAssembly();
+        const auto presets=cyberpunk::field::stationActorPresets();
+        const auto weather=std::ranges::count_if(presets,[](const auto& item) {
+            return std::holds_alternative<cyberpunk::field::StationWeather>(item.settings);
+        });
         return cyberpunk::editor::battlePreviewAssets().size()+soundAssets_.size()+referenceAssets_.size()+std::size_t(scrubSource()!=nullptr)
             +std::size_t(hasWesMesh())
             +std::size_t(canPlaceStationProp())
-            +(canPlaceStationProp()?cyberpunk::field::stationActorPresets().size():0)
+            +(canPlaceStationProp()?static_cast<std::size_t>(weather)+actorPrefabs_.size():0)
             +stationSurfaces_.size()+std::size_t(hasStationEnvironment())+static_cast<std::size_t>(std::ranges::count_if(parts,[this](const auto& part) {
                 return presentation_->stationAssetPart(part.assetId)==&part;
             }));
@@ -1110,16 +1301,18 @@ public:
         if(hasWesMesh()&&index--==0) return {wesCharacterMesh.id,wesCharacterMesh.name,"Skeletal Mesh",
             wesCharacterMesh.category,presentation_->wesAsset()->sourcePath.c_str(),wesCharacterMesh.description,true,false};
         if(canPlaceStationProp()) {
-            const auto presets=cyberpunk::field::stationActorPresets();
-            if(index<presets.size()) {
-                const auto& preset=presets[index];
-                const bool camera=std::holds_alternative<cyberpunk::field::StationCamera>(preset.settings);
-                const bool light=std::holds_alternative<cyberpunk::field::StationAreaLight>(preset.settings);
-                return {preset.id,preset.name,camera?"Camera Rig":light?"Area Light":"Weather Preset",preset.folder,
-                    preset.id,camera?"Place a camera and view the scene through it.":light?"Place an adjustable rectangular light.":
-                    "Apply starting weather and time to the World Environment actor.",false,true};
+            if(index<actorPrefabs_.size()) {
+                const auto& prefab=actorPrefabs_[index];
+                return {prefab.id.c_str(),prefab.name.c_str(),"Actor Prefab",
+                    prefab.category.c_str(),prefab.path.c_str(),"Place an instance with these prefab defaults.",false,true};
             }
-            index-=presets.size();
+            index-=actorPrefabs_.size();
+            for(const auto& preset:cyberpunk::field::stationActorPresets()) {
+                if(!std::holds_alternative<cyberpunk::field::StationWeather>(preset.settings)) continue;
+                if(index--==0)
+                    return {preset.id,preset.name,"Weather Preset",preset.folder,preset.id,
+                        "Apply starting weather and time to the World Environment actor.",false,true};
+            }
         }
         if (index < soundAssets_.size()) {
             const auto& sound = soundAssets_[index];
@@ -1149,7 +1342,7 @@ public:
                 if(index--==0) {
                     const auto entry=stationPartAsset(part);
                     return {entry.id,entry.name,"Static Mesh",entry.category,presentation_->outdoorAsset()->sourcePath.c_str(),
-                        entry.description,true,cyberpunk::field::stationMeshPropKind(entry.id).has_value()};
+                        entry.description,true,true};
                 }
             }
             if(index<stationSurfaces_.size()) {
@@ -1468,9 +1661,47 @@ private:
         return hasStationEnvironment()?presentation_->stationAssembly():std::span<const cyberpunk::field::presentation::StationAssemblyPart>{};
     }
 
+    struct SavedActorPrefab {
+        std::string id,name,path,category;
+        std::vector<cyberpunk::field::StationActor> actors;
+    };
+    void loadActorPrefabs() {
+        actorPrefabs_.clear();
+        const auto folder=projectRoot_/"config/actor-prefabs";
+        if(projectRoot_.empty()||!std::filesystem::is_directory(folder)) return;
+        for(const auto& entry:std::filesystem::directory_iterator(folder)) {
+            const auto name=entry.path().filename().string();
+            if(!entry.is_regular_file()||!name.ends_with(".actor.json")) continue;
+            try {
+                std::ifstream file(entry.path(),std::ios::binary);
+                const auto data=nlohmann::json::parse(file);
+                if(data.at("schema")!="phlosion.actor-prefab/v1") throw std::runtime_error("Unknown actor prefab schema");
+                auto id="prefab/"+name.substr(0,name.size()-11);
+                if(!engine::scene::actorReference(id)) throw std::runtime_error("Invalid portable prefab name");
+                SavedActorPrefab prefab{std::move(id),data.at("name").get<std::string>(),entry.path().string(),
+                    data.value("category","Prefabs"),{}};
+                const auto& actors=data.at("actors");
+                if(!actors.is_array()||actors.empty()||actors.size()>24) throw std::runtime_error("Invalid actor prefab size");
+                for(const auto& item:actors) {
+                    const auto offset=item.at("offset").get<std::array<float,3>>();
+                    prefab.actors.push_back({item.at("id").get<std::string>(),item.at("name").get<std::string>(),
+                        "",prefab.id,{offset[0],offset[1],offset[2]},true,
+                        engine::scene::decodeActorComponents(item.at("components"))});
+                }
+                actorPrefabs_.push_back(std::move(prefab));
+            } catch(const std::exception& error) {
+                std::cerr<<"[Cyberpunk Editor] Actor prefab "<<name<<": "<<error.what()<<'\n';
+            }
+        }
+        std::ranges::sort(actorPrefabs_,{},&SavedActorPrefab::id);
+    }
+
     bool placeStationProp(const char* id,std::optional<glm::vec2> position,std::string* created,std::string* error) {
         if(created) created->clear();
         const std::string_view asset=id?id:"";
+        if(const auto saved=std::ranges::find(actorPrefabs_,asset,&SavedActorPrefab::id);canPlaceStationProp()&&saved!=actorPrefabs_.end()) {
+            return layoutEditor_.stageActorPrefab(saved->id,saved->name,saved->actors,position,created,error)&&saveLayoutDraft(error);
+        }
         if(canPlaceStationProp()) if(const auto* preset=cyberpunk::field::stationActorPreset(asset)) {
             std::string placed;
             if(!layoutEditor_.stageActor(*preset,position,&placed,error)||!saveLayoutDraft(error)) return false;
@@ -1478,6 +1709,14 @@ private:
             return true;
         }
         const auto kind=cyberpunk::field::stationMeshPropKind(asset);
+        if(!kind&&canPlaceStationProp()&&presentation_) if(const auto* part=presentation_->stationAssetPart(asset)) {
+            const auto half=glm::clamp((part->maximum-part->minimum)*.5f,glm::vec3(.01f),glm::vec3(30.f));
+            engine::scene::ActorComponents components;
+            components.mesh=engine::scene::StaticMesh{std::string(asset),half,0,1,glm::all(glm::lessThan(half,glm::vec3(10)))};
+            const cyberpunk::field::StationActorPreset preset{part->assetId,part->label,"Actors/Placed Meshes",
+                {-4,0,-16},std::move(components)};
+            return layoutEditor_.stageActor(preset,position,created,error)&&saveLayoutDraft(error);
+        }
         const bool availableMesh=kind&&hasStationEnvironment()&&
             (*kind==StationPropKind::DesertScrub?scrubSource()!=nullptr:presentation_->stationAssetPart(asset)!=nullptr);
         if(!canPlaceStationProp() || (asset!=stationMarkerAssetId && !availableMesh)) {
@@ -1496,7 +1735,11 @@ private:
         const auto* current=session_?session_->encounterScene():nullptr;
         if(layoutEditor_.onlyPropsChanged() && current && current->layout && layoutEditor_.savesTo(current->layoutPath))
             return savePropDraft(error);
-        if(layoutEditor_.onlyActorsChanged()&&current&&current->layout&&layoutEditor_.savesTo(current->layoutPath))
+        const auto hasComponents=[](const auto& actors){
+            return std::ranges::any_of(actors,[](const auto& actor){return std::holds_alternative<engine::scene::ActorComponents>(actor.settings);});
+        };
+        if(layoutEditor_.onlyActorsChanged()&&current&&current->layout&&layoutEditor_.savesTo(current->layoutPath)&&
+            !hasComponents(current->layout->actors)&&!hasComponents(layoutEditor_.draft().actors))
             return saveActorDraft(*current->layout,error);
         if(loadLocation(activeScene_,error,&layoutEditor_.draft())) return true;
         layoutEditor_.cancel();
@@ -1778,6 +2021,9 @@ private:
     std::chrono::steady_clock::time_point cameraUpdateTime_{};
     cyberpunk::editor::BattleAssetPreview assetPreview_;
     std::vector<SoundAsset> soundAssets_;
+    std::vector<SavedActorPrefab> actorPrefabs_;
+    mutable std::vector<engine::editor::EditorPlaceActorEntry> placeActorEntries_;
+    mutable std::vector<engine::editor::EditorSceneInspectorField> componentInspector_;
     std::vector<ReferenceAsset> referenceAssets_;
     std::filesystem::path projectRoot_;
     std::vector<std::string> battleCastAssets_;
@@ -1824,6 +2070,23 @@ PHLOSION_EDITOR_PROJECT_EXPORT engine::editor::EditorSceneInspectorFields phlosi
 PHLOSION_EDITOR_PROJECT_EXPORT engine::editor::EditorSceneActorPrefab phlosionEditorSceneActorPrefabV1(
     const engine::editor::IEditorProjectRuntime* runtime,const char* id) {
     return id?static_cast<const Runtime*>(runtime)->actorPrefab(id):engine::editor::EditorSceneActorPrefab{};
+}
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneActorAuthoring* phlosionEditorSceneActorAuthoringV1() {
+    using namespace engine::editor;
+    static const EditorSceneActorAuthoring authoring{
+        [](const IEditorProjectRuntime* r,const char* actor){return actor&&static_cast<const Runtime*>(r)->engineActor(actor);},
+        [](const IEditorProjectRuntime* r,const char* actor,std::string* out){return actor&&out&&static_cast<const Runtime*>(r)->actorLinks(actor,*out);},
+        [](IEditorProjectRuntime* r,const char* actor,const char* id,const char* value,std::string* error){
+            return actor&&id&&value&&static_cast<Runtime*>(r)->setActorLink(actor,id,value,error);
+        },
+        [](IEditorProjectRuntime* r,const char* const* actors,std::size_t count,const char* name,std::string* error){
+            return actors&&count&&name&&static_cast<Runtime*>(r)->saveActorPrefab({actors,count},name,error);
+        }};
+    return &authoring;
+}
+PHLOSION_EDITOR_PROJECT_EXPORT engine::editor::EditorPlaceActorCatalog phlosionEditorPlaceActorCatalogV1(
+    const engine::editor::IEditorProjectRuntime* runtime) {
+    return static_cast<const Runtime*>(runtime)->placeActorCatalog();
 }
 PHLOSION_EDITOR_PROJECT_EXPORT const char* phlosionEditorSceneParentV1(const engine::editor::IEditorProjectRuntime* runtime,const char* id) {
     return id?static_cast<const Runtime*>(runtime)->sceneParent(id):nullptr;

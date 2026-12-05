@@ -1,4 +1,5 @@
 #include "game/field/StationLayout.h"
+#include "engine/render/WorldEnvironmentLighting.h"
 #include "game/field/CharacterPrefab.h"
 #include <algorithm>
 #include <array>
@@ -38,8 +39,24 @@ bool validFolder(std::string_view path) {
     }
     return false;
 }
+using namespace engine::scene;
+ActorComponents meshComponents(std::string asset,glm::vec3 half,bool door=false) {
+    ActorComponents result;
+    result.mesh=StaticMesh{std::move(asset),half};
+    if(door) {
+        result.trigger=TriggerVolume{{1.9f,1.1f,1.9f}};
+        result.hinge.emplace();
+        result.emitter=Emitter{"sound/actor/hinge","",.45f,12.f,1.f,true,false,false,false};
+    }
+    return result;
+}
 const StationActorPreset presets[]{
     {"station/camera","Scene Camera","Cinematics/Cameras",{5,4,-18},StationCamera{35,-12,50}},
+    {"station/rail-camera","Rail Camera","Cinematics/Cameras",{5,2.4f,-18},StationCamera{.yaw=35,.pitch=-12,.fieldOfView=50,.railSeconds=3.f}},
+    {"actors/camera-target","Camera Target","Cinematics/Targets",{4,1.35f,-20},ActorComponents{.marker=Marker{}}},
+    {"actors/rail-end","Camera Rail End","Cinematics/Targets",{8,2.4f,-18},ActorComponents{.marker=Marker{}}},
+    {"station/rect-light","Rect Light","Lighting/Area Lights",{3,3,-18},
+        StationAreaLight{{55,0,0},{1,1,1},18,14,1.2f,.8f}},
     {"station/warm-area-light","Warm Area Light","Lighting/Area Lights",{-4,4,-18},StationAreaLight{}},
     {"station/cool-area-light","Cool Area Light","Lighting/Area Lights",{-4,4,-18},
         StationAreaLight{{55,0,0},{.48f,.73f,1},18,14,1.2f,.8f}},
@@ -47,6 +64,40 @@ const StationActorPreset presets[]{
     {"station/rain-weather","Overcast Rain","Environment/Weather Presets",{},StationWeather{"overcast",15,.6f,true,false}},
     {"station/night-weather","Clear Night","Environment/Weather Presets",{},StationWeather{"clear",22,0,true,false}},
     {"station/sandstorm-weather","Sandstorm","Environment/Weather Presets",{},StationWeather{"sandstorm",15,0,true,false}},
+    {"primitive/cube","Cube","Blockout",{2,0,-16},meshComponents("primitive/cube",{.5f,.5f,.5f})},
+    {"primitive/sphere","Sphere","Blockout",{3,0,-16},meshComponents("primitive/sphere",{.5f,.5f,.5f})},
+    {"primitive/cylinder","Cylinder","Blockout",{4,0,-16},meshComponents("primitive/cylinder",{.5f,.5f,.5f})},
+    {"primitive/cone","Cone","Blockout",{5,0,-16},meshComponents("primitive/cone",{.5f,.5f,.5f})},
+    {"primitive/plane","Plane","Blockout",{6,.05f,-16},meshComponents("primitive/plane",{1.f,.025f,1.f})},
+    {"actors/sign","Station Sign","Actors/Static Meshes",{7,0,-18},meshComponents("station/main-sign",{.6f,1.f,.18f})},
+    {"actors/door","Exterior Door","Actors/Interactive",{6,0,-17},meshComponents("station/front-door",{.55f,1.1f,.11f},true)},
+    {"actors/character","Character","Characters",{3,0,-17},ActorComponents{.character=engine::scene::CharacterActor{.model="willie"}}},
+    {"actors/pawn","Pawn","Characters",{4,0,-17},ActorComponents{.character=engine::scene::CharacterActor{.model="wes",.pawn=true}}},
+    {"actors/wes-character","Wes Character","Characters",{5,0,-17},ActorComponents{.character=engine::scene::CharacterActor{.model="wes"}}},
+    {"actors/willie-character","Willie Character","Characters",{6,0,-17},ActorComponents{.character=engine::scene::CharacterActor{.model="willie"}}},
+    {"actors/empty","Actor","Actors",{5,0,-18},ActorComponents{.marker=Marker{"actor"}}},
+    {"actors/trigger","Trigger Box","Actors/Volumes",{4,1,-18},ActorComponents{.trigger=TriggerVolume{}}},
+    {"actors/sphere-trigger","Trigger Sphere","Actors/Volumes",{4,1,-18},ActorComponents{.trigger=TriggerVolume{.radius=1.5f}}},
+    {"actors/camera-zone","Camera Zone","Cameras/Volumes",{4,1,-18},ActorComponents{.trigger=TriggerVolume{.action="camera"}}},
+    {"actors/point-light","Point Light","Lighting/Point Lights",{4,2.5f,-18},ActorComponents{.pointLight=engine::scene::PointLightActor{}}},
+    {"actors/spot-light","Spot Light","Lighting/Spot Lights",{6,3,-18},
+        ActorComponents{.pointLight=engine::scene::PointLightActor{.intensity=30,.cone=engine::scene::SpotLightCone{}}}},
+    {"actors/directional-light","Directional Light","Lighting",{4,3,-18},
+        ActorComponents{.directionalLight=engine::scene::DirectionalLightActor{}}},
+    {"actors/sky-light","Sky Light","Lighting",{5,3,-18},ActorComponents{.skyLight=engine::scene::SkyLightActor{}}},
+    {"actors/audio-volume","Audio Volume","Environment/Volumes",{3,1,-17},
+        ActorComponents{.environment=EnvironmentVolume{.mode=engine::scene::EnvironmentVolumeMode::Audio}}},
+    {"actors/post-process-volume","Post Process Volume","Environment/Volumes",{3,1,-17},
+        ActorComponents{.environment=EnvironmentVolume{.exposure=-.5f,.mode=engine::scene::EnvironmentVolumeMode::Exposure}}},
+    {"actors/local-fog","Local Fog Volume","Weather/Volumes",{3,1,-17},
+        ActorComponents{.fog=engine::scene::FogVolume{}}},
+    {"actors/environment","Environment Volume","Actors/Volumes",{3,1,-17},ActorComponents{.environment=EnvironmentVolume{}}},
+    {"actors/target","Target Point","Actors/Markers",{1,.9f,-17},ActorComponents{.marker=Marker{}}},
+    {"actors/start","Player Start","Actors/Markers",{2,.9f,-16},ActorComponents{.marker=Marker{"player"}}},
+    {"actors/npc-start","NPC Start","Actors/Markers",{4,.9f,-16},ActorComponents{.marker=Marker{"npc"}}},
+    {"actors/battle-point","Battle Marker","Actors/Markers",{-6,.9f,-7},ActorComponents{.marker=Marker{"battle"}}},
+    {"actors/sound","Ambient Sound","Actors/Emitters",{6,1,-18},ActorComponents{.emitter=Emitter{"sound/weather/roof",""}}},
+    {"actors/steam","Steam and Sound","Actors/Emitters",{8,0,-18},ActorComponents{.emitter=Emitter{"sound/weather/drip","steam"}}},
 };
 bool inRange(float value,float low,float high) { return std::isfinite(value)&&value>=low&&value<=high; }
 bool inRange(glm::vec3 value,float low,float high) {
@@ -61,12 +112,18 @@ nlohmann::json coordinates(glm::vec3 value) { return {value.x,value.y,value.z}; 
 StationActor readActor(const nlohmann::json& value) {
     const auto id=value.at("preset").get<std::string>();
     const auto* preset=stationActorPreset(id);
-    require(preset!=nullptr,"Unknown station actor preset");
+    const bool componentActor=value.value("format","")=="components-v1";
+    require(preset!=nullptr||componentActor,"Unknown station actor preset");
     StationActor actor{value.at("id").get<std::string>(),value.at("name").get<std::string>(),
-        value.at("folder").get<std::string>(),id,vector3(value.at("position")),value.value("enabled",true),preset->settings};
+        value.at("folder").get<std::string>(),id,vector3(value.at("position")),value.value("enabled",true),
+        componentActor?StationActorSettings{ActorComponents{}}:preset->settings};
     const auto& settings=value.at("settings");
-    if(auto* camera=std::get_if<StationCamera>(&actor.settings)) {
+    if(componentActor) actor.settings=decodeActorComponents(settings);
+    else if(auto* camera=std::get_if<StationCamera>(&actor.settings)) {
         camera->yaw=settings.at("yaw");camera->pitch=settings.at("pitch");camera->fieldOfView=settings.at("field_of_view");
+        camera->lookAt=settings.value("look_at","");
+        camera->railEnd=settings.value("rail_end","");
+        if(settings.contains("rail_seconds")) camera->railSeconds=settings.at("rail_seconds").get<float>();
     } else if(auto* light=std::get_if<StationAreaLight>(&actor.settings)) {
         light->rotation=vector3(settings.at("rotation"));light->color=vector3(settings.at("color"));
         light->intensity=settings.at("intensity");light->range=settings.at("range");
@@ -81,17 +138,24 @@ StationActor readActor(const nlohmann::json& value) {
 
 nlohmann::json writeActor(const StationActor& actor) {
     nlohmann::json settings;
-    if(const auto* camera=std::get_if<StationCamera>(&actor.settings))
+    if(const auto* camera=std::get_if<StationCamera>(&actor.settings)) {
         settings={{"yaw",camera->yaw},{"pitch",camera->pitch},{"field_of_view",camera->fieldOfView}};
-    else if(const auto* light=std::get_if<StationAreaLight>(&actor.settings))
+        if(!camera->lookAt.empty()) settings["look_at"]=camera->lookAt;
+        if(!camera->railEnd.empty()) settings["rail_end"]=camera->railEnd;
+        if(camera->railSeconds) settings["rail_seconds"]=*camera->railSeconds;
+    } else if(const auto* light=std::get_if<StationAreaLight>(&actor.settings))
         settings={{"rotation",coordinates(light->rotation)},{"color",coordinates(light->color)},
             {"intensity",light->intensity},{"range",light->range},{"width",light->width},{"height",light->height}};
+    else if(const auto* components=std::get_if<ActorComponents>(&actor.settings))
+        settings=encodeActorComponents(*components);
     else {
         const auto& weather=std::get<StationWeather>(actor.settings);
         settings={{"sky",weather.sky},{"hour",weather.hour},{"rain",weather.rain},{"mist",weather.mist},{"cycle",weather.cycle}};
     }
-    return {{"id",actor.id},{"name",actor.name},{"folder",actor.folder},{"preset",actor.preset},
+    nlohmann::json result={{"id",actor.id},{"name",actor.name},{"folder",actor.folder},{"preset",actor.preset},
         {"position",coordinates(actor.position)},{"enabled",actor.enabled},{"settings",std::move(settings)}};
+    if(std::holds_alternative<ActorComponents>(actor.settings)) result["format"]="components-v1";
+    return result;
 }
 void readPoints(const nlohmann::json& values,std::vector<StationLayoutPoint>& points,std::optional<StationPropKind> propKind={}) {
     require(values.is_array(),"Station layout points must be an array");
@@ -168,8 +232,9 @@ void StationLayout::validate() const {
         require(!post.editorFolder||validFolder(*post.editorFolder),"Use folder names separated by /, or clear the path to move to the scene root.");
         require(stationPropAssetId(post.propKind),"Unknown placed station prop");
     }
-    require(actors.size()<=24,"Use at most 24 placed scene actors");
+    require(actors.size()<=96,"Use at most 96 placed scene actors");
     unsigned lights=0,weatherActors=0;
+    std::size_t pointLights=0, directionalLights=0, skyLights=0, playerPawns=0;
     for(const auto& actor:actors) {
         const auto* preset=stationActorPreset(actor.preset);
         require(actor.id.starts_with("actor/")&&actor.id.size()<=100&&ids.insert(actor.id).second,
@@ -177,10 +242,36 @@ void StationLayout::validate() const {
         require(!actor.name.empty()&&actor.name.size()<=100&&validFolder(actor.folder),
             "Use a valid actor name and folder");
         require(inRange(actor.position,-150,150),"Keep scene actors within 150 metres");
+        if(const auto* components=std::get_if<ActorComponents>(&actor.settings)) {
+            require(!actor.preset.empty()&&actorReference(actor.preset),"Invalid scene prefab identity");
+            validateActorComponents(*components);
+            if(components->character) {
+                const auto& character=*components->character;
+                require(character.model=="wes"||character.model=="willie","Choose a prepared Outskirt character model");
+                if(actor.enabled&&character.autoPossess) {
+                    require(character.model=="wes","Use the Wes locomotion model for the player-controlled Pawn");
+                    ++playerPawns;
+                }
+            }
+            if(actor.enabled) {
+                if(components->pointLight&&components->pointLight->intensity>0) ++pointLights;
+                if(components->directionalLight) ++directionalLights;
+                if(components->skyLight) ++skyLights;
+            }
+            continue;
+        }
         require(preset&&preset->settings.index()==actor.settings.index(),"Invalid station actor type");
         if(const auto* camera=std::get_if<StationCamera>(&actor.settings)) {
             require(inRange(camera->yaw,-360,360)&&inRange(camera->pitch,-89,89)&&inRange(camera->fieldOfView,15,110),
                 "Camera rotation or field of view is out of range");
+            const auto validTarget=[this](std::string_view id) {
+                if(id.empty()) return true;
+                const auto found=std::ranges::find(actors,id,&StationActor::id);
+                return found!=actors.end()&&isStationCameraTarget(*found);
+            };
+            require(validTarget(camera->lookAt)&&validTarget(camera->railEnd),"Choose an existing camera target or rail endpoint");
+            require(camera->railSeconds?inRange(*camera->railSeconds,.1f,60.f):camera->railEnd.empty(),
+                "A camera rail needs a duration from 0.1 to 60 seconds");
         } else if(const auto* light=std::get_if<StationAreaLight>(&actor.settings)) {
             ++lights;
             require(inRange(light->rotation,-360,360)&&inRange(light->color,0,1)&&inRange(light->intensity,0,200)&&
@@ -195,6 +286,11 @@ void StationLayout::validate() const {
         }
     }
     require(lights<=4,"Use at most four placed area lights at Outskirt Stand");
+    require(pointLights<=engine::render::WorldEnvironmentLighting{}.pointLights.size(),
+        "All point light slots are in use. Disable a point light to add another.");
+    require(directionalLights<=1,"Use one enabled Directional Light to override the scene sun.");
+    require(skyLights<=1,"Use one enabled Sky Light to override scene ambient light.");
+    require(playerPawns<=1,"Choose one active Pawn to control in Play.");
     require(weatherActors<=1,"The scene has one global weather actor");
     // Protect the complete footprints, including concave boundary edits between their corners.
     for(auto rectangle:buildingFootprints) {
@@ -295,9 +391,41 @@ const StationActorPreset* stationActorPreset(std::string_view id) {
     const auto it=std::ranges::find_if(presets,[&](const auto& preset){return id==preset.id;});
     return it==std::end(presets)?nullptr:&*it;
 }
+const StationActor* stationMarker(std::span<const StationActor> actors,std::string_view role,float slot) {
+    const auto it=std::ranges::find_if(actors,[&](const auto& actor){
+        const auto* c=std::get_if<ActorComponents>(&actor.settings);
+        return actor.enabled&&c&&c->marker&&c->marker->role==role&&c->marker->slot==slot;
+    });
+    return it==actors.end()?nullptr:&*it;
+}
 glm::vec3 stationCameraForward(const StationCamera& camera) {
     const auto yaw=glm::radians(camera.yaw),pitch=glm::radians(camera.pitch);
     return {-std::sin(yaw)*std::cos(pitch),std::sin(pitch),-std::cos(yaw)*std::cos(pitch)};
+}
+bool isStationCameraTarget(const StationActor& actor) {
+    const auto* c=std::get_if<ActorComponents>(&actor.settings);
+    return c&&c->marker&&c->marker->role=="target";
+}
+StationCameraView stationCameraView(const StationActor& actor,std::span<const StationActor> targets,float seconds) {
+    const auto& camera=std::get<StationCamera>(actor.settings);
+    const auto enabledTarget=[&](std::string_view id)->const StationActor* {
+        if(id.empty()) return nullptr;
+        const auto found=std::ranges::find(targets,id,&StationActor::id);
+        return found!=targets.end()&&found->enabled&&isStationCameraTarget(*found)?&*found:nullptr;
+    };
+    auto position=actor.position;
+    if(camera.railSeconds) if(const auto* end=enabledTarget(camera.railEnd)) {
+        const float t=std::clamp(seconds / *camera.railSeconds,0.f,1.f);
+        position=glm::mix(position,end->position,t*t*(3-2*t));
+    }
+    auto forward=stationCameraForward(camera);
+    if(const auto* target=enabledTarget(camera.lookAt)) {
+        const auto toTarget=target->position-position;
+        if(glm::dot(toTarget,toTarget)>.0001f) forward=glm::normalize(toTarget);
+    }
+    const glm::vec3 reference=std::abs(forward.y)>.99f?glm::vec3(0,0,1):glm::vec3(0,1,0);
+    const auto up=glm::normalize(glm::cross(glm::normalize(glm::cross(forward,reference)),forward));
+    return {actor.id,position,forward,up,camera.fieldOfView};
 }
 const StationWeather* stationWeather(std::span<const StationActor> actors) {
     for(const auto& actor:actors)

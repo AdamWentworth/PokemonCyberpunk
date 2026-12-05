@@ -1,0 +1,230 @@
+#include "game/field/StationActorRuntime.h"
+#include "engine/render/gltf/GltfSceneAsset.h"
+#include "engine/render/gltf/PrimitiveSceneAssets.h"
+#include "engine/core/Environment.h"
+#include "engine/vfx/portable/PortableAudio.h"
+#include <glm/gtc/quaternion.hpp>
+#include <algorithm>
+#include <limits>
+
+namespace cyberpunk::field {
+namespace {
+using namespace engine;
+const scene::ActorComponents& parts(const StationActor& actor) {
+    return std::get<scene::ActorComponents>(actor.settings);
+}
+void require(bool ok,const std::string& error) {
+    if(!ok) throw std::runtime_error(error);
+}
+constexpr glm::vec3 up{0,1,0};
+
+std::shared_ptr<const audio::AudioClip> clip(std::string_view asset) {
+    if(asset.empty()) return {};
+    const auto project=std::filesystem::path(env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT));
+    std::filesystem::path path;
+    if(asset.starts_with("sound/weather/"))
+        path=project/"content/audio/weather"/(std::string(asset.substr(14))+".wav");
+    else if(asset=="sound/actor/hinge") path=project/"content/audio/actors/hinge.wav";
+    else throw std::runtime_error("Unknown placed actor sound "+std::string(asset));
+    return vfx::portable::loadPcmWav(path);
+}
+}
+
+const scene::EnvironmentVolume* stationEnvironmentAt(std::span<const StationActor> actors,glm::vec3 position,
+    scene::EnvironmentVolumeMode mode) {
+    const scene::EnvironmentVolume* best=nullptr;
+    for(const auto& actor:actors) {
+        const auto* c=std::get_if<scene::ActorComponents>(&actor.settings);
+        if(actor.enabled&&c&&c->environment&&
+           (c->environment->mode==scene::EnvironmentVolumeMode::Combined||c->environment->mode==mode)&&
+           scene::actorContains(actor.position,c->environment->half,position)&&
+           (!best||c->environment->priority>best->priority)) best=&*c->environment;
+    }
+    return best;
+}
+
+void StationActorRuntime::bind(std::span<const StationActor> actors,collision::CollisionWorld& world,
+    std::string_view controlledPawn) {
+    for(const auto& actor:actors) {
+        if(!actor.enabled||actor.id==controlledPawn) continue;
+        if(std::holds_alternative<StationCamera>(actor.settings)) cameras_.push_back(actor);
+        if(isStationCameraTarget(actor)) cameraTargets_.push_back(actor);
+        const auto* c=std::get_if<scene::ActorComponents>(&actor.settings);
+        if(!c) continue;
+        auto& instance=instances_.emplace_back();
+        instance.actor=actor;
+        const auto position=actor.position;
+        if(c->trigger) {
+            collision::StaticColliderDesc d;
+            d.position=position+(c->hinge?glm::vec3(0,c->trigger->half.y,0):glm::vec3{});
+            d.sensor=true;
+            std::string error;
+            const bool added=c->trigger->radius
+                ?world.addSphere(d,*c->trigger->radius,instance.trigger,&error)
+                :world.addBox(d,c->trigger->half,instance.trigger,&error);
+            require(added,error);
+        }
+        if(c->emitter) {
+            instance.clip=clip(c->emitter->sound);
+            instance.activated=c->emitter->autoplay;
+        }
+        if(c->character&&c->character->solid) {
+            collision::StaticColliderDesc collider;
+            const auto& character=*c->character;
+            collider.position=actor.position+glm::vec3(0,character.capsuleHalfHeight,0);
+            std::string error;
+            require(world.addCapsule(collider,character.capsuleRadius,character.capsuleHalfHeight,instance.solid,&error),error);
+        } else updateBody(instance,world);
+    }
+}
+
+void StationActorRuntime::updateBody(Instance& instance,collision::CollisionWorld& world) {
+    const auto& c=parts(instance.actor);
+    if(!c.mesh||!c.mesh->solid) return;
+    const auto half=c.mesh->half*c.mesh->scale;
+    collision::StaticColliderDesc d;
+    d.rotation=glm::angleAxis(glm::radians(c.mesh->yaw+instance.yaw),up);
+    d.position=instance.actor.position+d.rotation*glm::vec3(c.hinge?half.x:0,half.y,0);
+    collision::ColliderId replacement;
+    std::string error;
+    if(const auto primitive=render::gltf::scene::primitiveSceneAsset(c.mesh->asset)) {
+        const auto dimensions=scene::primitiveMeshDimensions(*c.mesh);
+        const auto& mesh=primitive->primitives.front();
+        std::vector<glm::vec3> vertices;
+        vertices.reserve(mesh.vertices.size());
+        for(const auto& vertex:mesh.vertices) vertices.push_back(dimensions*glm::vec3(vertex.x,vertex.y,vertex.z));
+        d.position=instance.actor.position;
+        require(world.addTriangleMesh(d,vertices,mesh.indices,replacement,&error),error);
+    } else {
+        require(world.addBox(d,half,replacement,&error),error);
+    }
+    if(instance.solid) world.remove(instance.solid);
+    instance.solid=replacement;
+}
+
+void StationActorRuntime::reset(collision::CollisionWorld& world) {
+    output_.stopAll();
+    notifications_.clear();
+    for(auto& instance:instances_) {
+        const auto& c=parts(instance.actor);
+        if(instance.yaw!=0) {instance.yaw=0;updateBody(instance,world);}
+        instance.voice=0;
+        instance.activated=c.emitter&&c.emitter->autoplay;
+        instance.inside=instance.fired=instance.opened=instance.requestedOpen=false;
+        instance.enters=instance.exits=0;
+        instance.insideSeconds=0;
+    }
+}
+
+void StationActorRuntime::startSound(Instance& instance,bool loop) {
+    const auto& sound=parts(instance.actor).emitter;
+    if(!sound||!sound->audioEnabled||!instance.clip) return;
+    if(instance.voice&&mixer_.isVoiceActive(instance.voice)) return;
+    audio::AudioPlayOptions options;
+    options.gain=sound->gain;options.maxDistance=sound->range;options.loop=loop;
+    options.bus=audio::AudioBus::Ambient;
+    options.spatial=true;options.emitterPosition=instance.actor.position;
+    options.retainWhenSilent=true;
+    std::string error;
+    require(mixer_.play(instance.clip,options,instance.voice,&error),error);
+}
+
+bool StationActorRuntime::step(collision::CollisionWorld& world,const collision::CharacterTriggerSample& sample,
+    glm::vec3 position,bool interact,float delta) {
+    notifications_.clear();
+    bool battle=false;
+    Instance* interaction=nullptr;
+    float distance=std::numeric_limits<float>::max();
+    for(auto& item:instances_) {
+        const auto& c=parts(item.actor);
+        if(!c.trigger) continue;
+        const bool inside=std::ranges::any_of(sample.overlaps,[&](const auto& overlap){
+            return overlap.id==item.trigger;
+        });
+        const bool enter=inside&&!item.inside, exit=!inside&&item.inside;
+        item.insideSeconds=inside&&!enter?item.insideSeconds+delta:0;
+        if(enter) ++item.enters;
+        if(exit) ++item.exits;
+        if(enter||exit) notifications_.push_back({item.actor.id,enter});
+        if(c.trigger->onExit?exit:enter) {
+            if(!c.trigger->once||!item.fired) {
+                item.fired=true;
+                battle|=c.trigger->action=="battle";
+                if(c.trigger->action=="door"||c.trigger->action=="emitter") {
+                    const auto target=std::ranges::find_if(instances_,[&](const auto& candidate){
+                        return candidate.actor.id==c.trigger->target;
+                    });
+                    if(target!=instances_.end()) {
+                        if(c.trigger->action=="door") target->requestedOpen=!target->requestedOpen;
+                        else {
+                            target->activated=true;
+                            startSound(*target,parts(target->actor).emitter&&parts(target->actor).emitter->looping);
+                        }
+                    }
+                }
+            }
+        }
+        item.inside=inside;
+        if(interact&&inside&&c.hinge&&!c.hinge->automatic) {
+            const float dist=glm::distance(item.actor.position,position);
+            if(dist<distance) { distance=dist;interaction=&item; }
+        }
+    }
+    if(interaction) interaction->requestedOpen=!interaction->requestedOpen;
+    for(auto& item:instances_) {
+        const auto& c=parts(item.actor);
+        if(!c.hinge) continue;
+        const bool open=item.requestedOpen||(c.hinge->automatic&&item.inside);
+        if(open!=item.opened) { item.opened=open;startSound(item,false); }
+        const auto target=open?c.hinge->swing:0.f;
+        const auto step=std::abs(c.hinge->swing)*delta/c.hinge->duration;
+        const auto yaw=item.yaw+std::clamp(target-item.yaw,-step,step);
+        if(yaw!=item.yaw) { item.yaw=yaw;updateBody(item,world); }
+    }
+    return battle;
+}
+
+void StationActorRuntime::listen(glm::vec3 position,glm::vec3 right,float ambientGain) {
+    if(std::ranges::none_of(instances_,[](const auto& i){return bool(i.clip);})) return;
+    std::string error;
+    mixer_.setListener(position,right,&error);
+    mixer_.setBusGain(audio::AudioBus::Ambient,ambientGain,&error);
+    for(auto& item:instances_) {
+        const auto& c=parts(item.actor);
+        if(!c.emitter||!item.activated||!c.emitter->audioEnabled) continue;
+        if(!item.voice||(c.emitter->looping&&!mixer_.isVoiceActive(item.voice))) startSound(item,c.emitter->looping);
+    }
+    if(!audioStarted_&&env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1")!="0") {
+        output_.start(&error);
+        audioStarted_=true;
+    }
+    output_.pump(audio::sampleRate/60,&error);
+}
+
+void StationActorRuntime::suspend() { output_.suspend(); }
+float StationActorRuntime::hingeAngle(std::string_view id) const {
+    const auto item=std::ranges::find_if(instances_,[&](const auto& i){return i.actor.id==id;});
+    return item==instances_.end()?0.f:item->yaw;
+}
+bool StationActorRuntime::emitting(std::string_view id) const {
+    const auto item=std::ranges::find_if(instances_,[&](const auto& i){return i.actor.id==id;});
+    return item!=instances_.end()&&item->activated;
+}
+std::optional<StationCameraView> StationActorRuntime::camera() const {
+    for(const auto& item:instances_) {
+        const auto& trigger=parts(item.actor).trigger;
+        if(!item.inside||!trigger||trigger->action!="camera") continue;
+        const auto target=std::ranges::find(cameras_,trigger->target,&StationActor::id);
+        if(target!=cameras_.end()) return stationCameraView(*target,cameraTargets_,item.insideSeconds);
+    }
+    return std::nullopt;
+}
+nlohmann::json StationActorRuntime::state() const {
+    nlohmann::json actors=nlohmann::json::object();
+    for(const auto& item:instances_)
+        actors[item.actor.id]={{"inside",item.inside},{"enter",item.enters},{"exit",item.exits},
+            {"hinge_degrees",item.yaw},{"emitting",item.activated},{"voice",item.voice}};
+    return {{"placed",std::move(actors)},{"audio_peak",output_.lastPeak()}};
+}
+
+} // namespace cyberpunk::field

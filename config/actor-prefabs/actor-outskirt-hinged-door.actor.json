@@ -1,0 +1,40 @@
+{
+  "schema": "phlosion.actor-prefab/v1",
+  "name": "Outskirt Hinged Door",
+  "actors": [
+    {
+      "id": "actor/source",
+      "name": "Outskirt Hinged Door",
+      "offset": [
+        0,
+        0,
+        0
+      ],
+      "components": {
+        "mesh": "station/front-door",
+        "trigger": {
+          "action": "event",
+          "target": ""
+        },
+        "hinge": true,
+        "emitter": {
+          "sound": "sound/actor/hinge",
+          "effect": ""
+        },
+        "properties": {
+          "collision-half-width": 0.55,
+          "collision-half-height": 1.1,
+          "collision-half-depth": 0.11,
+          "trigger-width": 1.9,
+          "trigger-height": 1.1,
+          "trigger-depth": 1.9,
+          "gain": 0.45,
+          "looping": false,
+          "effect-enabled": false,
+          "autoplay": false
+        }
+      }
+    }
+  ],
+  "category": "Environment/Outskirt Stand"
+}

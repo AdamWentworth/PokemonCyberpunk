@@ -30,6 +30,7 @@ struct OutskirtEncounterScene {
     float playerYawRadians = 0.0f;
     float willieYawRadians = 0.0f;
     float interactionRadius = 2.0f;
+    std::string placedPlayerPawn;
     std::string willieModel;
     std::string willieIdleAnimation;
     std::vector<std::string> collisionMeshNodes;

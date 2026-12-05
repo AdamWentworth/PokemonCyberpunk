@@ -52,7 +52,9 @@ public:
         }
     }
     void prepareSceneFog(IRenderBackend&,engine::render::WorldResourceScopeId,
-        const engine::render::WorldEnvironmentLighting&,const engine::render::WorldTemporalView&);
+        const engine::render::WorldEnvironmentLighting&,const engine::render::WorldTemporalView&,
+        std::span<const engine::render::WorldFogParticle> actorParticles={},
+        std::span<const engine::render::WorldFogBox> actorFog={});
     void draw(IRenderBackend&,engine::render::WorldResourceScopeId,
         const engine::render::WorldEnvironmentLighting&,glm::vec3 camera,
         const float* viewProjection,int width,int height,const RainPresentation& = {},const OutdoorSurfaces* = nullptr,const engine::render::WorldTemporalView* = nullptr,std::shared_ptr<const engine::render::WeatherParticleFrame> = {});

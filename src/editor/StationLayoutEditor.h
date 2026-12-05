@@ -31,6 +31,9 @@ public:
     bool stageActor(const field::StationActorPreset&,std::optional<glm::vec2>,std::string*,std::string*);
     const field::StationActor* actor(std::string_view) const;
     std::vector<engine::editor::EditorProjectCommandField> actorFields(std::string_view) const;
+    bool stageActorPrefab(std::string_view prefab,std::string_view name,std::span<const field::StationActor> defaults,
+        std::optional<glm::vec2> position,std::string* created,std::string* error);
+    bool stageActorLink(std::string_view actor,std::string_view key,std::string_view value,std::string* error);
     bool stageActorField(std::string_view,const engine::editor::EditorProjectCommandValue&,std::string*);
     bool stageActorName(const engine::editor::EditorProjectLayoutObjectCommand&,std::string*);
     bool stagePlayerStartYaw(float,std::string*);

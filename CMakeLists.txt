@@ -138,6 +138,7 @@ add_library(cyberpunk_game STATIC
     src/game/battle/presentation/BattleVfxPlugin.cpp
     src/game/field/ExplorationScene.cpp
     src/game/field/StationLayout.cpp
+    src/game/field/StationActorRuntime.cpp
     src/game/field/presentation/StationBoundary.cpp
     src/game/field/ExplorationCourse.cpp
     src/game/field/ExplorationSession.cpp

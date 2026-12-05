@@ -210,11 +210,47 @@ engine::render::WorldEnvironmentLighting outskirtLighting(
 }
 void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::span<const field::StationActor> actors) {
     const auto array=[](glm::vec3 value){return std::array{value.x,value.y,value.z};};
+    auto pointSlot=world.pointLights.end();
+    const auto findIdentity=[&](std::string_view id) {
+        std::uint64_t identity=14695981039346656037ull;
+        for(unsigned char c:id){identity^=c;identity*=1099511628211ull;}
+        constexpr auto authoredMask=0x7fffffffffffffffull;
+        identity=(identity&authoredMask)|1ull;
+        const auto sameIdentity=[&](const auto& light){return light.identity==identity;};
+        while(std::ranges::any_of(world.rectLights,sameIdentity)||std::ranges::any_of(world.pointLights,sameIdentity))
+            identity=((identity+2)&authoredMask)|1ull;
+        return identity;
+    };
     for(const auto& actor:actors) {
+        if(!actor.enabled) continue;
+        const auto* components=std::get_if<engine::scene::ActorComponents>(&actor.settings);
+        if(components&&components->pointLight&&components->pointLight->intensity>0&&pointSlot!=world.pointLights.begin()) {
+            const auto& light=*components->pointLight;
+            const auto id=findIdentity(actor.id);
+            auto& slot=*--pointSlot;
+            slot={.position=array(actor.position),.radius=light.range,.intensity=array(light.color*light.intensity),.identity=id};
+            if(light.cone) {
+                const auto& cone=*light.cone;
+                const auto aim=field::stationCameraForward({cone.yaw,cone.pitch});
+                slot.source.axis=array(aim);
+                slot.source.cone=true;
+                slot.source.innerAngle=cone.innerAngle;
+                slot.source.outerAngle=cone.outerAngle;
+            }
+        }
+        if(components&&components->directionalLight) {
+            const auto& sun=*components->directionalLight;
+            world.sunDirection=array(field::stationCameraForward({sun.yaw,sun.elevation}));
+            world.sunRadiance=array(sun.color*sun.intensity);
+        }
+        if(components&&components->skyLight) {
+            const auto& sky=*components->skyLight;
+            world.ambientRadiance=array(sky.color*sky.intensity);
+        }
         const auto* settings=std::get_if<field::StationAreaLight>(&actor.settings);
-        if(!actor.enabled||!settings||settings->intensity==0) continue;
+        if(!settings||settings->intensity==0) continue;
         auto slot=std::ranges::find(world.rectLights,0.f,&engine::render::WorldRectLight::range);
-        if(slot==world.rectLights.end()) break;
+        if(slot==world.rectLights.end()) continue;
         const auto angles=glm::radians(settings->rotation);
         auto transform=glm::rotate(glm::mat4(1),angles.y,glm::vec3(0,1,0));
         transform=glm::rotate(transform,angles.x,glm::vec3(1,0,0));
@@ -224,14 +260,7 @@ void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::spa
         slot->halfU=array(rotation*glm::vec3(settings->width*.5f,0,0));
         slot->halfV=array(rotation*glm::vec3(0,settings->height*.5f,0));
         slot->radiance=array(settings->color*settings->intensity);
-        std::uint64_t identity=14695981039346656037ull;
-        for(unsigned char c:actor.id){identity^=c;identity*=1099511628211ull;}
-        constexpr auto authoredMask=0x7fffffffffffffffull;
-        identity=(identity&authoredMask)|1ull;
-        const auto sameIdentity=[&](const auto& light){return light.identity==identity;};
-        while(std::ranges::any_of(world.rectLights,sameIdentity)||std::ranges::any_of(world.pointLights,sameIdentity))
-            identity=((identity+2)&authoredMask)|1ull;
-        slot->identity=identity;
+        slot->identity=findIdentity(actor.id);
     }
 }
 engine::render::WorldSunShadowInput outskirtSunShadowInput(

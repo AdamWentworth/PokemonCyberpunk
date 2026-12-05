@@ -248,6 +248,7 @@ def stage_review(stage, inputs, layout_bytes, pinned_checkout):
     stage_publications(stage)
     copy_tree(stage, PROJECT / "config", "config")
     copy_tree(stage, PROJECT / "content/audio/weather", "content/audio/weather")
+    copy_tree(stage, PROJECT / "content/audio/actors", "content/audio/actors")
     copy_tree(stage, PROJECT / ".phlosion/weather/rain-dance/v1", ".phlosion/weather/rain-dance/v1")
     copy_tree(stage, PROJECT / ".phlosion/materials", ".phlosion/materials")
     ball_descriptor = PROJECT / "config/assets/battle_pokeball.json"

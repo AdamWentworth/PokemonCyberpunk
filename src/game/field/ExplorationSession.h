@@ -1,6 +1,7 @@
 #pragma once
 #include "game/field/ExplorationScene.h"
 #include "game/field/ExplorationCourse.h"
+#include "game/field/StationActorRuntime.h"
 #include "game/field/FieldMenu.h"
 #include "game/field/WorldMapTravel.h"
 #include "game/field/presentation/FieldMenuAudio.h"
@@ -33,6 +34,7 @@ public:
     const collision::CharacterState& player() const { return playerState_; }
     const collision::CharacterState& npc() const { return npcState_; }
     const camera::ExplorationCameraPose& cameraPose() const { return pose_; }
+    const StationActorRuntime& placedActors() const { return placedActors_; }
     bool sensorActive() const { return sensorActive_; }
     int ticks() const { return ticks_; }
     int resets() const { return resets_; }
@@ -83,6 +85,7 @@ private:
     input::InputActions actions_{{128, 32, 32}};
     std::unique_ptr<input::SdlGameInput> input_;
     collision::CollisionWorld world_;
+    StationActorRuntime placedActors_;
     collision::CharacterId playerId_, npcId_;
     collision::CharacterState playerState_, npcState_;
     camera::ExplorationCameraRig rig_;

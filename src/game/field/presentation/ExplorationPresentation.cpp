@@ -1,3 +1,5 @@
+#include <charconv>
+#include "engine/render/gltf/PrimitiveSceneAssets.h"
 #include "game/environment/WorldEnvironmentDiagnostics.h"
 #include "engine/render/gltf/GltfSceneLod.h"
 #include "engine/render/WorldDiffuseProbes.h"
@@ -44,6 +46,19 @@ public:
     bool exists(const std::string& path) const override { return files.contains(path); }
 };
 void require(bool ok, const std::string& error) { if (!ok) throw std::runtime_error(error); }
+
+int resolveStationMaterial(const GltfSceneAsset& asset,std::string_view id) {
+    if(id.empty()) return -1;
+    constexpr std::string_view prefix="station/material/";
+    int index=-1;
+    if(id.starts_with(prefix)) {
+        const auto digits=id.substr(prefix.size());
+        const auto result=std::from_chars(digits.data(),digits.data()+digits.size(),index);
+        if(result.ec==std::errc{}&&result.ptr==digits.data()+digits.size()&&index>=0&&
+            static_cast<std::size_t>(index)<asset.materials.size()&&asset.materials[index].alphaMode==0) return index;
+    }
+    throw std::runtime_error("Unknown opaque station material: "+std::string(id));
+}
 
 std::vector<StationAssemblyPart> findStationAssembly(const GltfSceneAsset& asset) {
     struct SourcePart {
@@ -194,6 +209,25 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
         require(loadGltfSceneAsset(*environment, outskirt_, &error, cyberpunk::environment::outdoorSceneLoadOptions(*environment,profile)), error);
         if(encounter&&encounter->layout) {
             stationAssembly_=findStationAssembly(*outskirt_);
+            for(const auto& actor:encounter->layout->actors) {
+                const auto* c=std::get_if<engine::scene::ActorComponents>(&actor.settings);
+                if(c&&c->mesh) {
+                    require(stationAssetPart(c->mesh->asset)||primitiveSceneAsset(c->mesh->asset),"Missing actor mesh: "+c->mesh->asset);
+                    if(!engine::scene::isPrimitiveMesh(*c->mesh)) (void)resolveStationMaterial(*outskirt_,c->mesh->material);
+                }
+                if(c&&c->emitter&&!c->emitter->effect.empty())
+                    require(c->emitter->effect=="steam","Unknown actor effect: "+c->emitter->effect);
+                if(c&&c->trigger&&(c->trigger->action=="camera"||c->trigger->action=="door"||c->trigger->action=="emitter")&&
+                   !c->trigger->target.empty()) {
+                    const auto target=std::ranges::find(encounter->layout->actors,c->trigger->target,&StationActor::id);
+                    const auto* parts=target==encounter->layout->actors.end()?nullptr:
+                        std::get_if<engine::scene::ActorComponents>(&target->settings);
+                    require(target!=encounter->layout->actors.end()&&
+                        (c->trigger->action=="camera"?std::holds_alternative<StationCamera>(target->settings):
+                        c->trigger->action=="door"?parts&&parts->hinge:parts&&parts->emitter),
+                        "Trigger action needs a compatible scene actor");
+                }
+            }
             for(const auto& prop:encounter->layout->props) {
                 if(prop.propKind!=StationPropKind::MarkerPost&&prop.propKind!=StationPropKind::DesertScrub) {
                     const auto* id=stationPropAssetId(prop.propKind);
@@ -488,6 +522,16 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         else if(stationLayout) cyberpunk::environment::applyStationLights(lastEnvironment_,stationLayout->actors);
     }
     if(rain_) lastEnvironment_=rain_->presentationEnvironment(lastEnvironment_,environment.mistEnabled);
+    const std::span<const StationActor> authoredActors=actorDraft?*actorDraft:
+        stationLayout?std::span<const StationActor>(stationLayout->actors):std::span<const StationActor>{};
+    if(!s.indoors()) {
+        if(const auto* local=stationEnvironmentAt(authoredActors,activeCamera.position,engine::scene::EnvironmentVolumeMode::Exposure))
+            lastEnvironment_.exposure*=std::exp2(local->exposure);
+        if(std::ranges::any_of(authoredActors,[](const StationActor& actor) {
+            const auto* c=std::get_if<engine::scene::ActorComponents>(&actor.settings);
+            return actor.enabled&&c&&c->fog&&c->fog->density>0;
+        })) lastEnvironment_.volumetricFogDeferred=true;
+    }
     const auto rectControl=calibration_?env::get("PHLOSION_RECT_LIGHT_CALIBRATION").value_or(""):std::string();
     if (!rectControl.empty()) {
         require(rectControl=="diffuse" || rectControl=="specular" || rectControl=="rotated" ||
@@ -673,6 +717,21 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     glm::rotate(glm::mat4(1), willieYawRadians_, glm::vec3(0, 1, 0));
                 preparedActors.push_back({willie_,std::move(williePose),williePlacement,"willie",false,true});
             }
+            if(!s.indoors()) for(const auto& actor:authoredActors) {
+                const auto* c=std::get_if<engine::scene::ActorComponents>(&actor.settings);
+                if(!actor.enabled||!c||!c->character||(s.encounterScene()&&actor.id==s.encounterScene()->placedPlayerPawn)) continue;
+                const auto& character=*c->character;
+                const bool willie=character.model=="willie";
+                const auto& asset=willie?willie_:wes_;
+                if(!asset) continue;
+                const auto clip=willie?willieIdleClip_:1;
+                GltfScenePose idlePose;
+                require(sampleGltfScenePose(asset,s.ticks()*cyberpunk::field::fixedDelta,clip,idlePose,&error),error);
+                ++framePreparation_[1];
+                const auto characterPlacement=glm::translate(glm::mat4(1),actor.position)*
+                    glm::rotate(glm::mat4(1),glm::radians(character.yaw),glm::vec3(0,1,0));
+                preparedActors.push_back({asset,std::move(idlePose),characterPlacement,actor.id,false,true});
+            }
             if (s.story() && !s.indoors()) {
                 const auto frames = s.story()->actors();
                 glm::mat4 truckMotion(1);
@@ -706,9 +765,11 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         std::size_t collectedField=0;
         struct PreparedStationProp {
             std::size_t collected=0;
-            const StationLayoutPoint* prop=nullptr;
+            std::string_view id;
             const StationAssemblyPart* asset=nullptr;
             std::array<float,16> placement{};
+            std::array<float,4> tint{1,1,1,1};
+            int material=-1;
         };
         std::vector<PreparedStationProp> preparedProps;
         {
@@ -727,13 +788,39 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     if(prop.propKind==StationPropKind::MarkerPost) continue;
                     const auto* asset=stationAssetPart(stationPropAssetId(prop.propKind));
                     if(!asset) continue;
-                    PreparedStationProp prepared{.prop=&prop,.asset=asset};
+                    PreparedStationProp prepared{.id=prop.id,.asset=asset};
                     const auto placement=glm::translate(glm::mat4(1),
                         glm::vec3(prop.position.x,stationMeshPropHeight(prop.propKind),prop.position.y)-asset->origin);
                     std::copy_n(glm::value_ptr(placement),16,prepared.placement.begin());
                     require(family.collect(outskirt_,outskirtPose_,prepared.placement,prepared.collected,&error),error);
                     preparedProps.push_back(std::move(prepared));
                 }
+            }
+            if(!s.indoors()) for(const auto& actor:authoredActors) {
+                const auto* components=std::get_if<engine::scene::ActorComponents>(&actor.settings);
+                if(!actor.enabled||!components||!components->mesh) continue;
+                const auto& mesh=*components->mesh;
+                const auto* asset=stationAssetPart(mesh.asset);
+                const auto primitive=primitiveSceneAsset(mesh.asset);
+                if(!asset&&!primitive) continue;
+                PreparedStationProp prepared{.id=actor.id,.asset=asset,.tint={mesh.tint.r,mesh.tint.g,mesh.tint.b,1},
+                    .material=primitive?-1:resolveStationMaterial(*outskirt_,mesh.material)};
+                auto origin=asset?asset->origin:glm::vec3(0);
+                if(asset&&components->hinge) origin={asset->minimum.x,asset->minimum.y,asset->origin.z};
+                const auto angle=mesh.yaw+s.placedActors().hingeAngle(actor.id);
+                const auto placement=glm::translate(glm::mat4(1),actor.position)*
+                    glm::rotate(glm::mat4(1),glm::radians(angle),glm::vec3(0,1,0))*
+                    glm::scale(glm::mat4(1),primitive?engine::scene::primitiveMeshDimensions(mesh):glm::vec3(mesh.scale))*
+                    glm::translate(glm::mat4(1),-origin);
+                std::copy_n(glm::value_ptr(placement),16,prepared.placement.begin());
+                if(primitive) {
+                    GltfScenePose pose;
+                    require(sampleGltfScenePose(primitive,0,kBindPoseClip,pose,&error),error);
+                    require(family.collect(primitive,pose,prepared.placement,prepared.collected,&error),error);
+                } else {
+                    require(family.collect(outskirt_,outskirtPose_,prepared.placement,prepared.collected,&error),error);
+                }
+                preparedProps.push_back(std::move(prepared));
             }
             }, !s.indoors() && foliage_ ? std::function<void()>([&]{foliage_->collect(lastEnvironment_);}) :
                 std::function<void()>{});
@@ -799,8 +886,14 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if(casters!=render::WorldShadowCasters::Static) {
             for(const auto& prop:preparedProps) {
                 auto propOptions=options;
-                propOptions.excludedNodes=prop.asset->excludedNodes;
-                propOptions.motionObject=motionObject(prop.prop->id);
+                if(prop.asset) propOptions.excludedNodes=prop.asset->excludedNodes;
+                else {
+                    propOptions.excludedNodes={};
+                    propOptions.emissiveFactors={};
+                }
+                propOptions.motionObject=motionObject(std::string(prop.id));
+                propOptions.tint=prop.tint;
+                propOptions.opaqueMaterialOverride=prop.material;
                 propOptions.instanceTransform=prop.placement;
                 requests.push_back({prop.collected,propOptions});
             }
@@ -1077,7 +1170,30 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             auto* surface=dynamic_cast<render::IWorldSurfaceBuffer*>(&renderer);
             require(surface && nativeMotion,"Fog requires the prepared primary opaque depth");
             engine::render::RenderPhaseScope phase(renderer,"fog");
-            rain_->prepareSceneFog(renderer,scope_,lastEnvironment_,temporalView);
+            std::vector<render::WorldFogParticle> puffs;
+            std::vector<render::WorldFogBox> fogBoxes;
+            for(const auto& actor:authoredActors) {
+                const auto* c=std::get_if<engine::scene::ActorComponents>(&actor.settings);
+                if(!actor.enabled||!c) continue;
+                if(c->fog&&c->fog->density>0) {
+                    const auto& fog=*c->fog;
+                    fogBoxes.push_back({.position={actor.position.x,actor.position.y,actor.position.z},
+                        .halfRight={fog.half.x,0,0},.halfUp={0,fog.half.y,0},.halfForward={0,0,fog.half.z},
+                        .albedo={fog.color.r,fog.color.g,fog.color.b},.density=fog.density,
+                        .blendRange=fog.blend,.densityFalloff=fog.blend,.priority=static_cast<int>(fog.priority)});
+                }
+                if(!c->emitter||!c->emitter->effectEnabled||c->emitter->effect!="steam"||
+                   c->emitter->rate<=0||(!actorDraft&&!s.placedActors().emitting(actor.id))) continue;
+                for(unsigned i=0;i<5&&puffs.size()<48;++i) {
+                    const auto age=float(std::fmod(lastEnvironment_.animationSeconds*c->emitter->rate*.45+i*.2,1.0));
+                    const auto angle=age*5.f+2.f*i;
+                    const auto position=actor.position+glm::vec3(std::sin(angle)*age*.35f,.25f+age*1.9f,
+                        std::cos(angle)*age*.35f);
+                    puffs.push_back({{position.x,position.y,position.z},{.8f,.82f,.84f},
+                        .24f+.5f*age,.27f*(1.f-age),1.6f});
+                }
+            }
+            rain_->prepareSceneFog(renderer,scope_,lastEnvironment_,temporalView,puffs,fogBoxes);
         }
             if(renderClouds)atmosphere_->resolveClouds(renderer,cloudView);
 { engine::render::RenderPhaseScope phase(renderer,"sky");

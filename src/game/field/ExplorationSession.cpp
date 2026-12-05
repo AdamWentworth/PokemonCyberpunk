@@ -92,6 +92,8 @@ ExplorationSession::ExplorationSession(std::string name, bool automation,
     npcSettings.collideWithCharacters = outskirt;
     require(world_.createCharacter(npcSettings, encounterScene_ ? encounterScene_->willieSpawn :
         case_ == "outskirt" ? glm::vec3(-5,.9f,3) : glm::vec3(-1,.9f,3),npcId_,&error),error);
+    if(encounterScene_&&encounterScene_->layout)
+        placedActors_.bind(encounterScene_->layout->actors,world_,encounterScene_->placedPlayerPawn);
     reset(false); resets_ = 0;
     if (encounterScene_)
         travel_ = std::make_unique<field::WorldMapTravel>(encounterScene_->exitEdges);
@@ -179,6 +181,7 @@ void ExplorationSession::reset(bool safe) {
     }
     if (travel_) travel_->reset();
     fieldAudio_.suspend();
+    placedActors_.reset(world_);
     std::string error;
     actions_.setEnabled(false);
     if (input_) { input_->takeLookDelta(); input_->takeZoomDelta(); }
@@ -366,6 +369,8 @@ void ExplorationSession::tick() {
         if (e.kind == collision::TriggerEventKind::Stay) ++stays_;
         if (e.kind == collision::TriggerEventKind::Exit) ++exits_;
     }
+    if(!indoors()) encounterRequested_|=placedActors_.step(world_,sample,playerState_.center,action("interact").pressed,fixedDelta);
+    else placedActors_.suspend();
     npcTick();
     camera::ExplorationCameraFrame frame; frame.targetPosition = playerState_.center; frame.aspectRatio = aspect_; frame.deltaSeconds = fixedDelta;
     frame.lookRateRadiansPerSecond = action("look").value * glm::vec2(-1.6f,1.3f); frame.zoomRate = action("zoom").value.x * 3;
@@ -374,7 +379,19 @@ void ExplorationSession::tick() {
         frame.lookRateRadiansPerSecond = {}; frame.lookDeltaRadians = {};
         frame.zoomDelta = frame.zoomRate = 0;
         require(interiorRig_->step(frame,pose_,nullptr,&error),error);
-    } else require(rig_.step(frame,pose_,&world_,&error),error);
+    } else {
+        require(rig_.step(frame,pose_,&world_,&error),error);
+        if(const auto active=placedActors_.camera()) {
+            pose_.position=active->position;
+            pose_.forward=active->forward;
+            pose_.lookTarget=pose_.position+pose_.forward;
+            pose_.up=active->up;
+            pose_.verticalFovDegrees=active->fieldOfView;
+        }
+        const auto* env=encounterScene_&&encounterScene_->layout?
+            stationEnvironmentAt(encounterScene_->layout->actors,playerState_.center,engine::scene::EnvironmentVolumeMode::Audio):nullptr;
+        placedActors_.listen(pose_.position,glm::normalize(glm::cross(pose_.forward,pose_.up)),env?env->ambientGain:1.f);
+    }
     record("tick");
 }
 void ExplorationSession::placeAtDoor() {
@@ -407,7 +424,7 @@ nlohmann::json ExplorationSession::state() const {
         devices.push_back({{"name",d.name},{"selected",active}});
     }
     const auto move = action("move");
-    return {{"layout",encounterScene_ && encounterScene_->layout?encounterScene_->layout->json():nlohmann::json(nullptr)}, {"interior",interior_ ? interior_->state() : nlohmann::json(nullptr)},{"facing",playerFacing_},{"world_map", travel_ ? travel_->state() : nlohmann::json(nullptr)}, {"story", story_ ? story_->state() : nlohmann::json(nullptr)}, {"field_summary_model", fieldSummaryModel_.state()}, {"field_audio", fieldAudio_.state()}, {"field_menu", fieldMenu_ ? fieldMenu_->state() : nlohmann::json(nullptr)}, {"tick",ticks_},{"input_frame",inputFrames_},{"case",case_},{"player",vec(playerState_.center)},{"velocity",vec(playerState_.velocity)},
+    return {{"actor_runtime",placedActors_.state()},{"layout",encounterScene_ && encounterScene_->layout?encounterScene_->layout->json():nlohmann::json(nullptr)}, {"interior",interior_ ? interior_->state() : nlohmann::json(nullptr)},{"facing",playerFacing_},{"world_map", travel_ ? travel_->state() : nlohmann::json(nullptr)}, {"story", story_ ? story_->state() : nlohmann::json(nullptr)}, {"field_summary_model", fieldSummaryModel_.state()}, {"field_audio", fieldAudio_.state()}, {"field_menu", fieldMenu_ ? fieldMenu_->state() : nlohmann::json(nullptr)}, {"tick",ticks_},{"input_frame",inputFrames_},{"case",case_},{"player",vec(playerState_.center)},{"velocity",vec(playerState_.velocity)},
         {"ground",static_cast<int>(playerState_.groundState)},{"support",playerState_.support ? playerState_.support->userData : 0},
         {"npc",vec(npcState_.center)},{"npc_blocked",npcBlocked_},{"npc_retries",npcRetries_},
         {"sensor",sensorActive_},{"can_interact",canInteract()},{"encounter_requested",encounterRequested_},
@@ -453,6 +470,7 @@ void ExplorationSession::drawFieldMenuWorld(IRenderBackend& renderer, int width,
         cyberpunk::field::presentation::drawFieldMenuWorld(renderer, fieldMenu_->state(), width, height, fieldSummaryModel_,fieldUi_);
 }
 void ExplorationSession::suspendInput() {
+    placedActors_.suspend();
     fieldAudio_.suspend();
     actions_.setEnabled(false);
     if (input_) {

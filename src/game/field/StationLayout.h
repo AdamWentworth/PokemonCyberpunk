@@ -1,5 +1,6 @@
 #pragma once
 #include <glm/glm.hpp>
+#include "engine/scene/ActorComponents.h"
 #include "game/field/WorldMapTravel.h"
 #include <cstddef>
 #include <filesystem>
@@ -53,22 +54,15 @@ struct StationBoundaryBox {
     int material = 0;
     bool solid = false;
 };
-struct StationCamera {
-    float yaw=0, pitch=-12, fieldOfView=50;
-    bool operator==(const StationCamera&) const = default;
-};
-struct StationAreaLight {
-    glm::vec3 rotation{55,0,0}, color{1,.79f,.57f};
-    float intensity=18, range=14, width=1.2f, height=.8f;
-    bool operator==(const StationAreaLight&) const = default;
-};
+using StationCamera=engine::scene::CameraActor;
+using StationAreaLight=engine::scene::AreaLightActor;
 struct StationWeather {
     std::string sky="clear";
     float hour=12, rain=0;
     bool mist=true, cycle=false;
     bool operator==(const StationWeather&) const = default;
 };
-using StationActorSettings=std::variant<StationCamera,StationAreaLight,StationWeather>;
+using StationActorSettings=std::variant<StationCamera,StationAreaLight,StationWeather,engine::scene::ActorComponents>;
 struct StationActorPreset {
     const char* id;
     const char* name;
@@ -85,7 +79,15 @@ struct StationActor {
 };
 std::span<const StationActorPreset> stationActorPresets();
 const StationActorPreset* stationActorPreset(std::string_view id);
+const StationActor* stationMarker(std::span<const StationActor>,std::string_view role,float slot=0);
 glm::vec3 stationCameraForward(const StationCamera&);
+struct StationCameraView {
+    std::string_view id;
+    glm::vec3 position, forward, up;
+    float fieldOfView;
+};
+bool isStationCameraTarget(const StationActor& actor);
+StationCameraView stationCameraView(const StationActor&,std::span<const StationActor> targets,float seconds=0);
 const StationWeather* stationWeather(std::span<const StationActor>);
 
 inline constexpr glm::vec2 stationBattleGuideHalfSize{8,4};

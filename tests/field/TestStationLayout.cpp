@@ -1,6 +1,8 @@
 #include "editor/StationLayoutEditor.h"
 #include "engine/collision/CollisionWorld.h"
 #include "engine/render/IWorldLocalShadow.h"
+#include "engine/render/gltf/GltfSceneRenderer.h"
+#include "engine/render/gltf/PrimitiveSceneAssets.h"
 #include "game/field/ExplorationScene.h"
 #include "game/environment/OutskirtLighting.h"
 #include "game/environment/WorldEnvironment.h"
@@ -10,11 +12,86 @@
 #include <fstream>
 #include <iostream>
 
+#include "game/field/StationActorRuntime.h"
 #define CHECK(x) do { if(!(x)) throw std::runtime_error(#x); } while(false)
+
+void verifyActorRuntime() {
+    using namespace cyberpunk::field;
+    using namespace engine;
+    collision::CollisionWorld world;
+    collision::CharacterId player;
+    std::string error;
+    CHECK(world.createCharacter({}, {0,1,0},player,&error));
+    scene::ActorComponents door;
+    door.mesh=scene::StaticMesh{"station/front-door",{.5f,1.f,.08f}};
+    door.trigger=scene::TriggerVolume{{1.9f,1.1f,1.9f}};
+    door.hinge.emplace();
+    door.emitter=scene::Emitter{"sound/actor/hinge","",.4f,12.f,1.f,true,false,false,false};
+    scene::ActorComponents second=door;
+    second.hinge->swing=-65;
+    scene::ActorComponents volume;
+    volume.environment=scene::EnvironmentVolume{{2,2,2},-1.f,.4f,5.f};
+    scene::ActorComponents sound;
+    sound.emitter=scene::Emitter{"sound/weather/drip","steam"};
+    scene::ActorComponents sensor;
+    sensor.trigger=scene::TriggerVolume{{1,.6f,1},"camera","actor/camera"};
+    scene::ActorComponents battle;
+    battle.trigger=scene::TriggerVolume{{1,.8f,1},"battle","",true};
+    scene::ActorComponents sphere;
+    sphere.trigger=scene::TriggerVolume{.radius=1.5f};
+    const StationActor actors[]{
+        {"actor/look","Aim Target","Test","actors/camera-target",{4,2,5},true,scene::ActorComponents{.marker=scene::Marker{}}},
+        {"actor/rail-end","Rail End","Test","actors/rail-end",{6,3,4},true,scene::ActorComponents{.marker=scene::Marker{}}},
+        {"actor/sphere","Trigger Sphere","Test","actors/sphere-trigger",{12,1,0},true,sphere},
+        {"actor/door-a","Door A","Test","actors/door",{-1.5f,0,0},true,door},
+        {"actor/door-b","Door B","Test","actors/door",{1.5f,0,0},true,second},
+        {"actor/volume","Local Volume","Test","actors/environment",{0,1,0},true,volume},
+        {"actor/steam","Steam","Test","actors/steam",{0,0,1},true,sound},
+        {"actor/camera","Camera","Test","station/rail-camera",{2,3,4},true,
+            StationCamera{.fieldOfView=38,.lookAt="actor/look",.railEnd="actor/rail-end",.railSeconds=.5f}},
+        {"actor/camera-trigger","Camera Zone","Test","actors/trigger",{0,1,0},true,sensor},
+        {"actor/battle-trigger","Battle Zone","Test","actors/trigger",{6,1,0},true,battle},
+    };
+    StationActorRuntime runtime;
+    runtime.bind(actors,world);
+    runtime.reset(world);
+    auto step=[&] {
+        collision::CharacterTriggerSample sample;
+        CHECK(world.sampleCharacterTriggers(player,sample,{},&error));
+        return runtime.step(world,sample,{0,1,0},false,1.f/60);
+    };
+    for(int tick=0;tick<45;++tick) CHECK(!step());
+    CHECK(runtime.hingeAngle("actor/door-a")>89);
+    CHECK(runtime.hingeAngle("actor/door-b")<-64);
+    CHECK(runtime.camera()&&runtime.camera()->id=="actor/camera");
+    CHECK(glm::length(runtime.camera()->position-glm::vec3(6,3,4))<.001f);
+    CHECK(glm::dot(runtime.camera()->forward,glm::normalize(glm::vec3(-2,-1,1)))>.999f);
+    CHECK(runtime.emitting("actor/steam"));
+    const auto* local=stationEnvironmentAt(actors,{0,1,0});
+    CHECK(local&&local->exposure==-1&&local->ambientGain==.4f);
+    CHECK(!stationEnvironmentAt(actors,{10,1,10}));
+    CHECK(world.teleportCharacter(player,{6,1,0},&error));
+    CHECK(step());
+    CHECK(!step()&&!runtime.camera());
+    CHECK(world.teleportCharacter(player,{10,1,10},&error));
+    for(int tick=0;tick<45;++tick) CHECK(!step());
+    CHECK(std::abs(runtime.hingeAngle("actor/door-a"))<.01f);
+    CHECK(std::abs(runtime.hingeAngle("actor/door-b"))<.01f);
+    const auto state=runtime.state();
+    CHECK(state["placed"]["actor/door-a"]["enter"]==1);
+    CHECK(state["placed"]["actor/door-a"]["exit"]==1);
+    CHECK(world.teleportCharacter(player,{6,1,0},&error));
+    CHECK(!step());
+    CHECK(world.teleportCharacter(player,{13.4f,1,1.4f},&error));
+    CHECK(!step()&&runtime.state()["placed"]["actor/sphere"]["enter"]==0);
+    CHECK(world.teleportCharacter(player,{12,1,0},&error));
+    CHECK(!step()&&runtime.state()["placed"]["actor/sphere"]["enter"]==1);
+}
+
 template<class F> void rejects(F f) { bool rejected=false;try {f();} catch(const std::exception&) {rejected=true;} CHECK(rejected); }
 int main(int argc,char** argv) try {
     using namespace cyberpunk::field;
-    CHECK(argc==2);
+    CHECK(argc==2||argc==3);
     auto layout=StationLayout::load(argv[1]);
     layout.props.clear();
     CHECK(layout.arena==glm::vec2(-8,-2));CHECK(layout.exits().size()==layout.boundary.size());
@@ -325,6 +402,7 @@ int main(int argc,char** argv) try {
     CHECK(redo()&&StationLayout::load(path)==savedLayout);
     CHECK(editor.stageReset(cyberpunk::editor::playerStartId,&error)&&editor.commit(&error));
     CHECK(!StationLayout::load(path).json().contains("player_start"));
+    verifyActorRuntime();
     const auto beforeWes=StationLayout::load(path);
     CHECK(!beforeWes.json().contains("wes_overrides"));
     CHECK(!editor.stageCharacterOverride(true,"not-a-character-property",45,&error)&&!editor.hasDraft());
@@ -343,7 +421,145 @@ int main(int argc,char** argv) try {
     CHECK(editor.stageResetCharacterOverrides(false,&error)&&editor.commit(&error));
     CHECK(StationLayout::load(path).willieOverrides.empty());
     CHECK(undo()&&StationLayout::load(path).willieOverrides.at("capsule-radius")==.3f);
+    std::string doorId,triggerId,groupId;
+    const auto* door=stationActorPreset("actors/door");
+    const auto* trigger=stationActorPreset("actors/trigger");
+    CHECK(door&&trigger);
+    CHECK(editor.stageActor(*door,glm::vec2(0,-14),&doorId,&error)&&editor.commit(&error));
+    CHECK(editor.stageActor(*trigger,glm::vec2(1,-14),&triggerId,&error)&&editor.commit(&error));
+    const engine::editor::EditorProjectLayoutEdit resize{.stableId=triggerId.c_str(),.translation={1,1,-14},
+        .scale={1.8f,1.1f,1.5f}};
+    CHECK(editor.stageBatch({&resize,1},&error)&&editor.commit(&error));
+    CHECK(std::get<engine::scene::ActorComponents>(editor.actor(triggerId)->settings).trigger->half.x==1.8f);
+    CHECK(editor.stageActorLink(triggerId,"action","door",&error)&&editor.commit(&error));
+    CHECK(editor.stageActorLink(triggerId,"target",doorId,&error)&&editor.commit(&error));
+    const engine::editor::EditorProjectCommandValue swing{.id="swing",.floatValue=-75.f};
+    CHECK(editor.stageActorField(doorId,swing,&error)&&editor.commit(&error));
+    const StationActor defaults[]{*editor.actor(doorId),*editor.actor(triggerId)};
+    CHECK(editor.stageActorPrefab("prefab/test-door","Door Group",defaults,glm::vec2(2,2),&groupId,&error)&&editor.commit(&error));
+    const auto remounted=StationLayout::load(path);
+    const auto moved=std::ranges::find(remounted.actors,groupId,&StationActor::id);
+    CHECK(moved!=remounted.actors.end());
+    CHECK(std::get<engine::scene::ActorComponents>(moved->settings).hinge->swing==-75);
+    CHECK(std::get<engine::scene::ActorComponents>((moved+1)->settings).trigger->target==groupId);
+    CHECK(glm::length(((moved+1)->position-moved->position)-(defaults[1].position-defaults[0].position))<.001f);
+    CHECK(undo()&&std::ranges::find(editor.draft().actors,groupId,&StationActor::id)==editor.draft().actors.end());
+    const auto* point=stationActorPreset("actors/point-light");
+    const auto* sphere=stationActorPreset("actors/sphere-trigger");
+    const auto* empty=stationActorPreset("actors/empty");
+    CHECK(point&&sphere&&empty);
+    std::string pointId,sphereId,emptyId;
+    CHECK(editor.stageActor(*point,glm::vec2(3,-15),&pointId,&error)&&editor.commit(&error));
+    CHECK(editor.stageActorField(pointId,{.id="range",.floatValue=18},&error)&&editor.commit(&error));
+    CHECK(editor.stageActor(*sphere,glm::vec2(4,-15),&sphereId,&error)&&editor.commit(&error));
+    CHECK(editor.stageActorField(sphereId,{.id="trigger-radius",.floatValue=2.5f},&error)&&editor.commit(&error));
+    CHECK(editor.stageActor(*empty,glm::vec2(5,-15),&emptyId,&error)&&editor.commit(&error));
+    const auto placed=StationLayout::load(path);
+    const auto components=[&](const std::string& id)->const engine::scene::ActorComponents& {
+        const auto found=std::ranges::find(placed.actors,id,&StationActor::id);
+        CHECK(found!=placed.actors.end());
+        return std::get<engine::scene::ActorComponents>(found->settings);
+    };
+    CHECK(components(sphereId).trigger->radius==2.5f);
+    CHECK(std::string_view(engine::scene::actorType(components(emptyId)))=="Actor");
+    engine::render::WorldEnvironmentLighting pointLighting;
+    pointLighting.pointLights.front().radius=7;
+    cyberpunk::environment::applyStationLights(pointLighting,placed.actors);
+    CHECK(pointLighting.pointLights.front().radius==7);
+    CHECK(pointLighting.pointLights.back().radius==18);
+    CHECK(pointLighting.pointLights.back().position[0]==3);
+    CHECK(pointLighting.pointLights.back().identity!=0);
+    using namespace engine::render::gltf::scene;
+    using engine::collision::CollisionWorld;
+    const auto addActor=[&](std::string_view presetId,glm::vec2 xz) {
+        const auto* preset=stationActorPreset(presetId);
+        CHECK(preset);
+        std::string id;
+        CHECK(editor.stageActor(*preset,xz,&id,&error)&&editor.commit(&error));
+        return id;
+    };
+    constexpr std::array<std::string_view,5> shapes{
+        "primitive/cube","primitive/sphere","primitive/cylinder","primitive/cone","primitive/plane"
+    };
+    std::array<std::uint64_t,shapes.size()> shapeGenerations{};
+    for(std::size_t i=0;i<shapes.size();++i) {
+        const auto shape=primitiveSceneAsset(shapes[i]);
+        CHECK(shape&&shape->stats.vertexCount>=6&&shape->primitives.front().boundsValid);
+        CHECK(shape->generation!=0&&std::ranges::find(shapeGenerations,shape->generation)==shapeGenerations.end());
+        shapeGenerations[i]=shape->generation;
+        CHECK(primitiveSceneAsset(shapes[i])->generation==shape->generation);
+        GltfScenePose pose;
+        CHECK(sampleGltfScenePose(shape,0,kBindPoseClip,pose,&error));
+        GltfSceneViewFamily views;
+        GltfSceneDrawOptions options;
+        options.surfaceWidth=320;
+        options.surfaceHeight=180;
+        std::size_t object;
+        CHECK(views.collect(shape,pose,options.instanceTransform,object,&error));
+        GltfSceneViewRequest request{object,options};
+        std::size_t view;
+        CHECK(views.planView({&request,1},view,&error));
+        const auto id=addActor(shapes[i],{-2+float(i)*2,-25});
+        if(i==0) CHECK(editor.stageActorField(id,{.id="collision-half-height",.floatValue=1.25f},&error)&&editor.commit(&error));
+    }
+    CHECK(!primitiveSceneAsset("primitive/missing"));
+    const auto spotId=addActor("actors/spot-light",{4,-24});
+    CHECK(editor.stageActorField(spotId,{.id="inner-cone",.floatValue=22.f},&error)&&editor.commit(&error));
+    CHECK(!editor.stageActorField(spotId,{.id="outer-cone",.floatValue=5.f},&error)&&!editor.hasDraft());
+    addActor("station/rect-light",{-2,-24});
+    addActor("actors/directional-light",{5,-24});
+    addActor("actors/sky-light",{6,-24});
+    const auto audioVolume=addActor("actors/audio-volume",{3,-23});
+    CHECK(editor.stageActorField(audioVolume,{.id="ambient-gain",.floatValue=.25f},&error)&&editor.commit(&error));
+    const auto postProcess=addActor("actors/post-process-volume",{3,-23});
+    CHECK(editor.stageActorField(postProcess,{.id="exposure-compensation",.floatValue=-1.f},&error)&&editor.commit(&error));
+    addActor("actors/local-fog",{3,-23});
+    const auto rail=addActor("station/rail-camera",{4,-26});
+    const auto aim=addActor("actors/camera-target",{3,-24});
+    const auto railEnd=addActor("actors/rail-end",{7,-26});
+    CHECK(editor.stageActorLink(rail,"look-at",aim,&error)&&editor.commit(&error));
+    CHECK(editor.stageActorLink(rail,"rail-end",railEnd,&error)&&editor.commit(&error));
+    const auto zone=addActor("actors/camera-zone",{-3,-22});
+    CHECK(editor.stageActorLink(zone,"target",rail,&error)&&editor.commit(&error));
+    const auto pawn=addActor("actors/pawn",{-3,-22});
+    CHECK(editor.stageActorField(pawn,{.id="pawn-auto-possess",.booleanValue=true},&error)&&editor.commit(&error));
+    const auto character=addActor("actors/willie-character",{-5,-24});
+    CHECK(editor.stageActorField(character,{.id="character-height",.floatValue=.85f},&error)&&editor.commit(&error));
+    addActor("actors/wes-character",{-6,-24});
+    const auto qualified=StationLayout::load(path);
+    CHECK(StationLayout::parse(qualified.json())==qualified);
+    CHECK(qualified.actors.size()>24);
+    const auto stationActor=[&](std::string_view id)->const StationActor& {
+        const auto found=std::ranges::find(qualified.actors,id,&StationActor::id);
+        CHECK(found!=qualified.actors.end());
+        return *found;
+    };
+    const auto view=stationCameraView(stationActor(rail),qualified.actors,3);
+    CHECK(view.position==stationActor(railEnd).position);
+    CHECK(glm::dot(view.forward,glm::normalize(stationActor(aim).position-view.position))>.999f);
+    CHECK(stationEnvironmentAt(qualified.actors,{3,1,-23},engine::scene::EnvironmentVolumeMode::Audio)->ambientGain==.25f);
+    CHECK(stationEnvironmentAt(qualified.actors,{3,1,-23},engine::scene::EnvironmentVolumeMode::Exposure)->exposure==-1.f);
+    engine::render::WorldEnvironmentLighting authoredLighting;
+    cyberpunk::environment::applyStationLights(authoredLighting,qualified.actors);
+    const auto spot=std::ranges::find_if(authoredLighting.pointLights,[](const auto& source){return source.source.cone;});
+    CHECK(spot!=authoredLighting.pointLights.end()&&spot->source.innerAngle==22.f);
+    CHECK(authoredLighting.sunDirection[1]>.8f&&authoredLighting.ambientRadiance[2]==.25f);
+    CollisionWorld placementWorld;
+    StationActorRuntime actors;
+    actors.bind(qualified.actors,placementWorld,pawn);
+    std::optional<engine::collision::Hit> hit;
+    CHECK(placementWorld.rayCast({-2,4,-25},{0,-6,0},hit,{},&error)&&hit&&std::abs(hit->point.y-2.5f)<.005f);
+    CHECK(placementWorld.rayCast({-5,3,-24},{0,-4,0},hit,{},&error)&&hit&&std::abs(hit->point.y-1.7f)<.005f);
+    CHECK(placementWorld.rayCast({-3,3,-22},{0,-3,0},hit,{},&error)&&!hit);
+    CHECK(editor.stageRemove(railEnd.c_str(),&error)&&editor.commit(&error));
+    CHECK(std::get<StationCamera>(editor.actor(rail)->settings).railEnd.empty());
+    if(argc==3) {
+        std::ofstream fixture(argv[2]);
+        fixture<<qualified.json().dump(2)<<'\n';
+        CHECK(fixture.good());
+    }
     std::filesystem::remove(path);
+    std::cout<<"PASS full placement actor catalog, primitives, collision, cameras, lights, volumes, and save/reopen\n";
     std::cout<<"PASS field/battle placement, independent decorative markers, open perimeter exits, persistence, undo/redo and conflict protection\n";
     return 0;
 } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

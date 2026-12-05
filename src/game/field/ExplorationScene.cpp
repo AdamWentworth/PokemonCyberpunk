@@ -164,6 +164,32 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inp
         result.willieSpawn = result.story->willieSpawn + glm::vec3(0,willieHeightChange,0);
         result.willieYawRadians = result.story->willieYaw;
     }
+    if(result.layout&&!result.story) {
+        const auto& actors=result.layout->actors;
+        if(const auto* start=stationMarker(actors,"player")) {
+            result.playerSpawn=start->position+glm::vec3(0,heightChange,0);
+            result.playerYawRadians=glm::radians(std::get<engine::scene::ActorComponents>(start->settings).marker->yaw);
+        }
+        if(const auto* start=stationMarker(actors,"npc")) {
+            result.willieSpawn=start->position+glm::vec3(0,willieHeightChange,0);
+            result.willieYawRadians=glm::radians(std::get<engine::scene::ActorComponents>(start->settings).marker->yaw);
+        }
+        const auto pawn=std::ranges::find_if(actors,[](const StationActor& actor) {
+            const auto* c=std::get_if<engine::scene::ActorComponents>(&actor.settings);
+            return actor.enabled&&c&&c->character&&c->character->autoPossess;
+        });
+        if(pawn!=actors.end()) {
+            const auto& character=*std::get<engine::scene::ActorComponents>(pawn->settings).character;
+            result.placedPlayerPawn=pawn->id;
+            result.player.capsuleHalfHeight=character.capsuleHalfHeight;
+            result.player.controller.radius=character.capsuleRadius;
+            result.player.controller.cylinderHalfHeight=character.capsuleHalfHeight-character.capsuleRadius;
+            result.player.controller.walkSpeed=character.walkSpeed;
+            result.player.controller.runSpeed=character.runSpeed;
+            result.playerSpawn=pawn->position+glm::vec3(0,character.capsuleHalfHeight,0);
+            result.playerYawRadians=glm::radians(character.yaw);
+        }
+    }
     if (!inputs.interior.empty()) {
         require(!inputs.interiorRoot.empty(), "Outskirt interior requires a content root");
         result.interior = loadOutskirtInterior(inputs.interior,inputs.interiorRoot);

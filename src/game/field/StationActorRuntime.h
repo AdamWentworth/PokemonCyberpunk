@@ -1,0 +1,48 @@
+#pragma once
+
+#include "game/field/StationLayout.h"
+#include "engine/audio/AudioMixer.h"
+#include "engine/audio/SdlAudioOutput.h"
+#include "engine/collision/CollisionWorld.h"
+
+namespace cyberpunk::field {
+
+class StationActorRuntime {
+public:
+    void bind(std::span<const StationActor> actors,engine::collision::CollisionWorld& world,
+        std::string_view controlledPawn={});
+    void reset(engine::collision::CollisionWorld& world);
+    bool step(engine::collision::CollisionWorld& world,const engine::collision::CharacterTriggerSample& sample,
+        glm::vec3 position,bool interact,float delta);
+    void listen(glm::vec3 position,glm::vec3 right,float ambientGain);
+    void suspend();
+    struct TriggerNotification { std::string_view source; bool entered; };
+    std::span<const TriggerNotification> triggerNotifications() const { return notifications_; }
+    float hingeAngle(std::string_view id) const;
+    bool emitting(std::string_view id) const;
+    std::optional<StationCameraView> camera() const;
+    nlohmann::json state() const;
+private:
+    struct Instance {
+        StationActor actor;
+        engine::collision::ColliderId trigger, solid;
+        std::shared_ptr<const engine::audio::AudioClip> clip;
+        engine::audio::AudioVoiceId voice=0;
+        float yaw=0, insideSeconds=0;
+        unsigned enters=0, exits=0;
+        bool inside=false, fired=false, activated=false, opened=false, requestedOpen=false;
+    };
+    void updateBody(Instance&,engine::collision::CollisionWorld&);
+    void startSound(Instance&,bool loop);
+    std::vector<Instance> instances_;
+    std::vector<StationActor> cameras_, cameraTargets_;
+    std::vector<TriggerNotification> notifications_;
+    engine::audio::AudioMixer mixer_;
+    engine::audio::SdlAudioOutput output_{mixer_};
+    bool audioStarted_=false;
+};
+
+const engine::scene::EnvironmentVolume* stationEnvironmentAt(std::span<const StationActor>,glm::vec3,
+    engine::scene::EnvironmentVolumeMode mode=engine::scene::EnvironmentVolumeMode::Combined);
+
+} // namespace cyberpunk::field

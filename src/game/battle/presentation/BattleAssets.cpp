@@ -127,6 +127,10 @@ BattleAssets::BattleAssets(const BattleConstructionInputs& inputs,
             const auto offset = authored.value("model_offset", std::array<float, 3>{0.0f, 0.0f, 0.0f});
             actor.modelOffset = {offset[0], offset[1], offset[2]};
             actor.yawRadians = glm::radians(authored.at("yaw_degrees").get<float>());
+            if(inputs.layout) if(const auto* marker=field::stationMarker(inputs.layout->actors,"battle",static_cast<float>(index))) {
+                actor.position=marker->position;
+                actor.yawRadians=glm::radians(std::get<engine::scene::ActorComponents>(marker->settings).marker->yaw);
+            }
             actor.scale = authored.value("scale", 1.0f);
             actor.focusHeight = authored.at("focus_height").get<float>();
             actor.cameraSourceHeightMax = authored.at("camera_source_height_max").get<float>();
