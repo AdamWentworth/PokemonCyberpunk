@@ -1,4 +1,5 @@
 #pragma once
+#include <cassert>
 #include "game/field/ExplorationScene.h"
 #include "game/field/ExplorationCourse.h"
 #include "game/field/StationActorRuntime.h"
@@ -42,10 +43,15 @@ public:
     const camera::ExplorationCameraSettings& settings() const { return rig_.settings(); }
     const OutskirtEncounterScene* encounterScene() const { return encounterScene_ ? &*encounterScene_ : nullptr; }
     void setStationProps(std::vector<StationLayoutPoint> posts) noexcept;
+    bool playerSpawnHasGround() const;
     bool prepareLandscape(const std::optional<engine::scene::LandscapeTerrain>&, collision::ColliderId&, std::string*);
     void discardLandscape(collision::ColliderId);
     void replaceLandscape(std::optional<engine::scene::LandscapeTerrain>, collision::ColliderId);
     void setStationActors(std::vector<StationActor>) noexcept;
+    void setStationMeshPaint(std::vector<engine::scene::MeshPaintStamp> paint) noexcept {
+        assert(encounterScene_&&encounterScene_->layout);
+        encounterScene_->layout->meshPaint=std::move(paint);
+    }
     bool prepareBlockout(std::span<const StationActor> actors,std::vector<engine::collision::ColliderId>& out,
                          std::string* error) {
         return StationActorRuntime::prepareBlockout(actors,world_,out,error);

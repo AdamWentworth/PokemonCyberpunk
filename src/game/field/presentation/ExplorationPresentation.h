@@ -16,6 +16,7 @@
 #include "game/environment/WeatherAcoustics.h"
 #include "game/environment/OutskirtLighting.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
+#include "engine/render/gltf/GltfSurfacePaint.h"
 
 namespace cyberpunk::battle::presentation { class BattlePresentation; }
 
@@ -47,7 +48,14 @@ public:
         const camera::ExplorationCameraPose* reviewCamera=nullptr,const float* reviewMatrix=nullptr,
         bool captureMotion=true,unsigned motionView=0,const StationLayout* boundaryDraft=nullptr,
         std::optional<std::span<const StationActor>> actorDraft={},
-        const std::optional<engine::scene::LandscapeTerrain>* landscapeDraft=nullptr);
+        const std::optional<engine::scene::LandscapeTerrain>* landscapeDraft=nullptr,
+        const std::vector<engine::scene::MeshPaintStamp>* paintDraft=nullptr,bool livePaint=false);
+    struct MeshPaintPick {
+        render::gltf::scene::PaintSurfaceHit hit;
+        engine::scene::MeshPaintStamp stamp;
+    };
+    std::optional<MeshPaintPick> pickMeshPaint(std::span<const StationActor>,glm::vec3 from,glm::vec3 to,
+        float radius,float opacity,engine::scene::MeshPaintPigment) const;
     void prewarmAtmosphere(IRenderBackend& renderer);
     nlohmann::json environmentState() const;
     nlohmann::json rainState() const { return rain_?rain_->state():nlohmann::json(); }
@@ -139,10 +147,21 @@ private:
     std::shared_ptr<const render::gltf::scene::GltfSceneAsset> landscapeAsset_;
     void updateLandscape(const std::optional<engine::scene::LandscapeTerrain>*);
     void releaseLandscape();
+    void releasePaint();
+    void drawSurfacePaint(IRenderBackend&,const glm::mat4&,int width,int height,const camera::ExplorationCameraPose&,
+        std::span<const engine::scene::MeshPaintStamp>,std::span<const StationActor>,bool live);
+    render::gltf::scene::PaintMeshView paintTarget(std::string_view target,std::string_view asset,
+        std::span<const StationActor>) const;
+    std::vector<engine::scene::MeshPaintStamp> paintSnapshot_;
+    std::vector<StationActor> paintActors_;
+    std::vector<IRenderBackend::WorldMeshVertex> paintVertices_;
+    std::vector<std::uint32_t> paintIndices_;
+    render::WorldResourceScopeId paintScope_=0;
     std::uint64_t boundaryRevision_ = 0;
     void updateBoundaryPreview(const StationLayout*);
     void releaseBoundaryPreviewScope();
     bool outskirtMode_ = false;
+    bool authoredOnly_ = false;
     bool calibration_ = false;
     bool calibrationSkyOnly_ = false;
     bool interiorPrepared_ = false;

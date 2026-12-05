@@ -23,7 +23,9 @@ class StationLayoutEditor {
 public:
     void bind(const std::string& path);
     bool available() const { return !path_.empty(); }
-    std::size_t count() const { return available()?draft_.boundary.size()+draft_.props.size()+draft_.actors.size()+2:0; }
+    std::size_t count() const {
+        return available()?draft_.boundary.size()+draft_.props.size()+draft_.actors.size()+(draft_.authoredOnly?0:2):0;
+    }
     engine::editor::EditorProjectLayoutObject object(std::size_t) const;
     engine::editor::EditorProjectLayoutObject playerStartObject() const;
     bool preview(const engine::editor::EditorProjectLayoutEdit&,std::string*);
@@ -48,20 +50,27 @@ public:
     bool onlyPropsChanged() const;
     bool onlyActorsChanged() const;
     bool onlyLandscapeChanged() const;
+    bool onlyMeshPaintChanged() const;
     bool stageLandscape(std::optional<engine::scene::LandscapeTerrain>,std::string*);
+    bool stageLandscapePlan(const engine::editor::EditorLandscapePlan&,std::string*);
     bool previewLandscapeStroke(const engine::editor::EditorLandscapeStroke&,std::string*);
     void endLandscapeStroke();
     void cancelLandscapeStroke();
     bool previewFoliageStroke(const engine::editor::EditorFoliageStroke&,std::span<const field::CourseBox>,std::string*);
     void endFoliageStroke();
     void cancelFoliageStroke();
+    bool beginMeshPaint(std::string*);
+    void paintMesh(engine::scene::MeshPaintStamp,bool erase);
+    void leaveMeshPaint();
+    void endMeshPaint();
+    void cancelMeshPaint();
     bool previewModeling(const engine::editor::EditorModelingStroke&,std::string*);
     bool finishModeling(std::string* created,std::string* error);
     void clearModeling(bool cancelStroke);
     void drawModelingGuide(IRenderBackend&,const glm::mat4&,int width,int height) const;
     bool savesTo(const std::string& path) const { return available() && path_==path; }
     bool commit(std::string*);
-    void cancel() { draft_=saved_;change_=Change::Edit;endLandscapeStroke();endFoliageStroke();clearModeling(true); }
+    void cancel() { draft_=saved_;change_=Change::Edit;endLandscapeStroke();endFoliageStroke();clearModeling(true);endMeshPaint(); }
     bool stageReset(const char*,std::string*);
     bool stageDuplicate(const char*,std::string*,std::string*);
     bool stageFolderMove(const engine::editor::EditorProjectLayoutObjectCommand&,std::string*);
@@ -71,6 +80,7 @@ public:
     bool canRedo() const { return !redo_.empty(); }
     void project(const glm::mat4&,int width,int height);
     void projectHandle(engine::editor::EditorProjectLayoutObject&) const;
+    std::optional<std::pair<glm::vec3,glm::vec3>> viewportSegment(const engine::editor::EditorSceneAssetDrop&) const;
     std::optional<glm::vec2> dropPosition(const engine::editor::EditorSceneAssetDrop&) const;
     void drawGuides(IRenderBackend&,const glm::mat4&,int width,int height,const field::OutskirtEncounterScene&) const;
     bool overlay=true,planView=true;
@@ -82,7 +92,6 @@ public:
 private:
     enum class Change { Edit,Dressing,Undo,Redo };
     void requireCleanDraft() const;
-    std::optional<std::pair<glm::vec3,glm::vec3>> viewportSegment(const engine::editor::EditorSceneAssetDrop&) const;
     void foliageDab(glm::vec2,const engine::editor::EditorFoliageBrush&,std::span<const field::CourseBox>);
     bool persist(const field::StationLayout&,std::string*);
     std::size_t index(const std::string&) const;
@@ -98,6 +107,8 @@ private:
     std::optional<glm::vec2> modelingStart_;
     std::optional<engine::editor::EditorModelingFootprint> modelingPreview_;
     engine::editor::EditorModelingBrush modelingBrush_;
+    bool meshPaintActive_=false;
+    std::optional<engine::scene::MeshPaintStamp> lastPaintDab_;
     glm::mat4 vp_{1};int width_=0,height_=0;
 };
 }

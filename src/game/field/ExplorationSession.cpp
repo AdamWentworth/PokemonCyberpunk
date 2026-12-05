@@ -51,7 +51,7 @@ ExplorationSession::ExplorationSession(std::string name, bool automation,
         KeyBinding{InputEvent::Key::Enter}, ButtonBinding{GamepadButton::South}}}, &error),error);
     require(actions_.define({"ui.cancel", ActionKind::Button, {
         KeyBinding{InputEvent::Key::Escape}, ButtonBinding{GamepadButton::East}}}, &error),error);
-    if (encounterScene_) {
+    if(encounterScene_&&!encounterScene_->authoredOnly()) {
         const auto profile = env::get("PHLOSION_FIELD_PROFILE_JSON");
         const auto rules = env::get("PHLOSION_BATTLE_RULES_JSON");
         if (profile && rules) {
@@ -62,7 +62,7 @@ ExplorationSession::ExplorationSession(std::string name, bool automation,
     }
     actions_.setEnabled(false);
     const bool outskirt = case_ == "outskirt" || encounterScene_.has_value();
-    if (outskirt) {
+    if(outskirt&&(!encounterScene_||!encounterScene_->authoredOnly())) {
         static const std::vector<std::string> fallbackMeshNodes{
             "S1_out_mesh_1.001", "S1_out_mesh_007",
             "S1_out_mesh_0.002", "S1_out_mesh_094"};
@@ -89,7 +89,7 @@ ExplorationSession::ExplorationSession(std::string name, bool automation,
     playerSettings.collideWithCharacters = outskirt;
     require(world_.createCharacter(playerSettings,encounterScene_ ? encounterScene_->playerSpawn : caseSpawn(case_),playerId_,&error),error);
     auto npcSettings=encounterScene_ ? encounterScene_->willie.controller : collision::CharacterSettings{};
-    npcSettings.collideWithCharacters = outskirt;
+    npcSettings.collideWithCharacters = outskirt&&(!encounterScene_||!encounterScene_->authoredOnly());
     require(world_.createCharacter(npcSettings, encounterScene_ ? encounterScene_->willieSpawn :
         case_ == "outskirt" ? glm::vec3(-5,.9f,3) : glm::vec3(-1,.9f,3),npcId_,&error),error);
     if(encounterScene_&&encounterScene_->layout) {
@@ -97,7 +97,7 @@ ExplorationSession::ExplorationSession(std::string name, bool automation,
         placedActors_.bind(encounterScene_->layout->actors,world_,encounterScene_->placedPlayerPawn);
     }
     reset(false); resets_ = 0;
-    if (encounterScene_)
+    if(encounterScene_&&!encounterScene_->authoredOnly())
         travel_ = std::make_unique<field::WorldMapTravel>(encounterScene_->exitEdges);
     if (encounterScene_ && encounterScene_->story) {
         story_ = std::make_unique<OutskirtStory>(encounterScene_->story);
@@ -115,6 +115,13 @@ ExplorationSession::ExplorationSession(std::string name, bool automation,
         }
         require(interiorWorld_->createCharacter(playerSettings,room.insideSpawn,interiorPlayerId_,&error),error);
     }
+}
+bool ExplorationSession::playerSpawnHasGround() const {
+    if(!encounterScene_) return false;
+    const auto& scene=*encounterScene_;
+    std::optional<collision::Hit> ground;
+    return world_.rayCast(scene.playerSpawn,{0,-scene.player.capsuleHalfHeight-1,0},ground)&&
+        ground&&ground->normal.y>=.5f;
 }
 bool ExplorationSession::prepareLandscape(const std::optional<engine::scene::LandscapeTerrain>& terrain,
     collision::ColliderId& collider,std::string* error) {
@@ -218,7 +225,7 @@ void ExplorationSession::reset(bool safe) {
     require(world_.createCharacter(playerSettings,encounterScene_ ? encounterScene_->playerSpawn :
         safe && case_ != "outskirt" ? caseSpawn("walk") : caseSpawn(case_),playerId_,&error),error);
     auto npcSettings=encounterScene_ ? encounterScene_->willie.controller : collision::CharacterSettings{};
-    npcSettings.collideWithCharacters = playerSettings.collideWithCharacters;
+    npcSettings.collideWithCharacters = playerSettings.collideWithCharacters&&(!encounterScene_||!encounterScene_->authoredOnly());
     require(world_.createCharacter(npcSettings, encounterScene_ ? encounterScene_->willieSpawn :
         case_ == "outskirt" ? glm::vec3(-5,.9f,3) : glm::vec3(-1,.9f,3),npcId_,&error),error);
     require(world_.characterState(playerId_,playerState_,&error),error);
@@ -450,7 +457,7 @@ nlohmann::json ExplorationSession::state() const {
         devices.push_back({{"name",d.name},{"selected",active}});
     }
     const auto move = action("move");
-    return {{"actor_runtime",placedActors_.state()},{"layout",encounterScene_ && encounterScene_->layout?encounterScene_->layout->json():nlohmann::json(nullptr)}, {"interior",interior_ ? interior_->state() : nlohmann::json(nullptr)},{"facing",playerFacing_},{"world_map", travel_ ? travel_->state() : nlohmann::json(nullptr)}, {"story", story_ ? story_->state() : nlohmann::json(nullptr)}, {"field_summary_model", fieldSummaryModel_.state()}, {"field_audio", fieldAudio_.state()}, {"field_menu", fieldMenu_ ? fieldMenu_->state() : nlohmann::json(nullptr)}, {"tick",ticks_},{"input_frame",inputFrames_},{"case",case_},{"player",vec(playerState_.center)},{"velocity",vec(playerState_.velocity)},
+    return {{"collider_count",world_.colliderCount()},{"actor_runtime",placedActors_.state()},{"layout",encounterScene_ && encounterScene_->layout?encounterScene_->layout->json():nlohmann::json(nullptr)}, {"interior",interior_ ? interior_->state() : nlohmann::json(nullptr)},{"facing",playerFacing_},{"world_map", travel_ ? travel_->state() : nlohmann::json(nullptr)}, {"story", story_ ? story_->state() : nlohmann::json(nullptr)}, {"field_summary_model", fieldSummaryModel_.state()}, {"field_audio", fieldAudio_.state()}, {"field_menu", fieldMenu_ ? fieldMenu_->state() : nlohmann::json(nullptr)}, {"tick",ticks_},{"input_frame",inputFrames_},{"case",case_},{"player",vec(playerState_.center)},{"velocity",vec(playerState_.velocity)},
         {"ground",static_cast<int>(playerState_.groundState)},{"support",playerState_.support ? playerState_.support->userData : 0},
         {"npc",vec(npcState_.center)},{"npc_blocked",npcBlocked_},{"npc_retries",npcRetries_},
         {"sensor",sensorActive_},{"can_interact",canInteract()},{"encounter_requested",encounterRequested_},
@@ -468,7 +475,7 @@ nlohmann::json ExplorationSession::state() const {
 bool ExplorationSession::canInteract() const {
     if (interior_ && interior_->modal()) return false;
     if (indoors()) return (!fieldMenu_ || !fieldMenu_->visible()) && interior_->nearby(playerState_.center,playerFacing_) >= 0;
-    if (!encounterScene_ || (travel_ && travel_->active()) || (story_ && story_->active()) || (fieldMenu_ && fieldMenu_->visible())) return false;
+    if (!encounterScene_ || encounterScene_->authoredOnly() || (travel_ && travel_->active()) || (story_ && story_->active()) || (fieldMenu_ && fieldMenu_->visible())) return false;
     if (fieldMenu_) {
         const auto party = fieldMenu_->battleState().at("party");
         if (party[0].at("hp") == 0 && party[1].at("hp") == 0) return false;

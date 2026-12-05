@@ -73,6 +73,7 @@ const StationActorPreset presets[]{
     {"actors/door","Exterior Door","Actors/Interactive",{6,0,-17},meshComponents("station/front-door",{.55f,1.1f,.11f},true)},
     {"actors/character","Character","Characters",{3,0,-17},ActorComponents{.character=engine::scene::CharacterActor{.model="willie"}}},
     {"actors/pawn","Pawn","Characters",{4,0,-17},ActorComponents{.character=engine::scene::CharacterActor{.model="wes",.pawn=true}}},
+    {"actors/wes-pawn","Wes Pawn","Characters",{0,0,0},ActorComponents{.character=engine::scene::CharacterActor{.model="wes",.pawn=true}}},
     {"actors/wes-character","Wes Character","Characters",{5,0,-17},ActorComponents{.character=engine::scene::CharacterActor{.model="wes"}}},
     {"actors/willie-character","Willie Character","Characters",{6,0,-17},ActorComponents{.character=engine::scene::CharacterActor{.model="willie"}}},
     {"actors/empty","Actor","Actors",{5,0,-18},ActorComponents{.marker=Marker{"actor"}}},
@@ -108,6 +109,23 @@ glm::vec3 vector3(const nlohmann::json& value) {
     return {value[0].get<float>(),value[1].get<float>(),value[2].get<float>()};
 }
 nlohmann::json coordinates(glm::vec3 value) { return {value.x,value.y,value.z}; }
+
+constexpr std::array<std::string_view,3> paintPigments{"dirt","soot","wear"};
+
+engine::scene::MeshPaintStamp readPaintStamp(const nlohmann::json& paint) {
+    const auto pigment=paint.at("pigment").get<std::string>();
+    const auto found=std::ranges::find(paintPigments,pigment);
+    require(found!=paintPigments.end(),"Unknown mesh paint pigment");
+    return {paint.at("target"),paint.at("source"),vector3(paint.at("center")),vector3(paint.at("right")),
+        vector3(paint.at("up")),vector3(paint.at("depth")),paint.at("opacity"),
+        static_cast<engine::scene::MeshPaintPigment>(found-paintPigments.begin())};
+}
+
+nlohmann::json writePaintStamp(const engine::scene::MeshPaintStamp& stamp) {
+    return {{"target",stamp.target},{"source",stamp.materialSource},{"center",coordinates(stamp.center)},
+        {"right",coordinates(stamp.right)},{"up",coordinates(stamp.up)},{"depth",coordinates(stamp.depth)},
+        {"opacity",stamp.opacity},{"pigment",paintPigments.at(static_cast<std::size_t>(stamp.pigment))}};
+}
 
 StationActor readActor(const nlohmann::json& value) {
     const auto id=value.at("preset").get<std::string>();
@@ -192,6 +210,7 @@ bool crossesRectangle(glm::vec2 a,glm::vec2 b,glm::vec2 low,glm::vec2 high) {
 }
 }
 bool StationLayout::contains(glm::vec2 p,float clearance) const {
+    if(authoredOnly) return finite(p);
     bool inside=false;
     for(std::size_t i=0;i<boundary.size();++i) {
         auto a=boundary[i].position,b=boundary[(i+1)%boundary.size()].position;
@@ -202,7 +221,8 @@ bool StationLayout::contains(glm::vec2 p,float clearance) const {
 }
 void StationLayout::validate() const {
     if(landscape) landscape->validate();
-    require(boundary.size()>=3&&boundary.size()<=48,"Use 3 to 48 boundary points");
+    if(authoredOnly) require(boundary.empty(),"An authored-only level does not use the station perimeter");
+    else require(boundary.size()>=3&&boundary.size()<=48,"Use 3 to 48 boundary points");
     require(finite(arena),"Arena position must be finite and within 150 metres");
     require(finite(fieldCenter),"Field approach position must be finite and within 150 metres");
     std::unordered_set<std::string> ids;
@@ -240,6 +260,16 @@ void StationLayout::validate() const {
             require(std::isfinite(post.foliage->scale)&&post.foliage->scale>=.25f&&post.foliage->scale<=4.f&&
                 std::isfinite(post.foliage->yaw)&&std::abs(post.foliage->yaw)<=360.f,"Invalid foliage transform");
         }
+    }
+    require(meshPaint.size()<=engine::scene::kMeshPaintMaximumStamps,"The scene has too many mesh paint dabs");
+    for(const auto& paint:meshPaint) {
+        require(!paint.target.empty()&&paint.target.size()<=120&&actorReference(paint.materialSource),
+            "Invalid mesh paint target");
+        require(inRange(paint.center,-12000,12000)&&inRange(paint.right,-12000,12000)&&
+            inRange(paint.up,-12000,12000)&&inRange(paint.depth,-12000,12000)&&
+            std::abs(glm::determinant(glm::mat3(paint.right,paint.up,paint.depth)))>1e-10f&&
+            inRange(paint.opacity,.01f,1.f)&&static_cast<std::size_t>(paint.pigment)<paintPigments.size(),
+            "Invalid mesh paint brush");
     }
     require(actors.size()<=96,"Use at most 96 placed scene actors");
     unsigned lights=0,weatherActors=0;
@@ -301,6 +331,7 @@ void StationLayout::validate() const {
     require(skyLights<=1,"Use one enabled Sky Light to override scene ambient light.");
     require(playerPawns<=1,"Choose one active Pawn to control in Play.");
     require(weatherActors<=1,"The scene has one global weather actor");
+    if(authoredOnly) return;
     // Protect the complete footprints, including concave boundary edits between their corners.
     for(auto rectangle:buildingFootprints) {
         const glm::vec2 low(rectangle.x,rectangle.y),high(rectangle.z,rectangle.w);
@@ -349,8 +380,13 @@ bool stationDressingGroundClear(glm::vec2 point,float clearance) {
     });
 }
 nlohmann::json StationLayout::json() const {
-    nlohmann::json result={{"schema","cyberpunk-station-layout-v1"},{"arena_center",{arena.x,arena.y}},
-        {"field_center",{fieldCenter.x,fieldCenter.y}},{"boundary",writePoints(boundary)}};
+    nlohmann::json result={{"schema","cyberpunk-station-layout-v1"}};
+    if(authoredOnly) result["authored_only"]=true;
+    else {
+        result["arena_center"]={arena.x,arena.y};
+        result["field_center"]={fieldCenter.x,fieldCenter.y};
+        result["boundary"]=writePoints(boundary);
+    }
     std::vector<StationLayoutPoint> markers,publishedProps;
     for(const auto& prop:props)
         (prop.propKind==StationPropKind::MarkerPost?markers:publishedProps).push_back(prop);
@@ -366,17 +402,36 @@ nlohmann::json StationLayout::json() const {
         result["scene_actors"]=nlohmann::json::array();
         for(const auto& actor:actors) result["scene_actors"].push_back(writeActor(actor));
     }
+    if(!meshPaint.empty()) {
+        result["mesh_paint"]=nlohmann::json::array();
+        for(const auto& paint:meshPaint) result["mesh_paint"].push_back(writePaintStamp(paint));
+    }
     if(landscape) {
         result["landscape"]={{"columns",landscape->columns},{"rows",landscape->rows},
             {"origin",coordinates(landscape->origin)},{"spacing",landscape->spacing},
             {"heights",landscape->heights},{"gravel",landscape->gravel}};
+        if(landscape->surface!=engine::scene::LandscapeSurface{}) {
+            const auto& surface=landscape->surface;
+            result["landscape"]["surface"]={{"sand_rgb",surface.sandRgb},{"gravel_rgb",surface.gravelRgb},
+                {"roughness",surface.roughness}};
+        }
     }
     return result;
 }
 StationLayout StationLayout::parse(const nlohmann::json& j) {
     require(j.at("schema")=="cyberpunk-station-layout-v1","Unsupported station layout schema");
-    StationLayout result;result.arena=point(j.at("arena_center"));
-    result.fieldCenter=point(j.at("field_center"));
+    StationLayout result;
+    result.authoredOnly=j.value("authored_only",false);
+    if(result.authoredOnly) {
+        result.arena=result.fieldCenter=glm::vec2(0);
+        require(!j.contains("arena_center")&&!j.contains("field_center")&&!j.contains("boundary")&&
+            !j.contains("wes_overrides")&&!j.contains("willie_overrides")&&!j.contains("player_start"),
+            "Use scene actors for spawns and gameplay in an authored-only level");
+    } else {
+        result.arena=point(j.at("arena_center"));
+        result.fieldCenter=point(j.at("field_center"));
+        readPoints(j.at("boundary"),result.boundary);
+    }
     if(j.contains("wes_overrides")) {
         const auto& wes=j.at("wes_overrides");
         require(wes.is_object(),"Wes overrides must be an object");
@@ -391,7 +446,6 @@ StationLayout StationLayout::parse(const nlohmann::json& j) {
         const auto& start=j.at("player_start");
         result.playerStart={point(start.at("offset")),start.at("yaw_degrees").get<float>()};
     }
-    readPoints(j.at("boundary"),result.boundary);
     if(j.contains("marker_posts")) readPoints(j.at("marker_posts"),result.props,StationPropKind::MarkerPost);
     if(j.contains("placed_props")) {
         const auto& placed=j.at("placed_props");
@@ -409,6 +463,10 @@ StationLayout StationLayout::parse(const nlohmann::json& j) {
         require(j["scene_actors"].is_array(),"Scene actors must be an array");
         for(const auto& value:j["scene_actors"]) result.actors.push_back(readActor(value));
     }
+    if(const auto paint=j.find("mesh_paint");paint!=j.end()) {
+        require(paint->is_array()&&paint->size()<=engine::scene::kMeshPaintMaximumStamps,"Invalid mesh paint list");
+        for(const auto& stamp:*paint) result.meshPaint.push_back(readPaintStamp(stamp));
+    }
     if(const auto terrain=j.find("landscape");terrain!=j.end()) {
         auto patch=engine::scene::LandscapeTerrain::make(terrain->at("columns").get<int>(),terrain->at("rows").get<int>(),
             vector3(terrain->at("origin")),terrain->at("spacing").get<float>());
@@ -421,6 +479,20 @@ StationLayout StationLayout::parse(const nlohmann::json& j) {
             require(weight.is_number_integer()&&weight>=0&&weight<=255,"Invalid landscape layer weight");
             patch.heights[i]=heights[i].get<float>();
             patch.gravel[i]=weight.get<std::uint8_t>();
+        }
+        if(const auto surface=terrain->find("surface");surface!=terrain->end()) {
+            const auto rgb=[](const nlohmann::json& value) {
+                require(value.is_array()&&value.size()==3,"Landscape color needs three RGB channels");
+                std::array<int,3> color{};
+                for(std::size_t i=0;i<color.size();++i) {
+                    const auto& channel=value[i];
+                    require(channel.is_number_integer()&&channel>=0&&channel<=255,"Invalid Landscape color channel");
+                    color[i]=channel.get<int>();
+                }
+                return color;
+            };
+            patch.surface={rgb(surface->at("sand_rgb")),rgb(surface->at("gravel_rgb")),
+                surface->at("roughness").get<float>()};
         }
         result.landscape=std::move(patch);
     }

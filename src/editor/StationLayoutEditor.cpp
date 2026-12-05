@@ -22,6 +22,18 @@ const char* defaultPropFolder(field::StationPropKind kind) {
     }
 }
 constexpr float kLayoutHeight=.3f;
+
+void landscapeSegment(engine::scene::LandscapeTerrain& terrain, glm::vec2 point,
+                      const engine::scene::LandscapeBrush& brush, float flattenHeight,
+                      glm::vec2& previous) {
+    const float step=std::max(brush.radius*.22f,.12f);
+    const float distance=glm::distance(previous,point);
+    if(distance<step*.45f) return;
+    const int count=std::clamp(static_cast<int>(std::ceil(distance/step)),1,64);
+    for(int i=1;i<=count;++i)
+        terrain.dab(glm::mix(previous,point,float(i)/count),brush,flattenHeight);
+    previous=point;
+}
 auto findActor(auto& layout,std::string_view id) {
     return std::ranges::find(layout.actors,id,&field::StationActor::id);
 }
@@ -164,6 +176,7 @@ void StationLayoutEditor::bind(const std::string& path) {
     endLandscapeStroke();
     endFoliageStroke();
     clearModeling(true);
+    endMeshPaint();
     if(path.empty()) { path_.clear();undo_.clear();redo_.clear();change_=Change::Edit;return; }
     const auto bytes=read(path);
     if(path==path_&&bytes==disk_) return;
@@ -201,23 +214,88 @@ void StationLayoutEditor::requireCleanDraft() const {
     if(hasDraft()) throw std::runtime_error("Finish or cancel the current layout preview first");
 }
 bool StationLayoutEditor::onlyPropsChanged() const {
-    return available() && draft_.landscape==saved_.landscape && draft_.props!=saved_.props && draft_.boundary==saved_.boundary &&
+    return available() && draft_.meshPaint==saved_.meshPaint && draft_.landscape==saved_.landscape && draft_.props!=saved_.props && draft_.boundary==saved_.boundary &&
         draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter && draft_.actors==saved_.actors &&
         draft_.playerStart==saved_.playerStart && draft_.wesOverrides==saved_.wesOverrides &&
         draft_.willieOverrides==saved_.willieOverrides;
 }
 bool StationLayoutEditor::onlyActorsChanged() const {
-    return available() && draft_.landscape==saved_.landscape && draft_.actors!=saved_.actors && draft_.boundary==saved_.boundary &&
+    return available() && draft_.meshPaint==saved_.meshPaint && draft_.landscape==saved_.landscape && draft_.actors!=saved_.actors && draft_.boundary==saved_.boundary &&
         draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter && draft_.props==saved_.props &&
         draft_.playerStart==saved_.playerStart && draft_.wesOverrides==saved_.wesOverrides &&
         draft_.willieOverrides==saved_.willieOverrides;
 }
 bool StationLayoutEditor::onlyLandscapeChanged() const {
-    return available() && draft_.landscape!=saved_.landscape && draft_.boundary==saved_.boundary &&
+    return available() && draft_.meshPaint==saved_.meshPaint && draft_.landscape!=saved_.landscape && draft_.boundary==saved_.boundary &&
         draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter && draft_.props==saved_.props &&
         draft_.actors==saved_.actors && draft_.playerStart==saved_.playerStart &&
         draft_.wesOverrides==saved_.wesOverrides && draft_.willieOverrides==saved_.willieOverrides;
 }
+bool StationLayoutEditor::onlyMeshPaintChanged() const {
+    return available()&&draft_.meshPaint!=saved_.meshPaint&&draft_.landscape==saved_.landscape&&
+        draft_.props==saved_.props&&draft_.boundary==saved_.boundary&&draft_.arena==saved_.arena&&
+        draft_.fieldCenter==saved_.fieldCenter&&draft_.actors==saved_.actors&&draft_.playerStart==saved_.playerStart&&
+        draft_.wesOverrides==saved_.wesOverrides&&draft_.willieOverrides==saved_.willieOverrides;
+}
+
+bool StationLayoutEditor::beginMeshPaint(std::string* error) {
+    return attempt(error,[&] {
+        requireCleanDraft();
+        meshPaintActive_=true;
+        lastPaintDab_.reset();
+    });
+}
+
+void StationLayoutEditor::paintMesh(engine::scene::MeshPaintStamp stamp,bool erase) {
+    if(!meshPaintActive_) return;
+    auto& paint=draft_.meshPaint;
+    const glm::mat3 basis(stamp.right,stamp.up,stamp.depth);
+    if(std::abs(glm::determinant(basis))<1e-10f) return;
+    const auto toBrush=glm::inverse(basis);
+    const auto sameTarget=[&](const auto& dab) {
+        return dab.target==stamp.target&&dab.materialSource==stamp.materialSource;
+    };
+    const auto apply=[&](const auto& dab) {
+        if(erase) {
+            std::erase_if(paint,[&](const auto& previous) {
+                if(!sameTarget(previous)) return false;
+                const auto local=toBrush*(previous.center-dab.center);
+                return glm::dot(glm::vec2(local),glm::vec2(local))<=1&&std::abs(local.z)<=1.8f;
+            });
+        } else if(paint.size()<engine::scene::kMeshPaintMaximumStamps) paint.push_back(dab);
+    };
+    if(lastPaintDab_&&sameTarget(*lastPaintDab_)&&
+       glm::dot(glm::normalize(stamp.depth),glm::normalize(lastPaintDab_->depth))>.87f) {
+        auto delta=toBrush*(stamp.center-lastPaintDab_->center);
+        const auto distance=glm::length(glm::vec2(delta));
+        if(distance<.45f&&std::abs(delta.z)<.35f) return;
+        if(distance<12&&std::abs(delta.z)<1) {
+            const auto last=lastPaintDab_->center;
+            const auto end=stamp.center;
+            const int count=std::max(1,static_cast<int>(std::ceil(distance/.48f)));
+            for(int i=1;i<=count;++i) {
+                stamp.center=glm::mix(last,end,float(i)/count);
+                apply(stamp);
+            }
+            lastPaintDab_=std::move(stamp);
+            return;
+        }
+    }
+    apply(stamp);
+    lastPaintDab_=std::move(stamp);
+}
+
+void StationLayoutEditor::leaveMeshPaint() { lastPaintDab_.reset(); }
+
+void StationLayoutEditor::endMeshPaint() {
+    meshPaintActive_=false;
+    lastPaintDab_.reset();
+}
+
+void StationLayoutEditor::cancelMeshPaint() {
+    if(meshPaintActive_) cancel();
+}
+
 bool StationLayoutEditor::stageLandscape(std::optional<engine::scene::LandscapeTerrain> terrain,std::string* error) {
     return attempt(error,[&] {
         requireCleanDraft();
@@ -225,6 +303,35 @@ bool StationLayoutEditor::stageLandscape(std::optional<engine::scene::LandscapeT
         draft_.landscape=std::move(terrain);
     });
 }
+bool StationLayoutEditor::stageLandscapePlan(const engine::editor::EditorLandscapePlan& plan,std::string* error) {
+    return attempt(error,[&] {
+        requireCleanDraft();
+        auto terrain=draft_.landscape;
+        if(plan.create) {
+            if(terrain) throw std::runtime_error("Remove the existing Landscape before creating another.");
+            const auto& grid=*plan.create;
+            if(grid.heights||grid.heightCount!=0) throw std::runtime_error("Landscape plans create a flat grid.");
+            terrain=engine::scene::LandscapeTerrain::make(grid.columns,grid.rows,glm::make_vec3(grid.origin),grid.spacing);
+        }
+        if(!terrain) throw std::runtime_error("Create a Landscape before applying strokes.");
+        for(const auto& stroke:plan.strokes) {
+            const auto& brush=stroke.brush;
+            if(stroke.points.empty() || !(brush.radius>=.25f&&brush.radius<=64&&
+                brush.strength>=.01f&&brush.strength<=2))
+                throw std::runtime_error("Invalid Landscape stroke or brush settings.");
+            for(const auto point:stroke.points)
+                if(!terrain->heightAt(point)) throw std::runtime_error("A Landscape stroke point is outside the patch.");
+            auto previous=stroke.points.front();
+            const float flattenHeight=*terrain->heightAt(previous);
+            terrain->dab(previous,brush,flattenHeight);
+            for(const auto point:stroke.points.subspan(1))
+                landscapeSegment(*terrain,point,brush,flattenHeight,previous);
+        }
+        terrain->validate();
+        draft_.landscape=std::move(terrain);
+    });
+}
+
 bool StationLayoutEditor::previewLandscapeStroke(const engine::editor::EditorLandscapeStroke& stroke,std::string* error) {
     using Phase=engine::editor::EditorLandscapeStrokePhase;
     if(error) error->clear();
@@ -252,14 +359,7 @@ bool StationLayoutEditor::previewLandscapeStroke(const engine::editor::EditorLan
         });
     }
     if(stroke.phase!=Phase::Move||!landscapeLastDab_) return false;
-    const auto from=*landscapeLastDab_;
-    const float step=std::max(stroke.brush.radius*.22f,.12f);
-    const float distance=glm::distance(from,point);
-    if(distance<step*.45f) return true;
-    const int count=std::clamp(static_cast<int>(std::ceil(distance/step)),1,64);
-    for(int i=1;i<=count;++i)
-        draft_.landscape->dab(glm::mix(from,point,float(i)/count),stroke.brush,landscapeFlattenHeight_);
-    landscapeLastDab_=point;
+    landscapeSegment(*draft_.landscape,point,stroke.brush,landscapeFlattenHeight_,*landscapeLastDab_);
     return true;
 }
 void StationLayoutEditor::endLandscapeStroke() {
@@ -878,6 +978,7 @@ bool StationLayoutEditor::stageRemove(const char* id,std::string* error) {
         const std::string_view selected=id?id:"";
         if(auto item=findActor(draft_,selected);item!=draft_.actors.end()) {
             draft_.actors.erase(item);
+            std::erase_if(draft_.meshPaint,[&](const auto& paint) {return paint.target==selected;});
             for(auto& actor:draft_.actors) {
                 if(auto* c=std::get_if<ActorComponents>(&actor.settings);c&&c->trigger&&c->trigger->target==selected)
                     c->trigger->target.clear();
@@ -927,7 +1028,9 @@ std::optional<glm::vec2> StationLayoutEditor::dropPosition(const engine::editor:
 engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_t i) const {
     using namespace engine::editor;
     if(i>=count()) return {};
-    const auto firstActor=draft_.boundary.size()+draft_.props.size()+2;
+    const std::size_t guides=draft_.authoredOnly?0:2;
+    const auto firstProp=guides+draft_.boundary.size();
+    const auto firstActor=firstProp+draft_.props.size();
     if(i>=firstActor) {
         const auto& actor=draft_.actors[i-firstActor];
         const auto* light=std::get_if<field::StationAreaLight>(&actor.settings);
@@ -975,9 +1078,9 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
         }
         return result;
     }
-    const bool arena=i==0,field=i==1,markerPost=i>=draft_.boundary.size()+2;
+    const bool arena=guides&&i==0,field=guides&&i==1,markerPost=i>=firstProp;
     const auto& points=markerPost?draft_.props:draft_.boundary;
-    const auto* point=i<2?nullptr:&points[i-2-(markerPost?draft_.boundary.size():0)];
+    const auto* point=i<guides?nullptr:&points[i-(markerPost?firstProp:guides)];
     const bool pump=markerPost&&point->propKind==field::StationPropKind::FuelPump;
     const bool stone=markerPost&&point->propKind==field::StationPropKind::DesertStone;
     const bool scrub=markerPost&&point->propKind==field::StationPropKind::DesertScrub;
@@ -1155,13 +1258,20 @@ void StationLayoutEditor::drawGuides(IRenderBackend& renderer,const glm::mat4& v
             line(p+radius*glm::vec2(std::cos(a),std::sin(a)),p+radius*glm::vec2(std::cos(b),std::sin(b)),color,center.y);
         }
     };
+    if(scene.authoredOnly()) {
+        for(int coordinate=-64;coordinate<=64;coordinate+=2) {
+            const glm::vec3 color=coordinate==0?glm::vec3(.24f,.38f,.45f):glm::vec3(.15f,.19f,.23f);
+            line({coordinate,-64},{coordinate,64},color,-.02f);
+            line({-64,coordinate},{64,coordinate},color,-.02f);
+        }
+    }
     const bool layoutSpawns=available()&&!scene.story;
-    if(!layoutSpawns||!field::stationMarker(draft_.actors,"player"))
+    if(!scene.authoredOnly()&&(!layoutSpawns||!field::stationMarker(draft_.actors,"player")))
         startArrow(layoutSpawns?draft_.playerSpawn():scene.playerSpawn,
             layoutSpawns?glm::radians(draft_.playerStart.yawDegrees):scene.playerYawRadians,{.32f,1,.61f});
-    if(!layoutSpawns||!field::stationMarker(draft_.actors,"npc"))
+    if(!scene.authoredOnly()&&(!layoutSpawns||!field::stationMarker(draft_.actors,"npc")))
         startArrow(layoutSpawns?draft_.willieSpawn():scene.willieSpawn,scene.willieYawRadians,{.82f,.55f,1});
-    if(available()) {
+    if(available()&&!scene.authoredOnly()) {
         for(std::size_t i=0;i<draft_.boundary.size();++i) line(draft_.boundary[i].position,
             draft_.boundary[(i+1)%draft_.boundary.size()].position,{1,.65f,.12f});
         line(draft_.fieldCenter-glm::vec2(1.5f,0),draft_.fieldCenter+glm::vec2(1.5f,0),{.1f,.85f,1});
@@ -1180,6 +1290,8 @@ void StationLayoutEditor::drawGuides(IRenderBackend& renderer,const glm::mat4& v
             line(p-glm::vec2(.55f,0),p+glm::vec2(.55f,0),color);
             line(p-glm::vec2(0,.55f),p+glm::vec2(0,.55f),color);
         }
+    }
+    if(available()) {
         for(const auto& actor:draft_.actors) {
             if(std::holds_alternative<field::StationWeather>(actor.settings)) continue;
             const glm::vec2 p(actor.position.x,actor.position.z);

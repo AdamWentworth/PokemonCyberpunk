@@ -87,6 +87,14 @@
       "category": "References",
       "environment_asset_id": "outskirt/colosseum-environment",
       "status": "implemented"
+    },
+    {
+      "scene_id": "outskirt/rebuild",
+      "display_name": "Outskirt Stand (Rebuild)",
+      "category": "Locations",
+      "environment_asset_id": "fixture/environment",
+      "status": "implemented",
+      "authored_scene_path": "config/scenes/outskirt_rebuild_layout.json"
     }
   ],
   "editor_plugin": {

@@ -144,6 +144,7 @@ add_library(cyberpunk_game STATIC
     src/game/field/ExplorationSession.cpp
     src/game/field/OutskirtStory.cpp
     src/game/field/OutskirtInterior.cpp
+    src/game/field/presentation/StationSurfacePaint.cpp
     src/game/field/presentation/ExplorationPresentation.cpp)
 target_include_directories(cyberpunk_game PUBLIC "${CYBERPUNK_GAME_ROOT}")
 target_compile_definitions(cyberpunk_game PRIVATE CYBERPUNK_PROJECT_ROOT="${CMAKE_CURRENT_SOURCE_DIR}")

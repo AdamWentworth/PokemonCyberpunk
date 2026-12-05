@@ -1,2 +1,2 @@
 #!/bin/sh
-exec python3 "$(dirname -- "$0")/launch_qt_editor.py" "$@"
+exec python3 "$(dirname -- "$0")/launch_qt_editor.py" --scene-view "$@"

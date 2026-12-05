@@ -24,6 +24,7 @@ struct OutskirtEncounterScene {
     std::string environmentPath;
     std::optional<StationLayout> layout;
     std::string layoutPath;
+    bool authoredOnly() const { return layout && layout->authoredOnly; }
     std::optional<cyberpunk::environment::OutdoorProfile> outdoorProfile;
     glm::vec3 playerSpawn{-2.0f, 0.9f, 3.0f};
     glm::vec3 willieSpawn{-5.0f, 0.9f, 3.0f};
@@ -47,6 +48,7 @@ camera::ExplorationCameraSettings configuredCameraSettings(
     camera::ExplorationCameraSettings settings = cameraSettings());
 struct OutskirtSceneInputs {
     std::string encounter, environment, castRoot, profile, story, storyRoot, interior, interiorRoot, characterPrefabs;
+    std::filesystem::path layoutOverride;
     static OutskirtSceneInputs fromEnvironment();
 };
 OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& = OutskirtSceneInputs::fromEnvironment(),

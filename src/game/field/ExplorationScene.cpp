@@ -44,7 +44,7 @@ OutskirtSceneInputs OutskirtSceneInputs::fromEnvironment() {
         env::get("PHLOSION_OUTSKIRT_STORY_ROOT").value_or(""),
         env::get("PHLOSION_OUTSKIRT_INTERIOR_JSON").value_or(""),
         env::get("PHLOSION_OUTSKIRT_INTERIOR_ROOT").value_or(""),
-        env::get("PHLOSION_OUTSKIRT_CHARACTER_PREFAB_ROOT").value_or("")};
+        env::get("PHLOSION_OUTSKIRT_CHARACTER_PREFAB_ROOT").value_or(""), {}};
 }
 OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inputs,const StationLayout* unsavedLayout,
     const CharacterPrefabEdit* unsavedPrefab) {
@@ -72,7 +72,7 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inp
         result.exitEdges.push_back({{edge[0][0].get<float>(),edge[0][1].get<float>()},
                                    {edge[1][0].get<float>(),edge[1][1].get<float>()}});
     }
-    const auto layoutPath=stationLayoutPath(inputs.encounter);
+    const auto layoutPath=inputs.layoutOverride.empty() ? stationLayoutPath(inputs.encounter) : inputs.layoutOverride;
     require(!unsavedLayout||!layoutPath.empty(), "The active location no longer has a station layout");
     if(!layoutPath.empty()) {
         if(unsavedLayout) unsavedLayout->validate();
@@ -82,7 +82,7 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inp
         result.playerYawRadians=glm::radians(result.layout->playerStart.yawDegrees);
         result.exitEdges=result.layout->exits();
     }
-    field::WorldMapTravel validateBoundary(result.exitEdges);
+    if(!result.authoredOnly()) field::WorldMapTravel validateBoundary(result.exitEdges);
     result.willieModel = scene.at("willie_model").get<std::string>();
     result.willieIdleAnimation = scene.at("willie_idle_animation").get<std::string>();
     const auto& camera = scene.at("camera");
@@ -108,7 +108,10 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inp
         result.willieIdleAnimation = result.williePrefab.idleAnimation;
     }
 
-    result.player = result.playerPrefab.defaults;
+    if(result.authoredOnly()) {
+        result.player={};
+        result.player.camera=cameraSettings();
+    } else result.player=result.playerPrefab.defaults;
     result.player.camera = configuredCameraSettings(result.player.camera);
     result.interactionRadius = result.playerPrefab.interactionRadius;
     result.willie = result.williePrefab.defaults;
@@ -121,33 +124,35 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inp
     const float willieHeightChange = result.willie.capsuleHalfHeight - .9f;
     result.playerSpawn.y += heightChange;
     result.willieSpawn.y += willieHeightChange;
-    const auto& collision = scene.at("collision");
-    const auto& meshNodes = collision.at("mesh_nodes");
-    require(meshNodes.is_array() && !meshNodes.empty(), "Outskirt collision needs mesh nodes");
-    std::unordered_set<std::string> names;
-    for (const auto& value : meshNodes) {
-        const auto name = value.get<std::string>();
-        require(!name.empty() && names.insert(name).second,
-                "Outskirt collision mesh names must be unique");
-        result.collisionMeshNodes.push_back(name);
-    }
-    const auto& boxes = collision.at("boxes");
-    require(boxes.is_array(), "Outskirt collision boxes must be an array");
-    for (const auto& value : boxes) {
-        CourseBox box;
-        box.name = value.at("name").get<std::string>();
-        box.center = position(value.at("center"));
-        box.half = position(value.at("half_extents"));
-        box.pitch = glm::radians(value.value("pitch_degrees", 0.0f));
-        box.sensor = value.value("sensor", false);
-        require(!box.name.empty() && names.insert(box.name).second,
-                "Outskirt collision names must be unique");
-        require(std::isfinite(box.center.x) && std::isfinite(box.center.y) &&
-                std::isfinite(box.center.z) && std::isfinite(box.half.x) &&
-                std::isfinite(box.half.y) && std::isfinite(box.half.z) &&
-                std::isfinite(box.pitch) && glm::all(glm::greaterThan(box.half, glm::vec3(0))),
-                "Invalid Outskirt collision box");
-        result.collisionBoxes.push_back(box);
+    if(!result.authoredOnly()) {
+        const auto& collision = scene.at("collision");
+        const auto& meshNodes = collision.at("mesh_nodes");
+        require(meshNodes.is_array() && !meshNodes.empty(), "Outskirt collision needs mesh nodes");
+        std::unordered_set<std::string> names;
+        for (const auto& value : meshNodes) {
+            const auto name = value.get<std::string>();
+            require(!name.empty() && names.insert(name).second,
+                    "Outskirt collision mesh names must be unique");
+            result.collisionMeshNodes.push_back(name);
+        }
+        const auto& boxes = collision.at("boxes");
+        require(boxes.is_array(), "Outskirt collision boxes must be an array");
+        for (const auto& value : boxes) {
+            CourseBox box;
+            box.name = value.at("name").get<std::string>();
+            box.center = position(value.at("center"));
+            box.half = position(value.at("half_extents"));
+            box.pitch = glm::radians(value.value("pitch_degrees", 0.0f));
+            box.sensor = value.value("sensor", false);
+            require(!box.name.empty() && names.insert(box.name).second,
+                    "Outskirt collision names must be unique");
+            require(std::isfinite(box.center.x) && std::isfinite(box.center.y) &&
+                    std::isfinite(box.center.z) && std::isfinite(box.half.x) &&
+                    std::isfinite(box.half.y) && std::isfinite(box.half.z) &&
+                    std::isfinite(box.pitch) && glm::all(glm::greaterThan(box.half, glm::vec3(0))),
+                    "Invalid Outskirt collision box");
+            result.collisionBoxes.push_back(box);
+        }
     }
     require(std::isfinite(result.interactionRadius) && result.interactionRadius > 0.5f && result.interactionRadius < 5.0f,
             "Invalid Outskirt interaction radius");

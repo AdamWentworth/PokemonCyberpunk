@@ -1,4 +1,6 @@
 #include "engine/assets/ResourceBank.h"
+#include "engine/assets/phlosion/PhlosionBinaryCodec.h"
+#include "engine/assets/phlosion/PhlosionResourceContainer.h"
 #include "game/settings/GraphicsMenu.h"
 #include "game/battle/BattleEncounter.h"
 #include "game/battle/presentation/BattlePerformance.h"
@@ -21,11 +23,13 @@
 #include "engine/vfx/portable/PortableEffect.h"
 
 #include <algorithm>
+#include "engine/editor/EditorMeshPaint.h"
 #include <ranges>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <format>
 #include <iostream>
 #include <optional>
 #include <glm/glm.hpp>
@@ -191,6 +195,29 @@ cyberpunk::editor::BattlePreviewAsset stationPartAsset(const cyberpunk::field::p
 constexpr float stationPlanHalfHeight=32.f;
 constexpr float stationPlanFov=45.f;
 constexpr glm::vec3 stationPlanTarget{-7,0,-10};
+constexpr std::string_view rebuildSceneId="outskirt/rebuild";
+constexpr char landscapeId[]="outskirt/authored-landscape";
+
+struct LandscapeColorProperty {
+    const char* section;
+    const char* id;
+    const char* label;
+    std::array<int,3> engine::scene::LandscapeSurface::*color;
+    std::size_t channel;
+};
+
+constexpr std::array landscapeColorProperties{
+    LandscapeColorProperty{"Sand albedo (sRGB)","sand-red","Red",&engine::scene::LandscapeSurface::sandRgb,0},
+    LandscapeColorProperty{"Sand albedo (sRGB)","sand-green","Green",&engine::scene::LandscapeSurface::sandRgb,1},
+    LandscapeColorProperty{"Sand albedo (sRGB)","sand-blue","Blue",&engine::scene::LandscapeSurface::sandRgb,2},
+    LandscapeColorProperty{"Gravel albedo (sRGB)","gravel-red","Red",&engine::scene::LandscapeSurface::gravelRgb,0},
+    LandscapeColorProperty{"Gravel albedo (sRGB)","gravel-green","Green",&engine::scene::LandscapeSurface::gravelRgb,1},
+    LandscapeColorProperty{"Gravel albedo (sRGB)","gravel-blue","Blue",&engine::scene::LandscapeSurface::gravelRgb,2},
+};
+
+bool detailedStation(std::string_view scene) {
+    return scene=="fixture/scene" || scene==rebuildSceneId;
+}
 
 float stationPlanHeightAtDistance(float distance) {
     return distance*std::tan(glm::radians(stationPlanFov*.5f));
@@ -301,7 +328,15 @@ public:
                 locations_=nlohmann::json::parse(file);
                 if (locations_.at("schema")!="cyberpunk-editor-locations-v1")
                     throw std::runtime_error("Unexpected editor location catalog");
-                const auto& locations=locations_.at("locations");
+                auto& locations=locations_.at("locations");
+                if(const auto rebuild=std::ranges::find(context.descriptor->scenes,rebuildSceneId,
+                        &engine::editor::ProjectScene::sceneId);
+                   rebuild!=context.descriptor->scenes.end() && locations.contains("fixture/scene")) {
+                    auto entry=locations.at("fixture/scene");
+                    entry["layout_override"]=(projectRoot_/rebuild->authoredScenePath).lexically_normal().generic_string();
+                    entry["display_name"]=rebuild->displayName;
+                    locations[rebuildSceneId]=std::move(entry);
+                }
                 if (const auto reference=locations.find("outskirt/colosseum"); reference!=locations.end()) {
                     referenceAssets_=referenceAssets(*reference);
                 }
@@ -315,6 +350,8 @@ public:
                 return loadLocation(activeScene_,outError);
             }
         }
+        if(context.descriptor && context.descriptor->startupSceneId==rebuildSceneId)
+            throw std::runtime_error("Open Pokémon Cyberpunk with its normal project launcher to load the rebuild's station assets.");
         weatherAudio_=std::make_unique<cyberpunk::environment::WeatherAudio>(env::get("PHLOSION_WEATHER_AUDIO_OUTPUT").value_or(env::get("PHLOSION_BATTLE_AUDIO_OUTPUT").value_or("1"))!="0");
         if(!battleMode_) {
             const auto settings = cyberpunk::field::configuredCameraSettings();
@@ -433,10 +470,12 @@ public:
             if(layoutEditor_.available()) actorDraft=std::span(layoutEditor_.draft().actors);
             presentation_->draw(*c.renderer,*session_,c.surfaceWidth,c.surfaceHeight,environment,worldEnvironment_->rainSnapshot(),
                 &pose,glm::value_ptr(vp),true,1,layoutEditor_.propsDraft(),actorDraft,
-                layoutEditor_.available()?&layoutEditor_.draft().landscape:nullptr);
+                layoutEditor_.available()?&layoutEditor_.draft().landscape:nullptr,
+                layoutEditor_.available()?&layoutEditor_.draft().meshPaint:nullptr,meshPaintDragging_);
             if(!viewingActorCamera_) {
                 layoutEditor_.drawGuides(*c.renderer,vp,c.surfaceWidth,c.surfaceHeight,*scene);
                 layoutEditor_.drawModelingGuide(*c.renderer,vp,c.surfaceWidth,c.surfaceHeight);
+                drawMeshPaintCursor(*c.renderer,vp,c.surfaceWidth,c.surfaceHeight);
             }
             traceLocation(*c.renderer);
             return;
@@ -537,6 +576,17 @@ public:
                 return false;
             }
         } else if(requested!=(battleMode_?"battle":"exploration"))return false;
+        const auto* scene=session_?session_->encounterScene():nullptr;
+        if(scene&&scene->authoredOnly()) {
+            if(scene->placedPlayerPawn.empty()) {
+                if(error) *error="Place a Wes Pawn and enable Use as player on Play in the Inspector.";
+                return false;
+            }
+            if(!session_->playerSpawnHasGround()) {
+                if(error) *error="Place the player spawn above an authored walkable surface.";
+                return false;
+            }
+        }
         if(selected_)resetGamePreview();
         selected_=true;return true;
     }
@@ -546,11 +596,16 @@ public:
         const auto child=std::ranges::find(parts,id,[](const auto& part){return std::string_view(part.id);});
         return child==parts.end()?nullptr:child->parentId;
     }
-    bool beginEditorSceneView(engine::editor::EditorSceneCameraPose& pose) const {
+    bool beginEditorSceneView(engine::editor::EditorSceneCameraPose& pose) {
         if(!session_||!session_->encounterScene()) return false;
-        if(activeScene_=="fixture/scene"&&layoutEditor_.available()) {
-            pose.position=coordinates(stationHomePosition());
-            pose.target=coordinates(stationPlanTarget);
+        layoutEditor_.planView=false;
+        if(session_->encounterScene()->authoredOnly()) {
+            pose.position={0,9,16};
+            pose.target={0,0,0};
+            pose.verticalFovDegrees=stationPlanFov;
+        } else if(detailedStation(activeScene_)&&layoutEditor_.available()) {
+            pose.position=coordinates(stationPlanTarget+glm::vec3(0,9,11));
+            pose.target=coordinates(stationPlanTarget+glm::vec3(0,.2f,-10));
             pose.verticalFovDegrees=stationPlanFov;
         } else {
             const auto& home=session_->cameraPose();
@@ -560,6 +615,17 @@ public:
             pose.nearPlane=home.nearPlane;
             pose.farPlane=home.farPlane;
         }
+        return true;
+    }
+    engine::editor::EditorSceneProjection sceneProjection() const {
+        using Projection=engine::editor::EditorSceneProjection;
+        if(!layoutEditor_.available()) return Projection::Unsupported;
+        return layoutEditor_.planView ? Projection::Plan : Projection::Perspective;
+    }
+    bool setSceneProjection(engine::editor::EditorSceneProjection projection) {
+        using Projection=engine::editor::EditorSceneProjection;
+        if(!layoutEditor_.available() || projection==Projection::Unsupported) return false;
+        layoutEditor_.planView=projection==Projection::Plan;
         return true;
     }
     bool editorBounds(std::string_view id,engine::editor::EditorSceneWorldBounds& bounds) const {
@@ -576,9 +642,10 @@ public:
         return false;
     }
     std::size_t layoutObjectCount() const noexcept override {
-        const bool hasStarts=session_&&session_->encounterScene();
+        const auto* scene=session_?session_->encounterScene():nullptr;
+        const bool hasStarts=scene&&!scene->authoredOnly();
         const bool authoredLandscape=layoutEditor_.available()&&layoutEditor_.draft().landscape.has_value();
-        return layoutEditor_.count()+editorStationAssembly().size()+(hasStarts?2+outlinerRows_.size():0)+authoredLandscape;
+        return layoutEditor_.count()+(hasStarts?editorStationAssembly().size()+2+outlinerRows_.size():0)+authoredLandscape;
     }
     engine::editor::EditorProjectLayoutObject layoutObject(std::size_t i) const noexcept override {
         const auto editableCount=layoutEditor_.count();
@@ -599,8 +666,8 @@ public:
                 const auto info=landscapeInfo();
                 engine::editor::EditorProjectLayoutObject landscape{.stableId=info.objectId,
                     .displayName="Landscape",.typeName="Landscape",.coordinateSystem="World metres",
-                    .targetKind="terrain",.categoryPath="Environment",.inspectorSummary="Use Landscape mode to sculpt the ground and paint sand or gravel.",
-                    .capabilities=engine::editor::EditorProjectLayoutReadOnlyDetails,
+                    .targetKind="terrain",.categoryPath="Environment",.inspectorSummary="Edit the surface here. Use Landscape mode to sculpt and paint.",
+                    .capabilities=0,
                     .translation={info.origin[0],info.origin[1],info.origin[2]},
                     .boundsMinimum={info.minimum[0],info.minimum[1],info.minimum[2]},
                     .boundsMaximum={info.maximum[0],info.maximum[1],info.maximum[2]}};
@@ -609,6 +676,7 @@ public:
             }
             --i;
         }
+        if(!session_||!session_->encounterScene()||session_->encounterScene()->authoredOnly()) return {};
         const auto parts=editorStationAssembly();
         const auto index=i-editableCount;
         if(index>=parts.size()) {
@@ -880,6 +948,18 @@ public:
     }
 
     engine::editor::EditorSceneInspectorFields actorInspector(std::string_view id) const {
+        if(id==landscapeId&&canPlaceStationProp()&&!comparison_&&layoutEditor_.draft().landscape) {
+            const auto& surface=layoutEditor_.draft().landscape->surface;
+            componentInspector_.clear();
+            for(const auto& property:landscapeColorProperties) {
+                componentInspector_.push_back({property.section,{.id=property.id,.displayName=property.label,
+                    .kind=FieldKind::Float,.defaultFloat=static_cast<float>((surface.*property.color)[property.channel]),
+                    .minimumFloat=0,.maximumFloat=255,.stepFloat=1}});
+            }
+            componentInspector_.push_back({"Landscape surface",{.id="surface-roughness",.displayName="Roughness",
+                .kind=FieldKind::Float,.defaultFloat=surface.roughness,.minimumFloat=.05f,.maximumFloat=1,.stepFloat=.01f}});
+            return {componentInspector_.data(),componentInspector_.size()};
+        }
         if(const auto* item=layoutEditor_.actor(id)) if(const auto* c=std::get_if<engine::scene::ActorComponents>(&item->settings)) {
             using engine::editor::EditorSceneInspectorField;
             componentInspector_.clear();
@@ -1117,6 +1197,21 @@ public:
     bool setActorDetail(const char* id,const engine::editor::EditorProjectCommandValue& value,std::string* error) {
         const std::string_view actor=id?id:"";
         const std::string_view key=value.id?value.id:"";
+        if(actor==landscapeId&&canPlaceStationProp()&&!comparison_&&layoutEditor_.draft().landscape) {
+            auto patch=*layoutEditor_.draft().landscape;
+            const float number=value.floatValue;
+            if(key=="surface-roughness") {
+                patch.surface.roughness=number;
+            } else {
+                const auto property=std::ranges::find(landscapeColorProperties,key,&LandscapeColorProperty::id);
+                if(property==landscapeColorProperties.end()||!(number>=0&&number<=255)||std::floor(number)!=number) {
+                    if(error) *error="Choose an RGB channel value from 0 to 255.";
+                    return false;
+                }
+                (patch.surface.*property->color)[property->channel]=static_cast<int>(number);
+            }
+            return layoutEditor_.stageLandscape(std::move(patch),error)&&saveLayoutDraft(error);
+        }
         if(canPlaceStationProp()&&!comparison_&&session_&&session_->encounterScene()&&
             (actor=="outskirt/wes"||actor=="outskirt/willie"||actor=="prefab/wes"||actor=="prefab/willie")) {
             const bool player=actor=="outskirt/wes"||actor=="prefab/wes";
@@ -1270,12 +1365,17 @@ public:
         if(!info.available) return info;
         const auto& terrain=layoutEditor_.draft().landscape;
         if(!terrain) {
+            if(layoutEditor_.draft().authoredOnly) {
+                info.columns=33;info.rows=33;info.spacing=1.f;
+                info.origin[0]=-16;info.origin[1]=0;info.origin[2]=-16;
+                return info;
+            }
             // A small, open patch east of the existing fuel station.
             info.columns=11;info.rows=17;info.spacing=.5f;
             info.origin[0]=8.5f;info.origin[1]=.45f;info.origin[2]=-31;
             return info;
         }
-        info.exists=true;info.objectId="outskirt/authored-landscape";info.columns=terrain->columns;info.rows=terrain->rows;info.spacing=terrain->spacing;
+        info.exists=true;info.objectId=landscapeId;info.columns=terrain->columns;info.rows=terrain->rows;info.spacing=terrain->spacing;
         const auto extrema=std::ranges::minmax_element(terrain->heights);
         const auto maximum=terrain->upperCorner();
         const auto copy=[](glm::vec3 value,float* out){out[0]=value.x;out[1]=value.y;out[2]=value.z;};
@@ -1285,10 +1385,44 @@ public:
         return info;
     }
 
+    engine::editor::EditorLandscapePlanState landscapePlanState() const {
+        auto info=landscapeInfo();
+        if(!info.available) return {info,"unavailable"};
+        const auto& terrain=layoutEditor_.draft().landscape;
+        if(!terrain) return {info,"empty"};
+        engine::assets::phrc::BinaryWriter data;
+        data.i32(terrain->columns);
+        data.i32(terrain->rows);
+        for(const float coord:info.origin) data.f32(coord==0 ? 0.f : coord);
+        data.f32(terrain->spacing);
+        for(const float height:terrain->heights) data.f32(height==0 ? 0.f : height);
+        data.raw(terrain->gravel.data(),terrain->gravel.size());
+        if(terrain->surface!=engine::scene::LandscapeSurface{}) {
+            for(const int channel:terrain->surface.sandRgb) data.i32(channel);
+            for(const int channel:terrain->surface.gravelRgb) data.i32(channel);
+            data.f32(terrain->surface.roughness);
+        }
+        return {info,std::format("v1-{:016x}",engine::assets::phrc::contentHash64(data.bytes()))};
+    }
+
+    bool applyLandscapePlan(const engine::editor::EditorLandscapePlan& plan,bool write,
+                            engine::editor::EditorLandscapePlanState& proposed,std::string* error) {
+        const auto state=landscapePlanState();
+        if(!state.terrain.available||!plan.expectedRevision||state.revision!=plan.expectedRevision) {
+            if(error) *error="Landscape workspace or revision changed. Inspect the active Landscape and prepare a new plan.";
+            return false;
+        }
+        if(!layoutEditor_.stageLandscapePlan(plan,error)) return false;
+        proposed=landscapePlanState();
+        if(write) return saveLayoutDraft(error);
+        layoutEditor_.cancel();
+        return true;
+    }
+
     bool createLandscape(const engine::editor::EditorLandscapeCreate& request,std::string* error) {
         try {
             if(!landscapeInfo().available||layoutEditor_.draft().landscape)
-                throw std::runtime_error("Open Outskirt Stand and remove its editable landscape before creating another.");
+                throw std::runtime_error("Open a level with an empty Landscape slot before creating terrain.");
             if((request.heights==nullptr)!=(request.heightCount==0))
                 throw std::runtime_error("The heightmap samples are missing.");
             auto terrain=engine::scene::LandscapeTerrain::make(request.columns,request.rows,glm::make_vec3(request.origin),
@@ -1317,6 +1451,64 @@ public:
             return saveLayoutDraft(error);
         }
         return layoutEditor_.previewLandscapeStroke(stroke,error);
+    }
+
+    bool meshPaintAvailable() const {
+        return modelingAvailable()&&presentation_&&presentation_->outdoorAsset();
+    }
+
+    bool meshPaintStroke(const engine::editor::EditorMeshPaintStroke& stroke,std::string* error) {
+        using Phase=engine::editor::EditorLandscapeStrokePhase;
+        if(error) error->clear();
+        meshPaintHover_.reset();
+        if(stroke.phase==Phase::Cancel) {
+            meshPaintDragging_=false;
+            layoutEditor_.cancelMeshPaint();
+            return true;
+        }
+        if(stroke.phase==Phase::Leave) {
+            layoutEditor_.leaveMeshPaint();
+            return true;
+        }
+        if(!meshPaintAvailable()) {
+            meshPaintDragging_=false;
+            layoutEditor_.cancelMeshPaint();
+            return false;
+        }
+        if(stroke.phase==Phase::End) {
+            meshPaintDragging_=false;
+            layoutEditor_.endMeshPaint();
+            return saveLayoutDraft(error);
+        }
+        const auto& brush=stroke.brush;
+        if(!std::isfinite(brush.radius)||brush.radius<.05f||brush.radius>5||
+           !std::isfinite(brush.opacity)||brush.opacity<.01f||brush.opacity>1) return false;
+        const auto ray=layoutEditor_.viewportSegment(stroke.pixel);
+        if(!ray) return false;
+        auto picked=presentation_->pickMeshPaint(layoutEditor_.draft().actors,ray->first,ray->second,
+            brush.radius,brush.opacity,brush.pigment);
+        if(picked&&layoutEditor_.draft().landscape) {
+            const auto terrain=layoutEditor_.draft().landscape->hit(ray->first,ray->second);
+            if(terrain&&glm::distance(ray->first,*terrain)<glm::distance(ray->first,picked->hit.position)) picked.reset();
+        }
+        if(!picked) {
+            layoutEditor_.leaveMeshPaint();
+            return false;
+        }
+        meshPaintHover_=picked->hit;
+        meshPaintRadius_=brush.radius;
+        meshPaintErasing_=brush.erase;
+        if(stroke.phase==Phase::Hover) return true;
+        if(stroke.phase==Phase::Begin) {
+            if(!brush.erase&&layoutEditor_.draft().meshPaint.size()>=engine::scene::kMeshPaintMaximumStamps) {
+                if(error) *error="This scene has 512 mesh paint dabs. Erase some paint to make room.";
+                return false;
+            }
+            if(!layoutEditor_.beginMeshPaint(error)) return false;
+            meshPaintDragging_=true;
+        }
+        if(meshPaintDragging_) layoutEditor_.paintMesh(std::move(picked->stamp),brush.erase);
+        return meshPaintDragging_;
     }
 
     bool modelingAvailable() const {
@@ -1396,6 +1588,9 @@ public:
                 else if(components->emitter) group=components->emitter->effect.empty()?all:"Visual Effects";
             }
             if(components&&components->character) {
+                const std::string_view id=preset.id;
+                if((id=="actors/pawn"&&layoutEditor_.draft().authoredOnly)||
+                    (id=="actors/wes-pawn"&&!layoutEditor_.draft().authoredOnly)) continue;
                 const bool wes=components->character->model=="wes";
                 if(!presentation_||(wes?!presentation_->wesAsset():!presentation_->willieAsset())) continue;
                 if(std::string_view(preset.id)=="actors/wes-character"||std::string_view(preset.id)=="actors/willie-character")
@@ -1672,7 +1867,7 @@ public:
             battle() ? "battle" : session_ && session_->indoors() ? "interior" : "field",weatherAudio_.get());
         const int capture=std::stoi(env::get("PHLOSION_BACKEND_SCREENSHOT_FRAME").value_or("160"));
         if(frames_==capture) {
-            if(encounterMode_)cyberpunk::field::presentation::writeEncounterHandshake(env::get("PHLOSION_EXPLORATION_HANDSHAKE").value_or(""),"editor",
+            if(encounterMode_&&encounter_)cyberpunk::field::presentation::writeEncounterHandshake(env::get("PHLOSION_EXPLORATION_HANDSHAKE").value_or(""),"editor",
                 env::get("PHLOSION_EXPLORATION_API").value_or(c.renderer->backendId()),*session_,*presentation_,
                 battle(),encounter_->ticks(),encounter_->count(),encounter_->lastOutcome(),*c.renderer,c.surfaceWidth,c.surfaceHeight,frames_,battleViewport_,weatherAudio_->state());
             else if(battle())cyberpunk::battle::presentation::writeBattleHandshake(env::get("PHLOSION_EXPLORATION_HANDSHAKE").value_or(""),"editor",
@@ -1746,7 +1941,37 @@ public:
             (!battle()->usesRules() || engine::editor::gameInputEnabled(c)));
     }
 private:
-    bool canPlaceStationProp() const noexcept { return activeScene_=="fixture/scene" && layoutEditor_.available(); }
+    void drawMeshPaintCursor(IRenderBackend& renderer,const glm::mat4& vp,int width,int height) {
+        if(!meshPaintHover_) return;
+        const auto center=meshPaintHover_->position+meshPaintHover_->normal*.015f;
+        const auto normal=meshPaintHover_->normal;
+        const auto up=std::abs(normal.y)<.9f?glm::vec3(0,1,0):glm::vec3(0,0,1);
+        const auto u=glm::normalize(glm::cross(up,normal)),v=glm::cross(normal,u);
+        constexpr int sides=40;
+        std::array<IRenderBackend::WorldMeshVertex,2*sides> vertices{};
+        std::array<std::uint32_t,12*sides> indices{};
+        const auto color=meshPaintErasing_?glm::vec3(1,.42f,.25f):glm::vec3(.55f,.92f,1);
+        for(int i=0;i<sides;++i) {
+            const auto angle=6.2831853f*i/sides;
+            const auto ray=std::cos(angle)*u+std::sin(angle)*v;
+            const auto thickness=std::clamp(meshPaintRadius_*.045f,.003f,.03f);
+            for(int j=0;j<2;++j) {
+                const auto p=center+(meshPaintRadius_+(j?thickness:-thickness))*ray;
+                vertices[2*i+j]={p.x,p.y,p.z,0,0,color.r,color.g,color.b,.9f};
+            }
+            const auto a=static_cast<std::uint32_t>(2*i),b=static_cast<std::uint32_t>(2*((i+1)%sides));
+            const std::array face{a,b,b+1,a,b+1,a+1,b+1,b,a,a+1,b+1,a};
+            std::ranges::copy(face,indices.begin()+12*i);
+        }
+        IRenderBackend::WorldTextureData material;
+        material.materialMode=255;
+        material.alphaMode=2;
+        material.depthTestEnabled=0;
+        renderer.drawWorldIndexedMeshTextured(vertices.data(),vertices.size(),indices.data(),indices.size(),
+            &material,glm::value_ptr(vp),width,height);
+    }
+
+    bool canPlaceStationProp() const noexcept { return detailedStation(activeScene_) && layoutEditor_.available(); }
     bool hasWesMesh() const noexcept { return presentation_&&presentation_->wesAsset(); }
     bool canEditPlayerStart() const noexcept {
         const auto* scene=session_?session_->encounterScene():nullptr;
@@ -1763,7 +1988,7 @@ private:
     bool hasStationEnvironment() const noexcept { return canPlaceStationProp() && presentation_ && presentation_->outdoorAsset(); }
     const char* scrubSource() const noexcept { return hasStationEnvironment()?presentation_->scrubSource():nullptr; }
     bool canDressForecourt() const noexcept {
-        return scrubSource()&&presentation_->stationAssetPart(cyberpunk::field::stationDesertStoneAssetId);
+        return canPlaceStationProp()&&!layoutEditor_.draft().authoredOnly&&scrubSource()&&presentation_->stationAssetPart(cyberpunk::field::stationDesertStoneAssetId);
     }
     bool previewForecourt(std::span<const engine::editor::EditorProjectCommandValue> values,
                           engine::editor::EditorProjectCommandResult& result,std::string* error) {
@@ -1868,6 +2093,8 @@ private:
     bool saveLayoutDraft(std::string* error) {
         if(!layoutEditor_.hasDraft()) { if(error) error->clear();return true; }
         const auto* current=session_?session_->encounterScene():nullptr;
+        if(layoutEditor_.onlyMeshPaintChanged()&&current&&current->layout&&layoutEditor_.savesTo(current->layoutPath))
+            return saveMeshPaintDraft(error);
         if(layoutEditor_.onlyLandscapeChanged()&&current&&current->layout&&layoutEditor_.savesTo(current->layoutPath))
             return saveLandscapeDraft(error);
         if(layoutEditor_.onlyPropsChanged() && current && current->layout && layoutEditor_.savesTo(current->layoutPath))
@@ -1886,6 +2113,23 @@ private:
         if(loadLocation(activeScene_,error,&layoutEditor_.draft())) return true;
         layoutEditor_.cancel();
         return false;
+    }
+
+    bool saveMeshPaintDraft(std::string* error) {
+        try {
+            auto paint=layoutEditor_.draft().meshPaint;
+            const bool pending=pendingEncounter_&&pendingEncounter_->layout;
+            auto pendingPaint=pending?paint:std::vector<engine::scene::MeshPaintStamp>{};
+            if(!layoutEditor_.commit(error)) return false;
+            session_->setStationMeshPaint(std::move(paint));
+            if(pending) pendingEncounter_->layout->meshPaint=std::move(pendingPaint);
+            locationDraws_=0;
+            return true;
+        } catch(const std::exception& exception) {
+            layoutEditor_.cancel();
+            if(error) *error=exception.what();
+            return false;
+        }
     }
 
     bool saveLandscapeDraft(std::string* error) {
@@ -2023,6 +2267,7 @@ private:
             {"cloud_coverage",worldEnvironment_->weatherCoverage()},{"weather_audio",weatherAudio_->state()},
             {"imports",presentation_->imports()},{"environment",presentation_->environmentState()},
             {"precipitation",presentation_->rainState()},{"surfaces",presentation_->surfaceState()},
+            {"authored_only",scene->authoredOnly()},
             {"exploration",session_->state()},{"story_enabled",bool(scene->story)},
             {"interior_enabled",bool(scene->interior)},
             {"resources",{{"live_scopes",resources.liveScopes},{"pending_scopes",resources.pendingReleaseScopes},
@@ -2067,6 +2312,7 @@ private:
             inputs.storyRoot=location.value("story_root","");
             inputs.interior=location.value("interior","");
             inputs.interiorRoot=location.value("interior_root","");
+            inputs.layoutOverride=location.value("layout_override","");
             const auto sessionStarted = loadTimestamp();
             auto session=std::make_unique<cyberpunk::field::ExplorationSession>(
                 cyberpunk::field::loadOutskirtEncounterScene(inputs,unsavedLayout,unsavedPrefab),automation_);
@@ -2076,7 +2322,7 @@ private:
                 true,session->encounterScene(),rainStyle,presentation_?presentation_->rainCover():nullptr);
             std::vector<cyberpunk::editor::StationSurfaceAsset> stationSurfaces;
             const auto& outdoor=presentation->outdoorAsset();
-            if(id=="fixture/scene"&&outdoor) {
+            if(detailedStation(id)&&outdoor) {
                 cyberpunk::editor::StationSurfaceUses materialUses;
                 std::set<int> environmentMaterials;
                 for(const auto& primitive:outdoor->primitives) {
@@ -2107,10 +2353,17 @@ private:
             const auto cast=editorBattleCast(battleInputs.castScene);
             auto castAssets=battleCastAssetIds(battleInputs,cast,projectRoot_);
             const auto& scene=*session->encounterScene();
-            auto outlinerRows=cyberpunk::editor::outskirtOutlinerRows(scene,cast,true);
-            if(id=="fixture/scene" && scene.layout)
-                cyberpunk::editor::appendOutskirtDressing(outlinerRows,*scene.layout,*presentation);
-            const bool eagerBattle=env::flagEnabled("PHLOSION_CYBERPUNK_EAGER_BATTLE_PREPARATION");
+            std::vector<cyberpunk::editor::OutskirtOutlinerRow> outlinerRows;
+            if(!scene.authoredOnly()) {
+                outlinerRows=cyberpunk::editor::outskirtOutlinerRows(scene,cast,true);
+                if(detailedStation(id)&&scene.layout)
+                    cyberpunk::editor::appendOutskirtDressing(outlinerRows,*scene.layout,*presentation);
+            } else {
+                world.configure("noon",12);
+                world.configureWeather("clear",417);
+                world.configureRainIntensity(0,false);
+            }
+            const bool eagerBattle=!scene.authoredOnly()&&env::flagEnabled("PHLOSION_CYBERPUNK_EAGER_BATTLE_PREPARATION");
             auto encounter=eagerBattle ? createEncounter(*session,battleInputs) : nullptr;
             const auto encounterReady = loadTimestamp();
             auto audio=std::make_unique<cyberpunk::environment::WeatherAudio>(
@@ -2151,7 +2404,7 @@ private:
             battleCastAssets_=std::move(castAssets);
             encounter_=std::move(encounter);
             pendingEncounter_.reset();
-            if (!eagerBattle) pendingEncounter_.emplace(std::move(battleInputs));
+            if(!eagerBattle&&!session_->encounterScene()->authoredOnly()) pendingEncounter_.emplace(std::move(battleInputs));
             ready_=false;
             weatherAudio_=std::move(audio);worldEnvironment_=std::move(world);
             comparison_=comparison;comparisonSource_=std::move(source);
@@ -2224,6 +2477,9 @@ private:
     std::vector<cyberpunk::editor::WesDetailsReference> wesReference_;
     mutable std::vector<engine::editor::EditorSceneInspectorField> wesInspector_;
     mutable std::string wesMeshName_;
+    std::optional<engine::render::gltf::scene::PaintSurfaceHit> meshPaintHover_;
+    float meshPaintRadius_=.65f;
+    bool meshPaintErasing_=false,meshPaintDragging_=false;
     mutable std::vector<engine::editor::EditorFoliageType> foliageTypes_;
     std::array<CommandField,dressingFields.size()> dressingInputs_=dressingFields;
     std::string commandStatus_;
@@ -2256,6 +2512,16 @@ const engine::editor::EditorSceneActorTools sceneActorTools{
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorProjectPluginContract* phlosionEditorProjectPluginContract(){return &contract;}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSdlGameInputExtension* phlosionEditorSdlGameInput(){return &extension;}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneViewExtension* phlosionEditorSceneView(){return &sceneView;}
+
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneProjectionTools* phlosionEditorSceneProjectionToolsV1() {
+    using namespace engine::editor;
+    static const EditorSceneProjectionTools tools{
+        [](const IEditorProjectRuntime* runtime){return static_cast<const Runtime*>(runtime)->sceneProjection();},
+        [](IEditorProjectRuntime* runtime,EditorSceneProjection projection){
+            return static_cast<Runtime*>(runtime)->setSceneProjection(projection);
+        }};
+    return &tools;
+}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneActorTools* phlosionEditorSceneActorToolsV1(){return &sceneActorTools;}
 PHLOSION_EDITOR_PROJECT_EXPORT engine::editor::EditorSceneInspectorFields phlosionEditorSceneInspectorV1(
     const engine::editor::IEditorProjectRuntime* runtime,const char* id) {
@@ -2278,6 +2544,17 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneActorAuthoring* 
         }};
     return &authoring;
 }
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorMeshPaintTools* phlosionEditorMeshPaintToolsV1() {
+    using namespace engine::editor;
+    static const EditorMeshPaintTools tools{
+        [](const IEditorProjectRuntime* r) { return static_cast<const Runtime*>(r)->meshPaintAvailable(); },
+        [](IEditorProjectRuntime* r,const EditorMeshPaintStroke* stroke,std::string* error) {
+            return stroke&&static_cast<Runtime*>(r)->meshPaintStroke(*stroke,error);
+        }
+    };
+    return &tools;
+}
+
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorModelingTools* phlosionEditorModelingToolsV1() {
     using namespace engine::editor;
     static const EditorModelingTools tools{
@@ -2297,6 +2574,17 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorFoliageTools* phlosio
             return stroke&&static_cast<Runtime*>(r)->foliageStroke(*stroke,error);
         }
     };
+    return &tools;
+}
+
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorLandscapePlanTools* phlosionEditorLandscapePlanToolsV1() {
+    using namespace engine::editor;
+    static const EditorLandscapePlanTools tools{
+        [](const IEditorProjectRuntime* runtime){return static_cast<const Runtime*>(runtime)->landscapePlanState();},
+        [](IEditorProjectRuntime* runtime,const EditorLandscapePlan& plan,bool write,
+           EditorLandscapePlanState& proposed,std::string* error) {
+            return static_cast<Runtime*>(runtime)->applyLandscapePlan(plan,write,proposed,error);
+        }};
     return &tools;
 }
 

@@ -2,6 +2,7 @@
 #include <glm/glm.hpp>
 #include "engine/scene/ActorComponents.h"
 #include "engine/scene/LandscapeTerrain.h"
+#include "engine/scene/MeshSurfacePaint.h"
 #include "game/field/WorldMapTravel.h"
 #include <cstddef>
 #include <filesystem>
@@ -118,12 +119,14 @@ struct StationPlayerStart {
 struct StationLayout {
     static constexpr std::size_t maxProps=64, maxFoliage=512;
     std::size_t foliageCount() const;
+    bool authoredOnly = false;
     glm::vec2 arena{-8,-2};
     glm::vec2 fieldCenter{-8,-17};
     std::vector<StationLayoutPoint> boundary;
     std::vector<StationLayoutPoint> props;
     std::vector<StationActor> actors{};
     std::optional<engine::scene::LandscapeTerrain> landscape;
+    std::vector<engine::scene::MeshPaintStamp> meshPaint;
     StationPlayerStart playerStart;
     std::map<std::string,float,std::less<>> wesOverrides, willieOverrides;
     bool operator==(const StationLayout&) const = default;

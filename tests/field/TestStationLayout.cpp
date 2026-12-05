@@ -1,3 +1,6 @@
+#include "engine/render/gltf/GltfSurfacePaint.h"
+#include "engine/render/gltf/PrimitiveSceneAssets.h"
+#include <glm/gtc/matrix_transform.hpp>
 #include "editor/StationLayoutEditor.h"
 #include "engine/collision/CollisionWorld.h"
 #include "engine/render/IWorldLocalShadow.h"
@@ -598,7 +601,34 @@ int main(int argc,char** argv) try {
     CHECK(painted&&painted->gravelAt(center)>.69f && painted->heightAt(center)==sculpted->heightAt(center));
     CHECK(painted->gravelAt(glm::vec2(8.5f,-31))==0);
 
+    brush.brush={BrushTool::Lower,2,.3f};
+    CHECK(editor.previewLandscapeStroke(brush,&error));
+    CHECK(editor.draft().landscape->heightAt(center).value()<painted->heightAt(center).value()-.29f);
+    CHECK(editor.draft().landscape->gravel==painted->gravel);
+    editor.cancelLandscapeStroke();
+    CHECK(editor.draft().landscape==painted);
+    brush.brush={BrushTool::Sand,2,1};
+    CHECK(editor.previewLandscapeStroke(brush,&error));
+    CHECK(editor.draft().landscape->gravelAt(center)==0);
+    CHECK(editor.draft().landscape->heights==painted->heights);
+    editor.cancelLandscapeStroke();
+    CHECK(StationLayout::load(path).landscape==painted);
+
     const auto geometry=makeLandscapeSceneAsset(*painted);
+    auto colored=*painted;
+    colored.surface={{196,181,160},{160,153,146},.92f};
+    const auto coloredGeometry=makeLandscapeSceneAsset(colored);
+    CHECK(coloredGeometry->materials.front().roughnessFactor==.92f);
+    CHECK(coloredGeometry->materials.front().baseColor.rgba!=geometry->materials.front().baseColor.rgba);
+    const auto beforeColor=editor.draft();
+    CHECK(editor.stageLandscape(colored,&error)&&editor.commit(&error));
+    const auto reloadedColor=StationLayout::load(path).landscape;
+    CHECK(reloadedColor==colored&&reloadedColor->heights==painted->heights&&reloadedColor->gravel==painted->gravel);
+    CHECK(undo()&&editor.draft()==beforeColor);
+    auto invalidColor=beforeColor.json();
+    invalidColor["landscape"]["surface"]={{"sand_rgb",{256,1,1}},{"gravel_rgb",{1,1,1}},{"roughness",.92}};
+    rejects([&]{ (void)StationLayout::parse(invalidColor); });
+    std::cout<<"PASS Landscape albedo and roughness render and survive save, reload and undo\n";
     const auto unpainted=makeLandscapeSceneAsset(*sculpted);
     CHECK(geometry->generation!=0 && geometry->generation!=unpainted->generation);
     CHECK(geometry->materials.front().baseColor.rgba!=unpainted->materials.front().baseColor.rgba);
@@ -619,6 +649,42 @@ int main(int argc,char** argv) try {
     CHECK(smoothing.heightAt(center).value()<=peak);
     CHECK(smoothing.dab(center,{BrushTool::Flatten,2,1},.45f)&&std::abs(smoothing.heightAt(center).value()-.45f)<.001f);
 
+    using engine::editor::EditorSceneAssetDrop;
+    const std::array landscapePixels{EditorSceneAssetDrop{350,210,700,420},
+        EditorSceneAssetDrop{437.5f,210,700,420}};
+    std::array<glm::vec2,2> landscapePoints;
+    for(std::size_t i=0;i<landscapePixels.size();++i) {
+        const auto segment=editor.viewportSegment(landscapePixels[i]);
+        CHECK(segment);
+        const auto hit=painted->hit(segment->first,segment->second);
+        CHECK(hit);
+        landscapePoints[i]={hit->x,hit->z};
+    }
+    const auto savedLandscape=editor.draft();
+    const engine::scene::LandscapeBrush testBrush{BrushTool::Flatten,2,.6f};
+    EditorLandscapeStroke manual{StrokePhase::Begin,landscapePixels[0],testBrush};
+    CHECK(editor.previewLandscapeStroke(manual,&error));
+    manual.phase=StrokePhase::Move;
+    manual.pixel=landscapePixels[1];
+    CHECK(editor.previewLandscapeStroke(manual,&error));
+    const auto manualTerrain=editor.draft().landscape;
+    CHECK(manualTerrain!=painted);
+    editor.cancelLandscapeStroke();
+    const std::array authoredStrokes{engine::editor::EditorLandscapePlanStroke{testBrush,landscapePoints}};
+    const engine::editor::EditorLandscapePlan brushPlan{.strokes=authoredStrokes};
+    CHECK(editor.stageLandscapePlan(brushPlan,&error));
+    const auto plannedTerrain=editor.draft().landscape;
+    CHECK(plannedTerrain&&plannedTerrain->gravel==manualTerrain->gravel);
+    for(std::size_t i=0;i<plannedTerrain->heights.size();++i)
+        CHECK(std::abs(plannedTerrain->heights[i]-manualTerrain->heights[i])<.0001f);
+    CHECK(editor.commit(&error)&&StationLayout::load(path).landscape==plannedTerrain);
+    CHECK(undo()&&editor.draft()==savedLandscape);
+    const std::array outside{glm::vec2(200,200)};
+    const std::array invalidStrokes{authoredStrokes.front(),
+        engine::editor::EditorLandscapePlanStroke{testBrush,outside}};
+    CHECK(!editor.stageLandscapePlan({.strokes=invalidStrokes},&error));
+    CHECK(editor.draft()==savedLandscape&&StationLayout::load(path)==savedLandscape);
+    std::cout<<"PASS headless and viewport Landscape strokes agree, reject partial plans and share undo\n";
     CHECK(editor.stageLandscape({},&error)&&editor.commit(&error));
     CHECK(!StationLayout::load(path).landscape);
     CHECK(undo()&&editor.draft().landscape==painted);
@@ -752,6 +818,70 @@ int main(int argc,char** argv) try {
     CHECK(blockoutWorld.colliderCount()==1);
     std::cout<<"PASS modeling grid, saved blockout actors, cancellation, undo/redo and walkable ramp\\n";
 
+    using engine::render::gltf::scene::PaintMeshView;
+    using engine::render::gltf::scene::PaintSurfaceHit;
+    using engine::render::gltf::scene::appendPaintGeometry;
+    using engine::render::gltf::scene::makePaintStamp;
+    using engine::render::gltf::scene::pickPaintSurface;
+    using engine::render::gltf::scene::primitiveSceneAsset;
+    using engine::scene::MeshPaintPigment;
+    const auto cube=primitiveSceneAsset("primitive/cube");
+    const std::array identity{glm::mat4(1)};
+    const auto roadTransform=glm::translate(glm::mat4(1),road.position)*
+        glm::scale(glm::mat4(1),glm::vec3(2,.15f,2));
+    const PaintMeshView roadSurface{cube.get(),identity,roadTransform,{}};
+    const auto paintHit=pickPaintSurface(roadSurface,{4,5,-26},{4,-1,-26});
+    CHECK(paintHit&&glm::distance(paintHit->position,glm::vec3(4,.2f,-26))<.002f);
+    const auto wallHit=pickPaintSurface(roadSurface,{5.5f,.1f,-26},{3,.1f,-26});
+    CHECK(wallHit&&wallHit->normal.x>.99f);
+    CHECK(!pickPaintSurface(roadSurface,{6,5,-26},{6,-1,-26}));
+    const auto paint=makePaintStamp(*paintHit,roadTransform,road.id,"primitive/cube",.72f,.94f,MeshPaintPigment::Soot);
+    CHECK(paint.pigment==MeshPaintPigment::Soot);
+    std::vector<engine::render::backend::WorldMeshVertex> paintVertices;
+    std::vector<std::uint32_t> paintIndices;
+    appendPaintGeometry(roadSurface,paint,paintVertices,paintIndices);
+    CHECK(paintVertices.size()>=4&&paintIndices.size()>=6);
+    for(const auto& v:paintVertices)
+        CHECK(std::abs(v.y-.204f)<.005f&&v.u>=-.0002f&&v.u<=1.0002f&&v.v>=-.0002f&&v.v<=1.0002f&&v.ny>.99f);
+    auto importedCube=*cube;
+    auto& importedIndices=importedCube.primitives.front().indices;
+    for(std::size_t i=0;i+2<importedIndices.size();i+=3)
+        std::swap(importedIndices[i+1],importedIndices[i+2]);
+    auto importedView=roadSurface;
+    importedView.asset=&importedCube;
+    std::vector<engine::render::backend::WorldMeshVertex> importedVertices;
+    std::vector<std::uint32_t> paintedImported;
+    appendPaintGeometry(importedView,paint,importedVertices,paintedImported);
+    CHECK(!paintedImported.empty()&&importedVertices.front().ny>.99f);
+    auto movedView=roadSurface;
+    movedView.placement=glm::translate(glm::mat4(1),glm::vec3(3,0,0))*roadSurface.placement;
+    std::vector<engine::render::backend::WorldMeshVertex> movedVertices;
+    std::vector<std::uint32_t> movedIndices;
+    appendPaintGeometry(movedView,paint,movedVertices,movedIndices);
+    CHECK(movedIndices==paintIndices&&std::abs(movedVertices.front().x-paintVertices.front().x-3)<.001f);
+
+    const auto beforePaint=editor.draft();
+    CHECK(editor.beginMeshPaint(&error));
+    editor.paintMesh(paint,false);
+    CHECK(editor.onlyMeshPaintChanged()&&editor.draft().meshPaint.size()==1&&StationLayout::load(path)==beforePaint);
+    editor.cancelMeshPaint();
+    CHECK(editor.draft()==beforePaint);
+    CHECK(editor.beginMeshPaint(&error));
+    editor.paintMesh(paint,false);
+    editor.endMeshPaint();
+    CHECK(editor.commit(&error)&&StationLayout::load(path).meshPaint==editor.draft().meshPaint);
+    CHECK(undo()&&editor.draft()==beforePaint);
+    CHECK(redo()&&editor.draft().meshPaint.front()==paint);
+    CHECK(editor.beginMeshPaint(&error));
+    editor.paintMesh(paint,true);
+    editor.endMeshPaint();
+    CHECK(editor.commit(&error)&&editor.draft().meshPaint.empty());
+    CHECK(undo()&&editor.draft().meshPaint.front()==paint);
+    CHECK(editor.stageRemove(road.id.c_str(),&error)&&editor.commit(&error));
+    CHECK(editor.draft().meshPaint.empty());
+    CHECK(undo()&&editor.draft().meshPaint.front()==paint);
+    std::cout<<"PASS mesh paint hit, clipping, instance movement, cancel, erase, undo and reopen\\n";
+
     if(argc==3) {
         auto populated=qualified;
         auto fixtureRamp=ramp,fixtureRoad=road;
@@ -759,6 +889,9 @@ int main(int argc,char** argv) try {
         fixtureRoad.id="actor/modeling-road";
         populated.actors.push_back(fixtureRamp);
         populated.actors.push_back(fixtureRoad);
+        auto fixturePaint=paint;
+        fixturePaint.target=fixtureRoad.id;
+        populated.meshPaint.push_back(std::move(fixturePaint));
         populated.landscape=painted;
         for(const auto& prop:savedFoliage.props) if(prop.foliage) populated.props.push_back(prop);
         auto player=std::ranges::find(populated.actors,pawn,&StationActor::id);
@@ -769,7 +902,7 @@ int main(int argc,char** argv) try {
         fixture<<populated.json().dump(2)<<'\n';
         CHECK(fixture.good());
     }
-    std::cout<<"PASS landscape baking, viewport brush, painting, saved scene, undo, and matching terrain collision\n";
+    std::cout<<"PASS landscape brushes, baking, cancellation, save/reopen, undo, and matching terrain collision\n";
     std::filesystem::remove(path);
     std::cout<<"PASS full placement actor catalog, primitives, collision, cameras, lights, volumes, and save/reopen\n";
     std::cout<<"PASS field/battle placement, independent decorative markers, open perimeter exits, persistence, undo/redo and conflict protection\n";
