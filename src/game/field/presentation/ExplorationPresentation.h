@@ -7,6 +7,7 @@
 #include "game/environment/OutskirtDiffuse.h"
 #include "game/environment/OutskirtShadowCache.h"
 #include "game/field/ExplorationSession.h"
+#include "game/field/OutskirtLocomotion.h"
 #include "game/field/presentation/StationBoundary.h"
 #include "engine/render/AnimationStateMachine.h"
 #include "engine/render/AtmosphereSky.h"
@@ -16,6 +17,7 @@
 #include "game/environment/WeatherAcoustics.h"
 #include "game/environment/OutskirtLighting.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
+#include "engine/render/gltf/GltfSceneLod.h"
 #include "engine/render/gltf/GltfSurfacePaint.h"
 #include "engine/render/LandscapePalette.h"
 
@@ -38,6 +40,9 @@ struct StationAssemblyPart {
     glm::vec3 origin{};
     std::vector<int> excludedNodes;
 };
+
+class OutskirtCloth;
+class OutskirtHairWind;
 
 class ExplorationPresentation {
 public:
@@ -80,7 +85,7 @@ public:
             {"stage",nativeMotion_?"native-field-velocity":"pose-producers-only"}};
     }
     nlohmann::json imports() const;
-    nlohmann::json animationState() const;
+    nlohmann::json animationState(bool includeClothOffsets = false) const;
     const auto& outdoorAsset() const { return outskirt_; }
     const auto& wesAsset() const { return wes_; }
     const auto& willieAsset() const { return willie_; }
@@ -137,6 +142,9 @@ private:
     nlohmann::json storyFrame_ = nlohmann::json::array();
     int willieIdleClip_ = -1;
     float willieYawRadians_ = 0.0f;
+    std::unique_ptr<OutskirtCloth> wesCloth_;
+    std::unique_ptr<OutskirtHairWind> wesHairWind_;
+    OutskirtLocomotionClips wesClips_;
     render::animation::AnimationStateMachine wesMachine_;
     render::animation::AnimationStateFrame wesFrame_;
     int wesLastTick_ = 0;
@@ -179,6 +187,8 @@ private:
     IWorldResourceScope* scopes_ = nullptr;
     render::WorldResourceScopeId scope_ = 0;
     std::array<std::uint32_t,3> framePreparation_{};
+    std::uint64_t playerSurfaceTriangles_ = 0;
+    render::gltf::scene::GltfSkinnedLodState fieldPlayerLod_, reviewPlayerLod_;
     render::gltf::scene::GltfSceneCollectionStats frameCollection_{};
     render::gltf::scene::GltfSceneCollectionScheduler collectionScheduler_;
     cyberpunk::environment::OutskirtShadowCache staticShadowKeys_;

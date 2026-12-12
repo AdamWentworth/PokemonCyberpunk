@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -35,7 +36,7 @@ VFX_GROUPS = (
 )
 CONTENT_PATHS = (
     "PHLOSION_OUTDOOR_PROFILE_JSON", "PHLOSION_OUTSKIRT_ENCOUNTER_JSON", "PHLOSION_OUTSKIRT_ENVIRONMENT_GLB",
-    "PHLOSION_OUTSKIRT_BATTLE_GLB", "PHLOSION_OUTSKIRT_WES_GLB", "PHLOSION_COLOSSEUM_MODEL_ROOT",
+    "PHLOSION_OUTSKIRT_BATTLE_GLB", "PHLOSION_COLOSSEUM_MODEL_ROOT",
     "PHLOSION_BATTLE_SCENE_JSON", "PHLOSION_BATTLE_RULES_JSON", "PHLOSION_FIELD_PROFILE_JSON",
     "PHLOSION_BATTLE_HUD_PNG", "PHLOSION_BATTLE_PORTRAIT_DIR", "PHLOSION_BATTLE_FONT_PNG",
     "PHLOSION_BATTLE_COMMAND_FONT_PNG", "PHLOSION_BATTLE_COMMAND_FRAME_PNG",
@@ -218,7 +219,8 @@ def launcher(stage, paths, settings):
             raise ValueError(f"Unsupported review setting: {name}")
     unbound = ("PHLOSION_VULKAN_SHADER_DIR", "PHLOSION_OUTSKIRT_STORY_JSON", "PHLOSION_OUTSKIRT_INTERIOR_JSON",
                "PHLOSION_MODEL_PROBE_ROOT", "PHLOSION_EDITOR_LOCATIONS_JSON",
-               "PHLOSION_OUTSKIRT_CHARACTER_PREFAB_ROOT")
+               "PHLOSION_OUTSKIRT_CHARACTER_PREFAB_ROOT", "PHLOSION_OUTSKIRT_WES_LOD_JSON",
+               "PHLOSION_OUTSKIRT_WES_CLOTH_JSON", "PHLOSION_OUTSKIRT_WES_HAIR_WIND_JSON")
     if linux:
         lines = ["#!/bin/sh", "set -eu", 'cd -- "$(dirname -- "$0")"', "unset " + " ".join(unbound)]
         for name, value in bindings:
@@ -239,6 +241,64 @@ def launcher(stage, paths, settings):
     (stage / LAUNCHER).write_text("\n".join(lines) + "\n", encoding="ascii", newline="\r\n")
 
 
+def stage_field_character(stage, inputs):
+    model_key = "PHLOSION_OUTSKIRT_WES_GLB"
+    lod_key = "PHLOSION_OUTSKIRT_WES_LOD_JSON"
+    model = (PROJECT / inputs[model_key]).resolve(strict=True)
+    relative = model.relative_to(PROJECT).as_posix()
+    if not contained(stage, relative).is_file():
+        # A custom review character must travel with every buffer and map it uses.
+        expected = sha(model)
+        with model.open("rb") as stream:
+            header = stream.read(20)
+            if len(header) != 20:
+                raise ValueError(f"Expected a glTF binary for the review character: {model.name}")
+            magic, version, total, size, kind = struct.unpack("<4sIII4s", header)
+            if magic != b"glTF" or version != 2 or total != model.stat().st_size or size > total - 20 or kind != b"JSON":
+                raise ValueError(f"Expected a glTF 2 binary for the review character: {model.name}")
+            document = json.loads(stream.read(size))
+        for resource in (*document.get("buffers", ()), *document.get("images", ())):
+            uri = resource.get("uri")
+            if uri and not uri.startswith("data:"):
+                raise ValueError(f"Embed the review character's buffers and textures before exporting: {model.name}")
+        relative = "assets/field-character/wes.glb"
+        copy_file(stage, model, relative, expected)
+    paths = {model_key: relative}
+    if inputs.get(lod_key):
+        lod = (PROJECT / inputs[lod_key]).resolve(strict=True)
+        lod.relative_to(PROJECT)
+        expected = sha(lod)
+        if read_json(lod).get("schema") != "phlosion-gltf-lod-v1":
+            raise ValueError(f"Expected a Phlosion character LOD profile: {lod.name}")
+        lod_relative = "assets/field-character/lod.json"
+        copy_file(stage, lod, lod_relative, expected)
+        paths[lod_key] = lod_relative
+    cloth_key = "PHLOSION_OUTSKIRT_WES_CLOTH_JSON"
+    if inputs.get(cloth_key):
+        cloth = (PROJECT / inputs[cloth_key]).resolve(strict=True)
+        cloth.relative_to(PROJECT)
+        expected = sha(cloth)
+        profile = read_json(cloth)
+        if profile.get("schema") != "phlosion-field-cloth-v1" or profile.get("model_sha256") != sha(model):
+            raise ValueError(f"Field cloth profile does not match the staged GLB: {cloth.name}")
+        cloth_relative = "assets/field-character/cloth.json"
+        copy_file(stage, cloth, cloth_relative, expected)
+        paths[cloth_key] = cloth_relative
+    hair_key = "PHLOSION_OUTSKIRT_WES_HAIR_WIND_JSON"
+    if inputs.get(hair_key):
+        hair = (PROJECT / inputs[hair_key]).resolve(strict=True)
+        hair.relative_to(PROJECT)
+        profile = read_json(hair)
+        if (profile.get("schema") not in {"phlosion-field-hair-wind-v1", "phlosion-field-hair-wind-v2",
+                                   "phlosion-field-hair-wind-v3"}
+                or profile.get("model_sha256") != sha(model)):
+            raise ValueError(f"Hair wind profile does not match the staged GLB: {hair.name}")
+        hair_relative = "assets/field-character/hair-wind.json"
+        copy_file(stage, hair, hair_relative, sha(hair))
+        paths[hair_key] = hair_relative
+    return paths
+
+
 def stage_review(stage, inputs, layout_bytes, pinned_checkout):
     if (inputs.get("PHLOSION_OUTSKIRT_LOCATION") != "station" or
             Path(inputs["PHLOSION_OUTSKIRT_ENCOUNTER_JSON"]).resolve() != contained(PROJECT, f"{STATION}/encounter.json")):
@@ -257,6 +317,7 @@ def stage_review(stage, inputs, layout_bytes, pinned_checkout):
     copy_file(stage, ball_path, ball_path.relative_to(PROJECT).as_posix(), ball["sha256"])
     contained(stage, STATION_LAYOUT).write_bytes(layout_bytes)
 
+    project_paths.update(stage_field_character(stage, inputs))
     for name in CONTENT_PATHS:
         relative = (PROJECT / inputs[name]).resolve(strict=True).relative_to(PROJECT).as_posix()
         if not contained(stage, relative).exists():

@@ -26,7 +26,7 @@
 #include <iostream>
 
 namespace {
-struct Arguments { std::string api="auto",caseName="walk",replay,handshake,trace,quality; int width=960,height=540,frames=0;bool hidden=false; };
+struct Arguments { std::string api="auto",caseName="walk",replay,handshake,trace,quality,poseTrace; int width=960,height=540,frames=0;bool hidden=false; };
 struct Graphics {
     std::unique_ptr<Window> window;
     std::unique_ptr<IRenderBackend> renderer;
@@ -106,6 +106,7 @@ int main(int argc,char** argv) {
             else if(v.starts_with("--input-replay="))a.replay=value("--input-replay=");
             else if(v.starts_with("--handshake="))a.handshake=value("--handshake=");
             else if(v.starts_with("--trace="))a.trace=value("--trace=");
+            else if(v.starts_with("--pose-trace="))a.poseTrace=value("--pose-trace=");
             else if(v.starts_with("--width="))a.width=std::stoi(value("--width="));
             else if(v.starts_with("--height="))a.height=std::stoi(value("--height="));
             else if(v.starts_with("--frames="))a.frames=std::stoi(value("--frames="));
@@ -113,6 +114,11 @@ int main(int argc,char** argv) {
             else throw std::runtime_error("Unknown argument: "+v);
         }
         if(a.width<64||a.width>4096||a.height<64||a.height>4096||a.frames<0||a.frames>10000)throw std::runtime_error("Invalid window/frame bounds");
+        std::ofstream poseTrace;
+        if (!a.poseTrace.empty()) {
+            poseTrace.open(a.poseTrace);
+            if (!poseTrace) throw std::runtime_error("Cannot open field pose trace");
+        }
         cyberpunk::settings::initializeGraphicsSettings(a.quality.empty()?std::nullopt:std::optional(a.quality));
         const auto candidates = engine::render::rendererCandidates(projectRendererPolicy(), a.api);
         engine::render::WorldMaterialProfile initialProfile;
@@ -322,6 +328,24 @@ int main(int argc,char** argv) {
                 if(battle)battle->draw(renderer,encounter->ticks(),width,height,true,
                     (replay || a.hidden) ? 0.0 : std::clamp(accumulator,0.0,tickSeconds),environment,rain);
                 else presentation->draw(renderer,*session,width,height,environment,rain);
+
+                if (!a.poseTrace.empty() && !battle) {
+                    const auto state = presentation->animationState(true);
+                    if (!state.empty() && !state.at("state").get_ref<const std::string&>().empty()) {
+                        if (state.at("pose_layers") != 0)
+                            throw std::runtime_error("Field pose trace requires animation without override layers");
+                        nlohmann::json pose{{"frame", frame}, {"base", state.at("base_clip_name")},
+                            {"seconds", state.at("base_seconds")}};
+                        if (state.at("target_clip").get<int>() >= 0) {
+                            pose["target"] = state.at("target_clip_name");
+                            pose["target_seconds"] = state.at("target_seconds");
+                            pose["weight"] = state.at("weight");
+                        }
+                        if (state.contains("cloth")) pose["cloth"] = state.at("cloth");
+                        if (state.contains("hair_wind")) pose["hair_wind"] = state.at("hair_wind");
+                        poseTrace << pose.dump() << '\n';
+                    }
+                }
                 if(!battle)session->drawFieldMenuWorld(renderer,width,height);
                 const auto temporalPath=engine::env::get("PHLOSION_TEMPORAL_READBACK_PATH").value_or("");
                 const bool temporalReadback=frame==capture && !temporalPath.empty();
@@ -436,6 +460,10 @@ int main(int argc,char** argv) {
                 renderer.beginFrame(0,0,0,1);renderer.endFrame();
                 cyberpunk::environment::traceEnvironment(worldEnvironment,renderer,frame,false,"released");
             }
+        }
+        if (!a.poseTrace.empty()) {
+            poseTrace.close();
+            if (!poseTrace) throw std::runtime_error("Cannot write field pose trace");
         }
         renderer.shutdown();graphics.renderer.reset();graphics.window.reset();SDL_Quit();return 0;
     }catch(const std::exception& e){cyberpunk::battle::presentation::BattlePerformance::flush();std::cerr<<"[Exploration] FAILED "<<e.what()<<'\n';SDL_Quit();return 1;}
