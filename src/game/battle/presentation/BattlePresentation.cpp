@@ -255,6 +255,7 @@ void BattlePresentation::setFieldState(const nlohmann::json& state) {
 
 void BattlePresentation::reset() {
     invalidateMotionHistory();
+    for (auto& view : motionViews_) view.trainerLod.reset();
     arrivalTick_ = -1;
     recallStart_ = recallTick_ = -1; cancelled_ = false; knockoutCamera_ = false;
     if (arrival_) arrival_->reset();
@@ -741,6 +742,7 @@ void BattlePresentation::draw(IRenderBackend& renderer, int tick, int width, int
     require(motionView<motionViews_.size(),"Invalid battle motion view");
     motionView_=motionView;
     rainPresentation_=rain;
+    characterWind_=environment.wind;
     if (tick < 0 || width <= 0 || height <= 0 ||
         !std::isfinite(presentationRemainderSeconds) ||
         presentationRemainderSeconds < 0.0 ||
@@ -926,6 +928,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         options.tint={tint.r,tint.g,tint.b,1};
     }
     const auto baseOptions = options;
+    std::span<const std::uint8_t> trainerLodLevels;
     const auto cachedExcluded=cyberpunk::environment::outskirtCachedSceneExclusions(
         *assets_->field(),assets_->fieldPose(),atmosphereBackdropNodes_,cyberpunk::settings::graphicsSettings().geometry);
     auto sceneRevision=prepareGltfSceneContentRevision(*assets_->field(),assets_->fieldPose(),cachedExcluded);
@@ -963,6 +966,13 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
                     glm::rotate(glm::mat4(1),actor.yawRadians,glm::vec3(0,1,0)) *
                     glm::scale(glm::mat4(1),glm::vec3(actor.scale*arrivalScale(index))) *
                     glm::translate(glm::mat4(1),animation_->modelOffset(index,castMotions[index],pose));
+                if (index == 4 && actor.hairMotionProfile && !prewarming) {
+                    const auto head = glm::vec3(placements[index][3]) + glm::vec3(0.f, 1.65f * actor.scale, 0.f);
+                    animation_->applyTrainerHair(placements[index], hostTick,
+                        wind_.characterWind(characterWind_, head), characterWind_.seconds);
+                    trainerLodLevels = motionViews_[motionView_].trainerLod.update(
+                        *assets_->models()[index], pose, placements[index], baseOptions.cameraPosition);
+                }
                 std::array<float,16> transform;
                 std::copy_n(glm::value_ptr(placements[index]),16,transform.begin());
                 require(family.collect(assets_->models()[index],pose,transform,collectedActors[index],&error),error);
@@ -1124,6 +1134,13 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         actorOptions.excludedNodes={};actorOptions.emissiveFactors={};
         actorOptions.environment=environment_;actorOptions.tint={1,1,1,1};
         for(auto index:visibleCast) {
+            if (index == 4 && assets_->authoredCast() && assets_->actors()[index].hairMotionProfile) {
+                actorOptions.skinnedLodCamera = baseOptions.cameraPosition;
+                actorOptions.skinnedLodLevels = trainerLodLevels;
+            } else {
+                actorOptions.skinnedLodCamera.reset();
+                actorOptions.skinnedLodLevels = {};
+            }
             std::copy_n(glm::value_ptr(placements[index]),16,actorOptions.instanceTransform.begin());
             actorOptions.motionObject=16+index;
             actorOptions.tint=index<4?faintVisuals[index].actor:std::array<float,4>{1,1,1,1};
@@ -1833,6 +1850,7 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
         }
     }
     if (arrival_) result["arrival"] = arrival_->state(tick);
+    if (auto hair = animation_->trainerHairState(); !hair.is_null()) result["trainer_hair"] = std::move(hair);
     result["recall"]={{"active",departing()},{"tick",recallTick_},{"start_tick",recallStart_},
         {"scale",BattleRecall::scale(recallTick_)},{"duration_ticks",arrival_?BattleRecall::durationTicks:0}};
     return result;

@@ -28,6 +28,7 @@
 #include "game/environment/WeatherAcoustics.h"
 #include "engine/camera/BattleCamera.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
+#include "engine/render/gltf/GltfSceneLod.h"
 
 #include <array>
 #include <cstdint>
@@ -110,6 +111,7 @@ private:
         std::uint64_t frame=0;
         glm::vec3 camera{},forward{};
         std::string shot;
+        render::gltf::scene::GltfSkinnedLodState trainerLod;
         bool valid=false;
     };
     std::array<MotionView,2> motionViews_{};
@@ -129,6 +131,7 @@ private:
     std::unique_ptr<cyberpunk::environment::OutdoorSurfaces> surfaces_;
     std::unique_ptr<cyberpunk::environment::OutdoorFoliage> foliage_;
     cyberpunk::environment::OutdoorWind wind_;
+    render::WorldWindSnapshot characterWind_;
     render::WorldEnvironmentLighting environment_;
     std::shared_ptr<const render::WeatherParticleFrame> weatherParticles_;
     cyberpunk::environment::OutskirtFixtureBinding fixtures_;

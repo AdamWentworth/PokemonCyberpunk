@@ -7,6 +7,7 @@
 #include "game/battle/BattleSequence.h"
 #include "game/battle/BattleFaintTiming.h"
 #include "game/battle/QuickAttackTrail.h"
+#include "game/field/presentation/OutskirtHairWind.h"
 
 namespace cyberpunk::battle::presentation {
 
@@ -56,7 +57,9 @@ public:
         std::array<battle::TrailSample, 4> ghosts{};
     };
 
-    explicit BattleAnimation(const BattleAssets& assets) : assets_(assets) {}
+    explicit BattleAnimation(const BattleAssets& assets);
+    void applyTrainerHair(const glm::mat4& placement, int tick, glm::vec2 wind, double seconds);
+    nlohmann::json trainerHairState() const;
     BattleAnimation(const BattleAnimation&) = delete;
     BattleAnimation& operator=(const BattleAnimation&) = delete;
     Attack attack(std::size_t index, const battle::MovePresentation& cue) const;
@@ -80,7 +83,7 @@ public:
     float faintScale(std::size_t index, const BattleRulesView&, double rulesTick) const;
     bool actionAnimationPending(const BattleRulesView& rules, int rulesTick) const;
     const auto& reactions() const noexcept { return reactions_; }
-    void reset() noexcept { reactions_ = {}; faintAttachments_={}; }
+    void reset() noexcept { reactions_ = {}; faintAttachments_={}; ++hairResets_; }
     void swapPlayerPoses() { std::swap(castPoses_[0], castPoses_[1]); }
 
     const engine::render::gltf::scene::GltfScenePose& sampleCastPose(std::size_t index,
@@ -102,6 +105,8 @@ public:
 
 private:
     const BattleAssets& assets_;
+    std::unique_ptr<field::presentation::OutskirtHairWind> trainerHair_;
+    int hairResets_ = 0;
     std::array<Reaction, 4> reactions_{};
     struct FaintAttachment { int start=-1; glm::mat4 transform{1}; };
     mutable std::array<FaintAttachment,4> faintAttachments_{};

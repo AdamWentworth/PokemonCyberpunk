@@ -75,6 +75,7 @@ public:
         nlohmann::json nativeStats;
         std::string displayName;
         std::string cryFile;
+        std::optional<std::string> hairMotionProfile;
         glm::vec3 position{0.0f};
         glm::vec3 modelOffset{0.0f};
         float yawRadians = 0.0f;

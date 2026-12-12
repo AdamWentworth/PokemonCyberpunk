@@ -95,6 +95,16 @@ int main(int argc, char** argv) try {
         assets.swapPlayerActors();
         CHECK(assets.actors()[0].displayName==left.displayName);
     }
+    auto trainerModel = gltf;
+    trainerModel["nodes"][5]["name"] = "TrainerHead";
+    write(output / "trainer.gltf", trainerModel);
+    auto namedTrainer = scene;
+    namedTrainer["actors"][4]["model"] = "trainer.gltf";
+    namedTrainer["actors"][4]["camera_target_node_name"] = "TrainerHead";
+    write(*inputs.castScene, namedTrainer);
+    CHECK(BattleAssets(inputs,plugins,camera).actors()[4].cameraTargetNode==5);
+    write(*inputs.castScene, scene);
+
     auto legacy = inputs; legacy.castScene.reset(); legacy.castRoot.reset();
     CHECK(BattleAssets(legacy,plugins,camera).imports().size()==2);
     auto missing = inputs; missing.fieldPath.reset();
@@ -133,6 +143,7 @@ int main(int argc, char** argv) try {
     auto badModel = gltf; badModel["nodes"][1]["name"]="missing-target";
     write(output / "no-target.gltf",badModel);
     rejectScene([](auto& s){s["actors"][0]["model"]="no-target.gltf";}, "Missing idle camera target part");
+    rejectScene([](auto& s){s["actors"][4]["camera_target_node_name"]="missing";}, "Missing idle camera target part missing");
     rejectScene([](auto& s){s["actors"][0]["confusion_damage_camera_root"]="absent";}, "Missing Confusion camera root");
     badModel = gltf; badModel["nodes"][8]["name"]="missing-hand";
     write(output / "no-hand.gltf",badModel);

@@ -1,6 +1,7 @@
 #include "game/battle/presentation/BattleAssets.h"
 #include "game/battle/presentation/BattlePerformance.h"
 #include "engine/core/Environment.h"
+#include "game/field/presentation/CharacterLodProfile.h"
 #include "engine/assets/phlosion/PhlosionCookedModelPackage.h"
 #include <algorithm>
 #include <cmath>
@@ -121,6 +122,21 @@ BattleAssets::BattleAssets(const BattleConstructionInputs& inputs,
                 require(fs::is_regular_file(actor.nativeObject),
                         "Missing native battle Pokemon: " + actor.nativeObject);
             }
+            GltfSceneLoadOptions characterLoad;
+            if (authored.contains("hair_motion_profile") || authored.contains("character_lod_profile")) {
+                require(index == 4 && actor.nativeObject.empty() &&
+                        authored.contains("hair_motion_profile") && authored.contains("character_lod_profile"),
+                        "Battle hair motion needs both profiles on the ally trainer");
+                const auto profilePath = [&](const char* key) {
+                    const fs::path relative(authored.at(key).get<std::string>());
+                    require(!relative.empty() && !relative.is_absolute() &&
+                            std::find(relative.begin(), relative.end(), fs::path("..")) == relative.end(),
+                            std::string("Battle character profile must be relative: ") + key);
+                    return fs::path(*castRoot) / relative;
+                };
+                actor.hairMotionProfile = profilePath("hair_motion_profile").string();
+                characterLoad = field::presentation::loadCharacterLodProfile(profilePath("character_lod_profile"));
+            }
             actor.displayName = authored.at("display_name").get<std::string>();
             const auto position = authored.at("position").get<std::array<float, 3>>();
             actor.position = glm::vec3(position[0], position[1], position[2]) + (inputs.layout?inputs.layout->arenaOffset():glm::vec3(0));
@@ -135,6 +151,7 @@ BattleAssets::BattleAssets(const BattleConstructionInputs& inputs,
             actor.focusHeight = authored.at("focus_height").get<float>();
             actor.cameraSourceHeightMax = authored.at("camera_source_height_max").get<float>();
             actor.cameraSourceSpan = authored.at("camera_source_span").get<float>();
+            actor.cameraTargetNodeName = authored.value("camera_target_node_name", std::string{});
             if (index < 4) {
                 actor.cameraClassifier = authored.at("camera_classifier").get<int>();
                 const int cameraModelId = authored.value("camera_model_id", 0);
@@ -160,8 +177,6 @@ BattleAssets::BattleAssets(const BattleConstructionInputs& inputs,
                             "Invalid or duplicate source camera template for " + actor.slot);
                 }
                 cameraDirector.validateTemplates(actor.cameraTemplates);
-                actor.cameraTargetNodeName = authored.value(
-                    "camera_target_node_name", std::string{});
                 require(std::isfinite(actor.cameraBoundMinY) &&
                         std::isfinite(actor.cameraBoundMaxY) &&
                         actor.cameraBoundMaxY >= actor.cameraBoundMinY &&
@@ -256,7 +271,7 @@ BattleAssets::BattleAssets(const BattleConstructionInputs& inputs,
                         std::find(relative.begin(), relative.end(), fs::path("..")) == relative.end(),
                         "Battle cast model must be relative to the private cast root");
                 const auto path = (fs::path(*castRoot) / relative).string();
-                require(loadGltfSceneAsset(path, castModels_[index], &error), error);
+                require(loadGltfSceneAsset(path, castModels_[index], &error, characterLoad), error);
                 auto findClip = [&](const std::string& name) {
                     const auto& animations = castModels_[index]->animations;
                     const auto found = std::find_if(animations.begin(), animations.end(),
@@ -294,13 +309,15 @@ BattleAssets::BattleAssets(const BattleConstructionInputs& inputs,
                 const int partId = idlePartIds[index];
                 const std::string partName = "Bone_" +
                     std::string(partId < 10 ? "0" : "") + std::to_string(partId);
+                const bool namedTrainerTarget = index >= 4 && !actor.cameraTargetNodeName.empty();
+                const auto& targetName = namedTrainerTarget ? actor.cameraTargetNodeName : partName;
                 const auto& nodes = castModels_[index]->nodes;
                 const auto part = std::find_if(nodes.begin(), nodes.end(),
                     [&](const auto& node) {
-                        return node.name == partName ||
-                               node.name.starts_with(partName + "_");
+                        return node.name == targetName ||
+                               (!namedTrainerTarget && node.name.starts_with(partName + "_"));
                     });
-                require(part != nodes.end(), "Missing idle camera target part " + partName);
+                require(part != nodes.end(), "Missing idle camera target part " + targetName);
                 actor.cameraTargetNode = static_cast<int>(part - nodes.begin());
                 if (authored.contains("confusion_damage_camera_root")) {
                     const auto rootName = authored.at("confusion_damage_camera_root")

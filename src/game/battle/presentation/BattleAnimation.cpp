@@ -16,6 +16,20 @@ glm::vec3 forward(const BattleAssets::CastActor& actor) {
     return glm::vec3(std::sin(actor.yawRadians), 0.0f, std::cos(actor.yawRadians));
 }
 }
+BattleAnimation::BattleAnimation(const BattleAssets& assets) : assets_(assets) {
+    if (assets.authoredCast() && assets.actors()[4].hairMotionProfile)
+        trainerHair_ = std::make_unique<field::presentation::OutskirtHairWind>(
+            *assets.models()[4], *assets.actors()[4].hairMotionProfile);
+}
+
+void BattleAnimation::applyTrainerHair(const glm::mat4& placement, int tick, glm::vec2 wind, double seconds) {
+    if (trainerHair_) trainerHair_->apply(castPoses_[4], placement, tick, hairResets_, false, wind, seconds);
+}
+
+nlohmann::json BattleAnimation::trainerHairState() const {
+    return trainerHair_ ? trainerHair_->state() : nlohmann::json(nullptr);
+}
+
 BattleAnimation::Attack BattleAnimation::attack(std::size_t index, const battle::MovePresentation& cue) const {
     const auto& actor = assets_.actors()[index];
     if (cue.motion==battle::AttackMotion::Idle)
