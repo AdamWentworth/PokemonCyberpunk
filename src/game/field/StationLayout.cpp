@@ -1,4 +1,5 @@
 #include "game/field/StationLayout.h"
+#include "LandscapeSurfaceLibrary.h"
 #include "engine/render/WorldEnvironmentLighting.h"
 #include "game/field/CharacterPrefab.h"
 #include <algorithm>
@@ -221,6 +222,7 @@ bool StationLayout::contains(glm::vec2 p,float clearance) const {
 }
 void StationLayout::validate() const {
     if(landscape) landscape->validate();
+    require(validFolder(landscapeFolder)&&(landscape||landscapeFolder.empty()),"Invalid Landscape folder path");
     if(authoredOnly) require(boundary.empty(),"An authored-only level does not use the station perimeter");
     else require(boundary.size()>=3&&boundary.size()<=48,"Use 3 to 48 boundary points");
     require(finite(arena),"Arena position must be finite and within 150 metres");
@@ -381,7 +383,10 @@ bool stationDressingGroundClear(glm::vec2 point,float clearance) {
 }
 nlohmann::json StationLayout::json() const {
     nlohmann::json result={{"schema","cyberpunk-station-layout-v1"}};
-    if(authoredOnly) result["authored_only"]=true;
+    if(authoredOnly) {
+        result["authored_only"]=true;
+        result["explicit_outliner_folders"]=true;
+    }
     else {
         result["arena_center"]={arena.x,arena.y};
         result["field_center"]={fieldCenter.x,fieldCenter.y};
@@ -410,11 +415,45 @@ nlohmann::json StationLayout::json() const {
         result["landscape"]={{"columns",landscape->columns},{"rows",landscape->rows},
             {"origin",coordinates(landscape->origin)},{"spacing",landscape->spacing},
             {"heights",landscape->heights},{"gravel",landscape->gravel}};
+        if(!landscapeFolder.empty()) result["landscape"]["editor_folder"]=landscapeFolder;
         if(!landscape->hasPaintMaterial) result["landscape"]["material"]=nullptr;
+        if(landscape->projectPaint) {
+            const auto& paint=*landscape->projectPaint;
+            auto layers=nlohmann::json::array();
+            constexpr std::string_view digits="0123456789abcdef";
+            for(const auto& target:paint.layers) {
+                auto layer=landscapeLayerJson(target);
+                if(std::ranges::any_of(target.weights,[](auto v){return v!=0;})) {
+                    std::string hex;
+                    hex.reserve(target.weights.size()*2);
+                    for(auto value:target.weights) {
+                        hex.push_back(digits[value>>4u]);
+                        hex.push_back(digits[value&15u]);
+                    }
+                    layer["coverage"]=std::move(hex);
+                }
+                layers.push_back(std::move(layer));
+            }
+            result["landscape"]["project_paint"]={{"active",paint.active},{"recipe",paint.recipe},
+                {"columns",paint.columns},{"rows",paint.rows},{"layers",std::move(layers)}};
+        }
         if(landscape->surface!=engine::scene::LandscapeSurface{}) {
             const auto& surface=landscape->surface;
-            result["landscape"]["surface"]={{"sand_rgb",surface.sandRgb},{"gravel_rgb",surface.gravelRgb},
+            auto& material=result["landscape"]["surface"];
+            material={{"sand_rgb",surface.sandRgb},{"gravel_rgb",surface.gravelRgb},
                 {"roughness",surface.roughness}};
+            if(surface.custom) material["custom"]=true;
+            if(surface.blend==engine::scene::LandscapeBlend::Height) material["blend"]="height";
+            if(surface.layers!=engine::scene::LandscapeSurface{}.layers) {
+                auto layers=nlohmann::json::array();
+                for(const auto& layer:surface.layers) {
+                    nlohmann::json entry={{"name",layer.name},{"color",layer.color}};
+                    if(!layer.albedo.empty()) entry["albedo"]=layer.albedo;
+                    if(!layer.relief.empty()) entry["relief"]=layer.relief;
+                    layers.push_back(std::move(entry));
+                }
+                material["layers"]=std::move(layers);
+            }
         }
     }
     return result;
@@ -496,10 +535,104 @@ StationLayout StationLayout::parse(const nlohmann::json& j) {
                 }
                 return color;
             };
-            patch.surface={rgb(surface->at("sand_rgb")),rgb(surface->at("gravel_rgb")),
-                surface->at("roughness").get<float>()};
+            patch.surface.sandRgb=rgb(surface->at("sand_rgb"));
+            patch.surface.gravelRgb=rgb(surface->at("gravel_rgb"));
+            patch.surface.roughness=surface->at("roughness").get<float>();
+            patch.surface.custom=surface->value("custom",false);
+            const auto blend=surface->value("blend","weight");
+            require(blend=="weight"||blend=="height","Unknown Landscape blend");
+            patch.surface.blend=blend=="height"?engine::scene::LandscapeBlend::Height:engine::scene::LandscapeBlend::Weight;
+            if(const auto layers=surface->find("layers");layers!=surface->end()) {
+                require(layers->is_array()&&layers->size()==patch.surface.layers.size(),"Expected two Landscape target layers");
+                constexpr auto edge=engine::scene::LandscapePaintLayer::tileSize;
+                const auto pixels=[](const auto& layer,const char* key,std::size_t size) {
+                    std::vector<std::uint8_t> decoded;
+                    const auto tile=layer.find(key);
+                    if(tile==layer.end()) return decoded;
+                    require(tile->is_array()&&tile->size()==size,"Invalid Landscape image tile dimensions");
+                    decoded.reserve(size);
+                    for(const auto& channel:*tile) {
+                        require(channel.is_number_integer()&&channel>=0&&channel<=255,"Invalid Landscape image channel");
+                        decoded.push_back(channel.template get<std::uint8_t>());
+                    }
+                    return decoded;
+                };
+                for(std::size_t i=0;i<patch.surface.layers.size();++i) {
+                    const auto& layer=layers->at(i);
+                    patch.surface.layers[i]={layer.at("name").get<std::string>(),rgb(layer.at("color")),
+                        pixels(layer,"albedo",edge*edge*3),pixels(layer,"relief",edge*edge)};
+                }
+            }
         }
+        if(const auto paint=terrain->find("project_paint");paint!=terrain->end()) {
+            auto& project=patch.projectPaint.emplace();
+            project.active=paint->at("active").get<bool>();
+            project.recipe=paint->value("recipe","");
+            project.columns=paint->value("columns",patch.columns);
+            project.rows=paint->value("rows",patch.rows);
+            using Project=engine::scene::LandscapeProjectPaint;
+            require(project.columns>=2&&project.rows>=2&&project.columns<=Project::maxSamples&&
+                project.rows<=Project::maxSamples,"Invalid Landscape coverage resolution.");
+            const auto count=static_cast<std::size_t>(project.columns)*project.rows;
+            if(const auto layers=paint->find("layers");layers!=paint->end()) {
+                require(layers->is_array()&&!layers->empty()&&layers->size()<=engine::scene::kLandscapeTargetLimit,
+                    "Invalid Landscape target count.");
+                for(const auto& item:*layers) {
+                    auto layer=readLandscapeLayer(item);
+                    if(!project.layers.empty()) {
+                        layer.weights.resize(count);
+                        if(const auto field=item.find("coverage");field!=item.end()) {
+                            const auto& hex=field->get_ref<const std::string&>();
+                            require(hex.size()==count*2,"Invalid Landscape coverage length.");
+                            const auto digit=[](char c) {
+                                return std::string_view("0123456789abcdef").find(c);
+                            };
+                            for(std::size_t i=0;i<count;++i) {
+                                const auto hi=digit(hex[2*i]),lo=digit(hex[2*i+1]);
+                                require(hi<16&&lo<16,"Invalid Landscape coverage value.");
+                                layer.weights[i]=static_cast<std::uint8_t>(hi*16+lo);
+                            }
+                        }
+                    } else require(!item.contains("coverage"),"The base Landscape target uses remaining coverage.");
+                    project.layers.push_back(std::move(layer));
+                }
+            } else {
+                const auto blend=paint->value("blend","weight");
+                require(blend=="weight"||blend=="microblend","Unknown Landscape project blend.");
+                const auto& materials=paint->at("materials");
+                const auto& weights=paint->at("weights");
+                require(materials.is_array()&&materials.size()==3&&weights.is_array()&&weights.size()==2,
+                    "Invalid legacy Landscape project paint layers.");
+                for(std::size_t i=0;i<3;++i) {
+                    const auto number=std::to_string(i);
+                    auto layer=readLandscapeLayer({{"id",i==0?"base":"layer-"+number},
+                        {"name",i==0?"Base":"Layer "+number},{"material",materials.at(i)},
+                        {"microblend",blend=="microblend"}});
+                    if(i>0) {
+                        const auto& channel=weights.at(i-1);
+                        require(channel.is_array()&&channel.size()==count,"Invalid Landscape paint weight grid.");
+                        for(const auto& weight:channel) {
+                            require(weight.is_number_integer()&&weight>=0&&weight<=255,"Invalid Landscape project paint weight.");
+                            layer.weights.push_back(weight.get<std::uint8_t>());
+                        }
+                    }
+                    project.layers.push_back(std::move(layer));
+                }
+            }
+        }
+        result.landscapeFolder=terrain->value("editor_folder","");
         result.landscape=std::move(patch);
+    }
+    if(result.authoredOnly&&!j.value("explicit_outliner_folders",false)) {
+        for(auto& actor:result.actors) {
+            const auto* preset=stationActorPreset(actor.preset);
+            if((preset&&actor.folder==preset->folder)||
+                (isStationBlockoutActor(actor)&&actor.folder=="Environment/Blockout")||
+                (actor.preset.starts_with("prefab/")&&actor.folder.starts_with("Actors/Placed Prefabs/")))
+                actor.folder.clear();
+        }
+        for(auto& prop:result.props)
+            if(prop.foliage&&prop.editorFolder=="Environment/Foliage") prop.editorFolder.reset();
     }
     result.validate();return result;
 }

@@ -1,4 +1,6 @@
 #pragma once
+
+#include <functional>
 #include "game/field/StationLayout.h"
 #include "engine/editor/EditorAssetPlacement.h"
 #include "engine/editor/EditorFoliage.h"
@@ -12,6 +14,7 @@ struct OutskirtEncounterScene;
 }
 
 namespace cyberpunk::editor {
+inline constexpr char landscapeId[]="outskirt/authored-landscape";
 inline constexpr char playerStartId[]="outskirt/player-start";
 
 struct ForecourtDressing {
@@ -35,7 +38,7 @@ public:
     bool stageActor(const field::StationActorPreset&,std::optional<glm::vec2>,std::string*,std::string*);
     const field::StationActor* actor(std::string_view) const;
     std::vector<engine::editor::EditorProjectCommandField> actorFields(std::string_view) const;
-    bool stageActorPrefab(std::string_view prefab,std::string_view name,std::span<const field::StationActor> defaults,
+    bool stageActorPrefab(std::string_view prefab,std::span<const field::StationActor> defaults,
         std::optional<glm::vec2> position,std::string* created,std::string* error);
     bool stageActorLink(std::string_view actor,std::string_view key,std::string_view value,std::string* error);
     bool stageActorField(std::string_view,const engine::editor::EditorProjectCommandValue&,std::string*);
@@ -52,7 +55,8 @@ public:
     bool onlyLandscapeChanged() const;
     bool onlyMeshPaintChanged() const;
     bool stageLandscape(std::optional<engine::scene::LandscapeTerrain>,std::string*);
-    bool stageLandscapePlan(const engine::editor::EditorLandscapePlan&,std::string*);
+    bool stageLandscapePlan(const engine::editor::EditorLandscapePlan&,std::string*,
+        const std::function<void(engine::scene::LandscapeTerrain&)>& assignMaterial = {});
     bool previewLandscapeStroke(const engine::editor::EditorLandscapeStroke&,std::string*);
     void endLandscapeStroke();
     void cancelLandscapeStroke();
@@ -75,6 +79,7 @@ public:
     bool stageDuplicate(const char*,std::string*,std::string*);
     bool stageFolderMove(const engine::editor::EditorProjectLayoutObjectCommand&,std::string*);
     bool stageRemove(const char*,std::string*);
+    bool stageRemove(std::span<const char* const>,std::string*);
     bool stageHistory(bool redo,std::string*);
     bool canUndo() const { return !undo_.empty(); }
     bool canRedo() const { return !redo_.empty(); }

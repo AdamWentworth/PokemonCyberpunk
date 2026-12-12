@@ -11,6 +11,7 @@
 #include "editor/WesDetailsReference.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include "game/field/presentation/ExplorationPresentation.h"
+#include "game/field/LandscapeSurfaceLibrary.h"
 #include "engine/core/ConditionalFileWrite.h"
 #include "engine/core/Environment.h"
 #include "game/environment/WorldEnvironmentInput.h"
@@ -27,6 +28,7 @@
 #include <ranges>
 #include <chrono>
 #include <cmath>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <format>
@@ -196,7 +198,7 @@ constexpr float stationPlanHalfHeight=32.f;
 constexpr float stationPlanFov=45.f;
 constexpr glm::vec3 stationPlanTarget{-7,0,-10};
 constexpr std::string_view rebuildSceneId="outskirt/rebuild";
-constexpr char landscapeId[]="outskirt/authored-landscape";
+using cyberpunk::editor::landscapeId;
 
 struct LandscapeColorProperty {
     const char* section;
@@ -361,7 +363,9 @@ public:
             session_->setTrace(env::get("PHLOSION_EXPLORATION_TRACE").value_or(""));
             presentation_=std::make_unique<cyberpunk::field::presentation::ExplorationPresentation>(
                 session_->caseName()=="outskirt" || encounterMode_, session_->encounterScene());
+            presentation_->setLandscapeLibraryRoot(projectRoot_);
         }
+        loadLandscapeRecipes();
         if(battleMode_ || encounterMode_) {
             auto inputs=cyberpunk::battle::presentation::BattleConstructionInputs::fromEnvironment();
             if(presentation_) inputs.rainCover=presentation_->rainCover();
@@ -666,8 +670,10 @@ public:
                 const auto info=landscapeInfo();
                 engine::editor::EditorProjectLayoutObject landscape{.stableId=info.objectId,
                     .displayName="Landscape",.typeName="Landscape",.coordinateSystem="World metres",
-                    .targetKind="terrain",.categoryPath="Environment",.inspectorSummary="Edit the surface here. Use Landscape mode to sculpt and paint.",
-                    .capabilities=0,
+                    .targetKind="terrain",.categoryPath=layoutEditor_.draft().landscapeFolder.c_str(),
+                    .inspectorSummary="Edit the surface here. Use Landscape mode to sculpt and paint.",
+                    .capabilities=engine::editor::EditorProjectLayoutDelete|engine::editor::EditorProjectLayoutBatchDelete|
+                        engine::editor::EditorProjectLayoutReparent,
                     .translation={info.origin[0],info.origin[1],info.origin[2]},
                     .boundsMinimum={info.minimum[0],info.minimum[1],info.minimum[2]},
                     .boundsMaximum={info.maximum[0],info.maximum[1],info.maximum[2]}};
@@ -806,6 +812,13 @@ public:
     }
     bool deleteLayoutObject(const char* id,std::string* error) override {
         return layoutEditor_.stageRemove(id,error)&&saveLayoutDraft(error);
+    }
+    bool deleteLayoutObjects(const char* const* ids,std::size_t count,std::string* error) override {
+        if(!ids&&count!=0) {
+            if(error) *error="Select one or more objects to delete.";
+            return false;
+        }
+        return layoutEditor_.stageRemove(std::span(ids,count),error)&&saveLayoutDraft(error);
     }
     bool reparentLayoutObject(const engine::editor::EditorProjectLayoutObjectCommand& command,std::string* error) override {
         return layoutEditor_.stageFolderMove(command,error)&&saveLayoutDraft(error);
@@ -953,10 +966,11 @@ public:
             const auto& surface=terrain.surface;
             componentInspector_.clear();
             componentInspector_.push_back({"Landscape surface",{.id="landscape-material",.displayName="Material"},
-                terrain.hasPaintMaterial?"Sand and Gravel":"None",true});
+                landscapeMaterialName()?landscapeMaterialName():"None",true});
+            if(terrain.paintsProjectMaterials()) return {componentInspector_.data(),componentInspector_.size()};
             componentInspector_.push_back({"Landscape surface",{.id="use-sand-and-gravel",
-                .displayName="Use Sand and Gravel",.defaultBoolean=terrain.hasPaintMaterial}});
-            if(!terrain.hasPaintMaterial) return {componentInspector_.data(),componentInspector_.size()};
+                .displayName="Use Sand and Gravel",.defaultBoolean=terrain.hasPaintMaterial&&!surface.custom}});
+            if(!terrain.hasPaintMaterial||surface.custom) return {componentInspector_.data(),componentInspector_.size()};
             for(const auto& property:landscapeColorProperties) {
                 componentInspector_.push_back({property.section,{.id=property.id,.displayName=property.label,
                     .kind=FieldKind::Float,.defaultFloat=static_cast<float>((surface.*property.color)[property.channel]),
@@ -1206,7 +1220,9 @@ public:
         if(actor==landscapeId&&canPlaceStationProp()&&!comparison_&&layoutEditor_.draft().landscape) {
             auto patch=*layoutEditor_.draft().landscape;
             if(key=="use-sand-and-gravel") {
+                if(patch.projectPaint) patch.projectPaint->active=false;
                 patch.hasPaintMaterial=value.booleanValue;
+                if(value.booleanValue) patch.surface.custom=false;
                 return layoutEditor_.stageLandscape(std::move(patch),error)&&saveLayoutDraft(error);
             }
             if(!patch.hasPaintMaterial) {
@@ -1402,7 +1418,198 @@ public:
     const char* landscapeMaterialName() const {
         if(!layoutEditor_.available()) return nullptr;
         const auto& terrain=layoutEditor_.draft().landscape;
-        return terrain&&terrain->hasPaintMaterial?"Sand and Gravel":nullptr;
+        if(!terrain||!terrain->hasPaintMaterial) return nullptr;
+        if(terrain->paintsProjectMaterials()) {
+            if(const auto* recipe=landscapeRecipe(terrain->projectPaint->recipe)) return recipe->name.c_str();
+            return "Project Landscape Materials";
+        }
+        return terrain->surface.custom?"Custom two-layer material":"Sand and Gravel";
+    }
+
+    engine::editor::EditorLandscapeProjectMaterials landscapeProjectMaterials() const {
+        engine::editor::EditorLandscapeProjectMaterials info;
+        if(!layoutEditor_.available()||!presentation_) return info;
+        info.catalog=landscapeSurfaceChoices_;
+        const auto& terrain=layoutEditor_.draft().landscape;
+        if(terrain&&terrain->projectPaint) {
+            const auto& layers=terrain->projectPaint->layers;
+            for(std::size_t i=0;i<std::min(info.assigned.size(),layers.size());++i)
+                info.assigned[i]=layers[i].material.c_str();
+        }
+        return info;
+    }
+
+    engine::editor::EditorLandscapeMaterialStack landscapeMaterialStack() const {
+        const auto library=landscapeProjectMaterials();
+        if(!layoutEditor_.available()) return {};
+        landscapeRecipeChoices_.clear();
+        for(const auto& recipe:landscapeRecipes_)
+            landscapeRecipeChoices_.push_back({recipe.id.c_str(),recipe.name.c_str()});
+        landscapeTargets_.clear();
+        const auto& terrain=layoutEditor_.draft().landscape;
+        const char* recipe=nullptr;
+        if(terrain&&terrain->projectPaint) {
+            recipe=terrain->projectPaint->recipe.c_str();
+            for(const auto& layer:terrain->projectPaint->layers)
+                landscapeTargets_.push_back({layer.id.c_str(),layer.name.c_str(),layer.material.c_str(),
+                    layer.blend,layer.overlay,layer.scale,layer.tint});
+        }
+        return {library.catalog,landscapeRecipeChoices_,landscapeTargets_,recipe};
+    }
+
+    engine::editor::EditorLandscapePaintInfo landscapePaintInfo() const {
+        using Material=engine::editor::EditorLandscapePaintMaterial;
+        engine::editor::EditorLandscapePaintInfo info{};
+        if(!layoutEditor_.available()||!layoutEditor_.draft().landscape) return info;
+        const auto& terrain=*layoutEditor_.draft().landscape;
+        const auto& surface=terrain.surface;
+        info.material=terrain.hasPaintMaterial?(surface.custom?Material::Custom:Material::SandAndGravel):Material::None;
+        if(terrain.paintsProjectMaterials()) info.material=Material::ProjectMaterials;
+        info.blend=terrain.paintsProjectMaterials()?terrain.projectPaint->layers.front().blend:surface.blend;
+        info.roughness=surface.roughness;
+        if(surface.custom) {
+            for(std::size_t i=0;i<surface.layers.size();++i) {
+                const auto& layer=surface.layers[i];
+                info.layers[i]={layer.name.c_str(),layer.color,!layer.albedo.empty(),!layer.relief.empty()};
+            }
+        } else info.layers={{{"Sand",surface.sandRgb,false,false},{"Gravel",surface.gravelRgb,false,false}}};
+        return info;
+    }
+
+    bool editLandscapePaint(const engine::editor::EditorLandscapePaintEdit& edit,std::string* error) {
+        using Material=engine::editor::EditorLandscapePaintMaterial;
+        using Operation=engine::editor::EditorLandscapePaintOperation;
+        try {
+            if(edit.operation==Operation::ImportPalette||edit.operation==Operation::ExportPalette||
+                edit.operation==Operation::ImportSurface) {
+                editLandscapePalette(edit);
+                if(error) error->clear();
+                return true;
+            }
+            if(!landscapeInfo().exists) throw std::runtime_error("Select an editable Landscape layer.");
+            auto terrain=*layoutEditor_.draft().landscape;
+            auto& surface=terrain.surface;
+            const bool project=terrain.paintsProjectMaterials();
+            if(edit.operation==Operation::SaveRecipe) {
+                if(!project||!edit.name) throw std::runtime_error("Choose a project Landscape material to save.");
+                saveLandscapeRecipe(*terrain.projectPaint,edit.name);
+                if(error) error->clear();
+                return true;
+            }
+            if(edit.operation!=Operation::Material&&edit.operation!=Operation::AssignRecipe) {
+                if(!terrain.hasPaintMaterial) throw std::runtime_error("Choose a Landscape paint material first.");
+                if(edit.layer>=(project?terrain.projectPaint->layers.size():surface.layers.size()))
+                    throw std::runtime_error("Select an editable Landscape layer.");
+            }
+            auto* target=project&&edit.layer<terrain.projectPaint->layers.size()?&terrain.projectPaint->layers[edit.layer]:nullptr;
+            switch(edit.operation) {
+            case Operation::Material:
+                if(edit.material==Material::ProjectMaterials) {
+                    if(!terrain.projectPaint)
+                        terrain.projectPaint=engine::scene::LandscapeProjectPaint::make(terrain.columns,terrain.rows);
+                    terrain.projectPaint->active=true;
+                } else {
+                    if(edit.material!=Material::None&&edit.material!=Material::SandAndGravel&&edit.material!=Material::Custom)
+                        throw std::runtime_error("Unknown Landscape paint material.");
+                    if(terrain.projectPaint) terrain.projectPaint->active=false;
+                    if(edit.material!=Material::None) surface.custom=edit.material==Material::Custom;
+                }
+                terrain.hasPaintMaterial=edit.material!=Material::None;
+                break;
+            case Operation::AssignRecipe:
+                if(!edit.name) throw std::runtime_error("Choose a project Landscape material.");
+                assignLandscapeRecipe(terrain,edit.name);
+                break;
+            case Operation::ProjectMaterial:
+                if(!target||!edit.name||!presentation_)
+                    throw std::runtime_error("Choose a material from the project Landscape library.");
+                (void)presentation_->landscapeSurface(edit.name);
+                target->material=edit.name;
+                break;
+            case Operation::Blend:
+                if(target) target->blend=edit.blend;
+                else surface.blend=edit.blend;
+                break;
+            case Operation::TargetScale:
+                if(!target) throw std::runtime_error("Choose a project Landscape layer.");
+                target->scale=edit.scale;
+                break;
+            case Operation::TargetOverlay:
+                if(!target||edit.layer==0) throw std::runtime_error("Choose a non-base Landscape layer.");
+                target->overlay=edit.overlay;
+                break;
+            case Operation::AddTarget: {
+                if(!target) throw std::runtime_error("Choose a project Landscape material.");
+                auto& paint=*terrain.projectPaint;
+                if(paint.layers.size()>=engine::scene::kLandscapeTargetLimit)
+                    throw std::runtime_error("This Landscape material already has 16 targets.");
+                unsigned number=1;
+                while(std::ranges::find(paint.layers,"layer-"+std::to_string(number),&engine::scene::LandscapeProjectLayer::id)
+                    !=paint.layers.end()) ++number;
+                const auto label=std::to_string(number);
+                paint.layers.push_back({.id="layer-"+label,.name="Layer "+label,
+                    .weights=std::vector<std::uint8_t>(static_cast<std::size_t>(paint.columns)*paint.rows)});
+                break;
+            }
+            case Operation::RemoveTarget:
+            case Operation::MoveTargetUp:
+            case Operation::MoveTargetDown: {
+                if(!target||edit.layer==0) throw std::runtime_error("The base Landscape layer stays first.");
+                auto& layers=terrain.projectPaint->layers;
+                auto it=layers.begin()+static_cast<std::ptrdiff_t>(edit.layer);
+                if(edit.operation==Operation::RemoveTarget) layers.erase(it);
+                else if(edit.operation==Operation::MoveTargetUp&&edit.layer>1) std::iter_swap(it,it-1);
+                else if(edit.operation==Operation::MoveTargetDown&&edit.layer+1<layers.size()) std::iter_swap(it,it+1);
+                break;
+            }
+            case Operation::Fill:
+            case Operation::Clear: {
+                if(project) {
+                    if(!terrain.projectPaint->fill(edit.layer,edit.operation==Operation::Clear))
+                        throw std::runtime_error("Assign the base and target materials before painting.");
+                    break;
+                }
+                const bool overlay=(edit.layer==1)==(edit.operation==Operation::Fill);
+                std::ranges::fill(terrain.gravel,static_cast<std::uint8_t>(overlay?255:0));
+                break;
+            }
+            case Operation::Roughness: surface.roughness=edit.roughness;break;
+            case Operation::LayerName:
+            case Operation::LayerColor:
+            case Operation::Albedo:
+            case Operation::Relief: {
+                if(target&&(edit.operation==Operation::LayerName||edit.operation==Operation::LayerColor)) {
+                    if(edit.operation==Operation::LayerName) {
+                        if(!edit.name) throw std::runtime_error("Enter a target layer name.");
+                        target->name=edit.name;
+                    } else target->tint=edit.color;
+                    break;
+                }
+                if(project||!surface.custom) throw std::runtime_error("Choose Custom two-layer material to edit its target layers.");
+                auto& layer=surface.layers[edit.layer];
+                if(edit.operation==Operation::LayerName) {
+                    if(!edit.name) throw std::runtime_error("Enter a target layer name.");
+                    layer.name=edit.name;
+                } else if(edit.operation==Operation::LayerColor) layer.color=edit.color;
+                else {
+                    auto& tile=edit.operation==Operation::Albedo?layer.albedo:layer.relief;
+                    constexpr auto edge=engine::scene::LandscapePaintLayer::tileSize;
+                    const std::size_t size=edge*edge*(edit.operation==Operation::Albedo?3:1);
+                    if(!edit.pixels.empty()&&edit.pixels.size()!=size)
+                        throw std::runtime_error("Invalid Landscape image tile dimensions.");
+                    if(edit.pixels.empty()) tile.clear();
+                    else tile.assign(edit.pixels.begin(),edit.pixels.end());
+                }
+                break;
+            }
+            default: throw std::runtime_error("Unknown Landscape paint operation.");
+            }
+            terrain.validate();
+            return layoutEditor_.stageLandscape(std::move(terrain),error)&&saveLayoutDraft(error);
+        } catch(const std::exception& failure) {
+            if(error) *error=failure.what();
+            return false;
+        }
     }
 
     engine::editor::EditorLandscapePlanState landscapePlanState() const {
@@ -1423,6 +1630,15 @@ public:
             for(const int channel:terrain->surface.gravelRgb) data.i32(channel);
             data.f32(terrain->surface.roughness);
         }
+        if(terrain->surface.custom||terrain->surface.blend!=engine::scene::LandscapeBlend::Weight||
+            terrain->surface.layers!=engine::scene::LandscapeSurface{}.layers) {
+            const auto material=layoutEditor_.draft().json()["landscape"]["surface"].dump();
+            data.raw(reinterpret_cast<const std::uint8_t*>(material.data()),material.size());
+        }
+        if(terrain->projectPaint) {
+            const auto paint=layoutEditor_.draft().json()["landscape"]["project_paint"].dump();
+            data.raw(reinterpret_cast<const std::uint8_t*>(paint.data()),paint.size());
+        }
         return {info,std::format("v1-{:016x}",engine::assets::phrc::contentHash64(data.bytes()))};
     }
 
@@ -1433,7 +1649,11 @@ public:
             if(error) *error="Landscape workspace or revision changed. Inspect the active Landscape and prepare a new plan.";
             return false;
         }
-        if(!layoutEditor_.stageLandscapePlan(plan,error)) return false;
+        std::function<void(engine::scene::LandscapeTerrain&)> assignMaterial;
+        if(plan.materialRecipe) assignMaterial=[this,id=std::string_view(plan.materialRecipe)](auto& terrain) {
+            assignLandscapeRecipe(terrain,id);
+        };
+        if(!layoutEditor_.stageLandscapePlan(plan,error,assignMaterial)) return false;
         proposed=landscapePlanState();
         if(write) return saveLayoutDraft(error);
         layoutEditor_.cancel();
@@ -2081,7 +2301,7 @@ private:
         if(created) created->clear();
         const std::string_view asset=id?id:"";
         if(const auto saved=std::ranges::find(actorPrefabs_,asset,&SavedActorPrefab::id);canPlaceStationProp()&&saved!=actorPrefabs_.end()) {
-            return layoutEditor_.stageActorPrefab(saved->id,saved->name,saved->actors,position,created,error)&&saveLayoutDraft(error);
+            return layoutEditor_.stageActorPrefab(saved->id,saved->actors,position,created,error)&&saveLayoutDraft(error);
         }
         if(canPlaceStationProp()) if(const auto* preset=cyberpunk::field::stationActorPreset(asset)) {
             std::string placed;
@@ -2157,6 +2377,7 @@ private:
         engine::collision::ColliderId replacement;
         try {
             auto terrain=layoutEditor_.draft().landscape;
+            auto folder=layoutEditor_.draft().landscapeFolder;
             if(!session_->prepareLandscape(terrain,replacement,error)) {
                 layoutEditor_.cancel();
                 return false;
@@ -2165,7 +2386,7 @@ private:
                 session_->discardLandscape(replacement);
                 return false;
             }
-            session_->replaceLandscape(std::move(terrain),replacement);
+            session_->replaceLandscape(std::move(terrain),replacement,std::move(folder));
             locationDraws_=0;
             return true;
         } catch(const std::exception& exception) {
@@ -2420,6 +2641,8 @@ private:
             session_.reset();
             session_=std::move(session);
             presentation_=std::move(presentation);
+            presentation_->setLandscapeLibraryRoot(projectRoot_);
+            loadLandscapeRecipes();
             stationSurfaces_=std::move(stationSurfaces);
             outlinerRows_=std::move(outlinerRows);
             battleCastAssets_=std::move(castAssets);
@@ -2493,6 +2716,162 @@ private:
     mutable std::vector<engine::editor::EditorSceneInspectorField> componentInspector_;
     std::vector<ReferenceAsset> referenceAssets_;
     std::filesystem::path projectRoot_;
+    struct LandscapeRecipe {
+        std::string id,name;
+        engine::scene::LandscapeProjectPaint material;
+    };
+    std::vector<LandscapeRecipe> landscapeRecipes_;
+    std::vector<engine::scene::LandscapeMaterialChoice> landscapeSurfaceChoices_;
+    std::deque<std::string> landscapeSurfaceLabels_;
+    mutable std::vector<engine::scene::LandscapeMaterialChoice> landscapeRecipeChoices_;
+    mutable std::vector<engine::editor::EditorLandscapeTarget> landscapeTargets_;
+
+    const LandscapeRecipe* landscapeRecipe(std::string_view id) const {
+        const auto found=std::ranges::find(landscapeRecipes_,id,&LandscapeRecipe::id);
+        return found==landscapeRecipes_.end()?nullptr:&*found;
+    }
+
+    void editLandscapePalette(const engine::editor::EditorLandscapePaintEdit& edit) {
+        using Operation=engine::editor::EditorLandscapePaintOperation;
+        using namespace engine::render;
+        if(!presentation_ || !layoutEditor_.available() || projectRoot_.empty() || !edit.name)
+            throw std::runtime_error("Open an editable Landscape scene first.");
+        const auto directory=projectRoot_/"config/landscape-materials";
+        if(edit.operation==Operation::ImportSurface) {
+            std::array<LandscapePaletteImage,4> maps;
+            std::ranges::transform(edit.surfaceImages,maps.begin(),[](const auto& image) {
+                return LandscapePaletteImage{image.width,image.height,image.pixels};
+            });
+            const auto surface=makeLandscapeSurface(edit.name,maps);
+            auto paint=engine::scene::LandscapeProjectPaint::make(129,129);
+            paint.layers.front().name=edit.name;
+            if(!maps[3].rgba.empty()) paint.layers.front().blend=engine::scene::LandscapeBlend::Height;
+            // The asset is named by the encoded content, without an intermediate project file.
+            saveLandscapePalette(directory,edit.name,paint,std::span{&surface,1});
+        } else {
+            const auto path=std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(edit.name)));
+            if(edit.operation==Operation::ImportPalette) {
+                (void)importLandscapePalette(path,directory);
+            } else {
+                const auto& terrain=layoutEditor_.draft().landscape;
+                if(!terrain||!terrain->paintsProjectMaterials())
+                    throw std::runtime_error("Assign a layered Landscape material before exporting.");
+                std::vector<LandscapeSurfaceSource> sources;
+                for(const auto& layer:terrain->projectPaint->layers)
+                    sources.push_back(presentation_->landscapeSurface(layer.material));
+                const auto label=path.stem().u8string();
+                writeLandscapePalette(path,std::string(label.begin(),label.end()),*terrain->projectPaint,sources);
+                return;
+            }
+        }
+        loadLandscapeRecipes();
+    }
+
+    void loadLandscapeRecipes() {
+        landscapeRecipes_.clear();
+        landscapeSurfaceChoices_.clear();
+        landscapeSurfaceLabels_.clear();
+        if(presentation_&&presentation_->hasLandscapeMaterialLibrary())
+            landscapeSurfaceChoices_.assign(cyberpunk::field::stationLandscapeMaterials.begin(),
+                cyberpunk::field::stationLandscapeMaterials.end());
+        if(projectRoot_.empty()) return;
+        const auto root=projectRoot_/"config/landscape-materials";
+        if(!std::filesystem::is_directory(root)) return;
+        for(const auto& entry:std::filesystem::directory_iterator(root)) {
+            if(!entry.is_regular_file()) continue;
+            try {
+                if(presentation_ && entry.path().extension()==engine::render::kLandscapePaletteExtension) {
+                    const auto& palette=presentation_->landscapePalette(entry.path().stem().string());
+                    landscapeRecipes_.push_back({palette.id,palette.name,palette.paint});
+                    for(const auto& target:palette.paint.layers) {
+                        const auto& label=landscapeSurfaceLabels_.emplace_back(palette.paint.layers.size()==1
+                            ? target.name : palette.name+" / "+target.name);
+                        landscapeSurfaceChoices_.push_back({target.material.c_str(),label.c_str()});
+                    }
+                    continue;
+                }
+                if(entry.path().extension()!=".json") continue;
+                if(entry.file_size()>65536) throw std::runtime_error("Landscape material recipe is too large.");
+                std::ifstream input(entry.path());
+                const auto json=nlohmann::json::parse(input);
+                if(json.at("schema")!="phlosion-landscape-material-v1") throw std::runtime_error("Unsupported Landscape material recipe.");
+                LandscapeRecipe recipe{entry.path().stem().string(),json.at("name").get<std::string>(),{}};
+                const auto samples=json.value("coverage_samples",129);
+                const auto& targets=json.at("layers");
+                if(recipe.name.empty()||recipe.name.size()>64||samples<2||samples>engine::scene::LandscapeProjectPaint::maxSamples||
+                    !targets.is_array()||targets.empty()||targets.size()>engine::scene::kLandscapeTargetLimit)
+                    throw std::runtime_error("Invalid Landscape material recipe.");
+                recipe.material.recipe=recipe.id;
+                recipe.material.columns=recipe.material.rows=samples;
+                for(const auto& target:targets) {
+                    auto layer=cyberpunk::field::readLandscapeLayer(target);
+                    if(!recipe.material.layers.empty()) layer.weights.resize(static_cast<std::size_t>(samples)*samples);
+                    recipe.material.layers.push_back(std::move(layer));
+                }
+                auto checked=engine::scene::LandscapeTerrain::make(2,2,{},1);
+                checked.projectPaint=recipe.material;
+                checked.validate();
+                landscapeRecipes_.push_back(std::move(recipe));
+            } catch(const std::exception& failure) {
+                std::cerr<<"[Landscape material] "<<entry.path().filename().string()<<": "<<failure.what()<<'\n';
+            }
+        }
+        std::ranges::sort(landscapeRecipes_,{},&LandscapeRecipe::name);
+    }
+
+    void saveLandscapeRecipe(const engine::scene::LandscapeProjectPaint& paint,std::string_view name) {
+        const auto legal=[](char c){return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c==' '||c=='-';};
+        if(name.empty()||name.size()>64||!std::ranges::all_of(name,legal)||name.front()==' '||name.back()==' ')
+            throw std::runtime_error("Use a material name with letters, digits, spaces or hyphens.");
+        std::string id;
+        for(char c:name) id.push_back(c==' '?'-':c>='A'&&c<='Z'?static_cast<char>(c-'A'+'a'):c);
+        const auto directory=projectRoot_/"config/landscape-materials";
+        std::filesystem::create_directories(directory);
+        auto layers=nlohmann::json::array();
+        for(const auto& layer:paint.layers) layers.push_back(cyberpunk::field::landscapeLayerJson(layer));
+        const nlohmann::json recipe={{"schema","phlosion-landscape-material-v1"},{"name",name},
+            {"coverage_samples",std::max(paint.columns,paint.rows)},{"layers",std::move(layers)}};
+        if(engine::files::writeTextFileIfUnchanged(directory/(id+".json"),std::nullopt,recipe.dump(2)+"\n")
+            !=engine::files::ConditionalWriteResult::Saved)
+            throw std::runtime_error("A Landscape material with that name already exists or could not be saved.");
+        loadLandscapeRecipes();
+    }
+
+    void assignLandscapeRecipe(engine::scene::LandscapeTerrain& terrain,std::string_view id) const {
+        const auto* recipe=landscapeRecipe(id);
+        if(!recipe||!presentation_) throw std::runtime_error("That Landscape material is unavailable.");
+        for(const auto& layer:recipe->material.layers)
+            (void)presentation_->landscapeSurface(layer.material);
+        if(terrain.projectPaint&&terrain.projectPaint->recipe==id) {
+            terrain.projectPaint->active=true;
+            terrain.hasPaintMaterial=true;
+            return;
+        }
+        auto applied=recipe->material;
+        if(terrain.projectPaint) {
+            const auto& previous=*terrain.projectPaint;
+            std::vector<bool> occupied(applied.layers.size());
+            for(std::size_t i=1;i<previous.layers.size();++i) {
+                const auto& source=previous.layers[i];
+                if(!std::ranges::any_of(source.weights,[](auto value){return value!=0;})) continue;
+                std::size_t slot=applied.layers.size();
+                for(int byMaterial=0;byMaterial<=1&&slot==applied.layers.size();++byMaterial)
+                    for(std::size_t j=1;j<applied.layers.size();++j)
+                        if(!occupied[j]&&(byMaterial?source.material==applied.layers[j].material:source.id==applied.layers[j].id)) {
+                            slot=j;
+                            break;
+                        }
+                if(slot==applied.layers.size()) throw std::runtime_error("This material has no target for "+source.name+".");
+                occupied[slot]=true;
+                auto& samples=applied.layers[slot].weights;
+                for(int z=0;z<applied.rows;++z) for(int x=0;x<applied.columns;++x)
+                    samples[static_cast<std::size_t>(z)*applied.columns+x]=static_cast<std::uint8_t>(std::lround(255.f*
+                        previous.coverage(i,{float(x)/float(applied.columns-1),float(z)/float(applied.rows-1)})));
+            }
+        }
+        terrain.projectPaint=std::move(applied);
+        terrain.hasPaintMaterial=true;
+    }
     std::vector<std::string> battleCastAssets_;
     std::vector<cyberpunk::editor::OutskirtOutlinerRow> outlinerRows_;
     std::vector<cyberpunk::editor::WesDetailsReference> wesReference_;
@@ -2604,6 +2983,18 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorLandscapePlanTools* p
         [](const IEditorProjectRuntime* runtime){return static_cast<const Runtime*>(runtime)->landscapePlanState();},
         [](IEditorProjectRuntime* runtime,const EditorLandscapePlan& plan,bool write,
            EditorLandscapePlanState& proposed,std::string* error) {
+            return static_cast<Runtime*>(runtime)->applyLandscapePlan(
+                {plan.expectedRevision,plan.create,plan.strokes},write,proposed,error);
+        }};
+    return &tools;
+}
+
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorLandscapePlanTools* phlosionEditorLandscapePlanToolsV2() {
+    using namespace engine::editor;
+    static const EditorLandscapePlanTools tools{
+        [](const IEditorProjectRuntime* runtime){return static_cast<const Runtime*>(runtime)->landscapePlanState();},
+        [](IEditorProjectRuntime* runtime,const EditorLandscapePlan& plan,bool write,
+           EditorLandscapePlanState& proposed,std::string* error) {
             return static_cast<Runtime*>(runtime)->applyLandscapePlan(plan,write,proposed,error);
         }};
     return &tools;
@@ -2612,6 +3003,30 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorLandscapePlanTools* p
 PHLOSION_EDITOR_PROJECT_EXPORT const char* phlosionEditorLandscapeMaterialNameV1(
     const engine::editor::IEditorProjectRuntime* runtime) {
     return static_cast<const Runtime*>(runtime)->landscapeMaterialName();
+}
+
+PHLOSION_EDITOR_PROJECT_EXPORT engine::editor::EditorLandscapeProjectMaterials phlosionEditorLandscapeProjectMaterialsV1(
+    const engine::editor::IEditorProjectRuntime* runtime) {
+    return static_cast<const Runtime*>(runtime)->landscapeProjectMaterials();
+}
+
+PHLOSION_EDITOR_PROJECT_EXPORT engine::editor::EditorLandscapeMaterialStack phlosionEditorLandscapeMaterialStackV1(
+    const engine::editor::IEditorProjectRuntime* runtime) {
+    return static_cast<const Runtime*>(runtime)->landscapeMaterialStack();
+}
+
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorLandscapePaintTools* phlosionEditorLandscapePaintToolsV1() {
+    using namespace engine::editor;
+    static const EditorLandscapePaintTools tools{
+        [](const IEditorProjectRuntime* runtime){return static_cast<const Runtime*>(runtime)->landscapePaintInfo();},
+        [](IEditorProjectRuntime* runtime,const EditorLandscapePaintEdit& edit,std::string* error){
+            return static_cast<Runtime*>(runtime)->editLandscapePaint(edit,error);
+        }};
+    return &tools;
+}
+
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorLandscapePaintTools* phlosionEditorLandscapePaintToolsV2() {
+    return phlosionEditorLandscapePaintToolsV1();
 }
 
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorLandscapeTools* phlosionEditorLandscapeToolsV1() {

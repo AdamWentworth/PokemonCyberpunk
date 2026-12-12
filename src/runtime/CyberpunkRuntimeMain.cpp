@@ -163,9 +163,12 @@ int main(int argc,char** argv) {
                 session->setTrace(a.trace);
                 presentation = std::make_unique<cyberpunk::field::presentation::ExplorationPresentation>(
                     a.caseName == "outskirt" || encounterMode, session->encounterScene());
+                const auto localRoot=std::filesystem::current_path();
+                presentation->setLandscapeLibraryRoot(std::filesystem::is_directory(localRoot/"config/landscape-materials")
+                    ? localRoot : std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(".")));
             }
             std::unique_ptr<cyberpunk::battle::BattleEncounter> encounter;
-            if (battleMode || encounterMode) {
+            if (battleMode || (encounterMode && !session->encounterScene()->authoredOnly())) {
                 engine::render::ShaderPreparationScope trace("startup", "battle-assets-prewarm");
                 auto inputs=cyberpunk::battle::presentation::BattleConstructionInputs::fromEnvironment();
                 if (presentation) inputs.rainCover=presentation->rainCover();
@@ -408,7 +411,7 @@ int main(int argc,char** argv) {
                 cyberpunk::environment::traceEnvironment(worldEnvironment,renderer,frame,engine::editor::gameInputEnabled(context),
                     battle ? "battle" : session && session->indoors() ? "interior" : "field",&weatherAudio);
                 if(frame==capture) {
-                    if(encounterMode)cyberpunk::field::presentation::writeEncounterHandshake(a.handshake,"runtime",a.api,
+                    if(encounterMode&&encounter)cyberpunk::field::presentation::writeEncounterHandshake(a.handshake,"runtime",a.api,
                         *session,*presentation,battle,encounter->ticks(),encounter->count(),encounter->lastOutcome(),
                         renderer,width,height,frame,{0,0,width,height},weatherAudio.state());
                     else if(battle)cyberpunk::battle::presentation::writeBattleHandshake(a.handshake,"runtime",a.api,*battle,renderer,encounter->ticks(),width,height,frame,{0,0,width,height},weatherAudio.state());

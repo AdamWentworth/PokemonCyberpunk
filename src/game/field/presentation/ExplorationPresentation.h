@@ -17,6 +17,9 @@
 #include "game/environment/OutskirtLighting.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
 #include "engine/render/gltf/GltfSurfacePaint.h"
+#include "engine/render/LandscapePalette.h"
+
+#include <map>
 
 namespace cyberpunk::battle::presentation { class BattlePresentation; }
 
@@ -84,6 +87,10 @@ public:
     std::span<const int> outdoorBackdropNodes() const { return atmosphereBackdropNodes_; }
     std::span<const StationAssemblyPart> stationAssembly() const { return stationAssembly_; }
     const StationAssemblyPart* stationAssetPart(std::string_view assetId) const;
+    bool hasLandscapeMaterialLibrary() const;
+    void setLandscapeLibraryRoot(const std::filesystem::path& projectRoot);
+    render::LandscapeSurfaceSource landscapeSurface(std::string_view id) const;
+    const render::LandscapePalette& landscapePalette(std::string_view id) const;
     const char* scrubSource() const noexcept { return foliage_?foliage_->scrubSource():nullptr; }
     std::vector<environment::ScrubPlacement> authoredShrubs() const {
         return foliage_?foliage_->authoredShrubs():std::vector<environment::ScrubPlacement>{};
@@ -144,9 +151,13 @@ private:
     render::WorldResourceScopeId previewBoundaryScope_ = 0;
     render::WorldResourceScopeId landscapeScope_ = 0;
     std::optional<engine::scene::LandscapeTerrain> landscapeSnapshot_;
+    std::filesystem::path landscapeLibraryRoot_;
+    mutable std::map<std::string,render::LandscapePalette,std::less<>> landscapePalettes_;
+    std::uint64_t landscapeGeometryGroup_ = 0;
     std::shared_ptr<const render::gltf::scene::GltfSceneAsset> landscapeAsset_;
     void updateLandscape(const std::optional<engine::scene::LandscapeTerrain>*);
     void releaseLandscape();
+    std::optional<std::size_t> landscapeSourceMaterial() const;
     void releasePaint();
     void drawSurfacePaint(IRenderBackend&,const glm::mat4&,int width,int height,const camera::ExplorationCameraPose&,
         std::span<const engine::scene::MeshPaintStamp>,std::span<const StationActor>,bool live);

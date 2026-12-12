@@ -46,7 +46,7 @@ public:
     bool playerSpawnHasGround() const;
     bool prepareLandscape(const std::optional<engine::scene::LandscapeTerrain>&, collision::ColliderId&, std::string*);
     void discardLandscape(collision::ColliderId);
-    void replaceLandscape(std::optional<engine::scene::LandscapeTerrain>, collision::ColliderId);
+    void replaceLandscape(std::optional<engine::scene::LandscapeTerrain>, collision::ColliderId, std::string folder);
     void setStationActors(std::vector<StationActor>) noexcept;
     void setStationMeshPaint(std::vector<engine::scene::MeshPaintStamp> paint) noexcept {
         assert(encounterScene_&&encounterScene_->layout);

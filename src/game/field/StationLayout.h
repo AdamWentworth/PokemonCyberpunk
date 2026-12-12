@@ -126,6 +126,7 @@ struct StationLayout {
     std::vector<StationLayoutPoint> props;
     std::vector<StationActor> actors{};
     std::optional<engine::scene::LandscapeTerrain> landscape;
+    std::string landscapeFolder;
     std::vector<engine::scene::MeshPaintStamp> meshPaint;
     StationPlayerStart playerStart;
     std::map<std::string,float,std::less<>> wesOverrides, willieOverrides;

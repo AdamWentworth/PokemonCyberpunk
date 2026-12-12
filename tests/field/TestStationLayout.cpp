@@ -7,6 +7,7 @@
 #include "engine/render/gltf/GltfSceneRenderer.h"
 #include "engine/render/gltf/PrimitiveSceneAssets.h"
 #include "engine/render/gltf/LandscapeSceneAsset.h"
+#include "engine/render/WorldLayeredSampling.h"
 #include "game/field/ExplorationScene.h"
 #include "game/environment/OutskirtLighting.h"
 #include "game/environment/WorldEnvironment.h"
@@ -269,7 +270,7 @@ int main(int argc,char** argv) try {
     rejects([&]{StationLayout::parse(unknownProp);});
     reopened.bind(path.string());
     CHECK(std::string_view(reopened.object(8).prefabAssetId)==stationFuelPumpAssetId);
-    CHECK(std::string_view(reopened.object(8).categoryPath)=="Fuel Station/Placed Copies");
+    CHECK(std::string_view(reopened.object(8).categoryPath).empty());
     CHECK(reopened.draft().props.front().position==glm::vec2(-5,-20));
     CHECK(undo()&&readLayoutBytes()==beforeBatch);
     CHECK(redo()&&StationLayout::load(path)==withPump);
@@ -298,7 +299,7 @@ int main(int argc,char** argv) try {
     CHECK(dressed.props[4].position==glm::vec2(-4,-17));
     CHECK(dressed.props[5].propKind==StationPropKind::DesertScrub&&dressed.props[5].position==glm::vec2(-3,-19));
     CHECK(std::string_view(reopened.object(11).prefabAssetId)==stationDesertStoneAssetId);
-    CHECK(std::string_view(reopened.object(11).categoryPath)=="Environment/Forecourt Detail/Placed Dressing");
+    CHECK(std::string_view(reopened.object(11).categoryPath).empty());
     CHECK(dressed.json()["placed_props"][2]["asset_id"]==stationDesertStoneAssetId&&dressed.json().contains("marker_posts"));
     CHECK(StationLayout::parse(dressed.json())==dressed&&dressed.boxes().size()==layout.boxes().size()+2);
     for(int i=0;i<7;++i) CHECK(undo());
@@ -324,7 +325,7 @@ int main(int argc,char** argv) try {
         CHECK(preview.contains(prop.position,.95f));
         const glm::vec2 low(9,-26),high(11,-24);
         CHECK(glm::distance(prop.position,glm::clamp(prop.position,low,high))>=.9f);
-        CHECK(prop.editorFolder=="Environment/Forecourt Detail/Generated Dressing");
+        CHECK(prop.editorFolder==std::string{});
     }
     editor.cancel();
     CHECK(editor.dressingPreviewCount()==0&&editor.draft()==savedDressing&&readLayoutBytes()==beforeDressing);
@@ -444,7 +445,7 @@ int main(int argc,char** argv) try {
     const engine::editor::EditorProjectCommandValue swing{.id="swing",.floatValue=-75.f};
     CHECK(editor.stageActorField(doorId,swing,&error)&&editor.commit(&error));
     const StationActor defaults[]{*editor.actor(doorId),*editor.actor(triggerId)};
-    CHECK(editor.stageActorPrefab("prefab/test-door","Door Group",defaults,glm::vec2(2,2),&groupId,&error)&&editor.commit(&error));
+    CHECK(editor.stageActorPrefab("prefab/test-door",defaults,glm::vec2(2,2),&groupId,&error)&&editor.commit(&error));
     const auto remounted=StationLayout::load(path);
     const auto moved=std::ranges::find(remounted.actors,groupId,&StationActor::id);
     CHECK(moved!=remounted.actors.end());
@@ -642,7 +643,117 @@ int main(int argc,char** argv) try {
     auto invalidColor=beforeColor.json();
     invalidColor["landscape"]["surface"]={{"sand_rgb",{256,1,1}},{"gravel_rgb",{1,1,1}},{"roughness",.92}};
     rejects([&]{ (void)StationLayout::parse(invalidColor); });
+    auto custom=*painted;
+    custom.surface.custom=true;
+    custom.surface.layers[0].name="Paving";
+    custom.surface.layers[1].name="Gravel";
+    custom.surface.layers[0].color={255,255,255};
+    constexpr int pixels=engine::scene::LandscapePaintLayer::tileSize*engine::scene::LandscapePaintLayer::tileSize;
+    custom.surface.layers[0].albedo.assign(3*pixels,220);
+    custom.surface.layers[0].relief.assign(pixels,255);
+    custom.surface.layers[1].relief.assign(pixels,0);
+    const auto weighted=makeLandscapeSceneAsset(custom);
+    custom.surface.blend=engine::scene::LandscapeBlend::Height;
+    CHECK(makeLandscapeSceneAsset(custom)->materials.front().baseColor.rgba!=weighted->materials.front().baseColor.rgba);
+    CHECK(editor.stageLandscape(custom,&error)&&editor.commit(&error));
+    CHECK(StationLayout::load(path).landscape==custom);
+    CHECK(undo()&&editor.draft()==beforeColor);
+    auto softened=custom;
+    std::ranges::fill(softened.gravel,std::uint8_t(0));
+    softened.gravel[softened.gravel.size()/2]=255;
+    const auto midpoint=glm::vec2(softened.origin.x,softened.origin.z)+
+        glm::vec2(softened.columns/2,softened.rows/2)*softened.spacing;
+    CHECK(softened.dab(midpoint,{BrushTool::SmoothWeights,2,1},0));
+    CHECK(softened.gravelAt(midpoint)<1&&softened.heights==custom.heights);
+    std::cout<<"PASS custom Landscape tiles and height blend survive a saved paint edit\n";
     std::cout<<"PASS Landscape albedo and roughness render and survive save, reload and undo\n";
+    auto project=engine::scene::LandscapeTerrain::make(9,9,{-4,0,-4},1);
+    project.hasPaintMaterial=true;
+    auto& projectPaint=project.projectPaint.emplace(engine::scene::LandscapeProjectPaint::make(129,129));
+    projectPaint.recipe="outskirt-terrain";
+    projectPaint.layers.front().material="outskirt/loose-sand";
+    constexpr std::array targets{"cracked-ground","gravel","sandy-soil","forecourt-soil","asphalt","fractured-asphalt","asphalt-patches"};
+    for(std::size_t i=0;i<targets.size();++i)
+        projectPaint.layers.push_back({.id=targets[i],.name=targets[i],.material="outskirt/"+std::string(targets[i]),
+            .overlay=i>=3,.weights=std::vector<std::uint8_t>(129*129)});
+    const auto lastBrush=engine::scene::landscapeTargetTool(BrushTool::ProjectPaint,7);
+    CHECK(project.dab({-2,-2},{lastBrush,.75f,1},0));
+    CHECK(project.projectWeightAt(6,{-2,-2})==1);
+    CHECK(project.dab({-2,-2},{engine::scene::landscapeTargetTool(BrushTool::ProjectErase,7),.75f,1},0));
+    CHECK(project.projectWeightAt(6,{-2,-2})==0);
+    CHECK(project.dab({-2,-2},{BrushTool::PaintLayerOne,1.5f,1},0));
+    CHECK(project.dab({2,2},{BrushTool::PaintLayerTwo,1.5f,1},0));
+    CHECK(project.projectWeightAt(0,{-2,-2})==1&&project.projectWeightAt(1,{2,2})==1);
+    CHECK(project.projectWeightAt(0,{2,2})==0&&project.projectWeightAt(1,{-2,-2})==0);
+    CHECK(editor.stageLandscape(project,&error)&&editor.commit(&error));
+    CHECK(StationLayout::load(path).landscape==project);
+    CHECK(undo()&&editor.draft()==beforeColor);
+    auto invalidProject=editor.draft();
+    invalidProject.landscape=project;
+    auto badWeights=invalidProject.json();
+    badWeights["landscape"]["project_paint"]["layers"][1]["coverage"]="zz";
+    auto legacyProject=invalidProject.json();
+    legacyProject["landscape"]["project_paint"]={{"active",true},{"materials",{"outskirt/loose-sand","outskirt/cracked-ground","outskirt/gravel"}},
+        {"weights",{std::vector<std::uint8_t>(81,34),std::vector<std::uint8_t>(81,14)}},{"blend","microblend"}};
+    const auto migrated=StationLayout::parse(legacyProject);
+    CHECK(migrated.landscape->projectPaint->layers.size()==3);
+    CHECK(migrated.landscape->projectPaint->layers[1].weights[5]==34);
+    CHECK(migrated.landscape->projectPaint->layers[1].blend==engine::scene::LandscapeBlend::Height);
+    rejects([&]{ (void)StationLayout::parse(badWeights); });
+
+    engine::render::WorldLayerMaterialSet source;
+    source.identity="landscape-project-test";
+    const auto texture=[&](const char* id,bool srgb,std::vector<std::uint8_t> rgba) {
+        source.textures.push_back({id,srgb,{{1,1,std::move(rgba)}}});
+    };
+    texture("normal",false,{128,128,255,255});
+    texture("rough-sand",false,{213,213,213,255});
+    texture("rough-soil",false,{160,160,160,255});
+    texture("rough-gravel",false,{95,95,95,255});
+    texture("sand",true,{220,140,80,255});
+    texture("soil",true,{50,180,40,255});
+    texture("gravel",true,{25,60,230,255});
+    auto& sourceMaterial=source.materials.emplace_back();
+    sourceMaterial.terrain=true;
+    for(unsigned i=0;i<3;++i) {
+        auto& layer=sourceMaterial.layers.emplace_back();
+        layer.textures={0,4+i,1+i,0};
+        layer.metalnessRemap={0,1,1,0};
+    }
+    const auto backing=std::make_shared<const engine::render::WorldLayerMaterialSet>(std::move(source));
+    const LandscapeProjectMaterialSource assignments{backing,0,{0,1,2,0,0,0,0,0},123};
+    const auto layered=makeLandscapeSceneAsset(project,&assignments);
+    CHECK(layered->materials.front().layeredMaterialIndex==1&&!layered->materials.front().hasBaseColorMap);
+    CHECK(engine::render::packWorldLayerMaterialSet(*layered->layeredMaterials).sharedTextureBytes>0);
+    CHECK(layered->layeredMaterials->materials.front().layers.size()==8);
+    const auto& masks=layered->layeredMaterials->materials.front().masks;
+    CHECK(masks.high.size()==4);
+    CHECK(std::ranges::any_of(masks.high,[](const auto& tile){return tile.layers==1;}));
+    const auto sample=[&](const auto& asset,int x,int z) {
+        const auto& v=asset.primitives.front().vertices[z*project.columns+x];
+        return engine::render::sampleWorldLayerMaterial(*asset.layeredMaterials,1,{v.u,v.v},
+            {v.x,v.y,v.z},{v.nx,v.ny,v.nz},{1,0,0,-1});
+    };
+    const auto sand=sample(*layered,4,4);
+    const auto soil=sample(*layered,2,2);
+    const auto gravelLayer=sample(*layered,6,6);
+    CHECK(sand.color.r>sand.color.g&&soil.color.g>soil.color.r&&gravelLayer.color.b>gravelLayer.color.r);
+    CHECK(sand.roughness>soil.roughness&&soil.roughness>gravelLayer.roughness);
+    const auto originalWeights=projectPaint.layers[2].weights;
+    projectPaint.layers[2].material="outskirt/cracked-ground";
+    const LandscapeProjectMaterialSource reassigned{backing,0,{0,1,1,0,0,0,0,0},123};
+    const auto swapped=makeLandscapeSceneAsset(project,&reassigned);
+    CHECK(swapped->layeredMaterials->materials[0].masks.atlas==layered->layeredMaterials->materials[0].masks.atlas);
+    CHECK(sample(*swapped,6,6).color.g>sample(*swapped,6,6).color.b);
+    CHECK(projectPaint.layers[2].weights==originalWeights&&std::ranges::all_of(project.heights,[](float h){return h==0;}));
+    CHECK(swapped->primitives.front().geometryKey==layered->primitives.front().geometryKey);
+    CHECK(project.dab({-2,-2},{lastBrush,.75f,1},0));
+    CHECK(project.projectWeightAt(6,{-2,-2})==1&&project.projectWeightAt(0,{-2,-2})==1);
+    CHECK(project.dab({-2,-2},{engine::scene::landscapeTargetTool(BrushTool::ProjectErase,7),.75f,1},0));
+    CHECK(project.projectWeightAt(0,{-2,-2})==1);
+    CHECK(project.dab({2,2},{BrushTool::EraseLayerTwo,1.5f,1},0));
+    CHECK(project.projectWeightAt(1,{2,2})==0&&project.projectWeightAt(0,{-2,-2})==1);
+    std::cout<<"PASS project Landscape coverage, full surface evaluation, swap and reload\n";
     const auto unpainted=makeLandscapeSceneAsset(*sculpted);
     CHECK(geometry->generation!=0 && geometry->generation!=unpainted->generation);
     CHECK(geometry->materials.front().baseColor.rgba!=unpainted->materials.front().baseColor.rgba);
@@ -790,7 +901,7 @@ int main(int argc,char** argv) try {
     CHECK(editor.finishModeling(&created,&error)&&editor.onlyActorsChanged()&&editor.commit(&error));
     const auto rampId=created;
     const auto ramp=*editor.actor(rampId);
-    CHECK(isStationBlockoutActor(ramp)&&ramp.folder=="Environment/Blockout"&&ramp.position==glm::vec3(4,.05f,-23));
+    CHECK(isStationBlockoutActor(ramp)&&ramp.folder.empty()&&ramp.position==glm::vec3(4,.05f,-23));
     const auto rampMesh=std::get<engine::scene::ActorComponents>(ramp.settings).mesh.value();
     CHECK(rampMesh.asset=="primitive/ramp"&&rampMesh.half==glm::vec3(1,.6f,2)&&rampMesh.yaw==0);
     CHECK(StationLayout::load(path)==editor.draft());
@@ -917,6 +1028,39 @@ int main(int argc,char** argv) try {
         CHECK(fixture.good());
     }
     std::cout<<"PASS landscape brushes, baking, cancellation, save/reopen, undo, and matching terrain collision\n";
+    {
+        const auto testPath=path.parent_path()/(path.filename().string()+".outliner.json");
+        auto neutral=StationLayout::parse({{"schema","cyberpunk-station-layout-v1"},{"authored_only",true}});
+        neutral.actors.push_back({"actor/old-start","Player Start","Actors/Markers","actors/start",
+            {0,.9f,0},true,stationActorPreset("actors/start")->settings});
+        auto legacy=neutral.json();
+        legacy.erase("explicit_outliner_folders");
+        CHECK(StationLayout::parse(legacy).actors.front().folder.empty());
+        CHECK(StationLayout::parse(neutral.json()).actors.front().folder=="Actors/Markers");
+        { std::ofstream file(testPath); file<<legacy.dump(); CHECK(file.good()); }
+        cyberpunk::editor::StationLayoutEditor outliner;
+        outliner.bind(testPath.string());
+        std::string planeId,propId;
+        CHECK(outliner.stageActor(*stationActorPreset("primitive/plane"),{},&planeId,&error)&&outliner.commit(&error));
+        CHECK(outliner.stageProp(&propId,&error,glm::vec2(3,3))&&outliner.commit(&error));
+        CHECK(outliner.draft().actors.back().folder.empty());
+        CHECK(outliner.draft().props.front().editorFolder==std::string{});
+        CHECK(outliner.stageLandscape(engine::scene::LandscapeTerrain::make(3,3,{},1),&error)&&outliner.commit(&error));
+        CHECK(outliner.stageFolderMove({planeId.c_str(),"Ground/Blockout"},&error)&&outliner.commit(&error));
+        CHECK(outliner.stageFolderMove({cyberpunk::editor::landscapeId,"Ground/Terrain"},&error)&&outliner.commit(&error));
+        const auto organized=outliner.draft();
+        auto active=StationLayout::load(testPath);
+        CHECK(active==organized&&active.landscapeFolder=="Ground/Terrain"&&active.actors.back().folder=="Ground/Blockout");
+        const std::array<const char*,2> invalid{planeId.c_str(),"outskirt/invalid"};
+        CHECK(!outliner.stageRemove(invalid,&error)&&outliner.draft()==organized);
+        const std::array<const char*,3> selected{planeId.c_str(),propId.c_str(),cyberpunk::editor::landscapeId};
+        CHECK(outliner.stageRemove(selected,&error)&&outliner.commit(&error));
+        active=StationLayout::load(testPath);
+        CHECK(active.actors.size()==1&&active.props.empty()&&!active.landscape&&active.landscapeFolder.empty());
+        CHECK(outliner.stageHistory(false,&error)&&outliner.commit(&error)&&StationLayout::load(testPath)==organized);
+        std::filesystem::remove(testPath);
+        std::cout<<"PASS scene-root placement, explicit folders, and atomic Outliner deletion with undo\n";
+    }
     std::filesystem::remove(path);
     std::cout<<"PASS full placement actor catalog, primitives, collision, cameras, lights, volumes, and save/reopen\n";
     std::cout<<"PASS field/battle placement, independent decorative markers, open perimeter exits, persistence, undo/redo and conflict protection\n";

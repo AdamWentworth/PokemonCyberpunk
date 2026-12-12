@@ -1,6 +1,8 @@
 #include <charconv>
 #include "engine/render/gltf/PrimitiveSceneAssets.h"
 #include "engine/render/gltf/LandscapeSceneAsset.h"
+#include "engine/render/gltf/GltfSceneDrawPlan.h"
+#include "game/field/LandscapeSurfaceLibrary.h"
 #include "game/environment/WorldEnvironmentDiagnostics.h"
 #include "engine/render/gltf/GltfSceneLod.h"
 #include "engine/render/WorldDiffuseProbes.h"
@@ -378,21 +380,87 @@ void ExplorationPresentation::updateBoundaryPreview(const StationLayout* draft) 
 void ExplorationPresentation::releaseLandscape() {
     if(landscapeScope_&&!scopes_->requestWorldResourceScopeRelease(landscapeScope_)) std::terminate();
     landscapeScope_=0;
+    landscapeGeometryGroup_=0;
     landscapeAsset_.reset();
     landscapeSnapshot_.reset();
 }
+std::optional<std::size_t> ExplorationPresentation::landscapeSourceMaterial() const {
+    if (!outskirt_ || !outskirt_->layeredMaterials) return {};
+    for (const auto& material : outskirt_->materials) {
+        if (material.name != "Ground | ochre hardpan sand and gravel" || !material.layeredMaterialIndex) continue;
+        const auto index = static_cast<std::size_t>(material.layeredMaterialIndex - 1);
+        const auto& source = outskirt_->layeredMaterials->materials.at(index);
+        if (source.terrain && source.layers.size() >= stationLandscapeMaterials.size()) return index;
+    }
+    return {};
+}
+
+bool ExplorationPresentation::hasLandscapeMaterialLibrary() const {
+    return landscapeSourceMaterial().has_value();
+}
+
+void ExplorationPresentation::setLandscapeLibraryRoot(const std::filesystem::path& projectRoot) {
+    landscapeLibraryRoot_ = projectRoot/"config/landscape-materials";
+}
+
+const render::LandscapePalette& ExplorationPresentation::landscapePalette(std::string_view id) const {
+    if (const auto found = landscapePalettes_.find(id); found != landscapePalettes_.end())
+        return found->second;
+    require(render::landscapePaletteId("palette/"+std::string(id)+"/0")==id && !id.empty(),
+        "Invalid Landscape palette identifier.");
+    auto palette = render::readLandscapePalette(landscapeLibraryRoot_/
+        (std::string(id)+std::string(render::kLandscapePaletteExtension)));
+    require(palette.id==id, "Landscape palette does not match its project asset identifier.");
+    return landscapePalettes_.emplace(std::string(id),std::move(palette)).first->second;
+}
+
+render::LandscapeSurfaceSource ExplorationPresentation::landscapeSurface(std::string_view id) const {
+    if (id.empty()) return {};
+    if (const auto index=stationLandscapeMaterialIndex(id); index>=0) {
+        const auto material = landscapeSourceMaterial();
+        require(material.has_value(), "The station's prepared landscape materials are unavailable.");
+        return {outskirt_->layeredMaterials,*material,static_cast<std::size_t>(index)};
+    }
+    const auto paletteId = render::landscapePaletteId(id);
+    require(!paletteId.empty(), "Unknown Landscape surface: "+std::string(id));
+    const auto& palette = landscapePalette(paletteId);
+    const auto index = render::landscapePaletteLayer(id);
+    require(index<palette.paint.layers.size(), "Landscape palette surface is out of range.");
+    return {palette.surfaces,0,index};
+}
+
 void ExplorationPresentation::updateLandscape(const std::optional<engine::scene::LandscapeTerrain>* terrain) {
     if(!terrain||!*terrain) {
         if(landscapeAsset_) releaseLandscape();
         return;
     }
     if(*terrain==landscapeSnapshot_) return;
-    auto next=render::gltf::scene::makeLandscapeSceneAsset(**terrain);
+    std::optional<render::gltf::scene::LandscapeProjectMaterialSource> source;
+    const auto& grid=**terrain;
+    if (grid.paintsProjectMaterials() && !grid.projectPaint->layers.front().material.empty()) {
+        std::vector<render::LandscapeSurfaceSource> layers;
+        for (const auto& slot : grid.projectPaint->layers)
+            layers.push_back(landscapeSurface(slot.material));
+        // Coverage resolution changes the mesh UVs at its outer edges.
+        const bool sameGeometry=landscapeGeometryGroup_&&landscapeSnapshot_&&landscapeSnapshot_->projectPaint&&
+            grid.columns==landscapeSnapshot_->columns&&grid.rows==landscapeSnapshot_->rows&&
+            grid.spacing==landscapeSnapshot_->spacing&&grid.origin==landscapeSnapshot_->origin&&
+            grid.heights==landscapeSnapshot_->heights&&grid.projectPaint->columns==landscapeSnapshot_->projectPaint->columns&&
+            grid.projectPaint->rows==landscapeSnapshot_->projectPaint->rows;
+        const auto group=sameGeometry?landscapeGeometryGroup_:render::gltf::scene::detail::nextGltfSceneAssetGeneration();
+        source.emplace(std::move(layers),group);
+    }
+    auto next=render::gltf::scene::makeLandscapeSceneAsset(**terrain, source ? &*source : nullptr);
     auto snapshot=**terrain;
-    const auto scope=scopes_->createWorldResourceScope(16u*1024u*1024u);
+    const auto scope=scopes_->createWorldResourceScope((source ? 64u : 16u)*1024u*1024u);
     require(scope!=0,"Could not allocate the landscape geometry scope");
+    if(source && !scopes_->bindWorldResourceAssetGroup(scope,source->geometryGroup,256ull*1024ull*1024ull)) {
+        if(!scopes_->requestWorldResourceScopeRelease(scope)) std::terminate();
+        throw std::runtime_error("Could not retain Landscape material textures.");
+    }
     releaseLandscape();
     landscapeScope_=scope;
+    landscapeGeometryGroup_=source?source->geometryGroup:0;
     landscapeAsset_=std::move(next);
     landscapeSnapshot_=std::move(snapshot);
 }

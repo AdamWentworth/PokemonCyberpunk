@@ -122,7 +122,7 @@ glm::vec2 nearbyPropPosition(const field::StationLayout& layout,glm::vec2 anchor
 }
 
 std::string addProp(field::StationLayout& layout,glm::vec2 position,field::StationPropKind kind,
-                    std::optional<std::string> folder={},std::optional<field::StationFoliageTransform> foliage={}) {
+                    std::optional<std::string> folder=std::string{},std::optional<field::StationFoliageTransform> foliage={}) {
     const auto painted=layout.foliageCount();
     if(foliage&&painted>=field::StationLayout::maxFoliage)
         throw std::runtime_error("The station already has 512 painted foliage instances");
@@ -226,7 +226,7 @@ bool StationLayoutEditor::onlyActorsChanged() const {
         draft_.willieOverrides==saved_.willieOverrides;
 }
 bool StationLayoutEditor::onlyLandscapeChanged() const {
-    return available() && draft_.meshPaint==saved_.meshPaint && draft_.landscape!=saved_.landscape && draft_.boundary==saved_.boundary &&
+    return available() && draft_.meshPaint==saved_.meshPaint && (draft_.landscape!=saved_.landscape||draft_.landscapeFolder!=saved_.landscapeFolder) && draft_.boundary==saved_.boundary &&
         draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter && draft_.props==saved_.props &&
         draft_.actors==saved_.actors && draft_.playerStart==saved_.playerStart &&
         draft_.wesOverrides==saved_.wesOverrides && draft_.willieOverrides==saved_.willieOverrides;
@@ -300,10 +300,12 @@ bool StationLayoutEditor::stageLandscape(std::optional<engine::scene::LandscapeT
     return attempt(error,[&] {
         requireCleanDraft();
         if(terrain) terrain->validate();
+        if(!terrain) draft_.landscapeFolder.clear();
         draft_.landscape=std::move(terrain);
     });
 }
-bool StationLayoutEditor::stageLandscapePlan(const engine::editor::EditorLandscapePlan& plan,std::string* error) {
+bool StationLayoutEditor::stageLandscapePlan(const engine::editor::EditorLandscapePlan& plan,std::string* error,
+    const std::function<void(engine::scene::LandscapeTerrain&)>& assignMaterial) {
     return attempt(error,[&] {
         requireCleanDraft();
         auto terrain=draft_.landscape;
@@ -314,10 +316,11 @@ bool StationLayoutEditor::stageLandscapePlan(const engine::editor::EditorLandsca
             terrain=engine::scene::LandscapeTerrain::make(grid.columns,grid.rows,glm::make_vec3(grid.origin),grid.spacing);
         }
         if(!terrain) throw std::runtime_error("Create a Landscape before applying strokes.");
+        if(assignMaterial) assignMaterial(*terrain);
         for(const auto& stroke:plan.strokes) {
             const auto& brush=stroke.brush;
-            if(!terrain->hasPaintMaterial&&engine::scene::landscapePaintTool(brush.tool))
-                throw std::runtime_error("Choose a Landscape paint material before painting.");
+            if(engine::scene::landscapePaintTool(brush.tool)&&!terrain->canPaint(brush.tool))
+                throw std::runtime_error("Choose a Landscape paint material that supports this brush before painting.");
             if(stroke.points.empty() || !(brush.radius>=.25f&&brush.radius<=64&&
                 brush.strength>=.01f&&brush.strength<=2))
                 throw std::runtime_error("Invalid Landscape stroke or brush settings.");
@@ -347,7 +350,7 @@ bool StationLayoutEditor::previewLandscapeStroke(const engine::editor::EditorLan
         landscapeBrushCenter_.reset();
         return false;
     }
-    if(!draft_.landscape->hasPaintMaterial&&engine::scene::landscapePaintTool(stroke.brush.tool)) {
+    if(engine::scene::landscapePaintTool(stroke.brush.tool)&&!draft_.landscape->canPaint(stroke.brush.tool)) {
         landscapeBrushCenter_.reset();
         if(error) *error="Choose a Landscape paint material before painting.";
         return false;
@@ -474,7 +477,7 @@ void StationLayoutEditor::foliageDab(glm::vec2 center,const engine::editor::Edit
         const auto position=center+offset*glm::vec2(std::cos(angle),std::sin(angle));
         const float scale=std::lerp(brush.minimumScale,brush.maximumScale,unit(random));
         if(!acceptsSurface(position)||!canScatterAt(draft_,obstacles,position,dressingRadius(kind)*scale)) continue;
-        addProp(draft_,position,kind,"Environment/Foliage",
+        addProp(draft_,position,kind,std::string{},
             field::StationFoliageTransform{scale,brush.randomYaw?unit(random)*360.f:0.f});
         ++count;
     }
@@ -642,7 +645,7 @@ bool StationLayoutEditor::stageActor(const field::StationActorPreset& preset,std
         if(position) {at.x=position->x;at.z=position->y;}
         const bool weather=std::holds_alternative<field::StationWeather>(preset.settings);
         const auto id=weather?"actor/weather":nextActorId(candidate,preset.settings);
-        field::StationActor added{id,weather?"World Environment":preset.name,weather?"Environment":preset.folder,
+        field::StationActor added{id,weather?"World Environment":preset.name,"",
             preset.id,weather?glm::vec3{}:at,true,preset.settings};
         if(auto existing=findActor(candidate,id);existing!=candidate.actors.end()) {
             existing->preset=std::move(added.preset);
@@ -734,14 +737,14 @@ bool StationLayoutEditor::stageActorField(std::string_view id,const engine::edit
     });
 }
 
-bool StationLayoutEditor::stageActorPrefab(std::string_view prefab,std::string_view name,std::span<const field::StationActor> defaults,
+bool StationLayoutEditor::stageActorPrefab(std::string_view prefab,std::span<const field::StationActor> defaults,
     std::optional<glm::vec2> position,std::string* created,std::string* error) {
     return attempt(error,[&] {
         requireCleanDraft();
         if(defaults.empty()||defaults.size()>24) throw std::runtime_error("A prefab needs 1 to 24 actors");
         auto candidate=saved_;
         const glm::vec2 base=position.value_or(glm::vec2(-3,-17));
-        auto folder=std::string("Actors/Placed Prefabs/")+std::string(name);
+
         const auto first=candidate.actors.size();
         std::map<std::string,std::string,std::less<>> remap;
         for(auto actor:defaults) {
@@ -749,7 +752,7 @@ bool StationLayoutEditor::stageActorPrefab(std::string_view prefab,std::string_v
             if(!remap.emplace(actor.id,id).second) throw std::runtime_error("Duplicate actor in prefab");
             actor.id=id;
             actor.preset=prefab;
-            actor.folder=folder;
+            actor.folder.clear();
             actor.position+=glm::vec3(base.x,0,base.y);
             candidate.actors.push_back(std::move(actor));
         }
@@ -897,7 +900,7 @@ bool StationLayoutEditor::previewDressing(const ForecourtDressing& settings,
             const glm::vec2 position=glm::vec2(low+glm::ivec2(x,z))*.25f;
             const auto kind=added%3==0?field::StationPropKind::DesertStone:field::StationPropKind::DesertScrub;
             if(!canScatterAt(candidate,obstacles,position,dressingRadius(kind))) continue;
-            addProp(candidate,position,kind,"Environment/Forecourt Detail/Generated Dressing");
+            addProp(candidate,position,kind);
             ++added;
         }
         if(!added) throw std::runtime_error("No clear ground in this area. Move or enlarge the preview area.");
@@ -966,6 +969,12 @@ bool StationLayoutEditor::stageFolderMove(const engine::editor::EditorProjectLay
         requireCleanDraft();
         const std::string_view selected=command.stableId?command.stableId:"";
         auto candidate=saved_;
+        if(selected==landscapeId&&candidate.landscape&&command.value) {
+            candidate.landscapeFolder=command.value;
+            candidate.validate();
+            draft_=std::move(candidate);
+            return;
+        }
         if(auto item=findActor(candidate,selected);item!=candidate.actors.end()&&command.value) {
             item->folder=command.value;
             candidate.validate();
@@ -974,31 +983,46 @@ bool StationLayoutEditor::stageFolderMove(const engine::editor::EditorProjectLay
         }
         const auto post=std::ranges::find(candidate.props,selected,&field::StationLayoutPoint::id);
         if(post==candidate.props.end()||!command.value) throw std::runtime_error("Select a placed station prop to move.");
-        const std::string_view folder=command.value;
-        post->editorFolder=folder==defaultPropFolder(post->propKind) ? std::nullopt : std::optional<std::string>(folder);
+        post->editorFolder=std::string(command.value);
         candidate.validate();
         draft_=std::move(candidate);
     });
 }
 bool StationLayoutEditor::stageRemove(const char* id,std::string* error) {
+    return stageRemove(std::span(&id,1),error);
+}
+
+bool StationLayoutEditor::stageRemove(std::span<const char* const> ids,std::string* error) {
     return attempt(error,[&] {
         requireCleanDraft();
-        const std::string_view selected=id?id:"";
-        if(auto item=findActor(draft_,selected);item!=draft_.actors.end()) {
-            draft_.actors.erase(item);
-            std::erase_if(draft_.meshPaint,[&](const auto& paint) {return paint.target==selected;});
-            for(auto& actor:draft_.actors) {
-                if(auto* c=std::get_if<ActorComponents>(&actor.settings);c&&c->trigger&&c->trigger->target==selected)
-                    c->trigger->target.clear();
-                if(auto* camera=std::get_if<field::StationCamera>(&actor.settings)) {
-                    if(camera->lookAt==selected) camera->lookAt.clear();
-                    if(camera->railEnd==selected) camera->railEnd.clear();
+        if(ids.empty()) throw std::runtime_error("Select one or more objects to delete.");
+        auto candidate=saved_;
+        for(const auto* id:ids) {
+            const std::string_view selected=id?id:"";
+            if(selected==landscapeId&&candidate.landscape) {
+                candidate.landscape.reset();
+                candidate.landscapeFolder.clear();
+            } else if(auto item=findActor(candidate,selected);item!=candidate.actors.end()) {
+                candidate.actors.erase(item);
+                std::erase_if(candidate.meshPaint,[&](const auto& paint) {return paint.target==selected;});
+                for(auto& actor:candidate.actors) {
+                    if(auto* c=std::get_if<ActorComponents>(&actor.settings);c&&c->trigger&&c->trigger->target==selected)
+                        c->trigger->target.clear();
+                    if(auto* camera=std::get_if<field::StationCamera>(&actor.settings)) {
+                        if(camera->lookAt==selected) camera->lookAt.clear();
+                        if(camera->railEnd==selected) camera->railEnd.clear();
+                    }
                 }
-            }
+            } else if(auto post=std::ranges::find(candidate.props,selected,&field::StationLayoutPoint::id);
+                      post!=candidate.props.end()) {
+                candidate.props.erase(post);
+            } else if(auto point=std::ranges::find(candidate.boundary,selected,&field::StationLayoutPoint::id);
+                      point!=candidate.boundary.end()) {
+                candidate.boundary.erase(point);
+            } else throw std::runtime_error("This scene object cannot be deleted.");
         }
-        else if(auto post=std::ranges::find(draft_.props,selected,&field::StationLayoutPoint::id);
-           post!=draft_.props.end()) draft_.props.erase(post);
-        else draft_.boundary.erase(draft_.boundary.begin()+index(std::string(selected)));
+        candidate.validate();
+        draft_=std::move(candidate);
     });
 }
 bool StationLayoutEditor::stageHistory(bool redo,std::string* error) {
@@ -1047,11 +1071,11 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
         const auto* camera=std::get_if<field::StationCamera>(&actor.settings);
         const auto* title=c?engine::scene::actorType(*c):weather?"World Environment":light?"Rect Light":
             camera&&camera->railSeconds?"Rail Camera":"Camera";
-        const char* folder=weather&&actor.folder=="Environment"?"Weather":actor.folder.c_str();
+        const char* folder=actor.folder.c_str();
         EditorProjectLayoutObject result{.stableId=actor.id.c_str(),.displayName=actor.name.c_str(),.typeName=title,
             .coordinateSystem="World metres (X / height / Z)",.categoryPath=folder,
             .prefabAssetId=actor.preset.c_str(),.capabilities=EditorProjectLayoutRename|EditorProjectLayoutReparent|
-                EditorProjectLayoutDelete|EditorProjectLayoutSuppress|
+                EditorProjectLayoutDelete|EditorProjectLayoutBatchDelete|EditorProjectLayoutSuppress|
                 (weather?0u:EditorProjectLayoutTranslate|EditorProjectLayoutDuplicate)|(light?EditorProjectLayoutRotate:0u)};
         result.suppressed=!actor.enabled;
         result.translation={actor.position.x,actor.position.y,actor.position.z};
@@ -1101,10 +1125,8 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
     if(markerPost) o.prefabAssetId=field::stationPropAssetId(point->propKind);
     if(markerPost&&point->foliage) o.typeName=stone?"Painted stone":"Painted scrub";
     if(stone) o.targetKind="rock";
-    o.categoryPath=markerPost?(point->editorFolder?point->editorFolder->c_str():defaultPropFolder(point->propKind)):
+    o.categoryPath=markerPost?(point->editorFolder?point->editorFolder->c_str():draft_.authoredOnly?"":defaultPropFolder(point->propKind)):
         arena?"Battlefield Layout":field?"Characters":"Environment/World Map Exits";
-    if(markerPost && std::string_view(o.categoryPath)=="Exterior/Road and Forecourt/Generated Dressing")
-        o.categoryPath="Environment/Forecourt Detail/Generated Dressing";
     o.coordinateSystem="World metres (X / height / Z)";o.translationLabel="Position (X / height / Z)";
     o.inspectorTitle=o.displayName;
     o.inspectorSummary=arena?"Moves the battle cast, cameras and effects independently of the overworld.":
@@ -1118,7 +1140,7 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
     o.resetLabel="Restore position from scene open";
     o.capabilities=EditorProjectLayoutTranslate|EditorProjectLayoutLockTranslationY|EditorProjectLayoutReset;
     if(!arena&&!field) o.capabilities|=EditorProjectLayoutDuplicate|EditorProjectLayoutDelete;
-    if(markerPost) o.capabilities|=EditorProjectLayoutReparent;
+    if(markerPost) o.capabilities|=EditorProjectLayoutReparent|EditorProjectLayoutBatchDelete;
     o.viewportMask=EditorProjectLayoutViewportScene;
     o.translationSnap={.25f,0,.25f};o.fineTranslationSnap={.05f,0,.05f};
     o.translation={p.x,kLayoutHeight,p.y};o.sourceTranslation=o.translation;

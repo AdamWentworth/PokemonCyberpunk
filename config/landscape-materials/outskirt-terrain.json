@@ -1,0 +1,59 @@
+{
+  "schema": "phlosion-landscape-material-v1",
+  "name": "Outskirt Terrain",
+  "coverage_samples": 257,
+  "layers": [
+    {
+      "id": "base",
+      "name": "Loose Sand",
+      "material": "outskirt/loose-sand",
+      "microblend": true
+    },
+    {
+      "id": "cracked-ground",
+      "name": "Cracked Ground",
+      "material": "outskirt/cracked-ground",
+      "microblend": true
+    },
+    {
+      "id": "gravel",
+      "name": "Desert Gravel",
+      "material": "outskirt/gravel",
+      "microblend": true
+    },
+    {
+      "id": "sandy-soil",
+      "name": "Sandy Soil",
+      "material": "outskirt/sandy-soil",
+      "microblend": true
+    },
+    {
+      "id": "forecourt",
+      "name": "Compacted Forecourt",
+      "material": "outskirt/forecourt-soil",
+      "microblend": true,
+      "overlay": true
+    },
+    {
+      "id": "asphalt",
+      "name": "Old Asphalt",
+      "material": "outskirt/asphalt",
+      "microblend": true,
+      "overlay": true
+    },
+    {
+      "id": "fractured-asphalt",
+      "name": "Fractured Asphalt",
+      "material": "outskirt/fractured-asphalt",
+      "microblend": true,
+      "overlay": true
+    },
+    {
+      "id": "asphalt-patches",
+      "name": "Asphalt Patches",
+      "material": "outskirt/asphalt-patches",
+      "microblend": true,
+      "overlay": true
+    }
+  ]
+}

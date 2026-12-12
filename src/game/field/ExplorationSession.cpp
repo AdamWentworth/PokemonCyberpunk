@@ -140,11 +140,13 @@ bool ExplorationSession::prepareLandscape(const std::optional<engine::scene::Lan
 void ExplorationSession::discardLandscape(collision::ColliderId collider) {
     if(collider) world_.remove(collider);
 }
-void ExplorationSession::replaceLandscape(std::optional<engine::scene::LandscapeTerrain> terrain,collision::ColliderId collider) {
+void ExplorationSession::replaceLandscape(std::optional<engine::scene::LandscapeTerrain> terrain,
+    collision::ColliderId collider,std::string folder) {
     assert(encounterScene_&&encounterScene_->layout);
     discardLandscape(landscapeCollider_);
     landscapeCollider_=collider;
     encounterScene_->layout->landscape=std::move(terrain);
+    encounterScene_->layout->landscapeFolder=std::move(folder);
 }
 
 void ExplorationSession::setStationProps(std::vector<StationLayoutPoint> posts) noexcept {
