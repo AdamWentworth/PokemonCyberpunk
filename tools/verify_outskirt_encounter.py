@@ -138,6 +138,7 @@ def main(root: Path, aligned_replay: bool = False):
               "captures": [], "comparisons": [], "aspect_state_pairs": []}
     captured = {}
     states = {}
+    host_mismatches = []
     for aspect, phase, api, host in product(ASPECTS, PHASES, APIS, HOSTS):
         label = f"{aspect}-{phase}-{api}-{host}"
         handshake = json.loads((root / f"{label}.json").read_text(encoding="utf-8"))
@@ -212,9 +213,17 @@ def main(root: Path, aligned_replay: bool = False):
                 report["comparisons"].append({"aspect": aspect, "phase": phase, "host": host,
                     "reference": REFERENCE_API, "api": api, **comparison})
         for api in APIS:
-            comparison = compare(captured[(aspect, phase, api, "runtime")],
-                                 captured[(aspect, phase, api, "editor")])
-            assert comparison["mae_8bit"] == 0, (aspect, phase, api, comparison)
+            runtime = captured[(aspect, phase, api, "runtime")]
+            editor = captured[(aspect, phase, api, "editor")]
+            comparison = compare(runtime, editor)
+            if runtime != editor:
+                deltas = [abs(a - b) for a, b in zip(runtime, editor, strict=True)]
+                changed = len(deltas) - deltas.count(0)
+                pixels_changed = sum(any(deltas[i:i+3]) for i in range(0, len(deltas), 3))
+                peak = max(deltas)
+                host_mismatches.append(
+                    f"{aspect}-{phase}-{api} changed_rgb_channels={changed} "
+                    f"changed_pixels={pixels_changed} peak_delta={peak}/255")
             report["comparisons"].append({"aspect": aspect, "phase": phase,
                 "host": "runtime/editor", "api": api, **comparison})
     for phase, api, host in product(PHASES, APIS, HOSTS):
@@ -231,6 +240,8 @@ def main(root: Path, aligned_replay: bool = False):
         assert near["npc"] == returned["npc"], (aspect, api, host)
         assert abs(near["player"][0] - returned["player"][0]) < .01, (aspect, api, host)
         assert abs(near["player"][2] - returned["player"][2]) < .01, (aspect, api, host)
+    if host_mismatches:
+        raise AssertionError("Runtime and editor must match exactly.\n" + "\n".join(host_mismatches))
     destination = root / "native_capture_report.json"
     destination.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(f"PASS {len(report['captures'])} captures, {len(report['comparisons'])} parity comparisons, "
