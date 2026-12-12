@@ -1,5 +1,7 @@
 #include "game/environment/OutdoorWind.h"
 #include "engine/render/RenderPhaseProfile.h"
+#include <algorithm>
+#include <cmath>
 #include <limits>
 namespace cyberpunk::environment {
 void OutdoorWind::bind(const engine::render::gltf::scene::GltfSceneAsset& asset){
@@ -35,6 +37,35 @@ void OutdoorWind::prepare(IRenderBackend& renderer,std::uint64_t owner,const eng
     engine::render::RenderPhaseScope phase(renderer,"wind");
     field->prepareWorldWindField(input);last_=e.wind;impulses_=input.impulses.size();
 }
+glm::vec2 OutdoorWind::characterWind(const engine::render::WorldWindSnapshot& wind, glm::vec3 position) const {
+    const glm::vec2 velocity{wind.velocity[0], wind.velocity[1]};
+    const float speed = glm::length(velocity);
+    if (speed < 1e-6f) return {};
+
+    // Sample the same upwind shelter and wake used for foliage. This avoids
+    // reading the renderer's GPU wind volume back for a gameplay actor.
+    const glm::vec3 ray = -glm::vec3(velocity.x, 0.f, velocity.y) / speed;
+    float exposure = 1.f;
+    for (const auto& shelter : shelters_) {
+        float first = 0.f, last = shelter.wake;
+        for (int axis = 0; axis < 3 && first <= last; ++axis) {
+            if (std::abs(ray[axis]) < 1e-6f) {
+                if (position[axis] < shelter.low[axis] || position[axis] > shelter.high[axis])
+                    last = -1.f;
+                continue;
+            }
+            const float a = (shelter.low[axis] - position[axis]) / ray[axis];
+            const float b = (shelter.high[axis] - position[axis]) / ray[axis];
+            first = std::max(first, std::min(a, b));
+            last = std::min(last, std::max(a, b));
+        }
+        if (first <= last)
+            exposure = std::min(exposure, std::lerp(shelter.transmission, 1.f,
+                glm::smoothstep(0.f, std::max(shelter.wake, .001f), first)));
+    }
+    return velocity * exposure;
+}
+
 nlohmann::json OutdoorWind::state() const {
     return {{"seconds",last_.seconds},{"strength",last_.strength},{"gust",last_.gust},
         {"velocity",last_.velocity},{"generation",last_.generation},{"shelters",shelters_.size()},

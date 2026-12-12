@@ -20,6 +20,18 @@ void applyStationWeather(WorldEnvironment& world,const field::StationWeather& we
 }
 namespace {
 double wrap(double hour) { return hour-std::floor(hour/24)*24; }
+
+engine::render::WorldWindSettings outskirtWind(float speed, std::uint32_t seed=417) {
+    engine::render::WorldWindSettings settings;
+    settings.speed=speed;
+    // Keep low prevailing winds in the breeze range while retaining the
+    // authored strong-wind gusts at Outskirt Stand.
+    const float strength = std::min(1.f, speed / 12.f);
+    settings.gustStrength = .46f * strength * strength;
+    settings.directionVariation=.42f;
+    settings.seed=seed;
+    return settings;
+}
 engine::render::WorldWindSettings stormWindSettings(engine::render::WorldWindSettings settings,float hour) {
     const auto& profile=sandstormProfile();
     const auto direction=profile.value("WindAreaSettings","direction",hour);
@@ -64,7 +76,11 @@ constexpr std::array profiles{
     Profile{20,{0,0,0},{.045f,.060f,.12f},{.015f,.026f,.055f},1.05f,.012f,1},
     Profile{24,{0,0,0},{.045f,.060f,.12f},{.015f,.026f,.055f},1.05f,.012f,1}};
 }
-WorldEnvironment::WorldEnvironment() : rainPresets_(std::make_shared<const RainPresets>(configuredRainPresets())) { configureRain("steady"); }
+WorldEnvironment::WorldEnvironment()
+    : rainPresets_(std::make_shared<const RainPresets>(configuredRainPresets())),
+      initialWind_(outskirtWind(12.f)), wind_(initialWind_,11.) {
+    configureRain("steady");
+}
 double WorldEnvironment::rainWeight(double offset) const {
     const double t=rainTransitionSeconds_>0?std::min(1.,(rainTransitionElapsed_+offset)/rainTransitionSeconds_):1;
     return smooth(t);
@@ -151,6 +167,7 @@ void WorldEnvironment::resetWeather() {
     precipitationSeconds_ = 0;
     animationSeconds_ = 0;
     initialWind_.seed=weatherSeed_;
+    windSpeedOverride_.reset();
     wind_.reset(initialWind_);
     surfaceWetness_ = puddleAmount_ = 0;
     weatherPreset_ = initialWeatherPreset_;
@@ -202,6 +219,17 @@ double WorldEnvironment::rainIntensityAt(double offset) const {
     const double target=weatherCycling_?weatherCoverageAt(offset)/.93:weatherRainTo_;
     return std::clamp(weatherRainFrom_+(target-weatherRainFrom_)*weatherWeight(offset),0.,1.);
 }
+engine::render::WorldWindSettings WorldEnvironment::prevailingWind() const {
+    return windSpeedOverride_ ? outskirtWind(*windSpeedOverride_,weatherSeed_) : initialWind_;
+}
+
+void WorldEnvironment::setWindSpeed(float metresPerSecond) {
+    if (!std::isfinite(metresPerSecond) || metresPerSecond<0.f || metresPerSecond>40.f)
+        throw std::invalid_argument("World wind speed must be between 0 and 40 m/s");
+    windSpeedOverride_=metresPerSecond;
+    wind_.transition(prevailingWind(),1.5);
+}
+
 void WorldEnvironment::transitionWeather(std::string_view preset, double seconds) {
     const auto selected = parseWeather(preset);
     if (selected == WeatherPreset::Cycle || !std::isfinite(seconds) || seconds < 0 || seconds > 86400)
@@ -213,7 +241,7 @@ void WorldEnvironment::transitionWeather(std::string_view preset, double seconds
     if(storm&&!sandstormEffect_.looping())sandstormEffect_.resume();
     if(!storm)sandstormEffect_.finish();
     if(storm||stormBefore>0) {
-        auto nextWind=initialWind_;
+        auto nextWind=prevailingWind();
         if(storm)nextWind=stormWindSettings(initialWind_,float(hour_));
         wind_.transition(nextWind,seconds);
     }
@@ -228,7 +256,7 @@ void WorldEnvironment::toggleWeatherCycle() {
     const bool resuming = weatherPreset_==WeatherPreset::Cycle;
     const double stormBefore=sandstormWeight();
     sandstormFrom_=stormBefore;sandstormTo_=0;sandstormEffect_.finish();
-    if(stormBefore>0)wind_.transition(initialWind_,4);
+    if(stormBefore>0)wind_.transition(prevailingWind(),4);
     weatherCycling_ = !weatherCycling_;enabled_ = true;
     transitionFrom_ = transitionTo_ = current;
     weatherRainFrom_ = weatherRainTo_ = currentRain;
@@ -479,6 +507,13 @@ WorldEnvironment configuredWorldEnvironment() {
     const auto result = std::from_chars(seedText.data(),seedText.data()+seedText.size(),seed);
     if (result.ec != std::errc{} || result.ptr != seedText.data()+seedText.size())
         throw std::runtime_error("Weather seed must be an unsigned 32-bit integer");
+    if (const auto speed = engine::env::get("PHLOSION_WORLD_WIND_SPEED")) {
+        std::size_t end = 0;
+        const float value = std::stof(*speed, &end);
+        if (end != speed->size() || !std::isfinite(value) || value < 0.f || value > 40.f)
+            throw std::invalid_argument("World wind speed must be between 0 and 40 m/s");
+        state.configureWind(outskirtWind(value,seed));
+    }
     state.configureWeather(engine::env::get("PHLOSION_WORLD_WEATHER").value_or("cycle"),seed,
         std::stod(engine::env::get("PHLOSION_WORLD_WEATHER_CYCLE_SECONDS").value_or("180")));
     state.configureRain(engine::env::get("PHLOSION_RAIN_PRESET").value_or(state.weatherCycling()?"cycle":"steady"));

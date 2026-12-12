@@ -4,6 +4,7 @@
 #include "engine/render/WeatherTimeline.h"
 #include "game/environment/RainPresets.h"
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 namespace cyberpunk::field { struct StationWeather; }
@@ -57,6 +58,8 @@ public:
     std::uint32_t weatherSeed() const { return weatherSeed_; }
     std::array<float, 2> windMetresPerSecond() const { return wind_.velocity; }
     void setWind(std::array<float,2> velocity) { wind_.setVelocity(velocity); }
+    float baseWindSpeed() const { return windSpeedOverride_.value_or(initialWind_.speed); }
+    void setWindSpeed(float metresPerSecond);
     void configureWind(engine::render::WorldWindSettings settings) { wind_.reset(settings); initialWind_=settings; }
     void transitionWind(engine::render::WorldWindSettings settings,double seconds=12) { wind_.transition(settings,seconds); }
     WorldEnvironmentSnapshot snapshot(double remainderSeconds = 0, bool activePlay = false) const;
@@ -102,7 +105,9 @@ private:
     std::array<double, 4> cloudOffsets_{};
     double precipitationSeconds_ = 0;
     double animationSeconds_ = 0;
+    engine::render::WorldWindSettings prevailingWind() const;
     engine::render::WorldWindSettings initialWind_;
+    std::optional<float> windSpeedOverride_;
     engine::render::WorldWindController wind_;
     double surfaceWetness_ = 0, puddleAmount_ = 0;
 };

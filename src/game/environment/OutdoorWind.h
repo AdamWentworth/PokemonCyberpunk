@@ -11,6 +11,7 @@ public:
     void prepare(IRenderBackend&,std::uint64_t owner,const engine::render::WorldEnvironmentLighting&,
         std::array<float,3> camera,std::array<float,3> forward,
         const glm::vec3* actor=nullptr,const glm::vec3* velocity=nullptr);
+    glm::vec2 characterWind(const engine::render::WorldWindSnapshot&, glm::vec3 position) const;
     nlohmann::json state() const;
 private:
     std::vector<engine::render::WorldWindShelter> shelters_;
