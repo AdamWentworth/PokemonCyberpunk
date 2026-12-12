@@ -1057,7 +1057,14 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         const bool hasStatic=casters!=render::WorldShadowCasters::Dynamic;
         std::vector<GltfSceneViewRequest> requests;
         std::optional<std::size_t> playerRequest;
-        if(hasStatic&&!authoredOnly_)requests.push_back({collectedField,options});
+        if (hasStatic && !authoredOnly_) {
+            auto fieldOptions = options;
+            if (!s.indoors() && !shadowPass && !reflection && !localFace && !screenSource) {
+                fieldOptions.cullingViewProjection = fieldOptions.viewProjectionMatrix;
+                fieldOptions.retainCulledMotion = true;
+            }
+            requests.push_back({collectedField, fieldOptions});
+        }
         if(casters!=render::WorldShadowCasters::Static) {
             if(collectedLandscape) {
                 auto landscapeOptions=options;

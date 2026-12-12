@@ -1125,6 +1125,10 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     std::vector<GltfSceneViewRequest> requests;
     if(hasStatic) {
         auto fieldOptions=options;
+        if (!shadowPass && !reflection && !localFace && !screenSource && !prewarming) {
+            fieldOptions.cullingViewProjection = fieldOptions.viewProjectionMatrix;
+            fieldOptions.retainCulledMotion = true;
+        }
         if(!shadowPass && !probeCapture)fieldOptions.tint=floorTint;
         requests.push_back({collectedField,fieldOptions});
     }
