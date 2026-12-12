@@ -200,7 +200,17 @@
       "camera_source_span": 1.8136784,
       "camera_source_fov_keys": true,
       "idle_animation": "ken_a1_01_Anim",
-      "gesture_animation": "ken_a1_02_Anim_2"
+      "gesture_animation": "ken_a1_02_Anim_2",
+      "station_character": {
+        "source_game": "pokemon-cyberpunk",
+        "model": "wes.glb",
+        "sha256": "3fed3e66bcb413cd7de3cce48549e72314bdd987b301e7964fdf6ea74aae0609",
+        "idle_animation": "Idle",
+        "gesture_animation": "Anim22",
+        "camera_target_node_name": "WesHead",
+        "character_lod_profile": "lod.json",
+        "hair_motion_profile": "hair-wind.json"
+      }
     },
     {
       "slot": "opponent-trainer",

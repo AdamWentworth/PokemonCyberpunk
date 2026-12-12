@@ -24,6 +24,7 @@ struct BattleConstructionInputs {
     std::shared_ptr<const cyberpunk::environment::OutdoorRainCover> rainCover;
     std::optional<std::string> fieldPath;
     std::optional<std::string> wesPath;
+    std::optional<std::string> stationWesRoot;
     std::optional<std::string> castScene;
     std::optional<std::string> castRoot;
     std::optional<std::string> pokemonRoot;
@@ -51,6 +52,7 @@ struct BattleConstructionInputs {
     std::optional<std::string> automationActionTick;
     std::optional<std::string> captureFastForwardUntil;
     static BattleConstructionInputs fromEnvironment();
+    bool usesStationCharacter(const nlohmann::json& actor) const;
 };
 
 // Prepared definitions and bindings; BattleAnimation owns mutable playback

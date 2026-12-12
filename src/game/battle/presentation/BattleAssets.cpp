@@ -19,6 +19,13 @@ void require(bool passed, const std::string& error) {
 }
 }
 
+bool BattleConstructionInputs::usesStationCharacter(const nlohmann::json& actor) const {
+    // Explicit review profiles stay paired with their own cast model.
+    return layout && stationWesRoot && !stationWesRoot->empty() &&
+           actor.contains("station_character") && actor.value("slot", "") == "ally-trainer" &&
+           !actor.contains("hair_motion_profile") && !actor.contains("character_lod_profile");
+}
+
 BattleConstructionInputs BattleConstructionInputs::fromEnvironment() {
     BattleConstructionInputs inputs;
     inputs.outdoorProfile = cyberpunk::environment::loadOutdoorProfile(env::get("PHLOSION_OUTDOOR_PROFILE_JSON").value_or(""));
@@ -26,6 +33,7 @@ BattleConstructionInputs BattleConstructionInputs::fromEnvironment() {
     if(!layoutPath.empty()) inputs.layout=cyberpunk::field::StationLayout::load(layoutPath);
     inputs.fieldPath = env::get("PHLOSION_OUTSKIRT_BATTLE_GLB");
     inputs.wesPath = env::get("PHLOSION_OUTSKIRT_WES_GLB");
+    inputs.stationWesRoot = env::get("PHLOSION_OUTSKIRT_STATION_WES_ROOT");
     inputs.castScene = env::get("PHLOSION_BATTLE_SCENE_JSON");
     inputs.castRoot = env::get("PHLOSION_BATTLE_CAST_ROOT");
     inputs.pokemonRoot = env::get("PHLOSION_BATTLE_POKEMON_ROOT");
@@ -98,7 +106,13 @@ BattleAssets::BattleAssets(const BattleConstructionInputs& inputs,
             "ally-left", "ally-right", "opponent-left", "opponent-right",
             "ally-trainer", "opponent-trainer"};
         for (std::size_t index = 0; index < castActors_.size(); ++index) {
-            const auto& authored = document["actors"][index];
+            auto& authored = document["actors"][index];
+            const bool stationTrainer = inputs.usesStationCharacter(authored);
+            const fs::path actorRoot = stationTrainer ? *inputs.stationWesRoot : *castRoot;
+            if (stationTrainer) {
+                const auto character = authored.at("station_character");
+                authored.update(character);
+            }
             auto& actor = castActors_[index];
             actor.slot = authored.at("slot").get<std::string>();
             require(actor.slot == expectedSlots[index], "Unexpected battle cast slot: " + actor.slot);
@@ -132,7 +146,7 @@ BattleAssets::BattleAssets(const BattleConstructionInputs& inputs,
                     require(!relative.empty() && !relative.is_absolute() &&
                             std::find(relative.begin(), relative.end(), fs::path("..")) == relative.end(),
                             std::string("Battle character profile must be relative: ") + key);
-                    return fs::path(*castRoot) / relative;
+                    return actorRoot / relative;
                 };
                 actor.hairMotionProfile = profilePath("hair_motion_profile").string();
                 characterLoad = field::presentation::loadCharacterLodProfile(profilePath("character_lod_profile"));
@@ -270,7 +284,7 @@ BattleAssets::BattleAssets(const BattleConstructionInputs& inputs,
                 require(!relative.empty() && !relative.is_absolute() &&
                         std::find(relative.begin(), relative.end(), fs::path("..")) == relative.end(),
                         "Battle cast model must be relative to the private cast root");
-                const auto path = (fs::path(*castRoot) / relative).string();
+                const auto path = (actorRoot / relative).string();
                 require(loadGltfSceneAsset(path, castModels_[index], &error, characterLoad), error);
                 auto findClip = [&](const std::string& name) {
                     const auto& animations = castModels_[index]->animations;

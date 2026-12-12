@@ -103,6 +103,30 @@ int main(int argc, char** argv) try {
     namedTrainer["actors"][4]["camera_target_node_name"] = "TrainerHead";
     write(*inputs.castScene, namedTrainer);
     CHECK(BattleAssets(inputs,plugins,camera).actors()[4].cameraTargetNode==5);
+
+    // Selecting a location can change the trainer while the launcher roots stay fixed.
+    auto station = inputs;
+    station.stationWesRoot = (output / "station").string();
+    fs::create_directories(*station.stationWesRoot);
+    fs::copy_file(output / "model.bin", output / "station/model.bin", fs::copy_options::overwrite_existing);
+    write(output / "station/player.gltf", trainerModel);
+    auto locations = scene;
+    locations["actors"][4]["station_character"] = {
+        {"model", "player.gltf"}, {"camera_target_node_name", "TrainerHead"}};
+    write(*inputs.castScene, locations);
+    CHECK(BattleAssets(station,plugins,camera).actors()[4].model=="model.gltf");
+    station.layout.emplace();
+    auto review = locations["actors"][4];
+    review["hair_motion_profile"] = "custom-hair.json";
+    review["character_lod_profile"] = "custom-lod.json";
+    CHECK(!station.usesStationCharacter(review));
+    {
+        BattleAssets assets(station,plugins,camera);
+        CHECK(assets.actors()[4].model=="player.gltf" && assets.actors()[4].cameraTargetNode==5);
+        CHECK(assets.actors()[5].model=="model.gltf");
+        assets.prepareArrivalBindings();
+        CHECK(assets.heldBallNodes()[0]==7 && assets.heldBallNodes()[1]==8);
+    }
     write(*inputs.castScene, scene);
 
     auto legacy = inputs; legacy.castScene.reset(); legacy.castRoot.reset();

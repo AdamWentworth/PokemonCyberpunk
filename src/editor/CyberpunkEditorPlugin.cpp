@@ -272,6 +272,8 @@ std::vector<std::string> battleCastAssetIds(const cyberpunk::battle::presentatio
             if(!relative.empty()&&*relative.begin()!="..") ids.push_back(relative.generic_string());
             continue;
         }
+        // The shared station trainer is already listed as Wes Gameplay Mesh.
+        if(inputs.usesStationCharacter(actor)) continue;
         const auto model=actor.find("model");
         if(model==actor.end()||!model->is_string()) continue;
         const auto catalog=cyberpunk::editor::battlePreviewAssets();

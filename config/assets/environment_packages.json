@@ -112,6 +112,13 @@
       "release": "colosseum-cries-v1/2026-11-07",
       "manifest_sha256": "59f8664368581ad310bc98df977b436e1f987475a75c3e9f684cb44752369338",
       "target": ".phlosion/battle-cries/v1"
+    },
+    {
+      "id": "wes-v004",
+      "owner": "game",
+      "release": "wes-v004/2026-12-11",
+      "manifest_sha256": "8c16a9185b2d881c2ac326d835dd57551695177574030390e139cddfaabed4a1",
+      "target": ".phlosion/characters/wes-v004"
     }
   ]
 }

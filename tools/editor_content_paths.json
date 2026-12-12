@@ -1,5 +1,6 @@
 {
   "project": {
+    "StationWesRoot": ".phlosion/characters/wes-v004",
     "CastScene": "config/scenes/outskirt_battle_preview.json",
     "EncounterScene": "config/scenes/outskirt_overworld_preview.json",
     "InteriorScene": "config/scenes/outskirt_interior.json",
@@ -32,6 +33,7 @@
   "battle": {
     "PHLOSION_OUTSKIRT_ENVIRONMENT_GLB": "Outdoor",
     "PHLOSION_OUTSKIRT_BATTLE_GLB": "Field",
+    "PHLOSION_OUTSKIRT_STATION_WES_ROOT": "StationWesRoot",
     "PHLOSION_OUTSKIRT_WES_GLB": "Wes",
     "PHLOSION_OUTSKIRT_ENCOUNTER_JSON": "EncounterScene",
     "PHLOSION_BATTLE_SCENE_JSON": "CastScene",

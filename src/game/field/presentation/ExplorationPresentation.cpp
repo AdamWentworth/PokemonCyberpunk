@@ -53,9 +53,22 @@ public:
 };
 void require(bool ok, const std::string& error) { if (!ok) throw std::runtime_error(error); }
 
-GltfSceneLoadOptions fieldCharacterLoadOptions() {
-    const auto path = engine::env::get("PHLOSION_OUTSKIRT_WES_LOD_JSON");
-    return path ? loadCharacterLodProfile(*path) : GltfSceneLoadOptions{};
+struct FieldCharacter {
+    std::optional<std::string> model, lod, cloth, hair;
+};
+
+FieldCharacter fieldCharacter(bool station) {
+    // The editor can switch locations without restarting the process.
+    const auto root = engine::env::get("PHLOSION_OUTSKIRT_STATION_WES_ROOT");
+    const auto lod = engine::env::get("PHLOSION_OUTSKIRT_WES_LOD_JSON");
+    if (station && root && !root->empty() && !lod) {
+        const std::filesystem::path folder(*root);
+        return {(folder / "wes.glb").string(), (folder / "lod.json").string(),
+                (folder / "cloth.json").string(), (folder / "hair-wind.json").string()};
+    }
+    return {engine::env::get("PHLOSION_OUTSKIRT_WES_GLB"), lod,
+            engine::env::get("PHLOSION_OUTSKIRT_WES_CLOTH_JSON"),
+            engine::env::get("PHLOSION_OUTSKIRT_WES_HAIR_WIND_JSON")};
 }
 
 int resolveStationMaterial(const GltfSceneAsset& asset,std::string_view id) {
@@ -196,12 +209,13 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
     if (outskirtMode_ || calibration_) atmosphere_=std::make_unique<render::AtmosphereSky>();
     if (outskirtMode_) {
         const auto environment = encounter ? std::optional<std::string>(encounter->environmentPath) : engine::env::get("PHLOSION_OUTSKIRT_ENVIRONMENT_GLB");
-        const auto character = engine::env::get("PHLOSION_OUTSKIRT_WES_GLB");
+        const auto player = fieldCharacter(encounter && encounter->layout);
+        const auto& character = player.model;
         require(environment && !environment->empty() && character && !character->empty(),
                 "Outskirt preview requires PHLOSION_OUTSKIRT_ENVIRONMENT_GLB and PHLOSION_OUTSKIRT_WES_GLB");
         std::string error;
         const auto* profile = encounter ? (encounter->outdoorProfile ? &*encounter->outdoorProfile : nullptr) : cyberpunk::environment::configuredOutdoorProfile();
-        const auto characterOptions = fieldCharacterLoadOptions();
+        const auto characterOptions = player.lod ? loadCharacterLodProfile(*player.lod) : GltfSceneLoadOptions{};
         std::vector<engine::assets::ResourceRequest> preparation;
         if(auto* bank=engine::assets::currentResourceBank()) {
             preparation.push_back(requestGltfSceneAsset(*bank,*environment,
@@ -264,10 +278,10 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
         require(sampleGltfScenePose(outskirt_, 0, kBindPoseClip, outskirtPose_, &error), error);
         if (!loadGltfSceneAsset(*character, wes_, &error, characterOptions))
             throw std::runtime_error(error);
-        if (const auto cloth = engine::env::get("PHLOSION_OUTSKIRT_WES_CLOTH_JSON"); cloth && !cloth->empty())
-            wesCloth_ = std::make_unique<OutskirtCloth>(*wes_, *cloth);
-        if (const auto hair = engine::env::get("PHLOSION_OUTSKIRT_WES_HAIR_WIND_JSON"))
-            wesHairWind_ = std::make_unique<OutskirtHairWind>(*wes_, *hair);
+        if (player.cloth && !player.cloth->empty())
+            wesCloth_ = std::make_unique<OutskirtCloth>(*wes_, *player.cloth);
+        if (player.hair && !player.hair->empty())
+            wesHairWind_ = std::make_unique<OutskirtHairWind>(*wes_, *player.hair);
         if (encounter) {
             if (encounter->interior) {
                 require(loadGltfSceneAsset(encounter->interior->environment,interiorAsset_,&error),error);
@@ -521,6 +535,7 @@ nlohmann::json ExplorationPresentation::animationState(bool includeClothOffsets)
         return wes_->animations[clip].name;
     };
     nlohmann::json state{{"interior_residents",residentFrame_},{"story_actors", storyFrame_}, {"state", wesFrame_.state}, {"transitioning", wesFrame_.transitioning},
+            {"model", wes_ ? std::filesystem::path(wes_->sourcePath).filename().string() : ""},
             {"base_clip_name", clipName(wesFrame_.pose.baseClipIndex)},
             {"target_clip_name", clipName(wesFrame_.pose.targetClipIndex)},
             {"base_clip", wesFrame_.pose.baseClipIndex},

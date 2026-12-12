@@ -106,8 +106,8 @@ if ($Renderer -eq 'auto' -and $Probe) { $Renderer = @(& (Join-Path $PSScriptRoot
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
 & py -3.13 (Join-Path $PSScriptRoot 'asset_packages.py') ensure --id scene-shaders-v1
 if ($LASTEXITCODE -ne 0) { throw 'Prepared scene shaders are missing or changed.' }
-& py -3.13 (Join-Path $PSScriptRoot 'asset_packages.py') ensure --id colosseum-cries-v1
-if ($LASTEXITCODE -ne 0) { throw 'Prepared Pokemon cries are missing or changed.' }
+& py -3.13 (Join-Path $PSScriptRoot 'asset_packages.py') ensure --id colosseum-cries-v1 --id wes-v004
+if ($LASTEXITCODE -ne 0) { throw 'Prepared Pokemon cries or the station Wes package are missing or changed.' }
 & py -3.13 (Join-Path $PSScriptRoot 'asset_packages.py') ensure --id cp2077-sandstorm-v1
 if ($LASTEXITCODE -ne 0) { throw 'Prepared sandstorm content is missing or changed.' }
 if ($DepotRoot -and -not (Test-Path -LiteralPath (Join-Path $DepotRoot 'publication-colosseum-runtime-v1.json') -PathType Leaf)) {
@@ -391,6 +391,12 @@ if ($encounter.schema -ne 'pokemon-cyberpunk-outskirt-encounter-v4' -or
 }
 if ($cast.schema -ne 'pokemon-cyberpunk-outskirt-battle-preview-v1' -or
     @($cast.actors).Count -ne 6) { throw 'Unexpected battle cast scene' }
+$stationWes = $cast.actors[4].station_character
+$stationPublication = Get-Content -LiteralPath (Join-Path $paths.StationWesRoot 'publication-wes-v004.json') -Raw | ConvertFrom-Json
+$stationModel = @($stationPublication.files | Where-Object { $_.path -eq $stationWes.model })
+if ($stationModel.Count -ne 1 -or $stationModel[0].sha256 -ne $stationWes.sha256) {
+    throw 'The station trainer and the published field model differ.'
+}
 $expectedSources = @('scarlet-violet', 'scarlet-violet',
     'colosseum-temporary-no-sv-model', 'scarlet-violet',
     'colosseum-temporary', 'colosseum-temporary')
@@ -716,6 +722,11 @@ try {
                     @($sample.environment.fixtures).Count -ne $(if ($isStation) {@($stationProfile.fixtures).Count} else {0})) {
                     throw "Scene switch content/resource mismatch at sample $i`: $locationTrace"
                 }
+                $hasStationWes = $sample.imports.identity -contains '989de225ccce5ebb'
+                $hasReferenceWes = $sample.imports.identity -contains '2f6285bc5f71ef64'
+                if ($hasStationWes -ne $isStation -or $hasReferenceWes -eq $isStation) {
+                    throw "Wrong Wes model after switching scenes at sample $i in $locationTrace"
+                }
                 if ($isStation -and $sample.imports[0].identity -ne $stationProfile.geometry_identity) {
                     throw "Station geometry mismatch: $locationTrace"
                 }
@@ -781,6 +792,11 @@ try {
         }
         if ($OutskirtStation) {
             $profile = Get-Content -LiteralPath $paths.OutdoorProfile -Raw | ConvertFrom-Json
+            if ($state.animation.model -ne $stationWes.model -or $state.animation.base_clip_name -ne 'Idle' -or
+                $state.animation.hair_wind.guided_feathers -ne 3529 -or $state.animation.hair_wind.guides.Count -ne 8 -or
+                !$state.animation.cloth -or $state.animation.cloth.peak_pin_error_m -ne 0) {
+                throw "Station player model, locomotion, hair or cloth mismatch: $handshake"
+            }
             if ($state.imports[0].identity -ne $profile.geometry_identity -or
                 $state.precipitation.environment_profile -ne $profile.id -or
                 @($state.environment.fixtures).Count -ne @($profile.fixtures).Count) {

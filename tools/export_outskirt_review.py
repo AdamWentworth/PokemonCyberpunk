@@ -26,7 +26,7 @@ INVENTORY = "review-inventory.json"
 PUBLICATIONS = (
     "outskirt-station-v1", "outskirt-indirect-v1", "outskirt-foliage-v1", "outskirt-vegetation-v1",
     "colosseum-runtime-v1", "cp2077-rain-v1", "cp2077-rain-v4", "cp2077-rain-audio-v1",
-    "wet-surfaces-v1", "cp2077-sandstorm-v1", "colosseum-cries-v1", "scene-shaders-v1",
+    "wet-surfaces-v1", "cp2077-sandstorm-v1", "colosseum-cries-v1", "scene-shaders-v1", "wes-v004",
 )
 COLOSSEUM_ASSETS = ("BattleCast/", "BattleHud/", "Wes/jacket/output/")
 VFX_GROUPS = (
@@ -35,6 +35,7 @@ VFX_GROUPS = (
     "stat-down-red", "stat-down-green", "item-recovery", "stat-up-gray",
 )
 CONTENT_PATHS = (
+    "PHLOSION_OUTSKIRT_STATION_WES_ROOT",
     "PHLOSION_OUTDOOR_PROFILE_JSON", "PHLOSION_OUTSKIRT_ENCOUNTER_JSON", "PHLOSION_OUTSKIRT_ENVIRONMENT_GLB",
     "PHLOSION_OUTSKIRT_BATTLE_GLB", "PHLOSION_COLOSSEUM_MODEL_ROOT",
     "PHLOSION_BATTLE_SCENE_JSON", "PHLOSION_BATTLE_RULES_JSON", "PHLOSION_FIELD_PROFILE_JSON",
