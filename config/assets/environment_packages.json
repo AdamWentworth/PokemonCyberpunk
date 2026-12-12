@@ -116,8 +116,8 @@
     {
       "id": "wes-v004",
       "owner": "game",
-      "release": "wes-v004/2026-12-11",
-      "manifest_sha256": "8c16a9185b2d881c2ac326d835dd57551695177574030390e139cddfaabed4a1",
+      "release": "wes-v004/2026-12-12-motion",
+      "manifest_sha256": "4d7f11d0b0b328375dd6c24d8b2f3e195d733657f06450790241d5b3408fed6a",
       "target": ".phlosion/characters/wes-v004"
     }
   ]

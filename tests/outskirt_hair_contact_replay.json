@@ -1,0 +1,22 @@
+{
+  "schema": "phlosion-sdl-replay-v1",
+  "events": [
+    {"frame": 1, "type": "state", "focus": true, "hover": true, "viewport_focus": true},
+    {"frame": 65, "type": "key", "key": "W", "down": true},
+    {"frame": 65, "type": "key", "key": "Left Shift", "down": true},
+    {"frame": 104, "type": "key", "key": "W", "down": false},
+    {"frame": 104, "type": "key", "key": "A", "down": true},
+    {"frame": 123, "type": "key", "key": "A", "down": false},
+    {"frame": 123, "type": "key", "key": "Left Shift", "down": false},
+    {"frame": 190, "type": "key", "key": "S", "down": true},
+    {"frame": 190, "type": "key", "key": "Left Shift", "down": true},
+    {"frame": 222, "type": "key", "key": "S", "down": false},
+    {"frame": 222, "type": "key", "key": "D", "down": true},
+    {"frame": 243, "type": "key", "key": "D", "down": false},
+    {"frame": 243, "type": "key", "key": "Left Shift", "down": false},
+    {"frame": 277, "type": "key", "key": "W", "down": true},
+    {"frame": 297, "type": "key", "key": "W", "down": false},
+    {"frame": 297, "type": "key", "key": "D", "down": true},
+    {"frame": 315, "type": "key", "key": "D", "down": false}
+  ]
+}
