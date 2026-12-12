@@ -6,11 +6,14 @@ param(
     [ValidateSet('16x9','21x9')][string]$OnlyAspect = '',
     [switch]$RuntimeOnly,
     [switch]$SkipReport,
-    [switch]$UsePreparedFixtures
+    [switch]$UsePreparedFixtures,
+    [string]$OutputRoot = '',
+    [string]$VfxLibraryRoot = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$output = Join-Path $root 'artifacts/starter-moves'
+$output = if ($OutputRoot) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot) }
+    else { Join-Path $root 'artifacts/starter-moves' }
 if (-not $UsePreparedFixtures) {
     & py -3.13 (Join-Path $PSScriptRoot 'starter_move_fixtures.py') $root $output
     if ($LASTEXITCODE -ne 0) { throw 'Could not prepare starter fixtures' }
@@ -26,7 +29,20 @@ foreach ($case in $cases) {
     if ($OnlyRenderer) { $arguments.OnlyRenderer = $OnlyRenderer }
     if ($OnlyAspect) { $arguments.OnlyAspect = $OnlyAspect }
     if ($RuntimeOnly) { $arguments.RuntimeOnly = $true }
-    & (Join-Path $PSScriptRoot 'Verify-Outskirt-Encounter.ps1') @arguments
+    if ($VfxLibraryRoot) { $arguments.VfxLibraryRoot = $VfxLibraryRoot }
+    $previousEnvironment = $env:PHLOSION_WORLD_ENVIRONMENT
+    $previousWeather = $env:PHLOSION_WORLD_WEATHER
+    try {
+        # These reference masks expect golden effects under fixed lighting.
+        if ($case.move -in @('swift', 'tackle') -and !$previousEnvironment -and !$previousWeather) {
+            $env:PHLOSION_WORLD_ENVIRONMENT = 'legacy'
+            $env:PHLOSION_WORLD_WEATHER = 'clear'
+        }
+        & (Join-Path $PSScriptRoot 'Verify-Outskirt-Encounter.ps1') @arguments
+    } finally {
+        $env:PHLOSION_WORLD_ENVIRONMENT = $previousEnvironment
+        $env:PHLOSION_WORLD_WEATHER = $previousWeather
+    }
 }
 if (-not $SkipReport) {
     $reportArgs = @($output)

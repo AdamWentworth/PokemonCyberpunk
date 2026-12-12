@@ -56,7 +56,17 @@ for case in cases:
                 assert battle['encounter']['audio_peak'] > 0, (path,'silent status effect')
             else:
                 assert rules['result_message'], (path,'missing status result')
+        if case['move'] == 'swift':
+            sequence = action['sequence']
+            assert (sequence['attack'], sequence['damage'], sequence['recoil']) == (154, 244, 259), path
+            assert action['targets'] == [2, 3], path
+            for target in action['targets']:
+                assert (rules['party'][target]['hp'] < 400) == (case['phase'] == 1), path
         if case['move'] == 'tackle':
+            if not missed:
+                impact = {2: 205, 3: 171}[case['actor']]
+                assert action['sequence']['attack'] == 72 and action['sequence']['damage'] == impact, path
+                assert (rules['action_delay'] >= impact) == (case['phase'] == 1), path
             assert battle['move_effects']['tackle'][0] == 0, (path,'invented Tackle attack effect')
             target = action['target']
             assert target == 1 and action['targets'] == [1], (path,'Tackle hit wrong recipient')
@@ -102,7 +112,7 @@ for case in cases:
             assert not any(p['phase'] == 1 for p in battle['move_camera_phases']), (path,'miss initialized hit camera')
         elif not group_camera and rules['action_delay'] >= 64:
             recipient = case['move'] in ('helping-hand', 'quick-attack', 'tackle') and rules['action_delay'] >= (
-                205 if case['move'] == 'helping-hand' else 96 if case['move'] == 'tackle' else quick_cut)
+                205 if case['move'] == 'helping-hand' else action['sequence']['damage'] if case['move'] == 'tackle' else quick_cut)
             template = (0 if case['move'] in ('moonlight', 'morning-sun') else
                         (0 if recipient else 1) if case['move'] == 'helping-hand' else
                         (8 if recipient else 2) if case['move'] in ('quick-attack','tackle') else 1)
@@ -172,8 +182,7 @@ for case in cases:
                 visible = sum(max(rgb)<180 for rgb in region.get_flattened_data())
                 assert visible > 40, (path,'missing Tackle subject',visible)
             elif case['name'] in ('swift-recoil-start', 'swift-recovery'):
-                # The recovered damage stream's first card span starts at
-                # 200 ms. This 83 ms pose probe deliberately precedes the flash.
+                # Inspect the reaction pose independently from the target flash.
                 if case['name'] == 'swift-recoil-start' or actor['damage_duration_seconds'] > 1:
                     assert actor['damage_reaction'], (path,'missing recoil',subject)
                 visible = sum(max(rgb) < 110 for rgb in region.get_flattened_data())

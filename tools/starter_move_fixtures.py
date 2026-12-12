@@ -21,9 +21,11 @@ for name, move, actor, delay, phase, count in [
     ('zigzagoon-tail-whip-expired','Tail Whip',2,239,0,0),
     ('player-growl','Growl',0,94,0,1),
     ('player-tail-whip','Tail Whip',1,104,0,1),
-    ('zigzagoon-tackle-windup','Tackle',2,63,0,0),
-    ('zigzagoon-tackle-hit','Tackle',2,104,1,1),
-    ('poochyena-tackle-hit','Tackle',3,104,1,1),
+    # Replay indices are one less than action_delay. The shared sequence
+    # reaches contact at 205 for Zigzagoon and 171 for Poochyena.
+    ('zigzagoon-tackle-windup','Tackle',2,103,0,0),
+    ('zigzagoon-tackle-hit','Tackle',2,205+9-1,1,1),
+    ('poochyena-tackle-hit','Tackle',3,171+9-1,1,1),
     ('poochyena-tackle-miss','Tackle',3,104,1,0),
     ('moonlight-before','Moonlight',0,176,1,1),
     ('moonlight','Moonlight',0,177,1,1),
@@ -36,9 +38,11 @@ for name, move, actor, delay, phase, count in [
     ('reflect','Reflect',1,154,1,2),
     ('helping-hand-caster','Helping Hand',0,94,0,1),
     ('helping-hand-ally','Helping Hand',0,235,1,1),
-    ('swift-caster','Swift',1,124,0,1),
-    ('swift-targets','Swift',1,253,1,2),
-    ('swift-recoil-start','Swift',1,227,1,2),
+    ('swift-caster','Swift',1,154+45-1,0,1),
+    # Sample the visible stars after Espeon's damage tick and the first
+    # 200 ms of the recipient stream.
+    ('swift-targets','Swift',1,244+30-1,1,2),
+    ('swift-recoil-start','Swift',1,259,1,2),
     ('swift-recoil-late','Swift',1,303,1,2),
     ('swift-recovery','Swift',1,480,1,0),
     ('quick-attack-trail','Quick Attack',0,80,-1,4),
