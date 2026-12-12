@@ -6,6 +6,7 @@ param(
     [string[]]$Cases=@(),
     [string]$Output='artifacts/battle-arrival/acceptance',
     [string]$VfxLibraryRoot,
+    [string]$BuildDirectory,
     [switch]$LegacyEditor
 )
 $ErrorActionPreference='Stop'
@@ -15,6 +16,7 @@ $previousWeather=$env:PHLOSION_WORLD_WEATHER
 $previousQuality=$env:CYBERPUNK_GRAPHICS_QUALITY
 $previousGraphicsSettings=$env:CYBERPUNK_GRAPHICS_SETTINGS_PATH
 $previousVfxRoot=$env:PHLOSION_VFX_LIBRARY_ROOT
+$captureBuild = if ($BuildDirectory) { (Resolve-Path -LiteralPath $BuildDirectory).Path } else { 'build' }
 Push-Location $root
 try {
     $env:PHLOSION_WORLD_ENVIRONMENT='legacy'
@@ -50,10 +52,10 @@ try {
         $caseOutput=Join-Path $out $case.Name
         New-Item -ItemType Directory -Path $caseOutput -Force | Out-Null
         $binaries=@{}
-        $captureBinaries=@("build/$Configuration/CyberpunkRuntime.exe",
+        $captureBinaries=@("$captureBuild/$Configuration/CyberpunkRuntime.exe",
             ".phlosion/editor/$Configuration/CyberpunkEditorPlugin.dll",
             ".phlosion/editor/$Configuration/PokemonModelRuntime.dll",
-            "build/$Configuration/CyberpunkBattleRules.dll","build/$Configuration/CyberpunkBattleVfx.dll")
+            "$captureBuild/$Configuration/CyberpunkBattleRules.dll","$captureBuild/$Configuration/CyberpunkBattleVfx.dll")
         $editorHost = 'runtime-only'
         if (!$Probe -and $case.Value.matrix) {
             $editorHost = if ($LegacyEditor) { 'legacy' } else { 'qt' }
@@ -74,7 +76,7 @@ try {
             enemy=(Get-FileHash "$env:PHLOSION_VFX_LIBRARY_ROOT/effects/colosseum/pokemon-sendout/poke-ball/double-enemy-native.vfx.json").Hash
           };
           ball_model=$ball;
-          dependencies=[IO.File]::ReadAllText((Join-Path $root 'build/dependency-revisions.txt'))} |
+          dependencies=[IO.File]::ReadAllText((Join-Path (Resolve-Path -LiteralPath $captureBuild).Path 'dependency-revisions.txt'))} |
             ConvertTo-Json -Depth 5 | Set-Content -Encoding UTF8 (Join-Path $caseOutput 'manifest.json')
         $captureOptions=@{
             Configuration=$Configuration;BattleRules=$true;Arrival=$true;SkipReport=$true;LegacyEditor=$LegacyEditor
@@ -83,6 +85,7 @@ try {
             ReplayOverride=$(if($case.Value.exit){$exitReplay}elseif($case.Value.reset){$resetReplay}else{Join-Path $root 'tests/outskirt_encounter_replay.json'})
             FrameOverride=$(if($case.Value.frame){$case.Value.frame}else{45+$case.Value.tick});OutputOverride=$caseOutput
         }
+        if ($BuildDirectory) { $captureOptions.BuildDirectory = $captureBuild }
         if($Probe -or -not $case.Value.matrix){$captureOptions.OnlyRenderer=(@(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1")))[0];$captureOptions.OnlyAspect='16x9';$captureOptions.RuntimeOnly=$true}
         if($OnlyAspect){$captureOptions.OnlyAspect=$OnlyAspect}
         & "$PSScriptRoot/Verify-Outskirt-Encounter.ps1" @captureOptions
