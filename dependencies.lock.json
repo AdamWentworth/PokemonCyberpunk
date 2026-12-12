@@ -5,7 +5,7 @@
       "name": "PhlosionEngine",
       "path": "Phlosion/PhlosionEngine",
       "cmake_variable": "PHLOSION_ENGINE_ROOT",
-      "revision": "28d08bf9f1cb9463fb1b21b036f4f1497130c4e1",
+      "revision": "12abfcd0eaa6fe1c70ab333ec71d1462f8627412",
       "repository": "https://github.com/AdamWentworth/PhlosionEngine.git"
     },
     {
