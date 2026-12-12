@@ -21,6 +21,48 @@
 #include "game/field/StationActorRuntime.h"
 #define CHECK(x) do { if(!(x)) throw std::runtime_error(#x); } while(false)
 
+void verifyDoorClearance(const std::filesystem::path& config) {
+    using namespace cyberpunk::field;
+    using namespace engine;
+    std::ifstream file(config/"actor-prefabs/actor-outskirt-hinged-door.actor.json");
+    const auto prefab=nlohmann::json::parse(file);
+    const auto door=scene::decodeActorComponents(prefab.at("actors").at(0).at("components"));
+    const auto* preset=stationActorPreset("actors/door");
+    CHECK(preset&&door.mesh&&door.hinge&&door.trigger);
+    const auto& defaults=std::get<scene::ActorComponents>(preset->settings);
+    CHECK(defaults.trigger==door.trigger&&defaults.hinge==door.hinge);
+
+    collision::CollisionWorld world;
+    collision::ColliderId floor;
+    std::string error;
+    CHECK(world.addBox({.position={0,-.1f,0}},{4,.1f,10},floor,&error));
+    const StationActor actors[]{
+        {"actor/door","Door","","actors/door",{-door.mesh->half.x,0,0},true,door}
+    };
+    StationActorRuntime runtime;
+    runtime.bind(actors,world);
+    collision::CharacterSettings settings;
+    settings.runSpeed=scene::CharacterActor{}.runSpeed;
+    collision::CharacterId player;
+    CHECK(world.createCharacter(settings,{0,.9f,4.5f},player,&error));
+    collision::CharacterState state;
+    for(float direction:{-1.f,1.f}) {
+        float maxAngle=0;
+        // Move before sampling the trigger, as in ExplorationSession.
+        for(int tick=0;tick<130;++tick) {
+            CHECK(world.stepCharacter(player,{{0,tick<110?direction:0.f},true},state,&error));
+            collision::CharacterTriggerSample sample;
+            CHECK(world.sampleCharacterTriggers(player,sample,{},&error));
+            CHECK(!runtime.step(world,sample,state.center,false,settings.fixedDeltaSeconds));
+            CHECK(std::abs(state.center.x)<.01f);
+            maxAngle=std::max(maxAngle,runtime.hingeAngle("actor/door"));
+        }
+        CHECK(maxAngle>89.f);
+        CHECK(state.center.z*direction>4.f);
+        CHECK(runtime.hingeAngle("actor/door")==0.f);
+    }
+}
+
 void verifyActorRuntime() {
     using namespace cyberpunk::field;
     using namespace engine;
@@ -438,6 +480,7 @@ int main(int argc,char** argv) try {
     CHECK(editor.stageReset(cyberpunk::editor::playerStartId,&error)&&editor.commit(&error));
     CHECK(!StationLayout::load(path).json().contains("player_start"));
     verifyActorRuntime();
+    verifyDoorClearance(std::filesystem::path(argv[1]).parent_path().parent_path());
     const auto beforeWes=StationLayout::load(path);
     auto withFov=beforeWes;
     const float newFov=withFov.wesOverrides["fov"]==63?61.f:63.f;

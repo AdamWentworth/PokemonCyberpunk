@@ -45,8 +45,9 @@ ActorComponents meshComponents(std::string asset,glm::vec3 half,bool door=false)
     ActorComponents result;
     result.mesh=StaticMesh{std::move(asset),half};
     if(door) {
-        result.trigger=TriggerVolume{{1.9f,1.1f,1.9f}};
-        result.hinge.emplace();
+        // Clear the swing path before the default running pawn reaches it from either side.
+        result.trigger=TriggerVolume{{1.9f,1.1f,2.7f}};
+        result.hinge=Hinge{.duration=.32f};
         result.emitter=Emitter{"sound/actor/hinge","",.45f,12.f,1.f,true,false,false,false};
     }
     return result;
