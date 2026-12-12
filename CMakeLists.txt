@@ -66,6 +66,8 @@ string(REPLACE "\"vulkan\": {" "\"vulkan\": {\n    \"motion_vertex\": \".phlosio
     _fol_profile "${_fol_profile}")
 string(REPLACE "\"modes\": {" "\"modes\": {\n    \"238\": {\n      \"pbr_packing\": false,\n      \"opengl_debug_parameter\": false,\n      \"d3d12_debug_parameter\": false\n    }," _fol_profile "${_fol_profile}")
 string(JSON _fol_profile SET "${_fol_profile}" modes 237 "{\"pbr_packing\":false,\"opengl_debug_parameter\":false,\"d3d12_debug_parameter\":false}")
+# Standard PBR has no pixel discard or depth offset on fully opaque casters.
+string(JSON _fol_profile SET "${_fol_profile}" modes 2 "{\"opaque_shadow_depth_only\":true}")
 string(JSON _fol_profile SET "${_fol_profile}" modes 238 shared_local_lighting true)
 string(JSON _fol_profile SET "${_fol_profile}" modes 238 foliage_composition true)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/config/render/pipeline_warmup.json" _pipeline_warmup)
