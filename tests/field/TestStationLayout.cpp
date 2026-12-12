@@ -2,6 +2,7 @@
 #include "engine/render/gltf/PrimitiveSceneAssets.h"
 #include <glm/gtc/matrix_transform.hpp>
 #include "editor/StationLayoutEditor.h"
+#include "game/field/presentation/StationStaticMeshes.h"
 #include "engine/collision/CollisionWorld.h"
 #include "engine/render/IWorldLocalShadow.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
@@ -146,6 +147,35 @@ int main(int argc,char** argv) try {
     cyberpunk::editor::StationLayoutEditor editor;editor.bind(path.string());
     const auto undo=[&] {return editor.stageHistory(false,&error)&&editor.commit(&error);};
     const auto redo=[&] {return editor.stageHistory(true,&error)&&editor.commit(&error);};
+    {
+        using namespace cyberpunk::field::presentation;
+        constexpr char asset[] = "content/phlosion/Imported/objects/post-1234567890abcdef/post.phlo";
+        CHECK(isStationImport(asset));
+        CHECK(!isStationImport("content/autochess/Imported/objects/post/post.phlo"));
+        CHECK(!isStationImport("content/phlosion/Imported/objects/../post.phlo"));
+        CHECK(!isStationImport("content/phlosion/Imported/objects/post/source.gltf"));
+        CHECK(!isStationImport("content/phlosion/Imported/objects/post/nested/post.phlo"));
+        StationImport model{nullptr, {-2, 1, -1}, {4, 3, 1}};
+        CHECK(stationImportOrigin(model) == glm::vec3(1, 1, 0));
+        CHECK(stationImportOrigin(model, true) == glm::vec3(-2, 1, 0));
+        CHECK(!loadStationImport(path.parent_path(), asset, model, &error));
+        engine::scene::ActorComponents components;
+        components.mesh = engine::scene::StaticMesh{asset, {3, 1, 1}, 0, 1, false};
+        const StationActorPreset preset{asset, "Post", "Actors/Placed Meshes", {}, components};
+        std::string left, right;
+        CHECK(editor.stageActor(preset, glm::vec2(-1, -15), &left, &error) && editor.commit(&error));
+        CHECK(editor.stageActor(preset, glm::vec2(1, -15), &right, &error) && editor.commit(&error));
+        const auto pair = StationLayout::load(path);
+        CHECK(left != right && pair.actors.size() == layout.actors.size() + 2);
+        CHECK(pair.actors[pair.actors.size() - 2].position.x == -1 && pair.actors.back().position.x == 1);
+        for (const auto& actor : pair.actors) if (actor.id == left || actor.id == right) {
+            CHECK(actor.preset == asset && std::get<engine::scene::ActorComponents>(actor.settings) == components);
+        }
+        CHECK(undo() && StationLayout::load(path).actors.size() == pair.actors.size() - 1);
+        CHECK(redo() && StationLayout::load(path) == pair);
+        CHECK(undo() && undo() && StationLayout::load(path) == layout);
+        editor.bind(path.string());
+    }
     const auto axes=editor.object(0).capabilities;
     using engine::editor::editorProjectLayoutCanTranslateAxis;
     CHECK(editorProjectLayoutCanTranslateAxis(axes,0)&&!editorProjectLayoutCanTranslateAxis(axes,1)&&

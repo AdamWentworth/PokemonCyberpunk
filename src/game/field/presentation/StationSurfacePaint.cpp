@@ -56,12 +56,15 @@ render::gltf::scene::PaintMeshView ExplorationPresentation::paintTarget(std::str
     if(!mesh||asset!=mesh->asset) return {};
     const auto* part=stationAssetPart(asset);
     const auto primitive=primitiveSceneAsset(asset);
-    if(!part&&!primitive) return {};
+    const auto* imported = stationImport(asset);
+    if (!part && !primitive && !imported) return {};
+    const auto origin = imported ? stationImportOrigin(*imported) : (part ? part->origin : glm::vec3(0));
     const glm::mat4 placement=glm::translate(glm::mat4(1),found->position)*
         glm::rotate(glm::mat4(1),glm::radians(mesh->yaw),glm::vec3(0,1,0))*
         glm::scale(glm::mat4(1),primitive?engine::scene::primitiveMeshDimensions(*mesh):glm::vec3(mesh->scale))*
-        glm::translate(glm::mat4(1),part?-part->origin:glm::vec3(0));
+        glm::translate(glm::mat4(1),-origin);
     static constexpr std::array<glm::mat4,1> unit{glm::mat4(1)};
+    if (imported) return {imported->asset.get(),unit,placement,{}};
     if(primitive) return {primitive.get(),unit,placement,{}};
     return {outskirt_.get(),outskirtPose_.global,placement,part->excludedNodes};
 }

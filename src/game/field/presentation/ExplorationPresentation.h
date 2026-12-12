@@ -9,6 +9,7 @@
 #include "game/field/ExplorationSession.h"
 #include "game/field/OutskirtLocomotion.h"
 #include "game/field/presentation/StationBoundary.h"
+#include "game/field/presentation/StationStaticMeshes.h"
 #include "engine/render/AnimationStateMachine.h"
 #include "engine/render/AtmosphereSky.h"
 #include "game/environment/OutdoorRain.h"
@@ -48,7 +49,8 @@ class ExplorationPresentation {
 public:
     explicit ExplorationPresentation(bool outskirt = false, const cyberpunk::field::OutskirtEncounterScene* encounter = nullptr,
         cyberpunk::environment::RainStyle rainStyle=cyberpunk::environment::configuredRainStyle(),
-        std::shared_ptr<const cyberpunk::environment::OutdoorRainCover> existingRainCover = {});
+        std::shared_ptr<const cyberpunk::environment::OutdoorRainCover> existingRainCover = {},
+        const std::filesystem::path& projectRoot = {});
     ~ExplorationPresentation();
     void draw(IRenderBackend& renderer, const cyberpunk::field::ExplorationSession& session, int width, int height,
         const cyberpunk::environment::WorldEnvironmentSnapshot& environment = {},
@@ -93,7 +95,7 @@ public:
     std::span<const StationAssemblyPart> stationAssembly() const { return stationAssembly_; }
     const StationAssemblyPart* stationAssetPart(std::string_view assetId) const;
     bool hasLandscapeMaterialLibrary() const;
-    void setLandscapeLibraryRoot(const std::filesystem::path& projectRoot);
+    bool refreshStaticImport(std::string_view id, std::string* error);
     render::LandscapeSurfaceSource landscapeSurface(std::string_view id) const;
     const render::LandscapePalette& landscapePalette(std::string_view id) const;
     const char* scrubSource() const noexcept { return foliage_?foliage_->scrubSource():nullptr; }
@@ -159,7 +161,9 @@ private:
     render::WorldResourceScopeId previewBoundaryScope_ = 0;
     render::WorldResourceScopeId landscapeScope_ = 0;
     std::optional<engine::scene::LandscapeTerrain> landscapeSnapshot_;
-    std::filesystem::path landscapeLibraryRoot_;
+    const StationImport* stationImport(std::string_view id) const;
+    std::map<std::string, StationImport, std::less<>> stationImports_;
+    std::filesystem::path projectRoot_, landscapeLibraryRoot_;
     mutable std::map<std::string,render::LandscapePalette,std::less<>> landscapePalettes_;
     std::uint64_t landscapeGeometryGroup_ = 0;
     std::shared_ptr<const render::gltf::scene::GltfSceneAsset> landscapeAsset_;

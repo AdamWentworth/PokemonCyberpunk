@@ -364,8 +364,8 @@ public:
                 std::make_unique<cyberpunk::field::ExplorationSession>(caseName, automation_, settings);
             session_->setTrace(env::get("PHLOSION_EXPLORATION_TRACE").value_or(""));
             presentation_=std::make_unique<cyberpunk::field::presentation::ExplorationPresentation>(
-                session_->caseName()=="outskirt" || encounterMode_, session_->encounterScene());
-            presentation_->setLandscapeLibraryRoot(projectRoot_);
+                session_->caseName()=="outskirt" || encounterMode_, session_->encounterScene(),
+                cyberpunk::environment::configuredRainStyle(), nullptr, projectRoot_);
         }
         loadLandscapeRecipes();
         if(battleMode_ || encounterMode_) {
@@ -1130,6 +1130,8 @@ public:
             std::set<std::string_view> seen;
             for(const auto& part:editorStationAssembly())
                 if(seen.insert(part.assetId).second) meshes.push_back(choice(part.assetId,part.label));
+            const bool imported = cyberpunk::field::presentation::isStationImport(c->mesh->asset);
+            if (imported) meshes.push_back(choice(c->mesh->asset, std::filesystem::path(c->mesh->asset).stem().string()));
             add("mesh","Mesh asset",c->mesh->asset,std::move(meshes));
             auto materials=json::array({choice("","Authored materials")});
             if(presentation_&&presentation_->outdoorAsset()) {
@@ -1139,7 +1141,7 @@ public:
                         materials.push_back(choice("station/material/"+std::to_string(index),
                             available[index].name.empty()?"Material "+std::to_string(index):available[index].name));
             }
-            if(!engine::scene::isPrimitiveMesh(*c->mesh))
+            if(!imported && !engine::scene::isPrimitiveMesh(*c->mesh))
                 add("material","Opaque material override",c->mesh->material,std::move(materials));
         }
         if(c->trigger) {
@@ -1389,7 +1391,12 @@ public:
                 if(models.contains(std::filesystem::path(asset.path).lexically_normal())) used.push_back(asset.id);
         }
         if(hasWesMesh()) used.emplace_back(wesCharacterMesh.id);
-        records=nlohmann::json{{"library_ids",library},{"used_ids",used}}.dump();
+        nlohmann::json context{{"library_ids",library},{"used_ids",used}};
+        if (canPlaceStationProp() && !comparison_) context["placeable_static_mounts"] = {"fixture"};
+        records = context.dump();
+    }
+    bool refreshStaticImport(const char* path, std::string* error) {
+        return !presentation_ || presentation_->refreshStaticImport(path, error);
     }
     engine::editor::EditorLandscapeInfo landscapeInfo() const {
         engine::editor::EditorLandscapeInfo info;
@@ -2311,6 +2318,20 @@ private:
             if(created) *created=std::move(placed);
             return true;
         }
+        if (canPlaceStationProp() && !comparison_ && cyberpunk::field::presentation::isStationImport(asset)) {
+            cyberpunk::field::presentation::StationImport model;
+            if (!cyberpunk::field::presentation::loadStationImport(projectRoot_, asset, model, error)) return false;
+            const auto half = glm::clamp((model.maximum - model.minimum) * .5f, glm::vec3(.01f), glm::vec3(30.f));
+            const auto name = std::filesystem::path(asset).stem().string();
+            engine::scene::ActorComponents components;
+            components.mesh = engine::scene::StaticMesh{std::string(asset), half, 0, 1, false};
+            const auto at = layoutEditor_.draft().authoredOnly ? glm::vec3(0) : glm::vec3(-4, 0, -16);
+            const cyberpunk::field::StationActorPreset preset{id, name.c_str(), "Actors/Placed Meshes", at, std::move(components)};
+            std::string placed;
+            if (!layoutEditor_.stageActor(preset, position, &placed, error) || !saveLayoutDraft(error)) return false;
+            if (created) *created = std::move(placed);
+            return true;
+        }
         const auto kind=cyberpunk::field::stationMeshPropKind(asset);
         if(!kind&&canPlaceStationProp()&&presentation_) if(const auto* part=presentation_->stationAssetPart(asset)) {
             const auto half=glm::clamp((part->maximum-part->minimum)*.5f,glm::vec3(.01f),glm::vec3(30.f));
@@ -2563,7 +2584,7 @@ private:
             session->setTrace(env::get("PHLOSION_EXPLORATION_TRACE").value_or(""));
             const auto sessionReady = loadTimestamp();
             auto presentation=std::make_unique<cyberpunk::field::presentation::ExplorationPresentation>(
-                true,session->encounterScene(),rainStyle,presentation_?presentation_->rainCover():nullptr);
+                true,session->encounterScene(),rainStyle,presentation_?presentation_->rainCover():nullptr,projectRoot_);
             std::vector<cyberpunk::editor::StationSurfaceAsset> stationSurfaces;
             const auto& outdoor=presentation->outdoorAsset();
             if(detailedStation(id)&&outdoor) {
@@ -2643,7 +2664,6 @@ private:
             session_.reset();
             session_=std::move(session);
             presentation_=std::move(presentation);
-            presentation_->setLandscapeLibraryRoot(projectRoot_);
             loadLandscapeRecipes();
             stationSurfaces_=std::move(stationSurfaces);
             outlinerRows_=std::move(outlinerRows);
@@ -3054,6 +3074,10 @@ PHLOSION_EDITOR_PROJECT_EXPORT const char* phlosionEditorSceneParentV1(const eng
 PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionDescribeEditorAssetPartsV1(const engine::editor::IEditorProjectRuntime* runtime,
     const char* id,std::string* records) {
     return id&&records&&static_cast<const Runtime*>(runtime)->describeAssetParts(id,*records);
+}
+PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionRefreshStaticImportV1(engine::editor::IEditorProjectRuntime* runtime,
+    const char* path, std::string* error) {
+    return runtime && path && static_cast<Runtime*>(runtime)->refreshStaticImport(path, error);
 }
 PHLOSION_EDITOR_PROJECT_EXPORT void phlosionDescribeEditorAssetBrowserV1(const engine::editor::IEditorProjectRuntime* runtime,
     std::string* records) {

@@ -196,9 +196,12 @@ glm::mat4 viewProjection(const camera::ExplorationCameraPose& p,int width,int he
     camera.setPosition(p.position); camera.lookAt(p.lookTarget,p.up); return camera.getProjectionMatrix()*camera.getViewMatrix();
 }
 ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk::field::OutskirtEncounterScene* encounter,
-    cyberpunk::environment::RainStyle rainStyle,std::shared_ptr<const cyberpunk::environment::OutdoorRainCover> existingRainCover)
+    cyberpunk::environment::RainStyle rainStyle,std::shared_ptr<const cyberpunk::environment::OutdoorRainCover> existingRainCover,
+    const std::filesystem::path& projectRoot)
     : faceMovement_(encounter != nullptr), outskirtMode_(outskirt), authoredOnly_(encounter&&encounter->authoredOnly()) {
     cyberpunk::battle::presentation::BattlePerformance loadTrace("load-exploration");
+    projectRoot_ = projectRoot.empty() ? std::filesystem::path(env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(".")) : projectRoot;
+    landscapeLibraryRoot_ = projectRoot_/"config/landscape-materials";
     const auto calibration=env::get("PHLOSION_ENVIRONMENT_CALIBRATION").value_or("0");
     calibration_=calibration=="1" || calibration=="sky";
     calibrationSkyOnly_=calibration=="sky";
@@ -238,8 +241,15 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
             for(const auto& actor:encounter->layout->actors) {
                 const auto* c=std::get_if<engine::scene::ActorComponents>(&actor.settings);
                 if(c&&c->mesh) {
-                    require(stationAssetPart(c->mesh->asset)||primitiveSceneAsset(c->mesh->asset),"Missing actor mesh: "+c->mesh->asset);
-                    if(!engine::scene::isPrimitiveMesh(*c->mesh)) (void)resolveStationMaterial(*outskirt_,c->mesh->material);
+                    const auto& id = c->mesh->asset;
+                    if (isStationImport(id)) {
+                        require(c->mesh->material.empty(), "Imported meshes use their cooked materials.");
+                        auto [entry, added] = stationImports_.try_emplace(id);
+                        if (added) require(loadStationImport(projectRoot_, id, entry->second, &error), error);
+                    } else {
+                        require(stationAssetPart(id) || primitiveSceneAsset(id), "Missing actor mesh: " + id);
+                        if (!engine::scene::isPrimitiveMesh(*c->mesh)) (void)resolveStationMaterial(*outskirt_,c->mesh->material);
+                    }
                 }
                 if(c&&c->emitter&&!c->emitter->effect.empty())
                     require(c->emitter->effect=="steam","Unknown actor effect: "+c->emitter->effect);
@@ -429,8 +439,15 @@ bool ExplorationPresentation::hasLandscapeMaterialLibrary() const {
     return landscapeSourceMaterial().has_value();
 }
 
-void ExplorationPresentation::setLandscapeLibraryRoot(const std::filesystem::path& projectRoot) {
-    landscapeLibraryRoot_ = projectRoot/"config/landscape-materials";
+const StationImport* ExplorationPresentation::stationImport(std::string_view id) const {
+    const auto found = stationImports_.find(id);
+    return found == stationImports_.end() ? nullptr : &found->second;
+}
+
+bool ExplorationPresentation::refreshStaticImport(std::string_view id, std::string* error) {
+    const auto found = stationImports_.find(id);
+    if (found == stationImports_.end()) return true;
+    return loadStationImport(projectRoot_, id, found->second, error);
 }
 
 const render::LandscapePalette& ExplorationPresentation::landscapePalette(std::string_view id) const {
@@ -969,10 +986,13 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 const auto& mesh=*components->mesh;
                 const auto* asset=stationAssetPart(mesh.asset);
                 const auto primitive=primitiveSceneAsset(mesh.asset);
-                if(!asset&&!primitive) continue;
+                const auto* imported = stationImport(mesh.asset);
+                const auto& standalone = imported ? imported->asset : primitive;
+                if (!asset && !standalone) continue;
                 PreparedStationProp prepared{.id=actor.id,.asset=asset,.tint={mesh.tint.r,mesh.tint.g,mesh.tint.b,1},
-                    .material=primitive?-1:resolveStationMaterial(*outskirt_,mesh.material)};
+                    .material=standalone?-1:resolveStationMaterial(*outskirt_,mesh.material)};
                 auto origin=asset?asset->origin:glm::vec3(0);
+                if (imported) origin = stationImportOrigin(*imported, components->hinge.has_value());
                 if(asset&&components->hinge) origin={asset->minimum.x,asset->minimum.y,asset->origin.z};
                 const auto angle=mesh.yaw+s.placedActors().hingeAngle(actor.id);
                 const auto placement=glm::translate(glm::mat4(1),actor.position)*
@@ -980,10 +1000,10 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     glm::scale(glm::mat4(1),primitive?engine::scene::primitiveMeshDimensions(mesh):glm::vec3(mesh.scale))*
                     glm::translate(glm::mat4(1),-origin);
                 std::copy_n(glm::value_ptr(placement),16,prepared.placement.begin());
-                if(primitive) {
+                if (standalone) {
                     GltfScenePose pose;
-                    require(sampleGltfScenePose(primitive,0,kBindPoseClip,pose,&error),error);
-                    require(family.collect(primitive,pose,prepared.placement,prepared.collected,&error),error);
+                    require(sampleGltfScenePose(standalone,0,kBindPoseClip,pose,&error),error);
+                    require(family.collect(standalone,pose,prepared.placement,prepared.collected,&error),error);
                 } else {
                     require(family.collect(outskirt_,outskirtPose_,prepared.placement,prepared.collected,&error),error);
                 }
@@ -1082,6 +1102,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 else {
                     propOptions.excludedNodes={};
                     propOptions.emissiveFactors={};
+                    propOptions.baseColorFactors={};
+                    propOptions.probeEmissionChannels={};
                 }
                 propOptions.motionObject=motionObject(std::string(prop.id));
                 propOptions.tint=prop.tint;

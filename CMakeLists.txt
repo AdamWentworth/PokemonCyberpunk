@@ -651,6 +651,9 @@ if (BUILD_TESTING)
             set_tests_properties(CyberpunkPublishedEditorBuild PROPERTIES
                 ENVIRONMENT "CYBERPUNK_POWERSHELL=${CYBERPUNK_POWERSHELL}")
         endif()
+        add_test(NAME CyberpunkReviewImports
+            COMMAND "${Python3_EXECUTABLE}" -m unittest discover
+                -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools" -p test_review_imports.py -v)
         add_test(NAME CyberpunkEnvironmentPackages
             COMMAND "${Python3_EXECUTABLE}" -m unittest discover
                 -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools" -p test_asset_packages.py -v)

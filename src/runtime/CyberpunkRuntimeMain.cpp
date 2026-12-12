@@ -167,11 +167,12 @@ int main(int argc,char** argv) {
                     std::make_unique<cyberpunk::field::ExplorationSession>(cyberpunk::field::loadOutskirtEncounterScene(), replay != nullptr) :
                     std::make_unique<cyberpunk::field::ExplorationSession>(a.caseName, replay != nullptr, settings);
                 session->setTrace(a.trace);
+                const auto localRoot = std::filesystem::current_path();
+                const auto projectRoot = std::filesystem::is_directory(localRoot/"config/landscape-materials")
+                    ? localRoot : std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or("."));
                 presentation = std::make_unique<cyberpunk::field::presentation::ExplorationPresentation>(
-                    a.caseName == "outskirt" || encounterMode, session->encounterScene());
-                const auto localRoot=std::filesystem::current_path();
-                presentation->setLandscapeLibraryRoot(std::filesystem::is_directory(localRoot/"config/landscape-materials")
-                    ? localRoot : std::filesystem::path(engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(".")));
+                    a.caseName == "outskirt" || encounterMode, session->encounterScene(),
+                    cyberpunk::environment::configuredRainStyle(), nullptr, projectRoot);
             }
             std::unique_ptr<cyberpunk::battle::BattleEncounter> encounter;
             if (battleMode || (encounterMode && !session->encounterScene()->authoredOnly())) {

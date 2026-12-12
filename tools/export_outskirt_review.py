@@ -124,7 +124,7 @@ def stage_vfx(stage, library, rules, pinned_checkout):
         copy_tree(stage, contained(library, relative), f"vfx/{relative}")
 
 
-def inspect_model_textures(inspector, model_names):
+def inspect_models(inspector, model_names):
     if not inspector or not Path(inspector).is_file():
         return None
     options = {"cwd": PROJECT, "capture_output": True, "encoding": "utf-8", "errors": "replace", "timeout": 60}
@@ -140,14 +140,56 @@ def inspect_model_textures(inspector, model_names):
     if (len(reports) != 1 or reports[0].get("schema") != "phlosion-cooked-asset-report-v1" or
             [asset["path"] for asset in reports[0]["assets"]] != model_names):
         raise ValueError("The asset tool returned an unexpected model dependency report")
+    return reports[0]["assets"]
+
+
+def model_textures(assets):
     textures = set()
-    for asset in reports[0]["assets"]:
+    for asset in assets:
         for reference in asset["cooked_model"]["material_references"]:
             if reference["status"] == "verified":
                 textures.add(reference["project_path"])
             elif reference["required"]:
                 raise ValueError(f"Invalid texture for {asset['path']}: {reference['diagnostic']}")
     return sorted(textures)
+
+
+def stage_layout_imports(stage, layout, inspector):
+    """Stage only the current dependency graph of each placed Forge import."""
+    folder = "content/phlosion/Imported/"
+    names = set()
+    for actor in layout.get("scene_actors", []):
+        name = actor["settings"].get("mesh", "")
+        if not name.endswith(".phlo"):
+            continue
+        if (len(name) > 160 or ".." in name or not name.startswith(folder) or
+                not re.fullmatch(r"objects/[\w-]+/[\w-]+\.phlo", name[len(folder):], re.ASCII)):
+            raise ValueError(f"Invalid imported mesh path: {name}")
+        names.add(name)
+    if not names:
+        return
+    roots = {name: sha(contained(PROJECT, name)) for name in sorted(names)}
+    assets = inspect_models(inspector, list(roots))
+    if assets is None:
+        raise ValueError("Use a current PhlosionSceneEdit to inspect placed static meshes")
+    for asset in assets:
+        name = asset["path"]
+        model = asset["cooked_model"]
+        if model["prefab_kind"] != "Static Mesh" or not model.get("import_sources"):
+            raise ValueError(f"Expected a Forge static import: {name}")
+        dependencies = [dep["id"] for dep in model["dependencies"]]
+        if sorted(Path(child).suffix for child in dependencies) != [".phanim", ".phmat", ".phmesh", ".phskel"]:
+            raise ValueError(f"Incomplete static mesh resource graph: {name}")
+        for child in dependencies:
+            if not re.fullmatch(r"model(?:-[0-9a-f]{16})?\.ph(?:mesh|skel|mat|anim)", child):
+                raise ValueError(f"Unexpected static mesh resource: {child}")
+            relative = (Path(name).parent / child).as_posix()
+            copy_file(stage, contained(PROJECT, relative), relative)
+        copy_file(stage, contained(PROJECT, name), name, roots[name])
+    for name in model_textures(assets):
+        if not name.startswith(folder + "dependencies/ktx2/") or not name.endswith(".ktx2"):
+            raise ValueError(f"Unexpected static mesh texture: {name}")
+        copy_file(stage, contained(PROJECT, name), name)
 
 
 def stage_native_models(stage, battle_scene, inspector):
@@ -167,7 +209,8 @@ def stage_native_models(stage, battle_scene, inspector):
         if sha(contained(stage, name)) != expected:
             raise ValueError(f"The native battle model differs from the scene binding: {name}")
         names.append(name)
-    textures = inspect_model_textures(inspector, names) if names else []
+    assets = inspect_models(inspector, names) if names else []
+    textures = model_textures(assets) if assets is not None else None
     if textures is None:
         print(f"Staging {len(names)} native models with the shared texture directory")
         copy_tree(stage, content / "dependencies", "content/phlosion/dependencies")
@@ -316,6 +359,7 @@ def stage_review(stage, inputs, layout_bytes, pinned_checkout):
     ball = read_json(ball_descriptor)
     ball_path = (ball_descriptor.parent / ball["model"]).resolve(strict=True)
     copy_file(stage, ball_path, ball_path.relative_to(PROJECT).as_posix(), ball["sha256"])
+    stage_layout_imports(stage, json.loads(layout_bytes), inputs.get("CYBERPUNK_COOKED_ASSET_INSPECTOR"))
     contained(stage, STATION_LAYOUT).write_bytes(layout_bytes)
 
     project_paths.update(stage_field_character(stage, inputs))
