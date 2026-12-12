@@ -2,6 +2,7 @@
 #include "game/environment/Cp2077SplashMath.h"
 #include "engine/core/Environment.h"
 #include "engine/render/IWorldDepthControl.h"
+#include "engine/render/WorldSurfaceComposition.h"
 #include "engine/render/RenderPhaseProfile.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <stb_image.h>
@@ -380,9 +381,8 @@ void Cp2077RainV2::prewarm(IRenderBackend& renderer,engine::render::WorldResourc
 }
 void Cp2077RainV2::draw(IRenderBackend& renderer,engine::render::WorldResourceScopeId scope,const float* vp,int width,int height,unsigned mask) const {
     if(!(mask&3)||(near_.indices.empty()&&splash_.indices.empty())) return;
-    auto* depth=dynamic_cast<IWorldDepthControl*>(&renderer);
     { engine::render::RenderPhaseScope phase(renderer,"rain-depth");
-      if(!depth||!depth->captureWorldDepthSnapshot()) throw std::runtime_error("V2 rain requires a scene-depth snapshot"); }
+      if(!engine::render::bindWorldOpaqueDepthSnapshot(renderer,vp,width,height)) throw std::runtime_error("V2 rain requires a scene-depth snapshot"); }
     auto* scopes=dynamic_cast<IWorldResourceScope*>(&renderer);
     if(!scopes||!scopes->beginWorldResourceScope(scope)) throw std::runtime_error("V2 rain resource scope unavailable");
     try { for(const auto* batch:{&far_,&near_,&splash_}) {

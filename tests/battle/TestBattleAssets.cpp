@@ -1,5 +1,6 @@
 #define SDL_MAIN_HANDLED
 #include "game/battle/presentation/BattleAssets.h"
+#include "game/field/presentation/CharacterLodProfile.h"
 #include "game/battle/presentation/BattlePresentation.h"
 #include <SDL.h>
 #include "BattleAssetFixture.h"
@@ -103,6 +104,32 @@ int main(int argc, char** argv) try {
     namedTrainer["actors"][4]["camera_target_node_name"] = "TrainerHead";
     write(*inputs.castScene, namedTrainer);
     CHECK(BattleAssets(inputs,plugins,camera).actors()[4].cameraTargetNode==5);
+
+    {
+        using cyberpunk::field::presentation::loadCharacterLodProfile;
+        const auto path = output / "detail.json";
+        auto profile = Json::parse(R"({"schema":"phlosion-gltf-lod-v1","groups":[
+            {"nodes":["Close","Field"],"distances":[2.5],"anchor":"TrainerHead","preserve_motion_history":true}]})");
+        write(path, profile);
+        CHECK(loadCharacterLodProfile(path).lodGroups.at(0).referenceFocalPixels == 0.f);
+        profile["reference_view"] = {{"height_px", 1000}, {"vertical_fov_degrees", 90.0}};
+        write(path, profile);
+        const auto group = loadCharacterLodProfile(path).lodGroups.at(0);
+        CHECK(std::abs(group.referenceFocalPixels - 500.f) < .001f && group.preserveMotionHistory &&
+              group.distanceAnchor == "TrainerHead" && group.distances.at(0) == 2.5f);
+        for (const auto& invalid : {Json(nullptr), Json(0), Json(180.0)}) {
+            profile["reference_view"]["vertical_fov_degrees"] = invalid;
+            write(path, profile);
+            fails([&] { loadCharacterLodProfile(path); }, "reference view");
+        }
+        profile["reference_view"] = {{"height_px", 0}, {"vertical_fov_degrees", 45}};
+        write(path, profile);
+        fails([&] { loadCharacterLodProfile(path); }, "reference view");
+        profile["reference_view"]["height_px"] = 1080;
+        profile["groups"][0].erase("anchor");
+        write(path, profile);
+        fails([&] { loadCharacterLodProfile(path); }, "need an anchor");
+    }
 
     // Selecting a location can change the trainer while the launcher roots stay fixed.
     auto station = inputs;

@@ -1,6 +1,7 @@
 #include "game/battle/presentation/BattleArrival.h"
 #include "game/battle/presentation/BattlePerformance.h"
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -126,16 +127,22 @@ void BattleArrival::audioAt(int tick, engine::audio::AudioMixer& mixer) const {
     }
 }
 
-void BattleArrival::render(IRenderBackend& renderer, double tick,
-    const engine::camera::BattleCameraPose& camera, const float* vp, int width, int height) const {
-    const auto draw = [&](const vfx::portable::PortableEffect& effect,int start,float x) {
+BattleArrival::Effects BattleArrival::sampleEffects(double tick,
+    const engine::camera::BattleCameraPose& camera, const glm::mat4& vp, int height) const {
+    const auto sample = [&](const vfx::portable::PortableEffect& effect, int start, float x) {
         const auto ms=static_cast<std::int64_t>(std::llround((tick-start)*1000.0/60.0));
-        if (ms < 0 || ms >= effect.effect().durationMs) return;
         const auto world=glm::translate(glm::mat4(1),glm::vec3(x,0,0)+origin_);
-        effect.render(renderer,ms,world,
-            camera.right,camera.up,vp,width,height);
+        auto draws=effect.sample(ms,world,camera.right,camera.up,glm::value_ptr(vp),height);
+        std::erase_if(draws,[&](const auto& draw) { return draw.outsideView(vp); });
+        return draws;
     };
-    draw(enemy_,flight_[2],3.5f); draw(player_,flight_[0],-3.5f);
+    return {sample(enemy_,flight_[2],3.5f), sample(player_,flight_[0],-3.5f)};
+}
+
+void BattleArrival::render(IRenderBackend& renderer, const Effects& effects,
+    const float* vp, int width, int height) const {
+    enemy_.renderSample(renderer,effects.enemy,vp,width,height);
+    player_.renderSample(renderer,effects.player,vp,width,height);
 }
 
 void BattleArrival::collectBalls(engine::render::gltf::scene::GltfSceneViewFamily& family,

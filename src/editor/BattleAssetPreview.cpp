@@ -272,6 +272,9 @@ std::string describeModelParts(const GltfSceneAsset& asset, std::span<const int>
         const auto anchor = group.distanceAnchor >= 0 ? asset.nodes.at(group.distanceAnchor).name : std::string{};
         const auto& first = asset.nodes.at(group.nodes.front()).name;
         auto details = std::string("Distance from  ") + (anchor.empty() ? (skinned ? "Posed mesh bounds" : "Mesh bounds") : anchor);
+        if (group.referenceFocalPixels > 0.f)
+            details = "Projected size at  " + anchor + "\nReference focal length  " +
+                std::to_string(group.referenceFocalPixels) + " px\nDistances at reference size";
         if (group.preserveMotionHistory) details += "\nPreserves motion history between levels";
         auto levels = json::array();
         for (std::size_t i = 0; i < group.nodes.size(); ++i) {
@@ -285,6 +288,7 @@ std::string describeModelParts(const GltfSceneAsset& asset, std::span<const int>
         rows.push_back({{"name",first},{"type","LOD Group"},{"detail",std::move(details)},
                         {"skinned",skinned},{"distance_anchor",anchor},{"levels",std::move(levels)},
                         {"preserve_motion_history",group.preserveMotionHistory}});
+        if (group.referenceFocalPixels > 0.f) rows.back()["reference_focal_px"] = group.referenceFocalPixels;
     }
     for(const int index:skins) {
         const auto& skin=asset.skins.at(static_cast<std::size_t>(index));
@@ -798,7 +802,7 @@ void BattleAssetPreview::render(const EditorProjectRenderContext& context) {
             !model_->skins.empty() ? dynamic_cast<engine::render::IWorldSurfaceBuffer*>(context.renderer) : nullptr;
         if (std::ranges::any_of(model_->lodGroups, [](const auto& group) { return !group.skinnedPrimitives.empty(); })) {
             draw.skinnedLodCamera = draw.cameraPosition;
-            draw.skinnedLodLevels = lodState_.update(*model_, pose_, world_, draw.cameraPosition);
+            draw.skinnedLodLevels = lodState_.updateForView(*model_, pose_, world_, draw);
         }
         draw.environment = previewLighting(options_.lightingProfile);
         const auto debug = options_.showMaterials && options_.showTextures ? options_.materialDebugView : 0;

@@ -997,7 +997,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         const auto player = std::ranges::find_if(preparedActors, [](const auto& actor) { return actor.player; });
         if (player != preparedActors.end() && !player->asset->lodGroups.empty()) {
             auto& lod = reviewCamera ? reviewPlayerLod_ : fieldPlayerLod_;
-            playerLodLevels = lod.update(*player->asset, player->pose, player->placement, baseOptions.cameraPosition);
+            playerLodLevels = lod.updateForView(*player->asset, player->pose, player->placement, baseOptions);
         }
         { GltfSceneDrawStats stats;std::string error;
         if (interiorAsset_ && !interiorPrepared_) {

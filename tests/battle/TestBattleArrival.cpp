@@ -1,6 +1,7 @@
 #include "game/battle/presentation/BattleArrival.h"
 #include "game/battle/presentation/BattleRecall.h"
 #include <algorithm>
+#include <glm/gtc/matrix_transform.hpp>
 #include <iostream>
 #include <fstream>
 #include <stdexcept>
@@ -102,6 +103,25 @@ int main(int argc,char** argv) {
         check(glm::length(pose.position-glm::vec3(-1.1480194f,.8995311f,-.5114346f))<1e-5f,"Umbreon emergence camera differs from live RAM");
         check(std::abs(pose.verticalFovDegrees-43.1517677f)<1e-5f,"Measured emergence FOV changed");
         Recorder renderer;
+        for(std::size_t slot=0;slot<4;++slot) {
+            const int launch=arrival.flightTick(slot);
+            const auto camera=arrival.camera(launch+60.5,16.f/9);
+            const auto vp=glm::perspective(glm::radians(camera.verticalFovDegrees),camera.aspectRatio,
+                camera.nearPlane,camera.farPlane)*glm::lookAt(camera.position,camera.lookTarget,camera.up);
+            const auto quiet=arrival.sampleEffects(launch-.5,camera,vp,360);
+            check(quiet.empty(),"Throw shot requested particle depth before emergence");
+            const auto effects=arrival.sampleEffects(launch+60.5,camera,vp,360);
+            const auto away=glm::translate(glm::mat4(1),glm::vec3(100,0,0));
+            check(arrival.sampleEffects(launch+60.5,camera,away,360).empty(),
+                "Offscreen emergence requested a character depth reset");
+            check(!effects.empty() && effects.player.empty()==(slot>=2) && effects.enemy.empty()==(slot<2),
+                "Emergence did not retain its side's particle draws");
+            const auto previous=renderer.drawnIndices;
+            arrival.render(renderer,quiet,&vp[0][0],640,360);
+            check(renderer.drawnIndices==previous,"Empty arrival effect submitted geometry");
+            arrival.render(renderer,effects,&vp[0][0],640,360);
+            check(renderer.drawnIndices>previous,"Arrival sample failed to submit particles");
+        }
         const auto before=arrival.state(0);
         arrival.prewarm(renderer);
         check(renderer.textures>0 && renderer.seeds==0 && arrival.needsSnapshot() && arrival.state(0)==before,

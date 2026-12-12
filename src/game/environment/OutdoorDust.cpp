@@ -1,5 +1,6 @@
 #include "game/environment/OutdoorDust.h"
 #include "engine/render/IWorldDepthControl.h"
+#include "engine/render/WorldSurfaceComposition.h"
 #include "engine/render/RenderPhaseProfile.h"
 #include <glm/gtc/type_ptr.hpp>
 #include <fstream>
@@ -148,8 +149,7 @@ void OutdoorDust::draw(IRenderBackend& renderer,engine::render::WorldResourceSco
     if(!quads_)return;
     if(light_.empty())throw std::runtime_error("Storm dust requires shared particle lighting");
     engine::render::RenderPhaseScope phase(renderer,"weather-dust");
-    auto* depth=dynamic_cast<IWorldDepthControl*>(&renderer);
-    if(!depth||!depth->captureWorldDepthSnapshot())throw std::runtime_error("Storm requires opaque depth");
+    if(!engine::render::bindWorldOpaqueDepthSnapshot(renderer,vp,width,height))throw std::runtime_error("Storm requires opaque depth");
     auto* owner=dynamic_cast<IWorldResourceScope*>(&renderer);
     if(!owner||!owner->beginWorldResourceScope(scope))throw std::runtime_error("Storm resource scope");
     try{

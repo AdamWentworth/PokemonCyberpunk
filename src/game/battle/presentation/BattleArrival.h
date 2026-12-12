@@ -30,8 +30,13 @@ public:
     engine::camera::BattleCameraPose camera(double tick, float aspect) const;
     std::size_t cameraShot(double tick) const;
     void audioAt(int tick, engine::audio::AudioMixer& mixer) const;
-    void render(IRenderBackend&, double tick, const engine::camera::BattleCameraPose&,
-                const float* viewProjection, int width, int height) const;
+    struct Effects {
+        std::vector<vfx::portable::Draw> enemy, player;
+        bool empty() const noexcept { return enemy.empty() && player.empty(); }
+    };
+    Effects sampleEffects(double tick, const engine::camera::BattleCameraPose&,
+                          const glm::mat4& viewProjection, int height) const;
+    void render(IRenderBackend&, const Effects&, const float* viewProjection, int width, int height) const;
     void collectBalls(engine::render::gltf::scene::GltfSceneViewFamily&,double tick,
         std::vector<BattlePokeBall::Collected>&) const;
     void collectHeldBall(engine::render::gltf::scene::GltfSceneViewFamily&,std::size_t trainer,

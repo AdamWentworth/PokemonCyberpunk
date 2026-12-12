@@ -970,8 +970,8 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
                     const auto head = glm::vec3(placements[index][3]) + glm::vec3(0.f, 1.65f * actor.scale, 0.f);
                     animation_->applyTrainerHair(placements[index], hostTick,
                         wind_.characterWind(characterWind_, head), characterWind_.seconds);
-                    trainerLodLevels = motionViews_[motionView_].trainerLod.update(
-                        *assets_->models()[index], pose, placements[index], baseOptions.cameraPosition);
+                    trainerLodLevels = motionViews_[motionView_].trainerLod.updateForView(
+                        *assets_->models()[index], pose, placements[index], baseOptions);
                 }
                 std::array<float,16> transform;
                 std::copy_n(glm::value_ptr(placements[index]),16,transform.begin());
@@ -994,8 +994,10 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
             }
         }
     }
+    BattleArrival::Effects arrivalEffects;
     std::vector<BattlePokeBall::Collected> collectedBalls;
     if(!prewarming && arriving()) {
+        arrivalEffects=arrival_->sampleEffects(arrivalTime,cameraPose_,viewProjection,height);
         arrival_->collectBalls(family,arrivalTime,collectedBalls);
         if(assets_->authoredCast())for(auto index:visibleCast)if(index>=4) {
             const auto& pose=animation_->castPose(index);
@@ -1212,9 +1214,9 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     options.emissiveFactors = {};
     options.environment=environment_;
     options.tint={1,1,1,1};
-    if (!prewarming && !shadowPass && !reflection && !contactDepth && !screenSource && (vfxPlugin_.activeCount() > 0 || arriving())) {
-        // Compose actors and effects over the arena color. Actors then write
-        // fresh depth, so their bodies still occlude depth-tested particles.
+    if (!prewarming && !shadowPass && !reflection && !contactDepth && !screenSource && (vfxPlugin_.activeCount() > 0 || !arrivalEffects.empty())) {
+        // Clearing depth forces an actor redraw. Keep composed depth through
+        // the camera and throw shots until particles need actor-only occlusion.
         auto* depth = dynamic_cast<IWorldDepthControl*>(&renderer);
         require(depth && depth->clearWorldDepth(), "Battle VFX needs world depth composition support");
     }
@@ -1547,7 +1549,7 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
     }
     BattlePerformance effectTrace("draw-effects", hostTick);
     vfxPlugin_.render(effectFrame);
-    if (arriving()) arrival_->render(renderer,arrivalTime,cameraPose_,glm::value_ptr(viewProjection),width,height);
+    if (!arrivalEffects.empty()) arrival_->render(renderer,arrivalEffects,glm::value_ptr(viewProjection),width,height);
     if (recall_) for (std::size_t i = 0; i < 4; ++i) {
         const double recallTick = departing() && i < 2 &&
             rulesFrame.document["party"][i]["hp"].get<int>() > 0 ?
