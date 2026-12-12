@@ -16,8 +16,10 @@ def main():
     profiles = {c['id']: c for c in comparisons}
     spread_materials = set(json.loads((root / 'config/environment/rain_hybrid_experiment.json').read_text())['spread_materials'])
     main_descriptor = json.loads((root / 'phlosion.project.json').read_text())
-    assert [s['scene_id'] for s in main_descriptor['scenes']] == ['fixture/scene', 'outskirt/colosseum']
+    normal_scenes = ['fixture/scene', 'outskirt/colosseum', 'outskirt/rebuild']
+    assert [s['scene_id'] for s in main_descriptor['scenes']] == normal_scenes
     descriptor = json.loads(args.descriptor.read_text(encoding='utf-8-sig'))
+    assert [s['scene_id'] for s in descriptor['scenes']] == [*normal_scenes, *profiles]
     entries = {s['scene_id']: s for s in descriptor['scenes'] if s['category'] == 'Rain comparisons'}
     assert len(profiles) == len(comparisons) == len(entries) == 14
     assert descriptor['startup_scene']['scene_id'] == main_descriptor['startup_scene']['scene_id'] == 'fixture/scene'
