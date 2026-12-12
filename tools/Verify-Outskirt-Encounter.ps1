@@ -143,7 +143,10 @@ if ($BattleStartup) {
     if (-not $OutputRoot) {$output = Join-Path $projectRoot 'artifacts/battle-startup'}
     $inputs.PHLOSION_BATTLE_STARTUP_TRACE = '1'
 }
-$alignFieldStartup = $M2Scene -and !$LegacyEditor
+# The scripted reference uses fixed lighting and exact frame comparisons.
+# Match both field clocks before entering battle and after returning.
+$scriptedReference = !$BattleRules -and !$Controls -and !$M2Scene
+$alignFieldStartup = ($M2Scene -or $scriptedReference) -and !$LegacyEditor
 $alignBattleStartup = $BattleRules -and
     -not ($LegacyEditor -or $BattleStartup -or $PacedBattle -or $BattleCompletion -or
           $Confusion -or $Gamepad -or $Arrival -or $StatusViewport -or $ReplayOverride)
@@ -151,7 +154,7 @@ if ($BattleCompletion -or $alignFieldStartup -or ($BattleStartup -and -not $Star
     $inputs.PHLOSION_WORLD_ENVIRONMENT = 'legacy'
     $inputs.PHLOSION_WORLD_WEATHER = 'clear'
 }
-if ($alignFieldStartup) {
+if ($M2Scene -and $alignFieldStartup) {
     $inputs.PHLOSION_DISABLE_SCREEN_REFLECTIONS = '1'
     $inputs.PHLOSION_DISABLE_LOCAL_REFLECTIONS = '1'
 }
@@ -405,6 +408,10 @@ try {
                                 # Encounter replays enter battle at runtime frame 45;
                                 # account for the render offset before advancing battle ticks.
                                 $battleOffset = if ($BattleCompletion) { $frameOffset } else { [int]($hostName -eq 'editor') }
+                                # Qt renders an extra arrival snapshot before the battle clock runs.
+                                # Submit one more standalone warmup view so temporal sampling
+                                # reaches the same phase at the requested battle tick.
+                                if ($Arrival -and !$LegacyEditor -and $hostName -eq 'runtime') { $battleOffset++ }
                                 $battleTick = $frame - 45 - $battleOffset
                                 if ($PacedBattle) { [Math]::Max(0, $frame - 65) }
                                 else { [Math]::Max(0, $battleTick - $CaptureWarmupTicks) }
@@ -570,6 +577,8 @@ if ($BattleStartup -and -not $SkipReport) {
     }
     Write-Host 'PASS cancel, gamepad re-engage, and skip return transitions'
 } elseif (-not $SkipReport -and -not ($OnlyRenderer -or $OnlyAspect -or $OnlyPhase)) {
-    & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_encounter.py') $output
+    $reportArgs = @($output)
+    if ($alignFieldStartup) { $reportArgs += '--aligned-replay' }
+    & py -3.13 (Join-Path $PSScriptRoot 'verify_outskirt_encounter.py') @reportArgs
     if ($LASTEXITCODE -ne 0) { throw 'Outskirt encounter parity verification failed' }
 }

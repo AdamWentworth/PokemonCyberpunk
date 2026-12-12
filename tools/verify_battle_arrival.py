@@ -148,6 +148,12 @@ def verify(root, names, probe, only_aspect=None, *, vfx_root=None):
             mae=sum(ImageStat.Stat(diff).mean)/3
             assert mae<2.0,(name,aspect,api,host,'image parity',mae)
             close(states[(aspect,api,host)]['camera']['position'],states[(aspect,REFERENCE_API,'runtime')]['camera']['position'])
+            # Qt draws the transition snapshot once before advancing the battle.
+            # After fast-forward the final views must agree on temporal sampling.
+            if not legacy_editor and case['tick'] > TRANSITION[-1]:
+                views = states[(aspect,api,host)]['motion_history']['rendered_views']
+                reference_views = states[(aspect,REFERENCE_API,'runtime')]['motion_history']['rendered_views']
+                assert views == reference_views, (name, aspect, api, host, 'rendered views', views, reference_views)
             comparison={'aspect':aspect,'api':api,'host':host,'mae_8bit':mae}
             if ball_regions:
                 ball_diff=ImageChops.difference(ball_regions[(aspect,REFERENCE_API,'runtime')],ball_regions[(aspect,api,host)])

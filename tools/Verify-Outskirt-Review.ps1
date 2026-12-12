@@ -67,6 +67,12 @@ try {
     }
     $launcher = Join-Path $copy 'Play Outskirt Stand.cmd'
     $layout = Get-Content -LiteralPath (Join-Path $copy 'config/scenes/outskirt_station_layout.json') -Raw | ConvertFrom-Json
+    $cast = Get-Content -LiteralPath (Join-Path $copy 'config/scenes/outskirt_battle_preview.json') -Raw | ConvertFrom-Json
+    $stationWes = $cast.actors[4].station_character
+    $model = Join-Path $copy '.phlosion/characters/wes-v004/wes.glb'
+    if ($stationWes.model -ne 'wes.glb' -or (Get-FileHash -LiteralPath $model -Algorithm SHA256).Hash -ne $stationWes.sha256) {
+        throw 'The station character differs from the trainer published with the review.'
+    }
     foreach ($name in $variables) { [Environment]::SetEnvironmentVariable($name, $null, 'Process') }
     $env:PATH = "$env:SystemRoot/System32;$env:SystemRoot"
     $env:SDL_AUDIODRIVER = 'dummy'
@@ -99,6 +105,16 @@ try {
                     throw "$label reported the wrong renderer, game mode or capture frame. See $statePath"
                 }
                 Confirm-Layout $seen.exploration.layout $layout $label
+                if ($seen.animation.model -ne $stationWes.model -or
+                    $seen.animation.hair_wind.guided_feathers -ne 3529 -or
+                    !$seen.animation.cloth -or $seen.animation.cloth.peak_pin_error_m -ne 0) {
+                    throw "$label loaded the wrong station player or lost hair or cloth motion. See $statePath"
+                }
+                if ($case.Mode -eq 'battle' -and
+                    ($seen.battle.actors[4].model -ne $stationWes.model -or
+                     $seen.battle.trainer_hair.guided_feathers -ne $seen.animation.hair_wind.guided_feathers)) {
+                    throw "$label loaded the wrong trainer or hair profile. See $statePath"
+                }
                 if ($phase -eq 'summary' -and
                     ($seen.exploration.field_menu.screen -ne 'summary' -or !$seen.exploration.field_summary_model.rendered -or
                         $seen.exploration.field_summary_model.name -ne 'Umbreon')) {

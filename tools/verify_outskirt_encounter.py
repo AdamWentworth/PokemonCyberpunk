@@ -1,13 +1,13 @@
 """Check the temporary Outskirt overworld-to-battle replay on native APIs."""
 from project_renderers import APIS, REFERENCE_API
 
+import argparse
 import hashlib
 import json
 import math
 from itertools import product
 from pathlib import Path
 import subprocess
-import sys
 
 
 DISPLAY = {"vulkan": "Vulkan", "d3d12": "D3D12", "opengl": "OpenGL"}
@@ -133,7 +133,7 @@ def content(data: bytes, width: int, height: int, phase: str) -> dict:
     return result
 
 
-def main(root: Path):
+def main(root: Path, aligned_replay: bool = False):
     report = {"schema": "pokemon-cyberpunk-outskirt-encounter-native-v1",
               "captures": [], "comparisons": [], "aspect_state_pairs": []}
     captured = {}
@@ -148,7 +148,11 @@ def main(root: Path):
         assert f"[Screenshot][{DISPLAY[api]}] WROTE {png.as_posix()}" in log, label
         assert handshake["schema"] == "phlosion-outskirt-encounter-v1", label
         assert handshake["host"] == host and handshake["api"] == api, label
-        assert handshake["render_frame"] == PHASES[phase] + (host == "editor"), label
+        offset = 2 if aligned_replay else int(host == "editor")
+        assert handshake["render_frame"] == PHASES[phase] + offset, label
+        if aligned_replay:
+            assert handshake["exploration"]["tick"] == {"too-far": 8, "near": 44, "battle": 45,
+                                                        "impact": 45, "returned": 50}[phase], label
         assert (handshake["width"], handshake["height"]) == ASPECTS[aspect], label
         assert handshake["exploration"]["case"] == "outskirt-encounter", label
         assert handshake["exploration"]["ground"] == 0, label
@@ -234,4 +238,8 @@ def main(root: Path):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("--aligned-replay", action="store_true", help="Check matched Qt and standalone startup frames")
+    args = parser.parse_args()
+    main(args.root, args.aligned_replay)

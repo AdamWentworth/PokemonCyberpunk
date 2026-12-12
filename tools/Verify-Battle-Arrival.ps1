@@ -19,7 +19,7 @@ Push-Location $root
 try {
     $env:PHLOSION_WORLD_ENVIRONMENT='legacy'
     $env:PHLOSION_WORLD_WEATHER='clear'
-    $out=[IO.Path]::GetFullPath($Output)
+    $out=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Output)
     New-Item -ItemType Directory -Path $out -Force | Out-Null
     $env:CYBERPUNK_GRAPHICS_QUALITY='medium'
     $env:CYBERPUNK_GRAPHICS_SETTINGS_PATH=Join-Path $out 'graphics-settings.json'
@@ -79,8 +79,8 @@ try {
         $captureOptions=@{
             Configuration=$Configuration;BattleRules=$true;Arrival=$true;SkipReport=$true;LegacyEditor=$LegacyEditor
             VfxLibraryRoot=$env:PHLOSION_VFX_LIBRARY_ROOT
-            OnlyPhase='resolving';RulesOverride='config/scenes/outskirt_willie_battle_rules.json'
-            ReplayOverride=$(if($case.Value.exit){$exitReplay}elseif($case.Value.reset){$resetReplay}else{'tests/outskirt_encounter_replay.json'})
+            OnlyPhase='resolving';RulesOverride=(Join-Path $root 'config/scenes/outskirt_willie_battle_rules.json')
+            ReplayOverride=$(if($case.Value.exit){$exitReplay}elseif($case.Value.reset){$resetReplay}else{Join-Path $root 'tests/outskirt_encounter_replay.json'})
             FrameOverride=$(if($case.Value.frame){$case.Value.frame}else{45+$case.Value.tick});OutputOverride=$caseOutput
         }
         if($Probe -or -not $case.Value.matrix){$captureOptions.OnlyRenderer=(@(& (Join-Path $PSScriptRoot "Get-ProjectRenderers.ps1")))[0];$captureOptions.OnlyAspect='16x9';$captureOptions.RuntimeOnly=$true}
