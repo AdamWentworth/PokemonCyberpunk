@@ -1,4 +1,8 @@
 #include "editor/BattleAssetPreview.h"
+#include "engine/core/Environment.h"
+#include "engine/render/IWorldDeformationPreparation.h"
+#include "engine/render/IWorldDirectionalShadow.h"
+#include "game/environment/WorldEnvironment.h"
 #include "engine/vfx/portable/PortableAudio.h"
 
 #include <algorithm>
@@ -6,6 +10,7 @@
 #include <charconv>
 #include <cmath>
 #include <limits>
+#include <iostream>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -17,6 +22,72 @@ namespace cyberpunk::editor {
 namespace {
 using namespace engine::editor;
 using namespace engine::render::gltf::scene;
+
+engine::render::WorldEnvironmentLighting previewLighting(int profile) {
+    using engine::render::WorldEnvironmentLighting;
+    if (profile == 0) return {};
+    if (profile == 4) {
+        // Use the actual game lighting preset without advancing its simulation.
+        static const auto stage = [] {
+            cyberpunk::environment::WorldEnvironment environment;
+            environment.configure("noon");
+            environment.configureWeather("clear");
+            return WorldEnvironmentLighting(environment.snapshot());
+        }();
+        auto dryStage = stage;
+        dryStage.hazeDensity = 0;
+        dryStage.distantHazeMaxOpacity = 0;
+        return dryStage;
+    }
+    WorldEnvironmentLighting result;
+    result.enabled = true;
+    result.exposure = 1.f;
+    if (profile == 2) {
+        result.sunDirection = {0.f,.8f,.6f};
+        result.sunRadiance = {.45f,.45f,.45f};
+        result.ambientRadiance = {.55f,.55f,.55f};
+    } else if (profile == 3) {
+        result.sunDirection = {.97f,.15f,.19f};
+        result.sunRadiance = {2.6f,2.6f,2.6f};
+        result.ambientRadiance = {.11f,.11f,.11f};
+    } else {
+        result.sunDirection = {.30f,.79f,.53f};
+        result.sunRadiance = {2.2f,2.2f,2.2f};
+        result.ambientRadiance = {.27f,.27f,.27f};
+    }
+    return result;
+}
+
+// Restore renderer state when the preview hands the viewport back to the scene.
+struct ScopedPreviewLighting {
+    IRenderBackend& renderer;
+    const int previousDebug;
+    IWorldDirectionalShadow* shadow = nullptr;
+
+    ScopedPreviewLighting(IRenderBackend& renderer, int debug)
+        : renderer(renderer), previousDebug(renderer.worldMaterialDebugView()) { renderer.setWorldMaterialDebugView(debug); }
+    ~ScopedPreviewLighting() {
+        if (shadow) shadow->clearWorldDirectionalShadow();
+        renderer.setWorldMaterialDebugView(previousDebug);
+    }
+};
+
+engine::render::WorldDirectionalShadowView previewShadow(const engine::render::WorldEnvironmentLighting& light,
+    float radius, float centerY) {
+    engine::render::WorldDirectionalShadowView view;
+    view.enabled = true;
+    view.resolution = 2048; // Prewarmed by the project renderer.
+    view.strength = .82f;
+    view.depthBias = .00022f;
+    view.normalOffset = .002f * radius;
+    const float span = 1.25f * radius;
+    const glm::vec3 center(0.f,centerY,0.f);
+    const auto direction = glm::normalize(glm::make_vec3(light.sunDirection.data()));
+    const auto matrix = glm::ortho(-span,span,-span,span,.1f*span,5.0f*span) *
+        glm::lookAt(center + direction*2.5f*span,center,glm::vec3(0.f,0.f,1.f));
+    std::copy_n(glm::value_ptr(matrix),16,view.viewProjection.begin());
+    return view;
+}
 
 std::shared_ptr<const engine::audio::AudioClip> mixPreviewTrack(const vfxlibrary::Effect& effect) {
     using namespace engine::audio;
@@ -94,6 +165,27 @@ std::string materialName(const GltfSceneMaterial& material, int index) {
     return material.name.empty() ? "Material " + std::to_string(index + 1) : material.name;
 }
 
+const char* opacityMode(const GltfSceneMaterial& material) {
+    if (material.alphaMode == 1u) return "Masked";
+    if (material.alphaMode == 2u) return "Blended";
+    return "Opaque";
+}
+
+std::string materialDetails(const GltfSceneMaterial& material) {
+    auto details = std::string("Shading  ") + (material.unlit ? "Unlit" : "Metallic / roughness") +
+        "\nOpacity  " + opacityMode(material) +
+        "\nFaces  " + (material.doubleSided ? "Two-sided" : "Front only");
+    if (material.alphaMode == 1u) details += "\nAlpha cutoff  " + std::to_string(material.alphaCutoff);
+    if (!material.unlit) {
+        details += "\nRoughness  " + std::to_string(material.roughnessFactor) +
+            "\nMetallic  " + std::to_string(material.metallicFactor) +
+            "\nDielectric reflectance (F0)  " + std::to_string(material.dielectricReflectance);
+        if (material.hasNormalMap) details += "\nNormal scale  " + std::to_string(material.normalScale);
+        if (material.hasOcclusionMap) details += "\nOcclusion strength  " + std::to_string(material.occlusionStrength);
+    }
+    return details;
+}
+
 std::string stationMaterialId(int index) {
     return "station/material/" + std::to_string(index);
 }
@@ -117,8 +209,7 @@ std::vector<StationSurfaceAsset> stationSurfaceAssets(const GltfSceneAsset& asse
     for (const auto& [index, users] : materialUses) {
         const auto& material = asset.materials.at(static_cast<std::size_t>(index));
         StationSurfaceAsset entry{stationMaterialId(index), materialName(material, index),
-            "Roughness  " + std::to_string(material.roughnessFactor) +
-            "\nMetallic  " + std::to_string(material.metallicFactor), {}, {}, false};
+            materialDetails(material), {}, {}, false};
         std::string useList;
         for (const auto& [user, folder] : users) {
             if (entry.folder.empty()) entry.folder = folder;
@@ -174,6 +265,27 @@ std::string describeModelParts(const GltfSceneAsset& asset, std::span<const int>
             {"detail",std::to_string(mesh.vertices)+" vertices · "+std::to_string(mesh.triangles)+" triangles · "+
                 std::to_string(mesh.sections)+" sections"}});
     }
+    for (const auto& group : asset.lodGroups) {
+        if (group.nodes.empty() || !std::ranges::any_of(group.nodes, [&](int node) { return meshes.contains(node); }))
+            continue;
+        const bool skinned = !group.skinnedPrimitives.empty();
+        const auto anchor = group.distanceAnchor >= 0 ? asset.nodes.at(group.distanceAnchor).name : std::string{};
+        const auto& first = asset.nodes.at(group.nodes.front()).name;
+        auto details = std::string("Distance from  ") + (anchor.empty() ? (skinned ? "Posed mesh bounds" : "Mesh bounds") : anchor);
+        if (group.preserveMotionHistory) details += "\nPreserves motion history between levels";
+        auto levels = json::array();
+        for (std::size_t i = 0; i < group.nodes.size(); ++i) {
+            const auto node = group.nodes[i];
+            const auto& name = asset.nodes.at(node).name;
+            auto level = json{{"node", name}, {"distance_m", i ? group.distances[i - 1] : 0.f}};
+            if (const auto found = meshes.find(node); found != meshes.end()) level["triangles"] = found->second.triangles;
+            levels.push_back(std::move(level));
+            details += i ? "\nFrom " + std::to_string(group.distances[i - 1]) + " m  " + name : "\nFull detail  " + name;
+        }
+        rows.push_back({{"name",first},{"type","LOD Group"},{"detail",std::move(details)},
+                        {"skinned",skinned},{"distance_anchor",anchor},{"levels",std::move(levels)},
+                        {"preserve_motion_history",group.preserveMotionHistory}});
+    }
     for(const int index:skins) {
         const auto& skin=asset.skins.at(static_cast<std::size_t>(index));
         auto joints=std::to_string(skin.joints.size())+" joints";
@@ -190,8 +302,14 @@ std::string describeModelParts(const GltfSceneAsset& asset, std::span<const int>
         const auto& material=asset.materials.at(static_cast<std::size_t>(index));
         const auto name=materialName(material,index);
         auto row=json{{"name",name},{"type","Material"}};
+        row["parameters"]={{"slot",index},{"unlit",material.unlit},{"opacity_mode",opacityMode(material)},
+            {"double_sided",material.doubleSided},{"base_color_factor",material.baseColorFactor},
+            {"roughness_factor",material.roughnessFactor},{"metallic_factor",material.metallicFactor},
+            {"dielectric_reflectance",material.dielectricReflectance},{"normal_scale",material.normalScale},
+            {"occlusion_strength",material.occlusionStrength},{"emissive_factor",material.emissiveFactor}};
+        if (material.alphaMode == 1u) row["parameters"]["alpha_cutoff"] = material.alphaCutoff;
         if(linkStationSurfaces) row["asset_id"]=stationMaterialId(index);
-        auto detail="Roughness  "+std::to_string(material.roughnessFactor)+"\nMetallic  "+std::to_string(material.metallicFactor);
+        auto detail=materialDetails(material);
         for(std::size_t slot=0;slot<std::size(channels);++slot) {
             const auto& channel=channels[slot];
             const auto& texture=material.*(channel.map);
@@ -202,7 +320,10 @@ std::string describeModelParts(const GltfSceneAsset& asset, std::span<const int>
             const auto binding=name+" · "+channel.label;
             const auto size=dimensions(texture);
             if(inserted) {
-                textures.push_back({{"name",binding},{"type","Texture"},{"image_key",key},{"detail",size+"\n"+binding}});
+                const auto colorSpace=texture.textureSrgb ? "sRGB" : "Linear";
+                textures.push_back({{"name",binding},{"type","Texture"},{"image_key",key},
+                    {"width",texture.width},{"height",texture.height},{"color_space",colorSpace},
+                    {"detail",size+" · "+colorSpace+"\n"+binding}});
                 if(linkStationSurfaces) textures.back()["asset_id"]=identity;
             } else {
                 auto& previous=textures.at(entry->second).at("detail").get_ref<std::string&>();
@@ -244,6 +365,11 @@ const GltfSceneAsset* BattleAssetPreview::inspectedModel(std::string_view id) co
     return selected_&&id==selected_->id?model_.get():nullptr;
 }
 void BattleAssetPreview::releaseScope() {
+    if (temporalSurface_) temporalSurface_->releaseWorldTemporalView(std::uint64_t(scope_) * 8 + 1);
+    temporalSurface_ = nullptr;
+    motionHistory_.clear();
+    temporalFrame_ = 0;
+    temporalReset_ = true;
     if (scopeOwner_ && scope_) scopeOwner_->requestWorldResourceScopeRelease(scope_);
     scopeOwner_ = nullptr;
     scope_ = 0;
@@ -281,6 +407,8 @@ void BattleAssetPreview::resetSelection() {
     options_ = {};
     seconds_ = 0;
     activeElements_ = bones_ = 0;
+    lodTriangles_.reset();
+    lodState_.reset();
     clip_ = -1;
 }
 
@@ -462,7 +590,7 @@ EditorProjectAssetPreviewInfo BattleAssetPreview::info() const noexcept {
                                               : selected_->description;
     if (model_) {
         result.vertexCount = preparedScene_ ? vertices_ : static_cast<std::uint32_t>(model_->stats.vertexCount);
-        result.triangleCount = preparedScene_ ? triangles_ : static_cast<std::uint32_t>(model_->stats.indexCount / 3);
+        result.triangleCount = lodTriangles_.value_or(preparedScene_ ? triangles_ : static_cast<std::uint32_t>(model_->stats.indexCount / 3));
         result.materialCount = preparedScene_ ? materials_ : static_cast<std::uint32_t>(model_->stats.materialCount);
         result.textureCount = preparedScene_ ? textures_ : static_cast<std::uint32_t>(model_->stats.textureCount);
         result.boneCount = bones_;
@@ -472,6 +600,10 @@ EditorProjectAssetPreviewInfo BattleAssetPreview::info() const noexcept {
     result.animationIndex = clip_;
     result.animationTimeSeconds = seconds_;
     result.animationDurationSeconds = duration();
+    if (model_) {
+        result.lightingProfile = options_.lightingProfile;
+        result.materialDebugView = options_.materialDebugView;
+    }
     result.boundsRadius = radius_;
     result.boundsCenterY = centerY_;
     result.ready = true;
@@ -490,14 +622,25 @@ void BattleAssetPreview::setOptions(const EditorProjectAssetPreviewOptions& opti
         options.animationIndex < static_cast<int>(model_->animations.size()) && clip_ != options.animationIndex) {
         clip_ = options.animationIndex;
         seconds_ = 0;
+        temporalReset_ = true;
     }
     if (soundOnly_ && options.animationPlaying && !options_.animationPlaying &&
         !options.seekRequested && seconds_ >= duration()) seconds_ = 0.0f;
     if (options.seekRequested || options.animationPlaying != options_.animationPlaying ||
         options.playbackSpeed != options_.playbackSpeed) stopSound();
+    const bool previousMesh = options_.showMesh;
+    const auto lighting = std::clamp(options.lightingProfile, 0, 4);
+    const auto materialView = std::clamp(options.materialDebugView, 0, 7);
+    if (options_.lightingProfile != lighting || options_.materialDebugView != materialView)
+        temporalReset_ = true;
     options_ = options;
-    if (options.seekRequested && std::isfinite(options.seekTimeSeconds))
+    options_.lightingProfile = lighting;
+    options_.materialDebugView = materialView;
+    if (options.seekRequested && std::isfinite(options.seekTimeSeconds)) {
         seconds_ = std::clamp(options.seekTimeSeconds, 0.0f, duration());
+        temporalReset_ = true;
+    }
+    if (options.showMesh != previousMesh) temporalReset_ = true;
 }
 
 void BattleAssetPreview::stopSound() {
@@ -562,14 +705,63 @@ void BattleAssetPreview::updateSound(float seconds) {
 }
 
 void BattleAssetPreview::update(float seconds) {
+    previewDelta_ = seconds;
     if (selected_ && options_.animationPlaying && duration() > 0 && std::isfinite(seconds) &&
         std::isfinite(options_.playbackSpeed)) {
         updateSound(seconds);
         const auto next = seconds_ + std::max(0.0f, seconds) * std::max(0.0f, options_.playbackSpeed);
+        if (model_ && next >= duration()) temporalReset_ = true;
         seconds_ = soundOnly_ ? std::min(next, duration()) : std::fmod(next, duration());
         if (soundOnly_ && seconds_ >= duration()) options_.animationPlaying = false;
     }
 }
+std::uint32_t BattleAssetPreview::renderModelTemporal(engine::render::IWorldSurfaceBuffer& surface,
+    IRenderBackend& renderer, GltfSceneDrawOptions draw) {
+    using namespace engine::render;
+    const auto camera = glm::make_vec3(draw.cameraPosition.data());
+    const auto forward = glm::make_vec3(draw.cameraForward.data());
+    const auto extent = std::pair(draw.surfaceWidth, draw.surfaceHeight);
+    temporalSurface_ = &surface;
+    const auto frame = ++temporalFrame_;
+    const bool reset = temporalReset_ || glm::distance(camera, previousCamera_) > 3.0f ||
+        glm::dot(forward, previousForward_) < 0.5f;
+    jitterWorldTemporalProjection(draw.viewProjectionMatrix.data(), extent.first, extent.second, frame);
+    const WorldMotionView motionView{1, 1, frame, extent.first, extent.second, draw.viewProjectionMatrix, reset};
+    WorldMotionCapture capture(motionHistory_, motionView);
+    if (motionHistory_.validView()) prepareWorldDeformations(renderer, motionHistory_.deformationPalettes());
+    const WorldTemporalView view{.identity=std::uint64_t(scope_) * 8 + 1, .generation=1, .frame=frame,
+        .width=extent.first, .height=extent.second, .reset=!motionHistory_.validView(),
+        .deltaSeconds=previewDelta_, .cameraValid=true, .jitterPixels=worldTemporalJitter(frame),
+        .viewProjection=draw.viewProjectionMatrix, .cameraPosition=draw.cameraPosition};
+    GltfSceneDrawStats stats;
+    std::string error;
+    draw.temporalMaterial = WorldTemporalMaterial::Character;
+    draw.motionHistory = &motionHistory_;
+    draw.motionObject = 1;
+    require(surface.beginWorldSurfaceBuffer(draw.viewProjectionMatrix.data(), extent.first, extent.second),
+        "Could not begin temporal asset surface capture.");
+    try {
+        require(drawGltfSceneAsset(renderer, *model_, pose_, draw, stats, &error), error);
+        require(surface.endWorldSurfaceBuffer(), "Could not complete temporal asset surface capture.");
+    } catch (...) {
+        surface.clearWorldSurfaceBuffer();
+        throw;
+    }
+    require(surface.beginWorldTemporalScene(view), "Could not begin asset temporal reconstruction.");
+    draw.motionHistory = nullptr;
+    require(drawGltfSceneAsset(renderer, *model_, pose_, draw, stats, &error), error);
+    capture.commit();
+    if (view.reset || frame == 2) {
+        const auto history = surface.worldTemporalFeedback();
+        std::cout << "[Asset Preview Temporal] frame=" << frame << " reset=" << view.reset
+                  << " history=" << history.valid << " motion=" << motionHistory_.stats().valid << std::endl;
+    }
+    previousCamera_ = camera;
+    previousForward_ = forward;
+    temporalReset_ = false;
+    return static_cast<std::uint32_t>(stats.triangles);
+}
+
 void BattleAssetPreview::render(const EditorProjectRenderContext& context) {
     if (!selected_ || soundOnly_ || !context.renderer || !context.viewProjectionMatrix4x4) return;
     if (!scopeOwner_) {
@@ -583,7 +775,10 @@ void BattleAssetPreview::render(const EditorProjectRenderContext& context) {
                 "Could not attach the prepared station to the preview resource scope.");
     }
     if (model_) {
-        if (!options_.showMesh) return;
+        if (!options_.showMesh) {
+            lodTriangles_.reset();
+            return;
+        }
         std::string error;
         const float sampleTime = duration() > 0 ? std::min(seconds_, std::nextafter(duration(), 0.0f)) : 0;
         // Deferred backends retain borrowed skin palettes until endFrame.
@@ -599,8 +794,38 @@ void BattleAssetPreview::render(const EditorProjectRenderContext& context) {
         draw.resourceScope = scope_;
         draw.excludedNodes = excludedNodes_;
         draw.baseColorFactors = materialColors_.sample(clip_, sampleTime);
-        GltfSceneDrawStats stats;
-        require(drawGltfSceneAsset(*context.renderer, *model_, pose_, draw, stats, &error), error);
+        auto* temporal = engine::env::flagEnabled("PHLOSION_ASSET_PREVIEW_TEMPORAL") &&
+            !model_->skins.empty() ? dynamic_cast<engine::render::IWorldSurfaceBuffer*>(context.renderer) : nullptr;
+        if (std::ranges::any_of(model_->lodGroups, [](const auto& group) { return !group.skinnedPrimitives.empty(); })) {
+            draw.skinnedLodCamera = draw.cameraPosition;
+            draw.skinnedLodLevels = lodState_.update(*model_, pose_, world_, draw.cameraPosition);
+        }
+        draw.environment = previewLighting(options_.lightingProfile);
+        const auto debug = options_.showMaterials && options_.showTextures ? options_.materialDebugView : 0;
+        ScopedPreviewLighting lighting(*context.renderer, debug);
+        if (draw.environment.enabled && options_.lightingProfile != 2 && debug == 0) {
+            if (auto* shadows = dynamic_cast<IWorldDirectionalShadow*>(context.renderer)) {
+                const auto shadow = previewShadow(draw.environment, radius_, centerY_);
+                if (shadows->beginWorldDirectionalShadow(shadow)) {
+                    lighting.shadow = shadows;
+                    auto caster = draw;
+                    caster.viewProjectionMatrix = shadow.viewProjection;
+                    caster.surfaceWidth = caster.surfaceHeight = static_cast<int>(shadow.resolution);
+                    GltfSceneDrawStats shadowStats;
+                    require(drawGltfSceneAsset(*context.renderer, *model_, pose_, caster, shadowStats, &error), error);
+                    require(shadows->endWorldDirectionalShadow(), "Could not finish asset preview shadows.");
+                }
+            }
+        }
+        std::uint32_t triangles = 0;
+        if (temporal && debug == 0) {
+            triangles = renderModelTemporal(*temporal, *context.renderer, draw);
+        } else {
+            GltfSceneDrawStats stats;
+            require(drawGltfSceneAsset(*context.renderer, *model_, pose_, draw, stats, &error), error);
+            triangles = static_cast<std::uint32_t>(stats.triangles);
+        }
+        if (draw.skinnedLodCamera) lodTriangles_ = triangles;
     } else {
         const glm::vec3 forward = context.cameraForward3 ? glm::make_vec3(context.cameraForward3) : glm::vec3(0,0,-1);
         const glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0,1,0)));

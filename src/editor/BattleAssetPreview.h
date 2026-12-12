@@ -3,7 +3,9 @@
 #include "engine/editor/EditorAssetParts.h"
 #include "engine/editor/EditorProjectPlugin.h"
 #include "engine/audio/SdlAudioOutput.h"
+#include "engine/render/IWorldSurfaceBuffer.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
+#include "engine/render/gltf/GltfSceneLod.h"
 #include "engine/vfx/portable/PortableEffect.h"
 #include "editor/ColosseumMaterialColors.h"
 
@@ -66,6 +68,8 @@ public:
 private:
     void releaseScope();
     void resetSelection();
+    std::uint32_t renderModelTemporal(engine::render::IWorldSurfaceBuffer&, IRenderBackend&,
+        engine::render::gltf::scene::GltfSceneDrawOptions);
     void stopSound();
     void updateSound(float seconds);
     float duration() const noexcept;
@@ -95,8 +99,17 @@ private:
     int clip_ = -1;
     glm::mat4 world_{1.0f};
     std::uint32_t activeElements_ = 0, bones_ = 0;
+    std::optional<std::uint32_t> lodTriangles_;
+    engine::render::gltf::scene::GltfSkinnedLodState lodState_;
     IWorldResourceScope* scopeOwner_ = nullptr;
     engine::render::WorldResourceScopeId scope_ = 0;
+    engine::render::IWorldSurfaceBuffer* temporalSurface_ = nullptr;
+    engine::render::WorldMotionHistory motionHistory_;
+    std::uint64_t temporalFrame_ = 0;
+    bool temporalReset_ = true;
+    glm::vec3 previousCamera_{};
+    glm::vec3 previousForward_{};
+    float previewDelta_ = 0.0f;
 };
 
 } // namespace cyberpunk::editor
