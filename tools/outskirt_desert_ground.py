@@ -8,6 +8,7 @@ import numpy as np
 from mathutils import Matrix
 
 from outskirt_station_bake import portable_material
+from outskirt_road_layout import clearance
 
 
 SOURCES = ('sand_loose_01_300', 'sand_dry_cracked_01_300',
@@ -219,9 +220,9 @@ def build_stones(collection):
     vertices, faces = [], []
     for unused in range(1900):
         x, y = rng.uniform([-35, -25], [25, 39])
-        if x*x+y*y < 13*13 or (-23<x<-9 and 15<y<33) or (-8<x<8 and 19<y<31):
+        if x*x+y*y < 13*13 or (-8<x<15 and 7<y<27) or (8<x<20 and -9<y<9):
             continue
-        if abs(x-3.8)<2.5 and 5<y<22:
+        if clearance(x, y)<0:
             continue
         if noise(x/8, y/8, 1, 21) < .43:
             continue

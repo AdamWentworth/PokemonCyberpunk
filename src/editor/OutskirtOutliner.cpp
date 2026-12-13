@@ -204,11 +204,12 @@ std::vector<OutskirtOutlinerRow> outskirtOutlinerRows(
         rows.push_back({"outskirt/collision/"+box.name,box.name,
             "Collision from the active encounter scene.",
             box.sensor?"Trigger Volume":"Collision Volume","Environment/Collision",
-            Placement{box.center,half},Row::Character::None,nullptr,nullptr,"Collision Shape",{
+            Placement{box.center,half,glm::degrees(box.yaw)},Row::Character::None,nullptr,nullptr,"Collision Shape",{
                 measured("width","Box width (m)",2*box.half.x),
                 measured("height","Box height (m)",2*box.half.y),
                 measured("depth","Box depth (m)",2*box.half.z),
                 measured("pitch","Box pitch (degrees)",glm::degrees(box.pitch)),
+                measured("yaw","Box yaw (degrees)",glm::degrees(box.yaw)),
                 {.id="sensor",.displayName="Trigger only",.defaultBoolean=box.sensor}}});
     }
     if (scene.story) {

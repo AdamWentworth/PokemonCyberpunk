@@ -19,7 +19,7 @@ inline constexpr char landscapeId[]="outskirt/authored-landscape";
 inline constexpr char playerStartId[]="outskirt/player-start";
 
 struct ForecourtDressing {
-    glm::vec2 center{-5,-20}, size{38,26};
+    glm::vec2 center{4,-5}, size{35,38};
     unsigned count=12, seed=2026;
 };
 

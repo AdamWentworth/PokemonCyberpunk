@@ -8,8 +8,8 @@ param(
 )
 $ErrorActionPreference='Stop'
 if ($Stage -in @('authoring','batch') -and $LegacyEditor) { throw 'Station authoring verification requires Qt.' }
-if (($BuildDirectory -or $VfxLibraryRoot) -and $Stage -notin @('plan','authoring','batch')) {
-    throw 'BuildDirectory and VfxLibraryRoot apply to the plan, authoring, and batch stages.'
+if ($BuildDirectory -and $Stage -notin @('plan','authoring','batch')) {
+    throw 'BuildDirectory applies to the plan, authoring, and batch stages.'
 }
 $root=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $output=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot)
@@ -153,6 +153,7 @@ if ($Stage -in @('all','plan','authoring','batch')) {
     $exteriorIds = Get-Content -LiteralPath (Join-Path $root 'tests/editor/outskirt_exterior_ids.json') -Raw | ConvertFrom-Json
     foreach ($id in $exteriorIds) { $sourceLinks["outskirt/$id"] = "station/$id" }
     $expectedIds += @($sourceLinks.Keys)
+    $expectedIds += @('outskirt/player-start','outskirt/willie-start','outskirt/wes','outskirt/willie')
     $inputs=Get-CyberpunkBattleEnvironment -Paths $paths -BattleRules
     $inputs.PHLOSION_EXPLORATION_CASE='outskirt-encounter'
     $inputs.PHLOSION_EXPLORATION_AUTOMATION='1'
@@ -180,9 +181,13 @@ if ($Stage -in @('all','plan','authoring','batch')) {
             if ($Stage -notin @('authoring','batch')) {
                 $env:PHLOSION_EDITOR_LOCATIONS_JSON = $inputs.PHLOSION_EDITOR_LOCATIONS_JSON
                 $dir = Join-Path $output "plan-$api"
-                $metrics = Invoke-StationSceneCapture $editor ($arguments + '--frames=7') $dir 5
-                $objects = @($metrics.project.editor_contents.layout_objects)
+                $plan = @('--frames=7','--scene-camera-position=0,70,-5','--scene-camera-target=0,0,-6.5')
+                $metrics = Invoke-StationSceneCapture $editor ($arguments + $plan) $dir 5
+                # The outliner also exposes lighting, battle, collision and dressing rows.
+                $rows = @($metrics.project.editor_contents.layout_objects)
+                $objects = @($rows | Select-Object -First $expectedIds.Count)
                 if ($metrics.renderer.backend -ne $api -or !$metrics.capture.hidden -or
+                    @($rows | Group-Object id | Where-Object Count -gt 1).Count -or
                     (!$LegacyEditor -and $metrics.capture.host -ne 'qt') -or $objects.Count -ne $expectedIds.Count -or
                     @(Compare-Object $expectedIds @($objects | ForEach-Object id) -SyncWindow 0).Count -or
                     @($objects | Where-Object { $_.viewport_mask -ne 1 }).Count -or
@@ -270,6 +275,7 @@ if ($Stage -in @('all','plan','authoring','batch')) {
     } finally {Pop-Location;foreach($key in $saved.Keys) {[Environment]::SetEnvironmentVariable($key,$saved[$key],'Process')}}
 }
 $common=@{OutskirtStation=$true;OnlyPreset='noon';OnlyAspect='16x9';RainStyle='hybrid-experiment';CameraPitch=.18;LegacyEditor=$LegacyEditor}
+$common.VfxLibraryRoot=$paths.VfxLibraryRoot
 if($Stage -in @('all','views')) {
     & "$PSScriptRoot/Verify-SkyWeather.ps1" @common -OutputRoot "$output/field"
     & "$PSScriptRoot/Verify-SkyWeather.ps1" @common -Battle -OutputRoot "$output/battle"
@@ -278,20 +284,22 @@ if($Stage -in @('all','movement')) {
     $previousUiRoot=[Environment]::GetEnvironmentVariable('PHLOSION_FIELD_UI_ROOT','Process')
     $env:PHLOSION_FIELD_UI_ROOT=$paths.FieldUiRoot
     try {
-    # Start in the forecourt; the south exit crosses the road before the battle ground.
+    # Cross the south edge, then skirt the south face of the relocated stand to reach the east edge.
     $exitReplay=@{schema='phlosion-sdl-replay-v1';events=@(
         @{frame=2;type='key';key='S';down=$true},
         @{frame=2;type='key';key='Left Shift';down=$true},
-        @{frame=186;type='key';key='S';down=$false},
-        @{frame=186;type='key';key='Left Shift';down=$false})}
+        @{frame=276;type='key';key='S';down=$false},
+        @{frame=276;type='key';key='Left Shift';down=$false})}
     $exitReplay | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 "$output/exit-replay.json"
-    & "$PSScriptRoot/Verify-SkyWeather.ps1" @common -ReplayPath "$output/exit-replay.json" -CaptureFrame 210 -OutputRoot "$output/exit"
+    & "$PSScriptRoot/Verify-SkyWeather.ps1" @common -ReplayPath "$output/exit-replay.json" -CaptureFrame 295 -OutputRoot "$output/exit"
     $eastReplay=@{schema='phlosion-sdl-replay-v1';events=@(
-        @{frame=2;type='key';key='D';down=$true},
+        @{frame=2;type='key';key='S';down=$true},
         @{frame=2;type='key';key='Left Shift';down=$true},
-        @{frame=355;type='key';key='D';down=$false},
-        @{frame=355;type='key';key='Left Shift';down=$false})}
+        @{frame=164;type='key';key='S';down=$false},
+        @{frame=165;type='key';key='D';down=$true},
+        @{frame=500;type='key';key='D';down=$false},
+        @{frame=500;type='key';key='Left Shift';down=$false})}
     $eastReplay | ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 "$output/east-replay.json"
-    & "$PSScriptRoot/Verify-SkyWeather.ps1" @common -ReplayPath "$output/east-replay.json" -CaptureFrame 370 -OutputRoot "$output/east"
+    & "$PSScriptRoot/Verify-SkyWeather.ps1" @common -ReplayPath "$output/east-replay.json" -CaptureFrame 520 -OutputRoot "$output/east"
     } finally {[Environment]::SetEnvironmentVariable('PHLOSION_FIELD_UI_ROOT',$previousUiRoot,'Process')}
 }

@@ -11,6 +11,7 @@ import math
 from pathlib import Path
 import numpy as np
 from PIL import Image
+from outskirt_road_layout import local, HALF_WIDTH, COURT
 
 GROUND = ("sand_loose_01_300", "sand_dry_cracked_01_300",
           "gravel_01_300", "soil_generic_sandy_01_300")
@@ -219,13 +220,13 @@ def cook(ground, road, rocks, micro, output):
     resolution = 4096
     xr, zr = np.meshgrid((np.arange(resolution, dtype=np.float32)+.5)/resolution*1000-500,
                          (np.arange(resolution, dtype=np.float32)+.5)/resolution*1000-500)
-    yr = -zr
-    center = 10.5+2.8*np.tanh(xr/45)
+    xr, yr = local(xr, -zr)
+    left, right, bottom, top = COURT
     edge = (noise(xr, yr, 2.8, 92)-.5)*.65
     edge += (noise(xr, yr, .55, 18)-.5)*.24+(noise(xr, yr, .17, 83)-.5)*.08
-    road_depth = 3.5-np.abs(yr-center)+edge
+    road_depth = HALF_WIDTH-np.abs(yr)+edge
     asphalt = smooth(0, .8, road_depth)
-    court_depth = np.minimum.reduce((xr+23.5, 8.8-xr, yr-(center+2), 20.30-yr))
+    court_depth = np.minimum.reduce((xr-left, right-xr, yr-bottom, top-yr))
     court_depth += (noise(xr, yr, 1.4, 56)-.5)*.38
     high = np.zeros((resolution, resolution, len(records)), dtype=np.float32)
     high[..., 4] = smooth(0, .9, court_depth)*.75

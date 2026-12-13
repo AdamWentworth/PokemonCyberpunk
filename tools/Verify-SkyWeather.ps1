@@ -12,6 +12,7 @@ param(
     [ValidateSet('current','cp2077','cp2077-v2','cp2077-v3','cp2077-v4','hybrid-experiment')][string]$RainStyle = 'current',
     [switch]$SkipIntermediateDraws,
     [string]$RuntimeExecutable = '',
+    [string]$VfxLibraryRoot,
     [string]$EditorExecutable = '',
     [switch]$LegacyEditor,
     [string]$EditorProjectFile = '',
@@ -82,7 +83,7 @@ if ($Performance -and $OnlyAspect -eq '21x9') { throw '-Performance requires the
 if ($FullHdCapture -and ($OnlyHost -ne 'runtime' -or $OnlyAspect -eq '21x9')) { throw '-FullHdCapture requires the 16x9 runtime surface' }
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
-$pathOptions = @{}
+$pathOptions = @{VfxLibraryRoot=$VfxLibraryRoot}
 if ($OutskirtStation -and $OutskirtBlockout) { throw 'Choose one outdoor preview' }
 if ($OutskirtStation) { $OutskirtBlockout=$true }
 if ($OutskirtBlockout) {

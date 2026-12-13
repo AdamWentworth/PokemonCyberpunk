@@ -38,11 +38,11 @@ for group in args.groups:
         x,y,z = s['exploration']['player']
         assert .8 < y < 1.3, (path, [x,y,z])
         if group == 'pump':
-            assert abs(x+13.9)<.1 and -20<z<-19, (path,[x,y,z])
+            assert 5.8<x<6.1 and abs(z+13.49)<.1, (path,[x,y,z])
         if group == 'door':
-            assert abs(x-4.2)<.1 and -20.7<z<-20, (path,[x,y,z])
+            assert abs(z-4.05)<.1 and 8.7<x<9, (path,[x,y,z])
         if group == 'wall':
-            assert abs(x+2)<.1 and -20.7<z<-20, (path,[x,y,z])
+            assert abs(z+2)<.1 and 8.7<x<9, (path,[x,y,z])
         if group == 'roof-camera':
             camera=s['exploration']['camera']
             assert camera['obstructed'] and camera['distance']<camera['desired']-1, (path,camera)

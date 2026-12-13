@@ -10,7 +10,7 @@ import sys
 
 import bpy
 import bmesh
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from outskirt_station_bake import bake, principled, select
@@ -207,6 +207,38 @@ collision('Bar | exterior shell closed',[-7.05,20.7,.18],[7.05,29.3,4.2])
 # Rain uses rendered triangles; the exploration camera uses these simple solids.
 # Include the continuous roof so steep camera orbits stop below the soffit.
 collision('Canopy | continuous roof',[-22,16,4.75],[-10,32,5.4])
+# The Blender kit faces along -Y. The Unreal kit faces west. Move only
+# the assembled roots, keeping the baked local geometry and hinge pivots.
+def site_transform(x, y, old_x, old_y, angle):
+    return (Matrix.Translation((x, y, 0)) @ Matrix.Rotation(math.radians(-angle), 4, 'Z')
+            @ Matrix.Translation((-old_x, -old_y, 0)))
+
+
+def moved(transform, position, direction=False):
+    x, height, z = position
+    basis = transform.to_3x3() if direction else transform
+    return xyz(basis @ Vector((x, -z, height)))
+
+
+fuel = site_transform(3.5, 16.75, -16, 24, 110)
+stand = site_transform(13.5, 0, 0, 25, 90)
+for obj in [bpy.data.objects['SITE | Forecourt'], *rails]:
+    obj.matrix_world = fuel @ obj.matrix_world
+for obj in [bpy.data.objects['SITE | Bar'], foundation]:
+    obj.matrix_world = stand @ obj.matrix_world
+bpy.context.view_layer.update()
+for box in collision_boxes:
+    is_bar = box['name'].startswith('Bar ')
+    box['center'] = moved(stand if is_bar else fuel, box['center'])
+    box['yaw_degrees'] = -90 if is_bar else -110
+for record in fixture_records:
+    if 'rectangle' in record:
+        rect = record['rectangle']
+        rect['position'] = moved(fuel, rect['position'])
+        for key in ('half_u', 'half_v'):
+            rect[key] = moved(fuel, rect[key], True)
+        rect['source']['axis'] = moved(fuel, rect['source']['axis'], True)
+
 for rock in rock_manifest['solid_bounds']:
     collision(rock['name'], rock['low'], rock['high'])
 
@@ -257,24 +289,24 @@ for byte in payload:
 identity = f'{native:016x}'
 profile = dict(schema='cyberpunk-outdoor-profile-v1',id='outskirt-station-v01',
     geometry_sha256=digest,geometry_identity=identity,daylight_light_gain=.25,
-    lights=[dict(position=[-16,4.35,-24],radius=9,intensity=[0,0,0]),
-            dict(position=[-16,4.35,-20],radius=10,intensity=[0,0,0]),
-            dict(position=[-2,3.4,-20],radius=8,intensity=[22,12,4]),
-            dict(position=[4.1,3.2,-20.1],radius=5,intensity=[9,4,10])],
-    shelter_bounds=[[-21.7,-31.7,-10.3,-16.3],[-6.5,-28.8,6.5,-21.5]],
-    puddles=[[-20,-14.2,2.5,1.3],[-14,-14.0,2.4,1.5],[-9,-14.3,1.6,1.2],
-             [-17,-7.5,4.5,2.4],[-16,-1.6,3.2,1.4],
-             [-8.7,-24,1.0,2.8],[3,-19.0,1.6,.9],
+    lights=[dict(position=moved(fuel,[-16,4.35,-24]),radius=9,intensity=[0,0,0]),
+            dict(position=moved(fuel,[-16,4.35,-20]),radius=10,intensity=[0,0,0]),
+            dict(position=moved(stand,[-2,3.4,-20]),radius=8,intensity=[22,12,4]),
+            dict(position=moved(stand,[4.1,3.2,-20.1]),radius=5,intensity=[9,4,10])],
+    shelter_bounds=[[-2,-20.8,9,-12.7],[10,-6.5,17.3,6.5]],
+    puddles=[[-2.65,-7.55,3,1.575],[-6.75,-11.6,1.65,1.1],[4,-8,1.6,1.2],
+             [-11,-5,1.6,3.3],[-16,-1.6,3.2,1.4],
+             [12.4,-9,1.65,.7],[7,-2.5,1.6,.9],
              [0,3.8,1.2,.75],[-6,5,.9,.6],[5,2.5,.65,.5]],
-    acoustics=[dict(roof=[-16,-24],eave=[-16,-16.1],ground=[-16,-15.4]),
-               dict(roof=[0,-25],eave=[0,-20.9],ground=[0,-19.7])],
+    acoustics=[dict(roof=[3.5,-16.75],eave=[1.58,-11.49],ground=[1.1,-10.1]),
+               dict(roof=[13.5,0],eave=[9.4,0],ground=[8.2,0])],
     fixtures=fixture_records,rain_cover_min_altitude=.001,
     rain_cover_excluded_nodes=[o.name for o in signs if 'separate letters' in o.name])
 encounter = dict(schema='pokemon-cyberpunk-outskirt-encounter-v4',
-    layout='../../../config/scenes/outskirt_station_layout.json',wes_spawn=[-7,.9,4],
-    willie_spawn=[-9.25,.9,4],willie_yaw_degrees=90,interaction_radius=2,
+    layout='../../../config/scenes/outskirt_station_layout.json',wes_spawn=[1,.9,-2],
+    willie_spawn=[-1.25,.9,-2],willie_yaw_degrees=90,interaction_radius=2,
     exit_boundary=dict(source='Detailed station review bounds, engine meters',
-        edges=[[[-35,-38],[25,-38]],[[25,-38],[25,25]],[[25,25],[-35,25]],[[-35,25],[-35,-38]]]),
+        edges=[[[-24,-29],[23,-29]],[[23,-29],[23,16]],[[23,16],[-24,16]],[[-24,16],[-24,-29]]]),
     willie_model='willie/output/willie_engine.glb',willie_idle_animation='rider_m_a1_1_Idle',
     locomotion=dict(walk_speed=2,run_speed=4.5),
     camera=dict(pivot_offset=[0,.45,0],distance=7,pitch_radians=.32,yaw_radians=0,

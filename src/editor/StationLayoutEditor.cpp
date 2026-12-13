@@ -171,7 +171,10 @@ bool canScatterAt(const field::StationLayout& layout,std::span<const field::Cour
     return std::ranges::none_of(obstacles,[&](const field::CourseBox& box) {
         if(box.sensor||box.center.y-box.half.y>1.f||box.center.y+box.half.y<=.05f) return false;
         const glm::vec2 center{box.center.x,box.center.z},half{box.half.x,box.half.z};
-        return glm::distance(position,glm::clamp(position,center-half,center+half))<radius+.35f;
+        const auto d=position-center;
+        const float c=std::cos(box.yaw),s=std::sin(box.yaw);
+        const glm::vec2 local{c*d.x-s*d.y,s*d.x+c*d.y};
+        return glm::distance(local,glm::clamp(local,-half,half))<radius+.35f;
     });
 }
 }

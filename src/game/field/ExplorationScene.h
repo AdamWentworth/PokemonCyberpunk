@@ -19,6 +19,7 @@ struct CourseBox {
     float pitch = 0;
     int color = 0;
     bool sensor = false;
+    float yaw = 0;
 };
 struct OutskirtEncounterScene {
     std::string environmentPath;

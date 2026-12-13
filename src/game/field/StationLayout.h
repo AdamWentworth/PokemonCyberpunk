@@ -138,8 +138,8 @@ struct StationLayout {
     std::size_t actorSlots() const;
     std::size_t foliageCount() const;
     bool authoredOnly = false;
-    glm::vec2 arena{-8,-2};
-    glm::vec2 fieldCenter{-8,-17};
+    glm::vec2 arena{0,0};
+    glm::vec2 fieldCenter{0,-2};
     std::vector<StationLayoutPoint> boundary;
     std::vector<StationLayoutPoint> props;
     std::vector<StationActor> actors{};

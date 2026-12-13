@@ -13,10 +13,16 @@
 
 namespace cyberpunk::field {
 namespace {
-constexpr std::array buildingFootprints{glm::vec4(-22.7f,-32.7f,-9.3f,-15.3f),
-    glm::vec4(-7.5f,-29.8f,7.5f,-20.5f)};
-constexpr float roadShoulderWidth=4.3f;
-float roadCenterZ(float x) { return -(10.5f+2.8f*std::tanh(x/45.f)); }
+// World X/Z bounds include one metre around the turned canopy and apron.
+constexpr std::array buildingFootprints{glm::vec4(-7.25f,-26.35f,14.25f,-7.15f),
+    glm::vec4(7.995f,-8.4f,19.005f,8.4f)};
+constexpr float roadShoulderWidth=4.55f+.8f;
+// Match the Desert Road pivot and 98 degree heading in outskirt_road_layout.py.
+glm::vec2 roadLocal(glm::vec2 point) {
+    const auto d=point-glm::vec2(-13.5f,-3.5f);
+    constexpr glm::vec2 axis{-.1391731f,.9902681f};
+    return {glm::dot(d,axis),d.x*axis.y-d.y*axis.x};
+}
 
 void require(bool ok,const char* message) { if(!ok) throw std::runtime_error(message); }
 float cross(glm::vec2 a,glm::vec2 b) { return a.x*b.y-a.y*b.x; }
@@ -370,11 +376,14 @@ void StationLayout::validate() const {
     require(contains({player.x,player.z},1)&&contains({willie.x,willie.z},1),
         "Spawn positions must remain inside the boundary");
     require(glm::distance(player,willie)>=1.f,"Keep Player Start at least one metre from Willie Start");
-    // North pair of Pokemon needs ground clearance from the existing road shoulder.
-    for(float x:{arena.x-5.7f,arena.x+5.7f}) {
-        require(arena.y-2.625f>roadCenterZ(x)+roadShoulderWidth+.6f,
-            "Arena is too close to the road; move it south");
-    }
+    // Protect the full battle cast, including the trainer marks.
+    for(float x:{arena.x-5.7f,arena.x+5.7f})
+        for(float z:{arena.y-5.7f,arena.y+5.7f})
+            require(roadLocal({x,z}).y>roadShoulderWidth+.6f,
+                "Arena is too close to the road. Move it east.");
+    for(const auto& b:buildingFootprints)
+        require(arena.x+5.7f<b.x||arena.x-5.7f>b.z||arena.y+5.7f<b.y||arena.y-5.7f>b.w,
+            "Keep the arena clear of both buildings.");
 }
 std::size_t StationLayout::foliageCount() const {
     return std::ranges::count_if(props,[](const auto& prop) { return prop.foliage.has_value(); });
@@ -386,9 +395,9 @@ float StationLayout::propHeight(const StationLayoutPoint& prop) const {
 }
 
 bool stationDressingGroundClear(glm::vec2 point,float clearance) {
-    const float lane=std::abs(point.y-roadCenterZ(point.x))-roadShoulderWidth;
-    // Match the flared entrance exclusion in tools/outskirt_road_layout.py.
-    const float entrance=std::max({std::abs(point.x+16)-7,9+point.y,-point.y-18.8f});
+    const auto p=roadLocal(point);
+    const float lane=std::abs(p.y)-roadShoulderWidth;
+    const float entrance=std::max({-18-p.x,p.x-10,3-p.y,p.y-22});
     if(std::min(lane,entrance)<=clearance) return false;
     return std::ranges::none_of(buildingFootprints,[&](glm::vec4 footprint) {
         const glm::vec2 low{footprint.x,footprint.y},high{footprint.z,footprint.w};
@@ -720,7 +729,8 @@ std::vector<StationBoundaryBox> StationLayout::boxes() const {
         const float yaw=std::atan2(-d.y,d.x);
         const auto previous=boundary[(i+boundary.size()-1)%boundary.size()].position;
         const bool corner=std::abs(cross(glm::normalize(p.position-previous),d))>.05f;
-        const bool roadside=std::abs(p.position.y-roadCenterZ(p.position.x))<6;
+        const auto offset=std::abs(roadLocal(p.position).y);
+        const bool roadside=offset>roadShoulderWidth&&offset<6;
         if(!corner&&!roadside) continue;
         // Sparse corner/road posts only: no rails or hidden wall collision.
         const auto at=p.position;const float h=1.15f;

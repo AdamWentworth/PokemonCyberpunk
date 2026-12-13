@@ -1,4 +1,4 @@
-"""Check native emitter planes against the exported visible diffuser geometry."""
+"""Check the station assemblies, road alignment and visible diffuser geometry."""
 import json,math,struct,sys
 from pathlib import Path
 import numpy as np
@@ -18,6 +18,40 @@ def positions(accessor):
  a=gltf['accessors'][accessor];v=gltf['bufferViews'][a['bufferView']]
  assert a['componentType']==5126 and a['type']=='VEC3'
  return np.ndarray((a['count'],3),dtype='<f4',buffer=binary,offset=v.get('byteOffset',0)+a.get('byteOffset',0),strides=(v.get('byteStride',12),4))
+def node_index(name):
+ return next(i for i,n in enumerate(gltf['nodes']) if n['name']==name)
+
+# Independent OutskirtStand.umap landmarks, in metres after export to X/Z.
+site=matrix(node_index('SITE | Forecourt'))
+stand=matrix(node_index('SITE | Bar'))
+for transform,x,z,yaw in ((site,3.5,-16.75,20),(stand,13.5,0,0)):
+ angle=math.radians(yaw)
+ np.testing.assert_allclose(transform[[0,2],3],(x,z),atol=.001)
+ np.testing.assert_allclose(transform[[0,2],0],(-math.sin(angle),math.cos(angle)),atol=1e-5)
+for i,point_xz in enumerate(((-.977,-16.145),(.459,-20.091),(6.541,-13.409),(7.977,-17.355)),1):
+ pump=matrix(node_index(f'Pump_P{i} | default idle - configurable'))
+ np.testing.assert_allclose(pump[[0,2],3],point_xz,atol=.001)
+
+def road_extent(name):
+ i=node_index('Terrain | '+name)
+ m=matrix(i)
+ p=np.concatenate([positions(part['attributes']['POSITION']) for part in gltf['meshes'][gltf['nodes'][i]['mesh']]['primitives']])
+ x,z=(p@m[:3,:3].T+m[:3,3])[:,[0,2]].T
+ angle=math.radians(98)
+ along=(x+13.5)*math.cos(angle)+(z+3.5)*math.sin(angle)
+ across=(x+13.5)*math.sin(angle)-(z+3.5)*math.cos(angle)
+ return along.min(),along.max(),np.max(np.abs(across))
+
+start,end,half_width=road_extent('worn asphalt road')
+first,last,paint=road_extent('faded road markings')
+assert start-.001<=first<-30 and 30<last<=end+.001 and paint<.051
+assert 3<half_width<4.55 and 4.55<=road_extent('layered sandy shoulders')[2]<5.35
+
+# Evaluate fixture normals and coverage in the assembled fuel station frame.
+rotation=site[:3,:3]
+def point(x,y,z):
+ return rotation@np.array((x,y,z))+site[:3,3]
+
 beam_bottoms=[]
 for i,node in enumerate(gltf['nodes']):
  if 'mesh' not in node or not node.get('name','').startswith('Beam |'):continue
@@ -42,7 +76,7 @@ for fixture in profile['fixtures']:
   assert abs(source['intensity_scale']-4*hu*hv)<1e-5,(fixture['id'],'radiance conversion mismatch')
  expected_normal = {'south':(0,0,1),'north':(0,0,-1),'west':(-1,0,0),'east':(1,0,0)}
  expected = np.array((0,-1,0)) if fixture['group']==1 else np.array(expected_normal[fixture['id'].split('-')[-1]])*.5 + np.array((0,-math.sqrt(3)/2,0))
- assert np.allclose(normal,expected,atol=.001),fixture['id']
+ assert np.allclose(normal,rotation@expected,atol=.001),fixture['id']
  normals=np.concatenate([positions(p['attributes']['NORMAL']) for p in prims])@np.linalg.inv(m[:3,:3])
  normals/=np.linalg.norm(normals,axis=1)[:,None]
  assert np.allclose(normals,normal,atol=.001),(fixture['id'],'visible face winding differs from source')
@@ -84,16 +118,16 @@ def irradiance(position, receiver):
  return result
 
 coverage=[]
-for x in (-18,-16,-14):
- for z in (-20,-24,-28):
+for x in (-2,0,2):
+ for z in (4,0,-4):
   for height in (.1,1.2):
-   p=np.array((x,height,z));rgb=irradiance(p,np.array((0,1,0)))
+   p=point(x,height,z);rgb=irradiance(p,np.array((0,1,0)))
    assert rgb[0,0]>.001 and rgb[1,2]>.001,(p.tolist(),'missing interior overlap',rgb.tolist())
    coverage.append({'position':p.tolist(),'pink':rgb[0].tolist(),'blue':rgb[1].tolist()})
 for receiver in ((0,1,0),(0,0,-1),(1,0,0)):
- rgb=irradiance(np.array((-16,1.2,-14)),np.array(receiver))
+ rgb=irradiance(point(0,1.2,10),rotation@np.array(receiver))
  assert rgb[0,0]>.001 and rgb[1,2]>.001,('missing exterior overlap',receiver,rgb.tolist())
-back=irradiance(np.array((-16,1.2,-14)),np.array((0,0,1)))
+back=irradiance(point(0,1.2,10),rotation@np.array((0,0,1)))
 assert np.max(np.abs(back))<1e-10,'A receiver facing away from all strips received direct light'
 print(json.dumps({'status':'pass','emitters':rows,'interior_overlap':coverage,
  'external_up_front_side_overlap':True,'external_back_direct_radiance':back.tolist(),

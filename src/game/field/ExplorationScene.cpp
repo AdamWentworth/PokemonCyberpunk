@@ -143,13 +143,14 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inp
             box.center = position(value.at("center"));
             box.half = position(value.at("half_extents"));
             box.pitch = glm::radians(value.value("pitch_degrees", 0.0f));
+            box.yaw = glm::radians(value.value("yaw_degrees", 0.0f));
             box.sensor = value.value("sensor", false);
             require(!box.name.empty() && names.insert(box.name).second,
                     "Outskirt collision names must be unique");
             require(std::isfinite(box.center.x) && std::isfinite(box.center.y) &&
                     std::isfinite(box.center.z) && std::isfinite(box.half.x) &&
                     std::isfinite(box.half.y) && std::isfinite(box.half.z) &&
-                    std::isfinite(box.pitch) && glm::all(glm::greaterThan(box.half, glm::vec3(0))),
+                    std::isfinite(box.pitch) && std::isfinite(box.yaw) && glm::all(glm::greaterThan(box.half, glm::vec3(0))),
                     "Invalid Outskirt collision box");
             result.collisionBoxes.push_back(box);
         }

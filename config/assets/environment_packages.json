@@ -39,29 +39,29 @@
     {
       "id": "outskirt-station-v1",
       "owner": "game",
-      "release": "outskirt-station-v1/2026-11-05-terrain-complete",
-      "manifest_sha256": "dcd8c7fb827202998ff0067ec21956b24090be1eaeb247ca30ad1ab7a77bd56d",
+      "release": "outskirt-station-v1/2026-12-12-outdoor-layout-audio",
+      "manifest_sha256": "db4f565430f576dfd19bc7d78e8656ce93e1a29b4524374773575fd79889e89c",
       "target": ".phlosion/outskirt-station/v1"
     },
     {
       "id": "outskirt-indirect-v1",
       "owner": "game",
-      "release": "outskirt-indirect-v1/2026-11-05-terrain-complete",
-      "manifest_sha256": "dec46a27000cc3717925b56a70e16a44db46d19274e1566981546ed5ec1ed8c4",
+      "release": "outskirt-indirect-v1/2026-12-12-outdoor-layout",
+      "manifest_sha256": "494dbd3f533d5a5698425846718f6f396a8039ce32a8b48f68a4131bfb692e49",
       "target": ".phlosion/outskirt-station/v1"
     },
     {
       "id": "outskirt-foliage-v1",
       "owner": "game",
-      "release": "outskirt-foliage-v1/2026-10-18",
-      "manifest_sha256": "31b7ad8259c53400ed90e4a76cdc54e7bf0e8bc1695480a998ab50eab21ad536",
+      "release": "outskirt-foliage-v1/2026-12-12-outdoor-layout",
+      "manifest_sha256": "70db85ea95b1c0a3c8cc5a6e4384bf40100a715016e18256563d558694c46d78",
       "target": ".phlosion/outskirt-station/v1/foliage"
     },
     {
       "id": "outskirt-vegetation-v1",
       "owner": "game",
-      "release": "outskirt-vegetation-v1/2026-11-04-foliage-complete",
-      "manifest_sha256": "d871946af9abd0a293e8fd712e2cb44a27531993a67fdb8c78f1c5f8d624d760",
+      "release": "outskirt-vegetation-v1/2026-12-12-outdoor-layout",
+      "manifest_sha256": "4aa10c5f5ce751e3ac902a57eac80d6192c1c952140ec63f4d7df76ec76380a9",
       "target": ".phlosion/outskirt-station/v1/vegetation"
     },
     {

@@ -196,7 +196,7 @@ cyberpunk::editor::BattlePreviewAsset stationPartAsset(const cyberpunk::field::p
 }
 constexpr float stationPlanHalfHeight=32.f;
 constexpr float stationPlanFov=45.f;
-constexpr glm::vec3 stationPlanTarget{-7,0,-10};
+constexpr glm::vec3 stationPlanTarget{0,0,-6.5f};
 constexpr std::string_view rebuildSceneId="outskirt/rebuild";
 using cyberpunk::editor::landscapeId;
 
@@ -234,10 +234,10 @@ std::array<float,3> coordinates(glm::vec3 v) { return {v.x,v.y,v.z}; }
 std::optional<std::pair<glm::vec3,glm::vec3>> localTerrainBounds(const cyberpunk::field::presentation::StationAssemblyPart& part) {
     if(std::string_view(part.folder)!=cyberpunk::field::presentation::stationTerrainFolder) return {};
     auto minimum=part.minimum,maximum=part.maximum;
-    minimum.x=std::max(minimum.x,stationPlanTarget.x-13.f);
-    maximum.x=std::min(maximum.x,stationPlanTarget.x+13.f);
-    minimum.z=std::max(minimum.z,stationPlanTarget.z-13.f);
-    maximum.z=std::min(maximum.z,stationPlanTarget.z+8.f);
+    minimum.x=std::max(minimum.x,stationPlanTarget.x-20.f);
+    maximum.x=std::min(maximum.x,stationPlanTarget.x+20.f);
+    minimum.z=std::max(minimum.z,stationPlanTarget.z-19.f);
+    maximum.z=std::min(maximum.z,stationPlanTarget.z+19.f);
     if(minimum.x>=maximum.x||minimum.z>=maximum.z) return {};
     return std::pair{minimum,maximum};
 }
@@ -287,11 +287,12 @@ std::vector<std::string> battleCastAssetIds(const cyberpunk::battle::presentatio
 
 using CommandField=engine::editor::EditorProjectCommandField;
 using FieldKind=engine::editor::EditorProjectCommandFieldKind;
+constexpr cyberpunk::editor::ForecourtDressing defaultDressing;
 constexpr std::array dressingFields{
-    CommandField{"center-x","Center X","East/west center in metres.",FieldKind::Float,false,-5,-150,150,.5f},
-    CommandField{"center-z","Center Z","North/south center in metres.",FieldKind::Float,false,-20,-150,150,.5f},
-    CommandField{"width","Width","East/west size in metres.",FieldKind::Float,false,38,1,100,1},
-    CommandField{"depth","Depth","North/south size in metres.",FieldKind::Float,false,26,1,100,1},
+    CommandField{"center-x","Center X","East/west center in metres.",FieldKind::Float,false,defaultDressing.center.x,-150,150,.5f},
+    CommandField{"center-z","Center Z","North/south center in metres.",FieldKind::Float,false,defaultDressing.center.y,-150,150,.5f},
+    CommandField{"width","Width","East/west size in metres.",FieldKind::Float,false,defaultDressing.size.x,1,100,1},
+    CommandField{"depth","Depth","North/south size in metres.",FieldKind::Float,false,defaultDressing.size.y,1,100,1},
     CommandField{"count","Target copies","The desired number of rocks and shrubs in this area.",FieldKind::Float,false,12,1,64,1},
     CommandField{"seed","Seed","Reuse a seed to reproduce a preview with the same saved layout.",FieldKind::Float,false,2026,0,1000000,1},
 };
@@ -610,8 +611,8 @@ public:
             pose.target={0,0,0};
             pose.verticalFovDegrees=stationPlanFov;
         } else if(detailedStation(activeScene_)&&layoutEditor_.available()) {
-            pose.position=coordinates(stationPlanTarget+glm::vec3(0,9,11));
-            pose.target=coordinates(stationPlanTarget+glm::vec3(0,.2f,-10));
+            pose.position=coordinates(stationPlanTarget+glm::vec3(-18,23,30));
+            pose.target=coordinates(stationPlanTarget+glm::vec3(1,1,0));
             pose.verticalFovDegrees=stationPlanFov;
         } else {
             const auto& home=session_->cameraPose();
@@ -1995,7 +1996,7 @@ public:
         }
         if(asset==stationEnvironmentAssetId && hasStationEnvironment()) {
             // Frame the authored station buildings and forecourt inside the larger terrain export.
-            const cyberpunk::editor::ScenePreviewBounds stationBounds{{-7,1,-22},23};
+            const cyberpunk::editor::ScenePreviewBounds stationBounds{{4,1,-8},24};
             return assetPreview_.selectScene(stationEnvironment,presentation_->outdoorAsset(),
                 presentation_->outdoorBackdropNodes(),error,stationBounds);
         }

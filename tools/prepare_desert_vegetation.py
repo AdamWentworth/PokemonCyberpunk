@@ -12,20 +12,20 @@ def allowed(x,z,r):
     y=-z
     if road_clearance(x,y) <= r+.4:return False
     if np.hypot(x,y)<18.5+r:return False
-    for x0,y0,x1,y1 in ((-24,12,-8,34),(-9,18,9,32),(-4,0,9,22)):
+    for x0,y0,x1,y1 in ((-8,7,15,27),(8,-9,20,9)):
         if x0-r<x<x1+r and y0-r<y<y1+r:return False
     return True
 
 
 def placements(boxes=()):
     rng=np.random.default_rng(20771014)
-    rows=[dict(species='atriplex_b',position=[11,0,-22],yaw=0,scale=1,tint=1)]
+    rows=[dict(species='atriplex_b',position=[17.2,0,-21.65],yaw=0,scale=1,tint=1)]
     # Loose asymmetric patches, with an open foreground and broad bare intervals.
     centers=[(-26,-21),(15,-27),(22,-12),(-25,2),(30,9),(-32,-39),(23,-43),
              (-14,-54),(40,-31),(-45,-18),(47,-2),(-44,31),(34,39),(-49,-63),
              (47,-69),(8,-82),(-31,-91),(70,-45),(-73,-49),(43,-117),(-55,-125),
              (85,12),(-90,20),(92,-105),(-97,-98),(20,-150),(-31,75),(61,82)]
-    occupied=[(11,-22,2.15)]
+    occupied=[(17.2,-21.65,2.15)]
     def clear(x,z,r):
         if not allowed(x,z,r):return False
         for box in boxes:

@@ -35,8 +35,8 @@ inline int outskirtReflectionRays() {
 inline std::array<engine::render::WorldLocalReflectionProbe,2> outskirtPlacedProbes() {
     std::array<engine::render::WorldLocalReflectionProbe,2> probes;
     for(auto& p:probes){p.sampling=engine::render::WorldLocalReflectionSampling::PreparedRadiance;p.resolution=128;p.fade=5;}
-    probes[0].position={-16,2.3f,-24};probes[0].minimum={-34,-3,-40};probes[0].maximum={-3,12,6};
-    probes[1].position={0,2,-19.5f};probes[1].minimum={-14,-3,-40};probes[1].maximum={19,12,6};
+    probes[0].position={3.5f,2.3f,-16.75f};probes[0].minimum={-22,-3,-35};probes[0].maximum={23,12,4};
+    probes[1].position={8,2,0};probes[1].minimum={-22,-3,-13};probes[1].maximum={23,12,18};
     return probes;
 }
 // Cached views belong to the station, not the moving player camera. Keep their
@@ -46,7 +46,7 @@ inline std::vector<int> outskirtCachedSceneExclusions(
         const engine::render::gltf::scene::GltfScenePose& pose,
         std::span<const int> authored,unsigned geometryQuality) {
     std::vector<int> excluded(authored.begin(),authored.end());
-    engine::render::gltf::scene::appendGltfSceneLodExclusions(asset,pose,{-8.f,2.f,-22.f},
+    engine::render::gltf::scene::appendGltfSceneLodExclusions(asset,pose,{2.f,2.f,-7.f},
         std::array{.75f,1.f,1.25f,1.5f}.at(geometryQuality),excluded);
     return excluded;
 }

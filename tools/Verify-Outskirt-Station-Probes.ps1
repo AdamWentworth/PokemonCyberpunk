@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$OutputRoot = 'artifacts/agent-work/outskirt-station/probes',
+    [string]$VfxLibraryRoot,
     [ValidateSet('vulkan','d3d12')][string]$OnlyRenderer = '',
     [ValidateSet('runtime','editor')][string]$OnlyHost = '',
     [ValidateSet('pump','door','wall','shelter','lit','unlit','returned','roof-camera')][string]$OnlyProbe = ''
@@ -12,23 +13,30 @@ New-Item -ItemType Directory -Path $OutputRoot -Force | Out-Null
 $source = Join-Path $projectRoot '.phlosion/outskirt-station/v1/encounter.json'
 $walk = Join-Path $OutputRoot 'walk-replay.json'
 '{"schema":"phlosion-sdl-replay-v1","events":[{"frame":5,"type":"key","key":"W","down":true},{"frame":165,"type":"key","key":"W","down":false}]}' | Set-Content -LiteralPath $walk
-$positions = @{pump=@(-13.9,.9,-17); door=@(4.2,.9,-18); wall=@(-2,.9,-18); shelter=@(-16,.9,-24); lit=@(-16,.9,-14); unlit=@(-16,.9,-14); 'roof-camera'=@(-16,.9,-24)}
+# Walk perpendicular to the inner face of pump 3 and the west face of the stand.
+$positions = @{pump=@(3.67,.9,-14.31); door=@(6.25,.9,4.05); wall=@(6.25,.9,-2);
+    shelter=@(3.5,.9,-16.75); lit=@(.08,.9,-7.35); unlit=@(.08,.9,-7.35); 'roof-camera'=@(3.5,.9,-16.75)}
+$angles = @{pump=-110; door=-90; wall=-90; shelter=-20; lit=-20; unlit=-20; 'roof-camera'=-20}
 $probes = if ($OnlyProbe) { @($OnlyProbe) } else { @('pump','door','wall','shelter','lit','unlit','returned','roof-camera') }
 foreach ($probe in $probes) {
     $options = @{OutskirtStation=$true; OnlyPreset='noon'; OnlyAspect='16x9'; CameraPitch=.32; CaptureFrame=180; OutputRoot=(Join-Path $OutputRoot $probe)}
     if ($OnlyRenderer) { $options.OnlyRenderer=$OnlyRenderer }
+    if ($VfxLibraryRoot) { $options.VfxLibraryRoot=$VfxLibraryRoot }
     if ($OnlyHost) { $options.OnlyHost=$OnlyHost }
     if ($probe -ne 'returned') {
         $scene=Get-Content -LiteralPath $source -Raw | ConvertFrom-Json
         # These probes deliberately override the normal editable field spawn.
         $scene.PSObject.Properties.Remove('layout')
         $scene.wes_spawn=$positions[$probe]
+        $options.CameraYaw=$angles[$probe]*[Math]::PI/180
         $scenePath=Join-Path $OutputRoot "$probe-encounter.json"
         $scene | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $scenePath
         $options.StationEncounter=$scenePath
     }
     if ($probe -in @('pump','door','wall')) { $options.ReplayPath=$walk }
     if ($probe -eq 'shelter') {
+        # Keep the camera listener under the six-metre half-span.
+        $options.CameraDistance=4
         $options.OnlyPreset='night'; $options.WeatherPreset='overcast'; $options.RainPreset='heavy'
         $options.CaptureWeatherAudio=$true; $options.WetnessReviewSeconds=45
     }

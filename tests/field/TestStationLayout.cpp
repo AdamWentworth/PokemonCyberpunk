@@ -227,25 +227,30 @@ int main(int argc,char** argv) try {
     CHECK(argc==2||argc==3);
     auto layout=StationLayout::load(argv[1]);
     layout.props.clear();
-    CHECK(layout.arena==glm::vec2(-8,-2));CHECK(layout.exits().size()==layout.boundary.size());
-    CHECK(layout.playerSpawn()==glm::vec3(-7,.9f,-17));
+    CHECK(layout.arena==glm::vec2(0,0));CHECK(layout.exits().size()==layout.boundary.size());
+    CHECK(layout.playerSpawn()==glm::vec3(1,.9f,-2));
     CHECK(!layout.json().contains("player_start"));
     auto authoredStart=layout;
     authoredStart.playerStart={glm::vec2(1,0),90};
     CHECK(StationLayout::parse(authoredStart.json())==authoredStart);
-    CHECK(authoredStart.playerSpawn()==glm::vec3(-6,.9f,-17));
+    CHECK(authoredStart.playerSpawn()==glm::vec3(2,.9f,-2));
     CHECK(authoredStart.willieSpawn()==layout.willieSpawn());
     auto overlappingStart=layout;
     overlappingStart.playerStart.offset={-2.25f,0};
     rejects([&]{overlappingStart.validate();});
-    CHECK(!layout.contains(layout.arena)&&layout.contains(layout.fieldCenter,1));
-    CHECK(layout.contains({-16,-24},2)&&!layout.contains({40,0}));
+    CHECK(layout.contains(layout.arena,7)&&layout.contains(layout.fieldCenter,1));
+    CHECK(layout.contains({3.5f,-16.75f},2)&&layout.contains({13.5f,0},2)&&!layout.contains({40,0}));
+    CHECK(!stationDressingGroundClear({-13.5f,-3.5f},.5f));
+    CHECK(!stationDressingGroundClear({-16.28f,16.3f},.5f));
+    CHECK(!stationDressingGroundClear({3.5f,-16.75f},.5f));
+    CHECK(!stationDressingGroundClear({13.5f,0},.5f));
+    CHECK(stationDressingGroundClear({19,12},.5f));
     auto invalid=layout;invalid.arena={-8,-6};rejects([&]{invalid.validate();});
     invalid=layout;invalid.boundary[0].position=invalid.boundary[4].position;rejects([&]{invalid.validate();});
-    invalid=layout;invalid.fieldCenter=layout.arena;rejects([&]{invalid.validate();});
+    invalid=layout;invalid.fieldCenter={13.5f,0};rejects([&]{invalid.validate();});
     invalid=layout;invalid.fieldCenter={0,-24};rejects([&]{invalid.validate();});
     invalid=layout;invalid.boundary[0].id=invalid.boundary[1].id;rejects([&]{invalid.validate();});
-    invalid=layout;invalid.boundary.back().position={-20,-20};rejects([&]{invalid.validate();});
+    invalid=layout;invalid.boundary.back().position={12,0};rejects([&]{invalid.validate();});
     invalid=layout;invalid.arena.x=std::numeric_limits<float>::infinity();rejects([&]{invalid.validate();});
     // Only the six sparse posts collide; there are no invisible rails between them.
     engine::collision::CollisionWorld world;
@@ -344,7 +349,7 @@ int main(int argc,char** argv) try {
     using engine::editor::editorProjectLayoutCanTranslateAxis;
     CHECK(editorProjectLayoutCanTranslateAxis(axes,0)&&!editorProjectLayoutCanTranslateAxis(axes,1)&&
           editorProjectLayoutCanTranslateAxis(axes,2));
-    engine::editor::EditorProjectLayoutEdit edit;edit.stableId="arena";edit.translation={-8,.3f,-1};
+    engine::editor::EditorProjectLayoutEdit edit;edit.stableId="arena";edit.translation={0,.3f,-1};
     auto heightEdit=edit;heightEdit.translation[1]=1;
     CHECK(!editor.preview(heightEdit,&error));
     CHECK(editor.draft().arena==layout.arena&&StationLayout::load(path).arena==layout.arena);
@@ -362,9 +367,9 @@ int main(int argc,char** argv) try {
     CHECK(editor.stageRemove(created.c_str(),&error)&&editor.commit(&error)&&editor.count()==8);
     edit.translation={-8,.3f,-7};CHECK(editor.preview(edit,&error));CHECK(!editor.commit(&error));
     CHECK(editor.draft().arena==layout.arena&&StationLayout::load(path).arena==layout.arena);
-    edit.stableId="field";edit.translation={-6,.3f,-17};
+    edit.stableId="field";edit.translation={-3,.3f,-3};
     CHECK(editor.preview(edit,&error)&&editor.commit(&error));
-    CHECK(StationLayout::load(path).playerSpawn()==glm::vec3(-5,.9f,-17));
+    CHECK(StationLayout::load(path).playerSpawn()==glm::vec3(-2,.9f,-3));
     CHECK(StationLayout::load(path).arena==layout.arena);
     CHECK(undo());
     const auto readLayoutBytes=[&] {
@@ -374,13 +379,13 @@ int main(int argc,char** argv) try {
     const auto beforeBatch=readLayoutBytes();
     engine::editor::EditorProjectLayoutEdit boundaryEdit;
     boundaryEdit.stableId="south-east";
-    boundaryEdit.translation={14,.3f,-5.8f};
+    boundaryEdit.translation={22,.3f,15};
     CHECK(editor.preview(boundaryEdit,&error)&&editor.propsDraft()&&readLayoutBytes()==beforeBatch);
     editor.cancel();
     CHECK(!editor.propsDraft()&&readLayoutBytes()==beforeBatch);
     std::array<engine::editor::EditorProjectLayoutEdit,2> batch;
-    batch[0].stableId="arena";batch[0].translation={-8,.3f,-1};
-    batch[1].stableId="field";batch[1].translation={-6,.3f,-17};
+    batch[0].stableId="arena";batch[0].translation={0,.3f,-1};
+    batch[1].stableId="field";batch[1].translation={-3,.3f,-3};
     auto invalidBatch=batch;
     invalidBatch[1].translation[0]=150;
     CHECK(!editor.stageBatch(invalidBatch,&error));
@@ -390,13 +395,13 @@ int main(int argc,char** argv) try {
     invalidBatch[1].stableId="arena";
     CHECK(!editor.stageBatch(invalidBatch,&error));
     CHECK(editor.stageBatch(batch,&error)&&readLayoutBytes()==beforeBatch);
-    CHECK(editor.draft().arena==glm::vec2(-8,-1)&&editor.draft().fieldCenter==glm::vec2(-6,-17));
+    CHECK(editor.draft().arena==glm::vec2(0,-1)&&editor.draft().fieldCenter==glm::vec2(-3,-3));
     editor.cancel();
     CHECK(editor.draft().json()==layout.json()&&readLayoutBytes()==beforeBatch&&editor.canRedo());
     CHECK(editor.stageBatch(batch,&error));
     CHECK(editor.commit(&error)&&!editor.canRedo());
     auto grouped=StationLayout::load(path);
-    CHECK(grouped.arena==glm::vec2(-8,-1)&&grouped.fieldCenter==glm::vec2(-6,-17));
+    CHECK(grouped.arena==glm::vec2(0,-1)&&grouped.fieldCenter==glm::vec2(-3,-3));
     CHECK(undo()&&readLayoutBytes()==beforeBatch);
     CHECK(redo()&&StationLayout::load(path).json()==grouped.json());
     CHECK(undo()&&readLayoutBytes()==beforeBatch);
@@ -510,7 +515,7 @@ int main(int argc,char** argv) try {
     CHECK(preview.props.front()==savedDressing.props.front()&&readLayoutBytes()==beforeDressing);
     CHECK(!editor.preview(edit,&error)&&editor.draft()==preview);
     auto overRoad=dressing;
-    overRoad.center={0,-10};overRoad.size={2,2};
+    overRoad.center={-13.5f,-3.5f};overRoad.size={2,2};
     CHECK(!editor.previewDressing(overRoad,obstacles,&error)&&editor.draft()==preview);
     CHECK(std::ranges::count(preview.props,StationPropKind::DesertStone,&StationLayoutPoint::propKind)==4);
     CHECK(std::ranges::count(preview.props,StationPropKind::DesertScrub,&StationLayoutPoint::propKind)==8);
@@ -539,7 +544,7 @@ int main(int argc,char** argv) try {
     CHECK(editor.stageBatch(batch,&error)&&!editor.commit(&error));
     CHECK(readLayoutBytes()==external&&editor.draft().json()==layout.json());
     CHECK(editor.canRedo());
-    edit.stableId="arena";edit.translation={-8,.3f,-1};CHECK(editor.preview(edit,&error));CHECK(!editor.commit(&error));
+    edit.stableId="arena";edit.translation={0,.3f,-1};CHECK(editor.preview(edit,&error));CHECK(!editor.commit(&error));
     CHECK(error.find("changed on disk")!=std::string::npos);
     CHECK(editor.stageProp(&created,&error)&&!editor.commit(&error));
     CHECK(readLayoutBytes()==external&&!editor.propsDraft());
@@ -591,11 +596,11 @@ int main(int argc,char** argv) try {
     CHECK(editor.stagePlayerStartYaw(90,&error)&&editor.commit(&error));
     engine::editor::EditorProjectLayoutEdit startEdit;
     startEdit.stableId=savedStart.stableId;
-    startEdit.translation={-6,.9f,-17};
+    startEdit.translation={-4,.9f,-3};
     startEdit.rotationDegrees={0,90,0};
     CHECK(editor.stageBatch(std::span(&startEdit,1),&error)&&editor.commit(&error));
     const auto savedLayout=StationLayout::load(path);
-    CHECK(savedLayout.playerSpawn()==glm::vec3(-6,.9f,-17)&&savedLayout.playerStart.yawDegrees==90);
+    CHECK(savedLayout.playerSpawn()==glm::vec3(-4,.9f,-3)&&savedLayout.playerStart.yawDegrees==90);
     CHECK(savedLayout.willieSpawn()==layout.willieSpawn()&&savedLayout.arena==layout.arena);
     CHECK(undo()&&StationLayout::load(path).playerSpawn()==layout.playerSpawn());
     CHECK(redo()&&StationLayout::load(path)==savedLayout);
@@ -764,8 +769,8 @@ int main(int argc,char** argv) try {
     using BrushTool=engine::scene::LandscapeTool;
     using StrokePhase=engine::editor::EditorLandscapeStrokePhase;
     using engine::editor::EditorLandscapeStroke;
-    auto terrain=Terrain::make(11,17,{8.5f,.45f,-31},.5f);
-    const glm::vec2 center{11,-27};
+    auto terrain=Terrain::make(11,17,{15.5f,.45f,-22},.5f);
+    const glm::vec2 center{18,-18};
     const auto flat=terrain.heightAt(center);
     CHECK(flat && *flat==.45f);
     rejects([] { (void)Terrain::make(130,16,{},1); });
@@ -812,7 +817,7 @@ int main(int argc,char** argv) try {
     CHECK(editor.commit(&error));
     const auto painted=StationLayout::load(path).landscape;
     CHECK(painted&&painted->gravelAt(center)>.69f && painted->heightAt(center)==sculpted->heightAt(center));
-    CHECK(painted->gravelAt(glm::vec2(8.5f,-31))==0);
+    CHECK(painted->gravelAt(glm::vec2(15.5f,-22))==0);
 
     brush.brush={BrushTool::Lower,2,.3f};
     CHECK(editor.previewLandscapeStroke(brush,&error));

@@ -75,7 +75,10 @@ ExplorationSession::ExplorationSession(std::string name, bool automation,
     const auto& boxes = encounterScene_ ? encounterScene_->collisionBoxes :
                         outskirt ? outskirtCourse() : course();
     for (const auto& box : boxes) {
-        collision::StaticColliderDesc d; d.position = box.center; d.rotation = glm::angleAxis(box.pitch,glm::vec3(1,0,0)); d.sensor = box.sensor; d.userData = id++;
+        collision::StaticColliderDesc d;
+        d.position = box.center;
+        d.rotation = glm::angleAxis(box.yaw,glm::vec3(0,1,0))*glm::angleAxis(box.pitch,glm::vec3(1,0,0));
+        d.sensor = box.sensor; d.userData = id++;
         collision::ColliderId collider; require(world_.addBox(d,box.half,collider,&error),error);
     }
     if(encounterScene_ && encounterScene_->layout) {

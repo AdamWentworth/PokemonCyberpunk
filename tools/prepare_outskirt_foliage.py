@@ -10,7 +10,7 @@ def main():
     parser.add_argument('--out',type=Path,required=True)
     args=parser.parse_args()
     config,inputs=load_catalog('cp2077-foliage-catalog-v1',args.out,'cp2077.foliage-catalog/v1')
-    config.update(schema='cyberpunk-foliage-v1',placement=[11,0,-22],strength=.35,
+    config.update(schema='cyberpunk-foliage-v1',placement=[17.2,0,-21.65],strength=.35,
                   texture_budget_bytes=6*1024*1024,recipe_sha256=sha(Path(__file__)),inputs=inputs)
     (args.out/'manifest.json').write_text(json.dumps(config,indent=2)+'\n')
     print('Authored foliage: '+str(args.out))
