@@ -295,45 +295,49 @@ void verifyMarketStock(const cyberpunk::field::StationLayout& layout,const std::
         std::string error;
         if(!loadStationImport(root,path,model,&error)) throw std::runtime_error(error);
         const auto& slots=model.asset->materials;
-        CHECK(!slots.empty());
-        const auto& first=slots.front();
+        const auto& parts=model.asset->primitives;
+        CHECK(slots.size()==parts.size());
+        // The clean profiles carry color on the mesh. Old maps bake highlights
+        // into the pumps and bring back the ragged boundary around the nozzle.
+        CHECK(model.asset->stats.textureCount==0);
+        CHECK(model.asset->stats.indexCount<=2000*3);
+        for(const auto& part:parts) {
+            CHECK(!part.vertices.empty() && !part.indices.empty());
+            for(const auto& v:part.vertices)
+                CHECK(std::abs(glm::length(glm::vec3(v.nx,v.ny,v.nz))-1.f)<.001f);
+        }
+        const auto name=std::filesystem::path(path).filename();
         if(isStandRemedy(path)) {
             CHECK(count==14 || count==18);
-            CHECK(slots.size()==4 && first.alphaMode==0 && slots[1].alphaMode==0);
+            CHECK(slots.size()==4 && slots[0].alphaMode==0 && slots[1].alphaMode==0);
             CHECK(slots[2].alphaMode==1 && slots[3].alphaMode==0);
-            CHECK(first.hasOcclusionMap && model.asset->primitives.size()==4);
-            const auto& glass=model.asset->primitives[2].vertices.at(0);
-            const auto& fill=model.asset->primitives[3].vertices.at(0);
+            const auto& glass=parts[2].vertices.front();
+            const auto& fill=parts[3].vertices.front();
             CHECK(glass.a>slots[2].alphaCutoff && glass.a<.3f && fill.a==1.f);
-            const auto name=std::filesystem::path(path).filename();
-            if(name=="antidote-lite.phlo") CHECK(fill.r>fill.g+.2f && fill.g>fill.b);
-            if(name=="paralyze-heal-lite.phlo") CHECK(fill.r>=fill.g && fill.g>.7f && fill.g>fill.b);
-            if(name=="awakening-lite.phlo") CHECK(fill.b>fill.g && fill.g>fill.r);
-            if(name=="burn-heal-lite.phlo") CHECK(fill.g>std::max(fill.r,fill.b));
-            if(name=="ice-heal-lite.phlo") CHECK(fill.r>fill.b && fill.b>fill.g);
-            // A decimator that welds UV islands stretches the sprayer print
-            // across unrelated surfaces. Weight long UV edges by face area.
-            const auto& head=model.asset->primitives.front();
-            float total=0, stretched=0;
-            for(size_t i=0;i<head.indices.size();i+=3) {
-                auto vertex=[&](size_t j)->const auto& {return head.vertices.at(head.indices[i+j]);};
-                auto pos=[&](size_t j){const auto& v=vertex(j);return glm::vec3(v.x,v.y,v.z);};
-                auto uv=[&](size_t j){const auto& v=vertex(j);return glm::vec2(v.u,v.v);};
-                const auto area=glm::length(glm::cross(pos(1)-pos(0),pos(2)-pos(0)));
-                total+=area;
-                if(std::max({glm::distance(uv(0),uv(1)),glm::distance(uv(1),uv(2)),
-                             glm::distance(uv(2),uv(0))})>.25f) stretched+=area;
+            CHECK(parts[2].boundsMax[1]>parts[3].boundsMax[1]);
+            const auto& metal=parts[0].vertices.front();
+            CHECK(slots[0].metallicFactor>.5f && std::abs(metal.r-metal.b)<.1f);
+            const auto& tip=*std::max_element(parts[0].vertices.begin(),parts[0].vertices.end(),
+                [](const auto& a,const auto& b){ return a.x<b.x; });
+            if(name=="antidote-lite.phlo" || name=="paralyze-heal-lite.phlo") {
+                CHECK(tip.r>tip.g && tip.g>tip.b);
+                if(name=="antidote-lite.phlo") CHECK(fill.r>fill.g+.2f && fill.g>fill.b);
+                else CHECK(fill.r>=fill.g && fill.g>.7f && fill.g>fill.b);
             }
-            CHECK(total>0 && stretched<.03f*total);
+            if(name=="awakening-lite.phlo") CHECK(fill.b>fill.g && fill.g>fill.r && tip.b>tip.g && tip.g>tip.r);
+            if(name=="burn-heal-lite.phlo") CHECK(fill.g>std::max(fill.r,fill.b) && tip.g>std::max(tip.r,tip.b));
+            if(name=="ice-heal-lite.phlo") CHECK(fill.r>fill.b && fill.b>fill.g && tip.r>tip.b && tip.b>tip.g);
         } else {
-            CHECK(count==18);
-            if(path.ends_with("/super-potion-lite.phlo")) {
-                CHECK(slots.size()>=3);
-                continue;
+            CHECK(count==18 && slots.size()==2 && slots[0].alphaMode==0 && slots[1].alphaMode==0);
+            const auto& pump=parts[0].vertices.front();
+            const auto& body=parts[1].vertices.front();
+            if(name=="super-potion-lite.phlo") {
+                CHECK(pump.r>pump.g && pump.g>pump.b+.3f && body.r>body.g+.3f);
+            } else {
+                CHECK(name=="potion-lite.phlo");
+                CHECK(std::min({pump.r,pump.g,pump.b})>.8f && body.b>body.r && body.r>body.g);
             }
-            CHECK(path.ends_with("/potion-lite.phlo"));
         }
-        CHECK(first.hasBaseColorMap && first.hasNormalMap && first.hasMetallicRoughnessMap);
     }
 }
 

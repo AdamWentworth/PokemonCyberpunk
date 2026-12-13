@@ -68,18 +68,20 @@ The trim keeps its own UVs. The ceiling grid and structural ceiling have
 separate materials. The perimeter shows the painted stripe and worn teal
 panels, including behind the bar and the route sign. The stockroom has
 three worn wall surfaces. The entry mat has its own normal map. The floor
-wear uses the stock atlas. Counters, seating, tables, cases and bottles
+wear uses the stock atlas. Counters, seating, tables, cases and drink bottles
 use the available surface detail maps. The window stools use the red
 booth vinyl. The backbar uses three braced bays with strips set behind
 the bottles.
 
 The market island carries 114 individually selectable items. Antidote
 is gold and Paralyze Heal is pale yellow. Awakening is cyan, Burn Heal
-green and Ice Heal pink. These five remedies share a metal sprayer.
+green and Ice Heal pink. These five remedies share a metal sprayer
+with a thumb pad and a recessed nozzle.
 Each clear reservoir surrounds a separate colored fill. Potion has a
 white pump and purple reservoir. Super Potion has a yellow pump and
-coral reservoir. Warm and cool lamps shift their appearance across
-the shelf. See the [package notes](ENVIRONMENT_ASSETS.md#stand-materials).
+coral reservoir. The seven items use smooth rebuilt shapes with vertex
+colors. The warm and cool lamps supply the highlights across the shelf.
+See the [package notes](ENVIRONMENT_ASSETS.md#stand-materials).
 
 ### How the room is lit
 

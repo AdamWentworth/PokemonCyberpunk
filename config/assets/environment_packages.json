@@ -123,8 +123,8 @@
     {
       "id": "outskirt-interior-v1",
       "owner": "game",
-      "release": "outskirt-interior-v1/2026-12-13-market-medicines-d",
-      "manifest_sha256": "88c33b89ca3a0aa9afbdf64323e89d1fcef2798f9f0c13291673972f425ffe32",
+      "release": "outskirt-interior-v1/2026-12-13-market-profiles",
+      "manifest_sha256": "f8c7680144c88586d643120a5fc8d3e7bb5ae0d7b73a492c394c192b43846ba7",
       "target": "content/phlosion/Imported"
     }
   ]
