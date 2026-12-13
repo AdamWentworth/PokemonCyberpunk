@@ -72,7 +72,14 @@ wear uses the stock atlas. Counters, seating, tables, cases and bottles
 use the available surface detail maps. The window stools use the red
 booth vinyl. The backbar uses three braced bays with strips set behind
 the bottles.
-See the [package notes](ENVIRONMENT_ASSETS.md#stand-materials).
+
+The market island carries 114 individually selectable items. Antidote
+is gold and Paralyze Heal is pale yellow. Awakening is cyan, Burn Heal
+green and Ice Heal pink. These five remedies share a metal sprayer.
+Each clear reservoir surrounds a separate colored fill. Potion has a
+white pump and purple reservoir. Super Potion has a yellow pump and
+coral reservoir. Warm and cool lamps shift their appearance across
+the shelf. See the [package notes](ENVIRONMENT_ASSETS.md#stand-materials).
 
 ### How the room is lit
 
@@ -121,12 +128,12 @@ the threshold. The room's indirect lighting continues across the
 threshold. Exposure blends in stops over the first half metre at
 either end of the stand's exposure volume.
 
-The front panes, freezer glass, smudges, clear six-pack wraps and
-Soda Pop glass and liquid draw against opaque depth. The storefront
-and case glass pick up more tint at grazing angles. The bottle uses
-a fixed tint and opacity for each layer. These surfaces do not refract
-the scene or cast opaque shadows. Each Soda Pop remains one selectable
-item. The bottles behind the bar and the floor wear still use opaque or
+The front panes, freezer glass, smudges, clear six-pack wraps, remedy
+glass and Soda Pop glass and liquid draw against opaque depth. The
+storefront and case glass pick up more tint at grazing angles. Bottle
+layers have a fixed tint and opacity. These surfaces do not refract the
+scene or cast opaque shadows. Each bottle remains one selectable item.
+The bottles behind the bar and the floor wear still use opaque or
 cutout surfaces. Small products use simplified meshes. Indirect lighting
 differs from Unreal.
 The exterior sky, weather and signs use the Phlosion station profile.

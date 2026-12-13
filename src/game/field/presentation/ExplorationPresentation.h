@@ -173,7 +173,8 @@ private:
         StationImport transparent;
     };
     std::map<std::string,FreezerStock,std::less<>> freezerStock_;
-    StationImport sodaBody_, sodaGlass_;
+    struct BottleLayers { StationImport body, glass; };
+    std::map<std::string,BottleLayers,std::less<>> bottleLayers_;
     std::filesystem::path projectRoot_, landscapeLibraryRoot_;
     mutable std::map<std::string,render::LandscapePalette,std::less<>> landscapePalettes_;
     std::uint64_t landscapeGeometryGroup_ = 0;

@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <fstream>
 #include <iostream>
+#include <map>
 
 #include "game/field/StationActorRuntime.h"
 #define CHECK(x) do { if(!(x)) throw std::runtime_error(#x); } while(false)
@@ -275,6 +276,67 @@ void verifyAttachments(const std::filesystem::path& path,cyberpunk::field::Stati
     }
 }
 
+void verifyMarketStock(const cyberpunk::field::StationLayout& layout,const std::filesystem::path& root) {
+    using namespace cyberpunk::field::presentation;
+    std::map<std::string,int> counts;
+    int remedies=0;
+    for(const auto& actor:layout.actors) {
+        if(actor.attachedTo!="actor/stand-market-island") continue;
+        const auto& mesh=*std::get<engine::scene::ActorComponents>(actor.settings).mesh;
+        CHECK(!mesh.solid && actor.insideStand);
+        if(isStandRemedy(mesh.asset)) ++remedies;
+        ++counts[mesh.asset];
+    }
+    CHECK(counts.size()==7 && remedies==78);
+    // Source-only checkouts can verify placement without the private package.
+    if(!std::filesystem::exists(root/"content/phlosion/Imported/publication-outskirt-interior-v1.json")) return;
+    for(const auto& [path,count]:counts) {
+        StationImport model;
+        std::string error;
+        if(!loadStationImport(root,path,model,&error)) throw std::runtime_error(error);
+        const auto& slots=model.asset->materials;
+        CHECK(!slots.empty());
+        const auto& first=slots.front();
+        if(isStandRemedy(path)) {
+            CHECK(count==14 || count==18);
+            CHECK(slots.size()==4 && first.alphaMode==0 && slots[1].alphaMode==0);
+            CHECK(slots[2].alphaMode==1 && slots[3].alphaMode==0);
+            CHECK(first.hasOcclusionMap && model.asset->primitives.size()==4);
+            const auto& glass=model.asset->primitives[2].vertices.at(0);
+            const auto& fill=model.asset->primitives[3].vertices.at(0);
+            CHECK(glass.a>slots[2].alphaCutoff && glass.a<.3f && fill.a==1.f);
+            const auto name=std::filesystem::path(path).filename();
+            if(name=="antidote-lite.phlo") CHECK(fill.r>fill.g+.2f && fill.g>fill.b);
+            if(name=="paralyze-heal-lite.phlo") CHECK(fill.r>=fill.g && fill.g>.7f && fill.g>fill.b);
+            if(name=="awakening-lite.phlo") CHECK(fill.b>fill.g && fill.g>fill.r);
+            if(name=="burn-heal-lite.phlo") CHECK(fill.g>std::max(fill.r,fill.b));
+            if(name=="ice-heal-lite.phlo") CHECK(fill.r>fill.b && fill.b>fill.g);
+            // A decimator that welds UV islands stretches the sprayer print
+            // across unrelated surfaces. Weight long UV edges by face area.
+            const auto& head=model.asset->primitives.front();
+            float total=0, stretched=0;
+            for(size_t i=0;i<head.indices.size();i+=3) {
+                auto vertex=[&](size_t j)->const auto& {return head.vertices.at(head.indices[i+j]);};
+                auto pos=[&](size_t j){const auto& v=vertex(j);return glm::vec3(v.x,v.y,v.z);};
+                auto uv=[&](size_t j){const auto& v=vertex(j);return glm::vec2(v.u,v.v);};
+                const auto area=glm::length(glm::cross(pos(1)-pos(0),pos(2)-pos(0)));
+                total+=area;
+                if(std::max({glm::distance(uv(0),uv(1)),glm::distance(uv(1),uv(2)),
+                             glm::distance(uv(2),uv(0))})>.25f) stretched+=area;
+            }
+            CHECK(total>0 && stretched<.03f*total);
+        } else {
+            CHECK(count==18);
+            if(path.ends_with("/super-potion-lite.phlo")) {
+                CHECK(slots.size()>=3);
+                continue;
+            }
+            CHECK(path.ends_with("/potion-lite.phlo"));
+        }
+        CHECK(first.hasBaseColorMap && first.hasNormalMap && first.hasMetallicRoughnessMap);
+    }
+}
+
 void verifyStandRoom(const cyberpunk::field::StationLayout& layout) {
     using namespace cyberpunk::field;
     using namespace engine;
@@ -478,6 +540,7 @@ int main(int argc,char** argv) try {
     auto layout=StationLayout::load(argv[1]);
     CHECK(StationLayout::parse(layout.json())==layout);
     verifyStandRoom(layout);
+    verifyMarketStock(layout,std::filesystem::absolute(argv[1]).parent_path().parent_path().parent_path());
     verifyAttachments(std::filesystem::temp_directory_path()/"cyberpunk-stand-links-test.json",layout);
     layout.actors.clear();
     layout.props.clear();

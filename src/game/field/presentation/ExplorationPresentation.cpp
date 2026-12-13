@@ -55,9 +55,9 @@ public:
 constexpr std::string_view sodaPath="/stand-soda-pop.phlo";
 void require(bool ok, const std::string& error) { if (!ok) throw std::runtime_error(error); }
 
-// Keep a single selectable bottle and pivot. Forge marks only the glass,
-// liquid and bubbles as masked. Draw those parts blended after opaque depth.
-StationImport sodaLayer(const StationImport& bottle,bool transparent) {
+// Keep one selectable bottle and pivot. Masked parts blend after opaque
+// depth. Remedy liquid is opaque, unlike Soda Pop's liquid and bubbles.
+StationImport bottleLayer(const StationImport& bottle,bool transparent,bool remedy) {
     auto asset=std::make_shared<GltfSceneAsset>(*bottle.asset);
     asset->sourceIdentity+=transparent?"/glass":"/body";
     asset->generation=render::gltf::scene::detail::nextGltfSceneAssetGeneration();
@@ -65,8 +65,24 @@ StationImport sodaLayer(const StationImport& bottle,bool transparent) {
         const bool clear=asset->materials.at(part.materialIndex).alphaMode==1u;
         return clear!=transparent;
     });
-    require(!asset->primitives.empty(),"Missing Soda Pop material layer");
+    require(!asset->primitives.empty(),"Missing bottle material layer: "+asset->sourcePath);
     auto& stats=asset->stats;
+    // Keep the original material indices without retaining the sprayer maps
+    // in the glass pass. Cooked static slots own their decoded texture data.
+    for(auto& material:asset->materials) {
+        if((material.alphaMode==1u)==transparent) {
+            // The remedy shell was authored with one visible face.
+            if(transparent && remedy) material.doubleSided=false;
+            continue;
+        }
+        for(const auto* map:{&material.baseColor,&material.normal,&material.metallicRoughness,
+                            &material.occlusion,&material.emissive}) {
+            if(!map->authored) continue;
+            stats.retainedTextureBytes-=map->rgba.size();
+            --stats.textureCount;
+        }
+        material={};
+    }
     stats.primitiveCount=asset->primitives.size();
     stats.vertexCount=stats.indexCount=0;
     for(const auto& part:asset->primitives) {
@@ -547,7 +563,7 @@ bool ExplorationPresentation::refreshStaticImport(std::string_view id, std::stri
     if (found == stationImports_.end()) return true;
     if(!loadStationImport(projectRoot_, id, found->second, error)) return false;
     freezerStock_.erase(found->first);
-    if(id.ends_with(sodaPath)) { sodaBody_={}; sodaGlass_={}; }
+    bottleLayers_.erase(found->first);
     return true;
 }
 
@@ -1097,10 +1113,12 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         };
         // Both sides of the thin glass are visible through the case.
         constexpr float sodaOpacity=.58f;
-        auto prepareSoda=[&](const StationImport& drink) {
-            if(sodaBody_.asset) return;
-            sodaGlass_=sodaLayer(drink,true);
-            sodaBody_=sodaLayer(drink,false);
+        auto bottleParts=[&](std::string_view id,const StationImport& bottle) -> const BottleLayers& {
+            const auto found=bottleLayers_.find(id);
+            if(found!=bottleLayers_.end()) return found->second;
+            const bool remedy=isStandRemedy(id);
+            BottleLayers parts{bottleLayer(bottle,false,remedy),bottleLayer(bottle,true,remedy)};
+            return bottleLayers_.emplace(id,std::move(parts)).first->second;
         };
         std::vector<ClearSurface> glass;
         auto addGlass=[&](const StationImport& model,const PreparedStationProp& prop,float opacity=1.f) {
@@ -1219,10 +1237,11 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     }
                 }
                 if(imported && actor.insideStand) {
-                    if(mesh.asset.ends_with(sodaPath)) {
-                        prepareSoda(*imported);
-                        addGlass(sodaGlass_,prepared,sodaOpacity);
-                        prepared.imported=&sodaBody_;
+                    const bool soda=mesh.asset.ends_with(sodaPath);
+                    if(soda || isStandRemedy(mesh.asset)) {
+                        const auto& parts=bottleParts(mesh.asset,*imported);
+                        addGlass(parts.glass,prepared,soda?sodaOpacity:1.f);
+                        prepared.imported=&parts.body;
                     }
                     const auto glow=fixtureGlow.find(actor.id);
                     prepared.pendant=mesh.asset.find("/stand-bar-pendant")!=std::string::npos;
@@ -1263,9 +1282,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 if(added || stock.placements!=placements) {
                     const auto& drink=*stationImport(id);
                     if(id.ends_with(sodaPath)) {
-                        prepareSoda(drink);
-                        stock.combined=prepareFreezerStock(sodaBody_,placements);
-                        stock.transparent=prepareFreezerStock(sodaGlass_,placements);
+                        const auto& parts=bottleParts(id,drink);
+                        stock.combined=prepareFreezerStock(parts.body,placements);
+                        stock.transparent=prepareFreezerStock(parts.glass,placements);
                     } else stock.combined=prepareFreezerStock(drink,placements);
                     stock.placements=std::move(placements);
                 }

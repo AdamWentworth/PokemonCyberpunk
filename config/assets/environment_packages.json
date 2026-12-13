@@ -123,8 +123,8 @@
     {
       "id": "outskirt-interior-v1",
       "owner": "game",
-      "release": "outskirt-interior-v1/2026-12-13-soda-shelf",
-      "manifest_sha256": "740a8a4f6a07875def21322cd7d9445be488ac3b064538c35fc55916f76f7e64",
+      "release": "outskirt-interior-v1/2026-12-13-market-medicines-d",
+      "manifest_sha256": "88c33b89ca3a0aa9afbdf64323e89d1fcef2798f9f0c13291673972f425ffe32",
       "target": "content/phlosion/Imported"
     }
   ]

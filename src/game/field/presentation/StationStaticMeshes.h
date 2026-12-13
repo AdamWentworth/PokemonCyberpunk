@@ -11,6 +11,13 @@ namespace cyberpunk::field::presentation {
 
 using StationImport = engine::render::gltf::scene::CookedStaticScene;
 
+// These five imports reserve the masked slot for the clear reservoir.
+inline bool isStandRemedy(std::string_view asset) {
+    return asset.ends_with("/antidote-lite.phlo") || asset.ends_with("/paralyze-heal-lite.phlo") ||
+           asset.ends_with("/awakening-lite.phlo") || asset.ends_with("/burn-heal-lite.phlo") ||
+           asset.ends_with("/ice-heal-lite.phlo");
+}
+
 // The baked mesh pivots on its bottom face. Keep precise shelf coordinates
 // and reject side/underside hits instead of dropping through to the floor.
 inline std::optional<glm::vec3> stationMeshLanding(glm::vec3 from,
