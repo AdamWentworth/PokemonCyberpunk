@@ -1,4 +1,5 @@
 #include "game/field/OutskirtInterior.h"
+#include "game/field/StationLayout.h"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -103,6 +104,46 @@ std::shared_ptr<const OutskirtInteriorDefinition> loadOutskirtInterior(
     require(result->residents.size() == 5, "expected the five retail residents");
     return result;
 }
+std::shared_ptr<const OutskirtInteriorDefinition> loadStandResidents(
+    std::span<const StationActor> actors, const std::filesystem::path& project) {
+    std::shared_ptr<OutskirtInteriorDefinition> result;
+    json roster;
+    for (const auto& placement : actors) {
+        if (!placement.enabled || !placement.preset.starts_with("resident/")) continue;
+        if (!result) {
+            result = std::make_shared<OutskirtInteriorDefinition>();
+            result->sharedWorld = true;
+            roster = read(project / "config/scenes/outskirt_stand_residents.json");
+            require(roster.at("schema") == "cyberpunk-stand-residents-v1", "unknown resident roster");
+        }
+        const auto* components = std::get_if<engine::scene::ActorComponents>(&placement.settings);
+        require(components && components->marker, "resident requires a placement marker");
+        const auto& source = roster.at("residents").at(placement.preset);
+        InteriorResident actor;
+        actor.id = placement.id;
+        actor.position = placement.position;
+        actor.yaw = glm::radians(components->marker->yaw);
+        actor.model = assetPath(project / "content/phlosion/Imported/residents", source.at("model"));
+        actor.scale = number(source,"scale");
+        actor.radius = number(source,"radius");
+        actor.animation = source.at("animation").get<std::string>();
+        require(actor.scale > 0 && actor.scale <= 3 && actor.radius > .3f && actor.radius < 4 &&
+                !actor.animation.empty(), "invalid stand resident");
+        auto pages = [](const json& value) {
+            auto lines = value.get<std::vector<std::string>>();
+            require(!lines.empty() && std::ranges::none_of(lines,&std::string::empty), "empty dialogue");
+            return lines;
+        };
+        actor.pages = pages(source.at("pages"));
+        if (source.contains("answers")) {
+            const auto& answers = source.at("answers");
+            require(answers.is_array() && answers.size() == 2, "expected Yes/No answers");
+            for (int i=0; i<2; ++i) actor.answers[i] = pages(answers[i]);
+        }
+        result->residents.push_back(std::move(actor));
+    }
+    return result;
+}
 bool InteriorDoor::crossed(glm::vec3 from, glm::vec3 to) const {
     const float before = (from.z-z)*direction, after = (to.z-z)*direction;
     if (before >= 0 || after < 0) return false;
@@ -113,11 +154,11 @@ bool InteriorDoor::crossed(glm::vec3 from, glm::vec3 to) const {
 OutskirtInterior::OutskirtInterior(std::shared_ptr<const OutskirtInteriorDefinition> definition)
     : definition_(std::move(definition)), conversations_(definition_->residents.size(),0) {}
 bool OutskirtInterior::tryDoor(glm::vec3 from, glm::vec3 to) {
-    if (modal() || !(inside_ ? definition_->exit : definition_->enter).crossed(from,to)) return false;
+    if (definition_->sharedWorld || modal() || !(inside_ ? definition_->exit : definition_->enter).crossed(from,to)) return false;
     transitionTick_ = 0; return true;
 }
 int OutskirtInterior::nearby(glm::vec3 player, float facing) const {
-    if (!inside_ || modal()) return -1;
+    if ((!inside_ && !definition_->sharedWorld) || modal()) return -1;
     int selected = -1; float best = 100;
     const glm::vec2 forward(std::sin(facing), std::cos(facing));
     for (std::size_t i=0; i<definition_->residents.size(); ++i) {

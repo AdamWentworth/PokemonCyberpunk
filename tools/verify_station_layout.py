@@ -17,6 +17,7 @@ if not layout.get('marker_posts'):
 boundary_ids = ['arena', 'field', *(entry['id'] for entry in layout['boundary'])]
 marker_ids = [entry['id'] for entry in layout.get('marker_posts', [])]
 prop_ids = [entry['id'] for entry in layout.get('placed_props', [])]
+actor_ids = [actor['id'] for actor in layout.get('scene_actors', [])]
 source_links = {
     'outskirt/fuel-canopy': 'station/fuel-canopy',
     **{f'outskirt/fuel-pump-{index}': 'station/fuel-pump' for index in range(1, 5)},
@@ -32,7 +33,7 @@ for api in APIS:
     metrics = json.loads((directory / 'metrics.json').read_text())
     objects = metrics['project']['editor_contents']['layout_objects']
     assert len({row['id'] for row in objects}) == len(objects), api
-    expected_ids = boundary_ids + marker_ids + prop_ids + list(source_links) + [
+    expected_ids = boundary_ids + marker_ids + prop_ids + actor_ids + list(source_links) + [
         'outskirt/player-start', 'outskirt/willie-start', 'outskirt/wes', 'outskirt/willie']
     handles = objects[:len(expected_ids)]
     assert [handle['id'] for handle in handles] == expected_ids, api
@@ -69,6 +70,7 @@ for group in ('field', 'battle', 'exit', 'east'):
         assert state['imports'][0]['identity'] == station_identity, (path, 'wrong environment')
         assert not state['asset_loading']['failures'] and not state['surfaces']['rejected_puddles'], path
         actual = field['layout']
+        assert [actor['id'] for actor in actual.get('scene_actors', [])] == actor_ids, path
         assert actual.keys() == layout.keys() and actual['schema'] == layout['schema'], path
         for key in ('arena_center', 'field_center'):
             assert len(actual[key]) == 2 and max(abs(a-b) for a,b in zip(actual[key],layout[key])) < 1e-5, (path,key)

@@ -199,6 +199,9 @@ OutskirtEncounterScene loadOutskirtEncounterScene(const OutskirtSceneInputs& inp
     if (!inputs.interior.empty()) {
         require(!inputs.interiorRoot.empty(), "Outskirt interior requires a content root");
         result.interior = loadOutskirtInterior(inputs.interior,inputs.interiorRoot);
+    } else if (result.layout && !result.authoredOnly()) {
+        result.standResidents = loadStandResidents(result.layout->actors,
+            engine::env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT));
     }
     for (const auto& edge : result.exitEdges) {
         const auto delta = edge.to-edge.from;

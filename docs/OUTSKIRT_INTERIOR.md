@@ -1,5 +1,50 @@
 # Outskirt Stand interior
 
+## Main station
+
+Open **Outskirt Stand** (`fixture/scene`) in Qt. Expand **Outskirt Stand →
+Interior**. Select **Market island** in **Fixtures → Shop** or an individual item under
+**Stock → Market Island** and press **F** to frame the selection. Turn off Scene guides
+to inspect the lighting. The front and rear doors are siblings of Interior
+under Outskirt Stand. Edit **Stand Front Door** and **Stand Rear Door**
+for swing speed, trigger size and sound. The **Door Assembly** rows show the
+prepared source geometry. The moving doors open automatically in Play.
+
+From the field, approach the stand on the east side of the arena. The front
+door is near X 9.52, Z 4.05. Walk straight in and turn left toward the bar.
+For the rear exit, aim through the stockroom opening near X 15.56, Z 4.38,
+then the rear door near X 17.81, Z 4.27. The room shares the exterior world,
+player, inventory and time of day. The follow camera blends into four
+editable zones. The entrance takes precedence over the aisle and room.
+
+Face the bartender, booth visitor, traveler or counter patron and press
+**E / controller A** to talk. The counter patron has a Yes/No branch.
+These conversations use the Unreal map's lines. Stock and the till are
+scenery. There is no purchase flow.
+
+### Editing and content
+
+- `config/scenes/outskirt_station_layout.json` stores the placed actors.
+  The [editor scene model](EDITOR_SCENE_MODEL.md#outliner-correspondence-with-the-unreal-outskirt-map)
+  describes the differences from Unreal. Save a layout copy for experiments.
+- `config/scenes/outskirt_stand_residents.json` associates each resident
+  preset with its model, idle clip, scale, talk distance and dialogue.
+  Position and facing come from the selected layout actor. Move a seated
+  resident with the chair or stool when editing their placement.
+- The [prepared packages](ENVIRONMENT_ASSETS.md) supply the shell, imported
+  meshes, textures, resident models and compressor loop. `Finished walls`
+  uses its mesh for collision so the stockroom opening stays clear.
+  The shell supplies the main walls, lintels and ceiling. Larger furnishings
+  use box collision. Individual products are non-solid.
+- Use **Interior → Lighting → Interior Exposure** to adjust the room in
+  stops. The authored exposure volume covers the room only. Small display
+  items share the shadows of their shelves and cases. Overhead and cabinet
+  lights share the renderer's available slots.
+- **Outskirt Stand (Rebuild)** remains a separate authoring fixture. The original
+  room and its opening sequence are in **Outskirt Stand (Colosseum reference)**.
+
+## Colosseum reference
+
 Walk up the exterior ramp and through the doorway to enter. Approach and face
 a resident, then press **E / controller A** to talk. E, Enter or A reveals and
 advances the text. Arrow keys/D-pad choose Yes/No; Escape/B cancels ordinary

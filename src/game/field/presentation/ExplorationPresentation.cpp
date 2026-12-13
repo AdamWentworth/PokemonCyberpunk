@@ -226,9 +226,10 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
             preparation.push_back(requestGltfSceneAsset(*bank, *character, characterOptions));
             if(encounter) {
                 preparation.push_back(requestGltfSceneAsset(*bank,encounter->willieModel));
-                if(encounter->interior) {
+                if(encounter->interior)
                     preparation.push_back(requestGltfSceneAsset(*bank,encounter->interior->environment));
-                    for(const auto& actor:encounter->interior->residents)
+                if(const auto* room=encounter->residentScene()) {
+                    for(const auto& actor:room->residents)
                         preparation.push_back(requestGltfSceneAsset(*bank,actor.model));
                 }
                 if(encounter->story)for(const auto& actor:encounter->story->actors)
@@ -285,6 +286,22 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
             { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-wet-surfaces"); surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,outskirt_->sourceIdentity); }
             { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-weather-audio"); acoustics_=std::make_unique<cyberpunk::environment::WeatherAcoustics>(*rain_,false); }
         }
+        // Keep the fixed jambs and lintels. Only the field's moving actors
+        // replace the baked leaves. The battle still sees closed doors.
+        if(encounter && encounter->layout) {
+            const auto& actors=encounter->layout->actors;
+            for(const auto& [id,root]:{std::pair{"actor/stand-front-door","Front door | HINGE"},
+                                      std::pair{"actor/stand-rear-door","Rear door | HINGE"}}) {
+                const auto door=std::ranges::find(actors,id,&StationActor::id);
+                if(door==actors.end()) continue;
+                const auto& nodes=outskirt_->nodes;
+                for(int i=0;i<static_cast<int>(nodes.size());++i) {
+                    const auto parent=nodes[i].parent;
+                    if(parent>=0 && nodes[parent].name==root) atmosphereBackdropNodes_.push_back(i);
+                }
+            }
+            std::ranges::sort(atmosphereBackdropNodes_);
+        }
         require(sampleGltfScenePose(outskirt_, 0, kBindPoseClip, outskirtPose_, &error), error);
         if (!loadGltfSceneAsset(*character, wes_, &error, characterOptions))
             throw std::runtime_error(error);
@@ -296,7 +313,9 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
             if (encounter->interior) {
                 require(loadGltfSceneAsset(encounter->interior->environment,interiorAsset_,&error),error);
                 require(sampleGltfScenePose(interiorAsset_,0,kBindPoseClip,interiorPose_,&error),error);
-                for (const auto& actor : encounter->interior->residents) {
+            }
+            if (const auto* room = encounter->residentScene()) {
+                for (const auto& actor : room->residents) {
                     std::shared_ptr<const GltfSceneAsset> asset;
                     require(loadGltfSceneAsset(actor.model,asset,&error),error);
                     require(actor.clip < static_cast<int>(asset->animations.size()) &&
@@ -518,6 +537,8 @@ void ExplorationPresentation::release() {
     releaseBoundaryPreviewScope();
     releaseLandscape();
     releasePaint();
+    if(importsScope_ && !scopes_->requestWorldResourceScopeRelease(importsScope_)) std::terminate();
+    importsScope_=0;
     if (scopes_ && scope_) { if (!scopes_->requestWorldResourceScopeRelease(scope_)) std::terminate(); scope_=0; scopes_=nullptr; }
     interiorPrepared_ = false;
     motionHistory_.clear();motionActors_.clear();motionFrame_=0;motionViews_={};
@@ -675,13 +696,19 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     if ((outskirtMode_&&!authoredOnly_) || (calibration_ && engine::env::flagEnabled("PHLOSION_NIGHT_LIGHT_CALIBRATION")))
         lastEnvironment_ = cyberpunk::environment::outskirtLighting(lastEnvironment_,
             cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr), rain_ ? rain_->profile() : nullptr);
-    if(!s.indoors()) {
-        if(actorDraft) cyberpunk::environment::applyStationLights(lastEnvironment_,*actorDraft);
-        else if(stationLayout) cyberpunk::environment::applyStationLights(lastEnvironment_,stationLayout->actors);
-    }
-    if(rain_) lastEnvironment_=rain_->presentationEnvironment(lastEnvironment_,environment.mistEnabled);
     const std::span<const StationActor> authoredActors=actorDraft?*actorDraft:
         stationLayout?std::span<const StationActor>(stationLayout->actors):std::span<const StationActor>{};
+    const auto eye=activeCamera.position;
+    const bool inStand=eye.x>9.2f && eye.x<17.85f && std::abs(eye.z)<7.05f && eye.y>.15f && eye.y<3.1f;
+    const bool showRoom=inStand || s.placedActors().hingeAngle("actor/stand-front-door")!=0 ||
+        s.placedActors().hingeAngle("actor/stand-rear-door")!=0;
+    if(!s.indoors()) {
+        const bool interiorLights=inStand && !authoredOnly_ &&
+            std::ranges::any_of(authoredActors,&StationActor::insideStand);
+        cyberpunk::environment::applyStationLights(lastEnvironment_,authoredActors,
+            interiorLights?std::optional(eye+activeCamera.forward*2.f):std::nullopt);
+    }
+    if(rain_) lastEnvironment_=rain_->presentationEnvironment(lastEnvironment_,environment.mistEnabled);
     if(!s.indoors()) {
         if(const auto* local=stationEnvironmentAt(authoredActors,activeCamera.position,engine::scene::EnvironmentVolumeMode::Exposure))
             lastEnvironment_.exposure*=std::exp2(local->exposure);
@@ -862,7 +889,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     }
                 }
                 preparedActors.push_back({wes_,std::move(pose),placement,"wes",true,false});
-                if (s.indoors()) {
+                if (s.indoors() || (showRoom && s.encounterScene() && s.encounterScene()->standResidents)) {
                     const auto& residents = s.interior()->definition().residents;
                     for (std::size_t i=0; i<residents.size(); ++i) {
                         const auto& actor = residents[i];
@@ -870,11 +897,20 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                         const float seconds = s.ticks()*cyberpunk::field::fixedDelta;
                         require(sampleGltfScenePose(residents_[i],seconds,actor.clip,actorPose,&error),error);
                         ++framePreparation_[1];
-                        const auto transform = glm::translate(glm::mat4(1),actor.position) *
-                            glm::rotate(glm::mat4(1),actor.yaw,glm::vec3(0,1,0));
+                        auto position = actor.position;
+                        float yaw = actor.yaw;
+                        if (!s.indoors() && actorDraft) {
+                            const auto residentPlacement = std::ranges::find(authoredActors,actor.id,&StationActor::id);
+                            if (residentPlacement == authoredActors.end() || !residentPlacement->enabled) continue;
+                            position = residentPlacement->position;
+                            const auto* c = std::get_if<engine::scene::ActorComponents>(&residentPlacement->settings);
+                            if (c && c->marker) yaw = glm::radians(c->marker->yaw);
+                        }
+                        const auto transform = glm::translate(glm::mat4(1),position) *
+                            glm::rotate(glm::mat4(1),yaw,glm::vec3(0,1,0)) * glm::scale(glm::mat4(1),glm::vec3(actor.scale));
                         preparedActors.push_back({residents_[i],std::move(actorPose),transform,"resident/"+actor.id});
                         residentFrame_.push_back({{"id",actor.id},{"clip",actor.clip},{"animation",actor.animation},
-                            {"sample_seconds",seconds},{"position",{actor.position.x,actor.position.y,actor.position.z}}});
+                            {"sample_seconds",seconds},{"position",{position.x,position.y,position.z}}});
                     }
                 }
             }
@@ -940,6 +976,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             std::size_t collected=0;
             std::string_view id;
             std::string_view instanceAsset;
+            bool imported=false;
+            bool smallDetail=false;
             const StationAssemblyPart* asset=nullptr;
             std::array<float,16> placement{};
             std::array<float,4> tint{1,1,1,1};
@@ -985,6 +1023,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             if(!s.indoors()) for(const auto& actor:authoredActors) {
                 const auto* components=std::get_if<engine::scene::ActorComponents>(&actor.settings);
                 if(!actor.enabled||!components||!components->mesh) continue;
+                if(actor.insideStand && !showRoom) continue;
                 const auto& mesh=*components->mesh;
                 const auto* asset=stationAssetPart(mesh.asset);
                 const auto primitive=primitiveSceneAsset(mesh.asset);
@@ -993,7 +1032,10 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 if (!asset && !standalone) continue;
                 PreparedStationProp prepared{.id=actor.id,.asset=asset,.tint={mesh.tint.r,mesh.tint.g,mesh.tint.b,1},
                     .material=standalone?-1:resolveStationMaterial(*outskirt_,mesh.material)};
-                if (imported && !mesh.solid && isStationStaticGeometry(actor)) prepared.instanceAsset=mesh.asset;
+                if(imported) {
+                    prepared.imported=true;
+                    if(!mesh.solid && isStationStaticGeometry(actor)) prepared.instanceAsset=mesh.asset;
+                }
                 auto origin=asset?asset->origin:glm::vec3(0);
                 if (imported) origin = stationImportOrigin(*imported, components->hinge.has_value());
                 if(asset&&components->hinge) origin={asset->minimum.x,asset->minimum.y,asset->origin.z};
@@ -1002,6 +1044,13 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     glm::mat4_cast(engine::scene::staticMeshRotation(mesh,hinge))*
                     glm::scale(glm::mat4(1),primitive?engine::scene::primitiveMeshDimensions(mesh):glm::vec3(mesh.scale))*
                     glm::translate(glm::mat4(1),-origin);
+                // Small, non-solid shelf stock uses the shelf's shadow. Only collect
+                // visible items for the primary view. Probe captures use the shell.
+                if(actor.insideStand && imported && !prepared.instanceAsset.empty() &&
+                   glm::length(imported->maximum-imported->minimum)*mesh.scale<=.5f) {
+                    if(!stationDetailVisible(*imported,vp*placement)) continue;
+                    prepared.smallDetail=true;
+                }
                 std::copy_n(glm::value_ptr(placement),16,prepared.placement.begin());
                 if (standalone) {
                     GltfScenePose pose;
@@ -1109,7 +1158,16 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 requests.push_back({*collectedLandscape,landscapeOptions});
             }
             for(const auto& prop:preparedProps) {
+                if(shadowPass && prop.smallDetail) continue;
                 auto propOptions=options;
+                if(prop.imported) {
+                    // The authored room streams in separately from the exterior and weather.
+                    if(!importsScope_) {
+                        importsScope_=scopes_->createWorldResourceScope(256ull*1024*1024);
+                        require(importsScope_!=0,"Could not create the imported mesh scope");
+                    }
+                    propOptions.resourceScope=importsScope_;
+                }
                 if(prop.asset) propOptions.excludedNodes=prop.asset->excludedNodes;
                 else {
                     propOptions.excludedNodes={};

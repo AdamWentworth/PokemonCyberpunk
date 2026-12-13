@@ -39,15 +39,15 @@
     {
       "id": "outskirt-station-v1",
       "owner": "game",
-      "release": "outskirt-station-v1/2026-12-12-outdoor-layout-audio",
-      "manifest_sha256": "db4f565430f576dfd19bc7d78e8656ce93e1a29b4524374773575fd79889e89c",
+      "release": "outskirt-station-v1/2026-12-12-interior",
+      "manifest_sha256": "4e4cc69434c3074357ca823f34f87c1bd9546be879c0be34e5c1169e90c42a35",
       "target": ".phlosion/outskirt-station/v1"
     },
     {
       "id": "outskirt-indirect-v1",
       "owner": "game",
-      "release": "outskirt-indirect-v1/2026-12-12-outdoor-layout",
-      "manifest_sha256": "494dbd3f533d5a5698425846718f6f396a8039ce32a8b48f68a4131bfb692e49",
+      "release": "outskirt-indirect-v1/2026-12-12-interior",
+      "manifest_sha256": "4f2a600638467f11a5a467e1a79da2ef86a68b7718e4747483624408a6f742c3",
       "target": ".phlosion/outskirt-station/v1"
     },
     {
@@ -119,6 +119,13 @@
       "release": "wes-v004/2026-12-12-motion",
       "manifest_sha256": "4d7f11d0b0b328375dd6c24d8b2f3e195d733657f06450790241d5b3408fed6a",
       "target": ".phlosion/characters/wes-v004"
+    },
+    {
+      "id": "outskirt-interior-v1",
+      "owner": "game",
+      "release": "outskirt-interior-v1/2026-12-12-interior-furnished",
+      "manifest_sha256": "076105f525c850f1493baff09f9eb1a56d44ff0bd2fd85daf6f4bb54475b3d9e",
+      "target": "content/phlosion/Imported"
     }
   ]
 }

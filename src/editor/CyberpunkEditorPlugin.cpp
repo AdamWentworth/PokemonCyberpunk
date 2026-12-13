@@ -112,6 +112,9 @@ std::vector<SoundAsset> projectSounds(const std::filesystem::path& projectRoot) 
     }
     add(projectRoot/"content/audio/actors/hinge.wav","sound/actor/hinge","Door Hinge",
         "Sound Effects/Props","Dry hinge squeak and latch click.");
+    if(std::filesystem::is_regular_file(projectRoot/"content/phlosion/Imported/audio/freezer.wav"))
+        add(projectRoot/"content/phlosion/Imported/audio/freezer.wav","sound/actor/freezer","Freezer Compressor",
+            "Sound Effects/Props","Compressor loop for the display freezers.");
     return assets;
 }
 
@@ -754,6 +757,8 @@ public:
         const auto bounds=localTerrainBounds(part).value_or(std::pair{part.minimum,part.maximum});
         const std::string_view partId(part.id),group(part.folder);
         const bool door=partId=="outskirt/front-door"||partId=="outskirt/rear-door";
+        const char* label=partId=="outskirt/front-door"?"Front Door Assembly":
+            partId=="outskirt/rear-door"?"Rear Door Assembly":part.label;
         const bool forecourt=partId=="outskirt/forecourt-ground";
         const char* role=nullptr;
         if(partId.starts_with("outskirt/road")) role="road";
@@ -770,11 +775,13 @@ public:
         else if(group=="Exterior/Outskirt Stand") folder="Outskirt Stand";
         else if(partId=="outskirt/desert-stone") folder="Environment/Forecourt Detail";
         engine::editor::EditorProjectLayoutObject object{
-            .stableId=part.id,.displayName=forecourt?"Forecourt Ground":part.label,.typeName=door?"Door Mesh":"Static Mesh",
+            .stableId=part.id,.displayName=forecourt?"Forecourt Ground":label,.typeName=door?"Door Mesh":"Static Mesh",
             .coordinateSystem="World metres (X / height / Z)",
             .reason="Part of the prepared station assembly.",.targetKind=role,
             .categoryPath=folder,.prefabAssetId=part.assetId,
-            .inspectorTitle=part.label,.inspectorSummary="Original station part from the prepared environment.",
+            .inspectorTitle=label,.inspectorSummary=door?
+                "Prepared frame and closed door source. Select Stand Front Door or Stand Rear Door to edit the moving leaf.":
+                "Original station part from the prepared environment.",
             .viewportHint="Frame this part or browse its reusable source asset.",
             .capabilities=engine::editor::EditorProjectLayoutReadOnlyDetails,
             .sourceTranslation=coordinates(part.origin),.translation=coordinates(part.origin),
@@ -1399,6 +1406,8 @@ public:
             if(scene->interior) {
                 add(scene->interior->environment);
                 for(const auto& resident:scene->interior->residents) add(resident.model);
+            } else if(scene->standResidents) {
+                for(const auto& resident:scene->standResidents->residents) add(resident.model);
             }
             if(scene->story) for(const auto& actor:scene->story->actors) add(actor.model);
             for(const auto& asset:referenceAssets_)

@@ -117,6 +117,14 @@ ExplorationSession::ExplorationSession(std::string name, bool automation,
             require(interiorWorld_->addBox(d,{.3f,.55f,.3f},collider,&error),error);
         }
         require(interiorWorld_->createCharacter(playerSettings,room.insideSpawn,interiorPlayerId_,&error),error);
+    } else if (encounterScene_ && encounterScene_->standResidents) {
+        interior_ = std::make_unique<OutskirtInterior>(encounterScene_->standResidents);
+        for (const auto& actor : encounterScene_->standResidents->residents) {
+            collision::StaticColliderDesc desc;
+            desc.position = actor.position + glm::vec3(0,.65f,0);
+            collision::ColliderId collider;
+            require(world_.addBox(desc,{.25f,.65f,.25f},collider,&error),error);
+        }
     }
 }
 bool ExplorationSession::playerSpawnHasGround() const {
@@ -220,6 +228,7 @@ void ExplorationSession::reset(bool safe) {
     if (travel_) travel_->reset();
     fieldAudio_.suspend();
     placedActors_.reset(world_);
+    follow_={};
     std::string error;
     actions_.setEnabled(false);
     if (input_) { input_->takeLookDelta(); input_->takeZoomDelta(); }
@@ -418,7 +427,7 @@ void ExplorationSession::tick() {
         frame.zoomDelta = frame.zoomRate = 0;
         require(interiorRig_->step(frame,pose_,nullptr,&error),error);
     } else {
-        require(rig_.step(frame,pose_,&world_,&error),error);
+        stepFollowCamera(frame);
         if(const auto active=placedActors_.camera()) {
             pose_.position=active->position;
             pose_.forward=active->forward;
@@ -432,6 +441,47 @@ void ExplorationSession::tick() {
     }
     record("tick");
 }
+void ExplorationSession::stepFollowCamera(camera::ExplorationCameraFrame frame) {
+    std::string error;
+    const auto* actor=placedActors_.followZone();
+    if(!actor && !follow_.outdoorDistance) {
+        require(rig_.step(frame,pose_,&world_,&error),error);
+        return;
+    }
+    // Keep the user's orbit and zoom. Move the collision probe above the
+    // furniture, then tilt the lens independently of the collision sweep.
+    const auto& settings=rig_.settings();
+    if(!follow_.outdoorDistance) follow_.outdoorDistance=pose_.desiredDistance;
+    const auto* zone=actor?&*actor->followZone:nullptr;
+    const float dt=frame.deltaSeconds;
+    const float rate=std::min(1.f,7.f*dt);
+    const auto blend=[rate](float from,float to) {
+        return std::abs(to-from)<.0005f?to:glm::mix(from,to,rate);
+    };
+    follow_.outdoorDistance=std::clamp(follow_.outdoorDistance+frame.zoomDelta+frame.zoomRate*dt,
+        settings.minDistance,settings.maxDistance);
+    const float distance=zone?zone->distance:follow_.outdoorDistance;
+    frame.zoomRate=0;
+    frame.zoomDelta=blend(pose_.desiredDistance,distance)-pose_.desiredDistance;
+    follow_.pivot=blend(follow_.pivot,zone?zone->pivotHeight-settings.pivotOffset.y:0.f);
+    frame.targetPosition.y+=follow_.pivot;
+    const float angle=zone?std::atan2(zone->eyeHeight-zone->pivotHeight,distance):0.f;
+    const float pitch=blend(follow_.pitch,angle);
+    frame.lookDeltaRadians.y+=pitch-follow_.pitch;
+    follow_.pitch=pitch;
+    follow_.extraFov=blend(follow_.extraFov,zone?zone->extraFov:0.f);
+    follow_.tilt=blend(follow_.tilt,zone?glm::radians(zone->downwardTilt):0.f);
+    require(rig_.step(frame,pose_,&world_,&error),error);
+    const auto forward=pose_.forward;
+    pose_.forward=std::cos(follow_.tilt)*forward-std::sin(follow_.tilt)*pose_.up;
+    pose_.up=std::cos(follow_.tilt)*pose_.up+std::sin(follow_.tilt)*forward;
+    pose_.lookTarget=pose_.position+pose_.forward;
+    pose_.pitchRadians+=follow_.tilt;
+    pose_.verticalFovDegrees=std::clamp(pose_.verticalFovDegrees+follow_.extraFov,15.f,120.f);
+    if(!zone && !follow_.pivot && !follow_.pitch && !follow_.extraFov && !follow_.tilt &&
+       std::abs(pose_.desiredDistance-distance)<.0001f) follow_={};
+}
+
 void ExplorationSession::placeAtDoor() {
     std::string error;
     const auto& room = interior_->definition();
@@ -462,7 +512,10 @@ nlohmann::json ExplorationSession::state() const {
         devices.push_back({{"name",d.name},{"selected",active}});
     }
     const auto move = action("move");
-    return {{"collider_count",world_.colliderCount()},{"actor_runtime",placedActors_.state()},{"layout",encounterScene_ && encounterScene_->layout?encounterScene_->layout->json():nlohmann::json(nullptr)}, {"interior",interior_ ? interior_->state() : nlohmann::json(nullptr)},{"facing",playerFacing_},{"world_map", travel_ ? travel_->state() : nlohmann::json(nullptr)}, {"story", story_ ? story_->state() : nlohmann::json(nullptr)}, {"field_summary_model", fieldSummaryModel_.state()}, {"field_audio", fieldAudio_.state()}, {"field_menu", fieldMenu_ ? fieldMenu_->state() : nlohmann::json(nullptr)}, {"tick",ticks_},{"input_frame",inputFrames_},{"case",case_},{"player",vec(playerState_.center)},{"velocity",vec(playerState_.velocity)},
+    return {{"collider_count",world_.colliderCount()},{"actor_runtime",placedActors_.state()},{"layout",encounterScene_ && encounterScene_->layout?encounterScene_->layout->json():nlohmann::json(nullptr)},
+        {"interior",interior_ && !interior_->definition().sharedWorld ? interior_->state() : nlohmann::json(nullptr)},
+        {"stand_dialogue",interior_ && interior_->definition().sharedWorld ? interior_->state() : nlohmann::json(nullptr)},
+        {"facing",playerFacing_},{"world_map", travel_ ? travel_->state() : nlohmann::json(nullptr)}, {"story", story_ ? story_->state() : nlohmann::json(nullptr)}, {"field_summary_model", fieldSummaryModel_.state()}, {"field_audio", fieldAudio_.state()}, {"field_menu", fieldMenu_ ? fieldMenu_->state() : nlohmann::json(nullptr)}, {"tick",ticks_},{"input_frame",inputFrames_},{"case",case_},{"player",vec(playerState_.center)},{"velocity",vec(playerState_.velocity)},
         {"ground",static_cast<int>(playerState_.groundState)},{"support",playerState_.support ? playerState_.support->userData : 0},
         {"npc",vec(npcState_.center)},{"npc_blocked",npcBlocked_},{"npc_retries",npcRetries_},
         {"sensor",sensorActive_},{"can_interact",canInteract()},{"encounter_requested",encounterRequested_},
@@ -481,6 +534,7 @@ bool ExplorationSession::canInteract() const {
     if (interior_ && interior_->modal()) return false;
     if (indoors()) return (!fieldMenu_ || !fieldMenu_->visible()) && interior_->nearby(playerState_.center,playerFacing_) >= 0;
     if (!encounterScene_ || encounterScene_->authoredOnly() || (travel_ && travel_->active()) || (story_ && story_->active()) || (fieldMenu_ && fieldMenu_->visible())) return false;
+    if (interior_ && interior_->nearby(playerState_.center,playerFacing_) >= 0) return true;
     if (fieldMenu_) {
         const auto party = fieldMenu_->battleState().at("party");
         if (party[0].at("hp") == 0 && party[1].at("hp") == 0) return false;

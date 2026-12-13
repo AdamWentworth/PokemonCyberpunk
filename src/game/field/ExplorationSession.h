@@ -109,6 +109,10 @@ private:
     collision::CharacterId playerId_, npcId_;
     collision::CharacterState playerState_, npcState_;
     camera::ExplorationCameraRig rig_;
+    struct FollowBlend {
+        float outdoorDistance=0, pivot=0, pitch=0, extraFov=0, tilt=0;
+    } follow_;
+    void stepFollowCamera(camera::ExplorationCameraFrame frame);
     camera::ExplorationCameraPose pose_;
     engine::editor::EditorSdlGameInputContext context_;
     int ticks_ = 0, resets_ = 0, npcBlocked_ = 0, npcRetries_ = 0, npcStall_ = 0, npcWait_ = 0;

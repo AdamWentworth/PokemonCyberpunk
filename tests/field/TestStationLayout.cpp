@@ -145,14 +145,14 @@ void verifyRepeatedMeshes(const std::filesystem::path& path) {
     layout.authoredOnly=true;
     ActorComponents parts;
     parts.mesh=StaticMesh{.asset="primitive/cube",.half={.3f,.5f,.2f},.solid=false};
-    for(int i=0;i<257;++i) {
+    for(std::size_t i=0;i<=StationLayout::maxActors;++i) {
         layout.actors.push_back({"actor/item-"+std::to_string(i),"Item","Rack/Stock","primitive/cube",
             {float(i%16),0,float(i/16)},true,parts});
     }
     rejects([&]{layout.validate();});
     layout.actors.pop_back();
     layout.validate();
-    layout.actors.resize(97);
+    layout.actors.resize(StationLayout::maxActorSlots+1);
     auto invalid=layout;
     for(auto& actor:invalid.actors) std::get<ActorComponents>(actor.settings).mesh->solid=true;
     rejects([&]{invalid.validate();});
@@ -164,6 +164,7 @@ void verifyRepeatedMeshes(const std::filesystem::path& path) {
     rejects([&]{invalid.validate();});
     invalid.actors.pop_back();
     invalid.validate();
+    layout.actors.resize(97);
 
     { std::ofstream file(path);file<<layout.json().dump(2); }
     cyberpunk::editor::StationLayoutEditor editor;
@@ -193,7 +194,7 @@ void verifyRepeatedMeshes(const std::filesystem::path& path) {
     editor.bind(path.string());
     CHECK(editor.object(96).rotationDegrees==edits.back().rotationDegrees);
     const char* ids[]{"actor/item-0","actor/item-96"};
-    CHECK(editor.repeatLimit(ids,2)==79);
+    CHECK(editor.repeatLimit(ids,2)==(StationLayout::maxActors-97)/2);
     const char* repeated[]{ids[0],ids[0]};
     CHECK(!editor.repeatLimit(repeated,2)&&!editor.repeatLimit(nullptr,1));
     engine::editor::EditorSceneRepeat row{ids,2,3,{0,0,.125f}};
@@ -208,7 +209,7 @@ void verifyRepeatedMeshes(const std::filesystem::path& path) {
     }
     editor.cancel();
     CHECK(editor.draft()==saved);
-    row.copies=80;
+    row.copies=editor.repeatLimit(ids,2)+1;
     CHECK(!editor.stageRepeat(row,&copies,&error)&&copies.empty()&&editor.draft()==saved);
     row.copies=2;
     row.offset={};
@@ -222,10 +223,69 @@ void verifyRepeatedMeshes(const std::filesystem::path& path) {
     CHECK(editor.stageHistory(true,&error)&&editor.commit(&error)&&StationLayout::load(path).actors.size()==101);
 }
 
+void verifyStandRoom(const cyberpunk::field::StationLayout& layout) {
+    using namespace cyberpunk::field;
+    using namespace engine;
+    auto find=[&](std::string_view id) -> const StationActor& {
+        auto it=std::ranges::find(layout.actors,id,&StationActor::id);
+        CHECK(it!=layout.actors.end());
+        return *it;
+    };
+    for(const auto* id:{"actor/stand-front-door","actor/stand-rear-door"}) {
+        const auto& door=std::get<scene::ActorComponents>(find(id).settings);
+        CHECK(door.hinge && door.trigger && door.mesh && door.mesh->solid);
+    }
+    CHECK(find("actor/stand-market-island").insideStand);
+    CHECK(find("actor/stand-finished-walls").meshCollision);
+    presentation::StationImport item{.minimum={-.1f,0,-.1f},.maximum={.1f,.2f,.1f}};
+    CHECK(presentation::stationDetailVisible(item,glm::mat4(1)));
+    CHECK(presentation::stationDetailVisible(item,glm::translate(glm::mat4(1),glm::vec3(1.08f,0,0))));
+    CHECK(!presentation::stationDetailVisible(item,glm::translate(glm::mat4(1),glm::vec3(1.2f,0,0))));
+    CHECK(std::ranges::count_if(layout.actors,[](const StationActor& a) {
+        return a.preset.starts_with("resident/");
+    })==4);
+    CHECK(stationEnvironmentAt(layout.actors,{13,1,0},scene::EnvironmentVolumeMode::Exposure));
+    CHECK(!stationEnvironmentAt(layout.actors,{0,1,-2},scene::EnvironmentVolumeMode::Exposure));
+    render::WorldEnvironmentLighting lighting{};
+    cyberpunk::environment::applyStationLights(lighting,layout.actors);
+    CHECK(std::ranges::none_of(lighting.rectLights,[](const auto& light){return light.range>0;}));
+    cyberpunk::environment::applyStationLights(lighting,layout.actors,glm::vec3(13,1,-4));
+    CHECK(std::ranges::any_of(lighting.rectLights,[](const auto& light){return light.range>2;}));
+
+    const StationActor zones[]{find("actor/stand-outskirt-stand-indoor-camera"),find("actor/stand-bar-camera")};
+    StationLayout invalid=layout;
+    auto bar=std::ranges::find(invalid.actors,zones[1].id,&StationActor::id);
+    bar->followZone->distance=0;
+    bool rejected=false;
+    try { invalid.validate(); } catch(const std::runtime_error&) { rejected=true; }
+    CHECK(rejected);
+    collision::CollisionWorld world;
+    collision::CharacterId player;
+    std::string error;
+    CHECK(world.createCharacter({}, {13,1,0},player,&error));
+    StationActorRuntime runtime;
+    runtime.bind(zones,world);
+    auto zoneAt=[&](glm::vec3 position) {
+        CHECK(world.teleportCharacter(player,position,&error));
+        collision::CharacterTriggerSample sample;
+        CHECK(world.sampleCharacterTriggers(player,sample,{},&error));
+        CHECK(!runtime.step(world,sample,position,false,1.f/60));
+        const auto* zone=runtime.followZone();
+        return zone?zone->id:std::string{};
+    };
+    CHECK(zoneAt({13,1,0})==zones[0].id);
+    CHECK(zoneAt({13,1,-4})==zones[1].id);
+    CHECK(zoneAt({13,1,0})==zones[0].id);
+    CHECK(zoneAt({1,1,-2}).empty());
+}
+
 int main(int argc,char** argv) try {
     using namespace cyberpunk::field;
     CHECK(argc==2||argc==3);
     auto layout=StationLayout::load(argv[1]);
+    CHECK(StationLayout::parse(layout.json())==layout);
+    verifyStandRoom(layout);
+    layout.actors.clear();
     layout.props.clear();
     CHECK(layout.arena==glm::vec2(0,0));CHECK(layout.exits().size()==layout.boundary.size());
     CHECK(layout.playerSpawn()==glm::vec3(1,.9f,-2));

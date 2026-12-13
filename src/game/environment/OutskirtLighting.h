@@ -3,6 +3,7 @@
 #include "engine/render/IWorldDirectionalShadow.h"
 #include "engine/render/WorldSunShadows.h"
 #include "game/environment/OutdoorProfile.h"
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -37,7 +38,8 @@ bool outskirtFixturePreviewEnabled(const OutdoorProfile* profile = configuredOut
 engine::render::WorldEnvironmentLighting outskirtLighting(
     const engine::render::WorldEnvironmentLighting& atmosphere, bool fixturesEnabled = false,
     const OutdoorProfile* profile = configuredOutdoorProfile());
-void applyStationLights(engine::render::WorldEnvironmentLighting&,std::span<const field::StationActor>);
+void applyStationLights(engine::render::WorldEnvironmentLighting&,std::span<const field::StationActor>,
+    std::optional<glm::vec3> roomFocus=std::nullopt);
 // Recovered sky shells and distant painted billboards replaced by atmosphere.
 std::vector<int> outskirtAtmosphereBackdropNodes(
     const engine::render::gltf::scene::GltfSceneAsset& asset);

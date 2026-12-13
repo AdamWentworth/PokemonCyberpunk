@@ -1,0 +1,55 @@
+{
+  "schema": "cyberpunk-stand-residents-v1",
+  "residents": {
+    "resident/bartender": {
+      "model": "Bartender.glb",
+      "animation": "A_Bartender_Idle",
+      "scale": 0.89,
+      "radius": 2.55,
+      "pages": [
+        "You're a long way from the usual stops. First time in here?",
+        "Pull up a stool. Out here, a traveler can stay as long as they need."
+      ]
+    },
+    "resident/booth-visitor-1": {
+      "model": "BoothVisitorMan.glb",
+      "animation": "A_BoothVisitorMan_SeatedIdle",
+      "scale": 0.96,
+      "radius": 1.65,
+      "pages": [
+        "A hideout goes up in smoke, and suddenly everybody's an expert. I say trouble finally caught up with them.",
+        "I stay out of trouble. Worst thing that'll catch up with me is my bar tab!"
+      ]
+    },
+    "resident/traveler": {
+      "model": "BoothVisitorWoman.glb",
+      "animation": "A_BoothVisitorWoman_SeatedIdle",
+      "scale": 0.96,
+      "radius": 1.65,
+      "pages": [
+        "Team Snagem stole Pokémon right out of trainers' hands. Don't ask me to feel sorry for them.",
+        "If that blast put an end to the gang, I'd call it good news."
+      ]
+    },
+    "resident/counter-patron": {
+      "model": "CounterPatron.glb",
+      "animation": "A_CounterPatron_SeatedIdle",
+      "scale": 0.96,
+      "radius": 1.65,
+      "pages": [
+        "Have you heard what Team Snagem does?"
+      ],
+      "answers": [
+        [
+          "Then you know what kind of crew they are.",
+          "Makes you wonder how many trainers walked away from those battles without their partners."
+        ],
+        [
+          "They make a business out of stealing Pokémon from trainers.",
+          "Watch for a Snag Ball. They can use one during a battle to take a Pokémon that already has a trainer.",
+          "You look like you battle. Keep your team close out there."
+        ]
+      ]
+    }
+  }
+}

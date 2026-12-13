@@ -3,11 +3,14 @@
 #include "engine/narrative/SequencePlayer.h"
 #include <nlohmann/json.hpp>
 #include <array>
+#include <filesystem>
+#include <span>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace cyberpunk::field {
+struct StationActor;
 struct InteriorDoor {
     float xMin = 0, xMax = 0, z = 0, yMin = 0, yMax = 0;
     int direction = 0;
@@ -16,7 +19,7 @@ struct InteriorDoor {
 struct InteriorResident {
     std::string id, model, animation;
     glm::vec3 position{};
-    float yaw = 0, radius = 0;
+    float yaw = 0, radius = 0, scale = 1;
     int clip = 0, messageId = 0;
     std::vector<std::string> pages;
     std::array<std::vector<std::string>, 2> answers;
@@ -30,9 +33,13 @@ struct OutskirtInteriorDefinition {
     glm::vec3 insideSpawn{}, outsideSpawn{};
     engine::camera::ExplorationCameraSettings camera;
     int fadeTicks = 15;
+    bool sharedWorld = false;
 };
 std::shared_ptr<const OutskirtInteriorDefinition> loadOutskirtInterior(
     const std::string& scenePath, const std::string& depotPath);
+
+std::shared_ptr<const OutskirtInteriorDefinition> loadStandResidents(
+    std::span<const StationActor> actors, const std::filesystem::path& project);
 
 class OutskirtInterior {
 public:

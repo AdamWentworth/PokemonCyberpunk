@@ -1,4 +1,5 @@
 #include "game/field/StationActorRuntime.h"
+#include "game/field/presentation/StationStaticMeshes.h"
 #include "engine/render/gltf/GltfSceneAsset.h"
 #include "engine/render/gltf/PrimitiveSceneAssets.h"
 #include "engine/core/Environment.h"
@@ -24,6 +25,7 @@ std::shared_ptr<const audio::AudioClip> clip(std::string_view asset) {
     if(asset.starts_with("sound/weather/"))
         path=project/"content/audio/weather"/(std::string(asset.substr(14))+".wav");
     else if(asset=="sound/actor/hinge") path=project/"content/audio/actors/hinge.wav";
+    else if(asset=="sound/actor/freezer") path=project/"content/phlosion/Imported/audio/freezer.wav";
     else throw std::runtime_error("Unknown placed actor sound "+std::string(asset));
     return vfx::portable::loadPcmWav(path);
 }
@@ -36,6 +38,23 @@ bool meshCollider(const StationActor& actor,float extraYaw,collision::CollisionW
     const auto half=c.mesh->half*c.mesh->scale;
     collision::StaticColliderDesc d;
     d.rotation=scene::staticMeshRotation(*c.mesh,extraYaw);
+    if(actor.meshCollision) {
+        // A box across the stockroom partition would seal the doorway.
+        presentation::StationImport model;
+        const auto project=env::get("PHLOSION_BATTLE_POKEMON_ROOT").value_or(CYBERPUNK_PROJECT_ROOT);
+        if(!presentation::loadStationImport(project,c.mesh->asset,model,error)) return false;
+        const auto origin=presentation::stationImportOrigin(model);
+        std::vector<glm::vec3> vertices;
+        std::vector<std::uint32_t> indices;
+        for(const auto& part:model.asset->primitives) {
+            const auto first=static_cast<std::uint32_t>(vertices.size());
+            for(const auto& v:part.vertices)
+                vertices.emplace_back((glm::vec3(v.x,v.y,v.z)-origin)*c.mesh->scale);
+            for(auto index:part.indices) indices.push_back(first+index);
+        }
+        d.position=actor.position;
+        return world.addTriangleMesh(d,vertices,indices,out,error);
+    }
     if(const auto primitive=render::gltf::scene::primitiveSceneAsset(c.mesh->asset)) {
         const auto dimensions=scene::primitiveMeshDimensions(*c.mesh);
         const auto& mesh=primitive->primitives.front();
@@ -250,6 +269,15 @@ bool StationActorRuntime::emitting(std::string_view id) const {
     const auto item=std::ranges::find_if(instances_,[&](const auto& i){return i.actor.id==id;});
     return item!=instances_.end()&&item->activated;
 }
+const StationActor* StationActorRuntime::followZone() const {
+    const StationActor* best=nullptr;
+    for(const auto& item:instances_) {
+        const auto& zone=item.actor.followZone;
+        if(item.inside && zone && (!best || zone->priority>best->followZone->priority)) best=&item.actor;
+    }
+    return best;
+}
+
 std::optional<StationCameraView> StationActorRuntime::camera() const {
     for(const auto& item:instances_) {
         const auto& trigger=parts(item.actor).trigger;
@@ -264,7 +292,8 @@ nlohmann::json StationActorRuntime::state() const {
     for(const auto& item:instances_)
         actors[item.actor.id]={{"inside",item.inside},{"enter",item.enters},{"exit",item.exits},
             {"hinge_degrees",item.yaw},{"emitting",item.activated},{"voice",item.voice}};
-    return {{"placed",std::move(actors)},{"audio_peak",output_.lastPeak()}};
+    const auto* zone=followZone();
+    return {{"placed",std::move(actors)},{"audio_peak",output_.lastPeak()},{"follow_zone",zone?zone->id:""}};
 }
 
 } // namespace cyberpunk::field

@@ -208,7 +208,8 @@ engine::render::WorldEnvironmentLighting outskirtLighting(
         for (auto& channel : result.pointLights[i].intensity) channel *= groupGains[i];
     return result;
 }
-void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::span<const field::StationActor> actors) {
+void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::span<const field::StationActor> actors,
+    std::optional<glm::vec3> roomFocus) {
     const auto array=[](glm::vec3 value){return std::array{value.x,value.y,value.z};};
     auto pointSlot=world.pointLights.end();
     const auto findIdentity=[&](std::string_view id) {
@@ -221,8 +222,31 @@ void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::spa
             identity=((identity+2)&authoredMask)|1ull;
         return identity;
     };
+    // The exterior already owns most local-light slots. Inside the sealed
+    // stand, spend the same bounded budget on nearby interior fixtures.
+    std::vector<const field::StationActor*> selected;
+    if(roomFocus) {
+        world.rectLights={};
+        world.pointLights={};
+    }
     for(const auto& actor:actors) {
-        if(!actor.enabled) continue;
+        if(!actor.enabled || actor.insideStand!=roomFocus.has_value()) continue;
+        const auto* c=std::get_if<engine::scene::ActorComponents>(&actor.settings);
+        if((c&&(c->pointLight||c->directionalLight||c->skyLight)) ||
+           std::holds_alternative<field::StationAreaLight>(actor.settings)) selected.push_back(&actor);
+    }
+    if(roomFocus) {
+        const auto distance=[&](const auto* actor) {
+            const auto v=actor->position-*roomFocus;
+            // Keep broad ceiling lights in the budget among short shelf strips.
+            const auto* area=std::get_if<field::StationAreaLight>(&actor->settings);
+            const float range=area?std::max(area->range,.1f):1.f;
+            return glm::dot(v,v)/(range*range);
+        };
+        std::stable_sort(selected.begin(),selected.end(),[&](auto a,auto b){return distance(a)<distance(b);});
+    }
+    for(const auto* source:selected) {
+        const auto& actor=*source;
         const auto* components=std::get_if<engine::scene::ActorComponents>(&actor.settings);
         if(components&&components->pointLight&&components->pointLight->intensity>0&&pointSlot!=world.pointLights.begin()) {
             const auto& light=*components->pointLight;

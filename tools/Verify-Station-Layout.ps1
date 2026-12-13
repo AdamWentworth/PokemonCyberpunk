@@ -140,7 +140,8 @@ if ($Stage -in @('all','plan','authoring','batch')) {
     $requiredVisible = 2 + @($layout.boundary).Count
     $expectedIds = @('arena','field') + @($layout.boundary | ForEach-Object id) +
         @($layout.marker_posts | Where-Object { $_ } | ForEach-Object id) +
-        @($layout.placed_props | Where-Object { $_ } | ForEach-Object id)
+        @($layout.placed_props | Where-Object { $_ } | ForEach-Object id) +
+        @($layout.scene_actors | Where-Object { $_ } | ForEach-Object id)
     $sourceLinks = [ordered]@{
         'outskirt/fuel-canopy' = 'station/fuel-canopy'
         'outskirt/fuel-pump-1' = 'station/fuel-pump'

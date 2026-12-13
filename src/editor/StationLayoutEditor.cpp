@@ -704,6 +704,13 @@ std::vector<engine::editor::EditorProjectCommandField> StationLayoutEditor::acto
         number("blue","Blue",light->color.b,0,1,.05f)};
     if(const auto* c=std::get_if<ActorComponents>(&item->settings)) {
         std::vector<EditorProjectCommandField> fields;
+        if(const auto& zone=item->followZone) fields={
+            number("distance","Follow Distance",zone->distance,.5f,30,.05f),
+            number("pivot-height","Probe Height",zone->pivotHeight,0,3,.01f),
+            number("eye-height","Eye Lift",zone->eyeHeight,-2,3,.01f),
+            number("extra-fov","Additional Field of View",zone->extraFov,-20,30,.5f),
+            number("downward-tilt","Downward Tilt",zone->downwardTilt,-30,45,.5f),
+            number("priority","Priority",zone->priority,0,100,1)};
         engine::scene::actorProperties(*c,[&](auto,auto key,auto label,float v,float low,float high,float step){
             fields.push_back(number(key,label,v,low,high,step));
         },[&](auto,auto key,auto label,bool v){
@@ -743,6 +750,14 @@ bool StationLayoutEditor::stageActorField(std::string_view id,const engine::edit
             else if(key=="green") light->color.g=number;
             else light->color.b=number;
         } else if(auto* components=std::get_if<ActorComponents>(&target->settings)) {
+            if(auto& zone=target->followZone) {
+                if(key=="distance") zone->distance=number;
+                if(key=="pivot-height") zone->pivotHeight=number;
+                if(key=="eye-height") zone->eyeHeight=number;
+                if(key=="extra-fov") zone->extraFov=number;
+                if(key=="downward-tilt") zone->downwardTilt=number;
+                if(key=="priority") zone->priority=number;
+            }
             engine::scene::actorProperties(*components,[&](auto,auto id,auto,float& v,auto,auto,auto){
                 if(key==id) v=value.floatValue;
             },[&](auto,auto id,auto,bool& v){
@@ -1136,7 +1151,8 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
         const auto* weather=std::get_if<field::StationWeather>(&actor.settings);
         const auto* c=std::get_if<ActorComponents>(&actor.settings);
         const auto* camera=std::get_if<field::StationCamera>(&actor.settings);
-        const auto* title=c?engine::scene::actorType(*c):weather?"World Environment":light?"Rect Light":
+        const auto* title=actor.preset.starts_with("resident/")?"Resident":
+            actor.followZone?"Follow Camera Zone":c?engine::scene::actorType(*c):weather?"World Environment":light?"Rect Light":
             camera&&camera->railSeconds?"Rail Camera":"Camera";
         const char* folder=actor.folder.c_str();
         EditorProjectLayoutObject result{.stableId=actor.id.c_str(),.displayName=actor.name.c_str(),.typeName=title,

@@ -26,8 +26,17 @@ foreach ($probe in $probes) {
     if ($probe -ne 'returned') {
         $scene=Get-Content -LiteralPath $source -Raw | ConvertFrom-Json
         # These probes deliberately override the normal editable field spawn.
-        $scene.PSObject.Properties.Remove('layout')
-        $scene.wes_spawn=$positions[$probe]
+        if ($probe -eq 'door') {
+            # Keep the real hinge, room and camera zones in this traversal.
+            $layout = Get-Content -LiteralPath (Join-Path $projectRoot 'config/scenes/outskirt_station_layout.json') -Raw | ConvertFrom-Json
+            $start = @{offset=@(($positions.door[0]-$layout.field_center[0]-1),($positions.door[2]-$layout.field_center[1])); yaw_degrees=0}
+            $layout | Add-Member -NotePropertyName player_start -NotePropertyValue $start -Force
+            $scene.layout = 'door-layout.json'
+            $layout | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $OutputRoot $scene.layout) -Encoding utf8
+        } else {
+            $scene.PSObject.Properties.Remove('layout')
+            $scene.wes_spawn=$positions[$probe]
+        }
         $options.CameraYaw=$angles[$probe]*[Math]::PI/180
         $scenePath=Join-Path $OutputRoot "$probe-encounter.json"
         $scene | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $scenePath

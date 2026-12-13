@@ -19,6 +19,7 @@ $authoring = $Force -or @('SourceBlend','GroundSource','RockSource','RoadSource'
 if (!$authoring) {
     & (Join-Path $PSScriptRoot 'Prepare-EnvironmentPackage.ps1') -Id 'outskirt-station-v1' -OutputRoot $OutputRoot
     & (Join-Path $PSScriptRoot 'Prepare-EnvironmentPackage.ps1') -Id 'outskirt-indirect-v1' -OutputRoot $OutputRoot
+    & (Join-Path $PSScriptRoot 'Prepare-EnvironmentPackage.ps1') -Id 'outskirt-interior-v1'
     & (Join-Path $PSScriptRoot 'Prepare-Outskirt-Foliage.ps1') -OutputRoot (Join-Path $OutputRoot 'foliage')
     return
 }

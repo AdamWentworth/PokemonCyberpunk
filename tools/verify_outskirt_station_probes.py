@@ -40,7 +40,21 @@ for group in args.groups:
         if group == 'pump':
             assert 5.8<x<6.1 and abs(z+13.49)<.1, (path,[x,y,z])
         if group == 'door':
-            assert abs(z-4.05)<.1 and 8.7<x<9, (path,[x,y,z])
+            assert abs(z-4.05)<.1 and 10.5<x<11.8, (path,[x,y,z])
+            actors = s['exploration']['actor_runtime']
+            door = actors['placed']['actor/stand-front-door']
+            assert door['enter'] == 1 and door['hinge_degrees'] > 85, (path,door)
+            assert actors['follow_zone'] == 'actor/stand-entrance-camera', path
+            assert actors['placed']['actor/stand-freezer-compressor-hum']['emitting'], path
+            cast = {a['id']: a['animation'] for a in s['animation']['interior_residents']}
+            assert cast == {
+                'actor/stand-bartender': 'A_Bartender_Idle',
+                'actor/stand-booth-visitor-1': 'A_BoothVisitorMan_SeatedIdle',
+                'actor/stand-counter-patron': 'A_CounterPatron_SeatedIdle',
+                'actor/stand-traveler': 'A_BoothVisitorWoman_SeatedIdle',
+            }, (path,cast)
+            assert set(s['exploration']['stand_dialogue']['conversations']) == set(cast), path
+            assert s['exploration']['interior'] is None, path
         if group == 'wall':
             assert abs(z+2)<.1 and 8.7<x<9, (path,[x,y,z])
         if group == 'roof-camera':

@@ -42,6 +42,10 @@ struct OutskirtEncounterScene {
     std::vector<field::WorldMapTravel::ExitEdge> exitEdges;
     std::shared_ptr<const OutskirtStoryDefinition> story;
     std::shared_ptr<const OutskirtInteriorDefinition> interior;
+    std::shared_ptr<const OutskirtInteriorDefinition> standResidents;
+    const OutskirtInteriorDefinition* residentScene() const {
+        return interior ? interior.get() : standResidents.get();
+    }
 };
 
 camera::ExplorationCameraSettings cameraSettings();

@@ -194,6 +194,7 @@ private:
     bool interiorPrepared_ = false;
     IWorldResourceScope* scopes_ = nullptr;
     render::WorldResourceScopeId scope_ = 0;
+    render::WorldResourceScopeId importsScope_ = 0;
     std::array<std::uint32_t,3> framePreparation_{};
     std::uint64_t playerSurfaceTriangles_ = 0;
     render::gltf::scene::GltfSkinnedLodState fieldPlayerLod_, reviewPlayerLod_;

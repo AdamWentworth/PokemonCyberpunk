@@ -158,7 +158,16 @@ def stage_layout_imports(stage, layout, inspector):
     """Stage only the current dependency graph of each placed Forge import."""
     folder = "content/phlosion/Imported/"
     names = set()
-    for actor in layout.get("scene_actors", []):
+    actors = layout.get("scene_actors", [])
+    if any(actor.get("preset", "").startswith("resident/") for actor in actors):
+        roster = read_json(PROJECT / "config/scenes/outskirt_stand_residents.json")["residents"]
+        for name in sorted({roster[a["preset"]]["model"] for a in actors if a.get("preset", "").startswith("resident/")}):
+            model = folder + "residents/" + name
+            copy_file(stage, contained(PROJECT, model), model)
+    for actor in actors:
+        if actor["settings"].get("emitter", {}).get("sound") == "sound/actor/freezer":
+            sound = folder + "audio/freezer.wav"
+            copy_file(stage, PROJECT / sound, sound)
         name = actor["settings"].get("mesh", "")
         if not name.endswith(".phlo"):
             continue

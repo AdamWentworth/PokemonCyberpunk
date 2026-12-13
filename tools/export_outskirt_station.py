@@ -194,6 +194,22 @@ for obj in objects:
     mesh.to_mesh(obj.data)
     mesh.free()
 
+# Clear the raised remnant behind the front leaf after baking the shell UVs.
+# Only the doorway spans this range of the original kit's front wall.
+bm = bmesh.new()
+bm.from_mesh(shell.data)
+for x in (3.495, 4.605):
+    bmesh.ops.bisect_plane(bm, geom=list(bm.verts)+list(bm.edges)+list(bm.faces),
+        dist=.00001, plane_co=shell.matrix_world.inverted() @ Vector((x,0,0)),
+        plane_no=shell.matrix_world.to_3x3().transposed() @ Vector((1,0,0)))
+lip = [face for face in bm.faces if 3.495 < (p := shell.matrix_world @ face.calc_center_median()).x < 4.605
+       and 20.95 < p.y < 22.0 and p.z < .65]
+assert lip, 'Check the front door clearance on the new shell'
+bmesh.ops.delete(bm, geom=lip, context='FACES')
+bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts)>4])
+bm.to_mesh(shell.data)
+bm.free()
+
 collision_boxes = []
 def collision(name, low, high):
     center = [(a+b)/2 for a,b in zip(low,high)]
@@ -202,8 +218,17 @@ def collision(name, low, high):
 for obj in objects:
     if obj.get('category') in {'column','detailed_pump','island'} or obj==foundation:
         collision(obj.name,*bounds(obj))
-# Closed exterior shell: no interior entry/furnishings are approved for this pass.
-collision('Bar | exterior shell closed',[-7.05,20.7,.18],[7.05,29.3,4.2])
+# Keep the existing apron as the step. Split the walls at the real jambs.
+# Door leaves and furniture get individual colliders from the scene layout.
+for side, y0, y1, left, right, top in (
+        ('front', 20.7, 21.34, 3.495, 4.605, 2.60),
+        ('rear', 29.10, 29.30, 3.825, 4.715, 2.41)):
+    collision(f'Bar | {side} north', [-7.05,y0,.18], [left,y1,4.2])
+    collision(f'Bar | {side} south', [right,y0,.18], [7.05,y1,4.2])
+    collision(f'Bar | {side} lintel', [left,y0,top], [right,y1,4.2])
+collision('Bar | north wall', [-7.05,20.7,.18], [-6.91,29.30,4.2])
+collision('Bar | south wall', [6.91,20.7,.18], [7.05,29.30,4.2])
+collision('Bar | ceiling', [-7.05,20.7,3.05], [7.05,29.30,4.2])
 # Rain uses rendered triangles; the exploration camera uses these simple solids.
 # Include the continuous roof so steep camera orbits stop below the soffit.
 collision('Canopy | continuous roof',[-22,16,4.75],[-10,32,5.4])

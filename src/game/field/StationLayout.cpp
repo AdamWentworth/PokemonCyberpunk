@@ -144,6 +144,12 @@ StationActor readActor(const nlohmann::json& value) {
         value.at("folder").get<std::string>(),id,vector3(value.at("position")),value.value("enabled",true),
         componentActor?StationActorSettings{ActorComponents{}}:preset->settings};
     const auto& settings=value.at("settings");
+    actor.insideStand=value.value("inside_stand",false);
+    actor.meshCollision=value.value("mesh_collision",false);
+    if(const auto zone=value.find("follow_zone");zone!=value.end()) {
+        actor.followZone=StationFollowZone{zone->at("distance"),zone->at("pivot_height"),zone->at("eye_height"),
+            zone->at("extra_fov"),zone->at("downward_tilt"),zone->at("priority")};
+    }
     if(componentActor) actor.settings=decodeActorComponents(settings);
     else if(auto* camera=std::get_if<StationCamera>(&actor.settings)) {
         camera->yaw=settings.at("yaw");camera->pitch=settings.at("pitch");camera->fieldOfView=settings.at("field_of_view");
@@ -180,6 +186,11 @@ nlohmann::json writeActor(const StationActor& actor) {
     }
     nlohmann::json result={{"id",actor.id},{"name",actor.name},{"folder",actor.folder},{"preset",actor.preset},
         {"position",coordinates(actor.position)},{"enabled",actor.enabled},{"settings",std::move(settings)}};
+    if(actor.insideStand) result["inside_stand"]=true;
+    if(actor.meshCollision) result["mesh_collision"]=true;
+    if(const auto& zone=actor.followZone) result["follow_zone"]={{"distance",zone->distance},
+        {"pivot_height",zone->pivotHeight},{"eye_height",zone->eyeHeight},{"extra_fov",zone->extraFov},
+        {"downward_tilt",zone->downwardTilt},{"priority",zone->priority}};
     if(std::holds_alternative<ActorComponents>(actor.settings)) result["format"]="components-v1";
     return result;
 }
@@ -291,9 +302,9 @@ void StationLayout::validate() const {
             inRange(paint.opacity,.01f,1.f)&&static_cast<std::size_t>(paint.pigment)<paintPigments.size(),
             "Invalid mesh paint brush");
     }
-    require(actors.size()<=maxActors,"Use at most 256 placed scene actors including repeated decoration");
+    require(actors.size()<=maxActors,"Use at most 768 placed scene actors including repeated decoration");
     require(actors.size()<=maxActorSlots||actorSlots()<=maxActorSlots,
-        "Above 96 actors, use repeated non-solid meshes without additional components");
+        "Above 192 actors, use repeated non-solid meshes without additional components");
     unsigned lights=0,weatherActors=0;
     std::size_t pointLights=0, directionalLights=0, skyLights=0, playerPawns=0;
     for(const auto& actor:actors) {
@@ -303,6 +314,18 @@ void StationLayout::validate() const {
         require(!actor.name.empty()&&actor.name.size()<=100&&validFolder(actor.folder),
             "Use a valid actor name and folder");
         require(inRange(actor.position,-150,150),"Keep scene actors within 150 metres");
+        if(actor.meshCollision) {
+            const auto* c=std::get_if<ActorComponents>(&actor.settings);
+            require(c&&c->mesh&&isStationImport(c->mesh->asset)&&!c->hinge,
+                "Triangle collision requires a stationary imported mesh");
+        }
+        if(const auto& zone=actor.followZone) {
+            const auto* c=std::get_if<ActorComponents>(&actor.settings);
+            require(c&&c->trigger&&c->trigger->action=="event"&&inRange(zone->distance,.5f,30)&&
+                inRange(zone->pivotHeight,0,3)&&inRange(zone->eyeHeight,-2,3)&&inRange(zone->extraFov,-20,30)&&
+                inRange(zone->downwardTilt,-30,45)&&inRange(zone->priority,0,100),
+                "Invalid follow camera trigger or framing");
+        }
         if(const auto* components=std::get_if<ActorComponents>(&actor.settings)) {
             require(!actor.preset.empty()&&actorReference(actor.preset),"Invalid scene prefab identity");
             validateActorComponents(*components);
@@ -315,7 +338,7 @@ void StationLayout::validate() const {
                 }
             }
             if(actor.enabled) {
-                if(components->pointLight&&components->pointLight->intensity>0) ++pointLights;
+                if(!actor.insideStand&&components->pointLight&&components->pointLight->intensity>0) ++pointLights;
                 if(components->directionalLight) ++directionalLights;
                 if(components->skyLight) ++skyLights;
             }
@@ -334,7 +357,7 @@ void StationLayout::validate() const {
             require(camera->railSeconds?inRange(*camera->railSeconds,.1f,60.f):camera->railEnd.empty(),
                 "A camera rail needs a duration from 0.1 to 60 seconds");
         } else if(const auto* light=std::get_if<StationAreaLight>(&actor.settings)) {
-            ++lights;
+            if(!actor.insideStand) ++lights;
             require(inRange(light->rotation,-360,360)&&inRange(light->color,0,1)&&inRange(light->intensity,0,200)&&
                 inRange(light->range,.5f,60)&&inRange(light->width,.01f,10)&&inRange(light->height,.01f,10),
                 "Area light settings are out of range");

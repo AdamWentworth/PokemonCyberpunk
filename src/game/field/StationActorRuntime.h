@@ -25,6 +25,7 @@ public:
     float hingeAngle(std::string_view id) const;
     bool emitting(std::string_view id) const;
     std::optional<StationCameraView> camera() const;
+    const StationActor* followZone() const;
     nlohmann::json state() const;
 private:
     struct Instance {

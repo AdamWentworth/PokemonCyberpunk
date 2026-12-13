@@ -186,7 +186,7 @@ def cook(ground, road, rocks, micro, output):
     cracked_micro = p.source(micro/"terrain_sand_dry_cracked_01_300_mb.dds")
     gravel_micro = p.source(micro/"terrain_gravel_01_300_mb.dds")
     records = []
-    colors = ((.625, .50, .37), (.55, .38, .25), (.50, .42, .32), (.60, .45, .31))
+    colors = ((.625, .50, .37), (.52, .345, .235), (.47, .397, .315), (.60, .45, .31))
     for i, name in enumerate(GROUND):
         diffuse = p.read(ground/(name+"_d.png"))
         rough_name = "sand_loose_01_300" if i == 1 else name
@@ -200,8 +200,8 @@ def cook(ground, road, rocks, micro, output):
     x, z = np.meshgrid((np.arange(size)+.5)/size*1000-500, (np.arange(size)+.5)/size*1000-500)
     y = -z
     hard = smooth(.42, .57, noise(x, y, 5, 7)*.55+noise(x, y, 1.8, 13)*.30+noise(x, y, .53, 3)*.15)
-    gravel = smooth(.57, .76, noise(x, y, 3.4, 31))*.55
-    soil = smooth(.52, .75, noise(x, y, .81, 3))*.23
+    gravel = smooth(.51, .73, noise(x, y, 3.4, 31))*.72
+    soil = smooth(.52, .75, noise(x, y, .81, 3))*.30
     coverage = np.stack((np.ones_like(x), hard, gravel, soil), axis=-1)
     # Terrain, shoulder, road and court share projection and coverage. Their
     # geometry may meet anywhere without creating a material phase/tint seam.
@@ -229,7 +229,12 @@ def cook(ground, road, rocks, micro, output):
     court_depth = np.minimum.reduce((xr-left, right-xr, yr-bottom, top-yr))
     court_depth += (noise(xr, yr, 1.4, 56)-.5)*.38
     high = np.zeros((resolution, resolution, len(records)), dtype=np.float32)
-    high[..., 4] = smooth(0, .9, court_depth)*.75
+    # Windblown patches expose the hardpan and gravel beneath the apron.
+    # Use the same weight across the terrain/turn-in seam.
+    scuff = noise(xr, yr, 3.1, 73)*.57 + noise(xr, yr, 1.25, 48)*.30
+    scuff += noise(xr, yr, .52, 64)*.13
+    high[..., 4] = smooth(0, .9, court_depth)*(.16 + .67*smooth(.34, .68, scuff))
+    del scuff
     high[..., 5] = asphalt
     high[..., 6] = smooth(.3, .7, noise(xr, yr, 4, 42))*asphalt
     high[..., 7] = smooth(.63, .83, noise(xr, yr, 2.5, 18))*asphalt

@@ -83,11 +83,18 @@ struct StationActorPreset {
     glm::vec3 position;
     StationActorSettings settings;
 };
+struct StationFollowZone {
+    float distance, pivotHeight, eyeHeight, extraFov, downwardTilt, priority;
+    bool operator==(const StationFollowZone&) const = default;
+};
 struct StationActor {
     std::string id, name, folder, preset;
     glm::vec3 position{};
     bool enabled=true;
     StationActorSettings settings;
+    bool insideStand = false;
+    bool meshCollision = false;
+    std::optional<StationFollowZone> followZone{};
     bool operator==(const StationActor&) const = default;
 };
 inline bool isStationImport(std::string_view id) {
@@ -134,7 +141,7 @@ struct StationPlayerStart {
 
 struct StationLayout {
     static constexpr std::size_t maxProps=64, maxFoliage=512;
-    static constexpr std::size_t maxActors=256, maxActorSlots=96;
+    static constexpr std::size_t maxActors=768, maxActorSlots=192;
     std::size_t actorSlots() const;
     std::size_t foliageCount() const;
     bool authoredOnly = false;
