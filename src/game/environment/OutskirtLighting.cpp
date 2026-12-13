@@ -212,9 +212,65 @@ namespace {
 using engine::render::WorldRectLight;
 using engine::render::WorldRectLightResponse;
 
+enum class Fixture { Ceiling, Cabinet, Rack, Rail, Other };
+Fixture fixture(std::string_view id) {
+    if(id.starts_with("actor/stand-display-freezer-")) return Fixture::Cabinet;
+    if(id.starts_with("actor/stand-backbar-")) return Fixture::Rack;
+    if(id.starts_with("actor/stand-counter-rail-")) return Fixture::Rail;
+    if(id.starts_with("actor/stand-aisle-light-") || id=="actor/stand-entrance-aisle-light" ||
+       id=="actor/stand-freezer-aisle-light" || id=="actor/stand-stockroom-utility-light") return Fixture::Ceiling;
+    return Fixture::Other;
+}
+
+// The source uses the physical face for its aim and area. Apply this once,
+// after fitting the complete run, so gaps and dimmed segments conserve flux.
+void tube(WorldRectLight& light,Fixture kind) {
+    using namespace engine::render;
+    const auto u=glm::make_vec3(light.halfU.data()),v=glm::make_vec3(light.halfV.data());
+    const float width=2*glm::length(u),height=2*glm::length(v);
+    const auto axis=glm::normalize(width>=height?u:v);
+    light.response=WorldRectLightResponse::FiniteSource;
+    auto& source=light.source;
+    source.axis={axis.x,axis.y,axis.z};
+    source.length=std::abs(width-height);
+    source.radius=.5f*std::min(width,height);
+    source.intensityScale=width*height;
+    source.cone=true;
+    if(kind==Fixture::Ceiling) {
+        source.innerAngle=74;
+        source.outerAngle=155;
+        source.softness=1.35f;
+        source.attenuationCap=1.6f;
+        light.shadowFilter=WorldLocalShadowFilter::DistanceMoments;
+        light.shadow.softness=WorldShadowSoftness::Soft;
+        return;
+    }
+    // Keep close accents out of probes, fog and shadow maps spanning
+    // partitions. Only the cabinet lights also reach clear surfaces.
+    light.participation=WorldLightDiffuse|WorldLightSpecular|WorldLightSurfaces;
+    light.affectsDiffuseProbes=false;
+    if(kind==Fixture::Cabinet) {
+        source.innerAngle=30;
+        source.outerAngle=172;
+        light.participation|=WorldLightTransparent;
+        source.roughnessBias=1.27f;
+        source.attenuationCap=2.25f;
+    } else if(kind==Fixture::Rack) {
+        source.innerAngle=70;
+        source.outerAngle=142;
+        source.roughnessBias=1.15f;
+        source.attenuationCap=102;
+    } else {
+        source.innerAngle=68;
+        source.outerAngle=175;
+        source.roughnessBias=1.5f;
+        source.attenuationCap=8;
+    }
+}
+
 // Adjacent strips share one source. Integrate radiance over
 // the emitting area, including the non-emitting gaps between doors.
-bool extendStrip(WorldRectLight& row,const WorldRectLight& next) {
+bool extendStrip(WorldRectLight& row,const WorldRectLight& next,float maxGap) {
     if(row.response!=next.response || row.participation!=next.participation || row.range!=next.range ||
        row.halfV!=next.halfV) return false;
     const auto u=glm::make_vec3(row.halfU.data()),v=glm::make_vec3(next.halfU.data());
@@ -224,7 +280,7 @@ bool extendStrip(WorldRectLight& row,const WorldRectLight& next) {
     const auto delta=glm::make_vec3(next.position.data())-glm::make_vec3(row.position.data());
     const float offset=glm::dot(axis,delta);
     const float gap=std::abs(offset)-a-b;
-    if(glm::length(delta-axis*offset)>.005f || gap<-.01f || gap>.55f) return false;
+    if(glm::length(delta-axis*offset)>.005f || gap<-.01f || gap>maxGap) return false;
     const float half=(std::abs(offset)+a+b)*.5f;
     for(int i=0;i<3;++i) {
         row.position[i]+=axis[i]*std::copysign(half-a,offset);
@@ -233,9 +289,50 @@ bool extendStrip(WorldRectLight& row,const WorldRectLight& next) {
     }
     return true;
 }
+
+// Two co-aimed shelves share a key at their area-weighted center. The
+// individual lenses still track their own controls. A tilted or displaced
+// shelf stays independent and follows the usual overflow policy.
+bool pairShelves(WorldRectLight& row,const WorldRectLight& next) {
+    const auto delta=glm::make_vec3(next.position.data())-glm::make_vec3(row.position.data());
+    if(row.range!=next.range || std::abs(delta.y)<.4f || std::abs(delta.y)>.55f ||
+       glm::length(glm::vec2(delta.x,delta.z))>.005f) return false;
+    const auto u=glm::make_vec3(row.halfU.data()),v=glm::make_vec3(row.halfV.data());
+    const auto x=glm::make_vec3(next.halfU.data()),y=glm::make_vec3(next.halfV.data());
+    if(glm::distance(glm::normalize(u),glm::normalize(x))>.001f ||
+       glm::distance(glm::normalize(v),glm::normalize(y))>.001f) return false;
+    const float h=glm::length(v),k=glm::length(y);
+    const float a=glm::length(u)*h,b=glm::length(x)*k;
+    for(unsigned i=0;i<3;++i) {
+        row.position[i]+=delta[i]*b/(a+b);
+        row.halfU[i]=(u[i]*h+x[i]*k)/(h+k);
+        row.halfV[i]+=y[i];
+        row.radiance[i]=(row.radiance[i]*a+next.radiance[i]*b)/(a+b);
+    }
+    return true;
 }
-void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::span<const field::StationActor> actors,
-    std::optional<glm::vec3> roomFocus) {
+}
+std::optional<glm::vec3> standLampEmission(const field::StationActor& actor) {
+    if(!actor.insideStand || actor.attachedTo.empty()) return std::nullopt;
+    if(const auto* area=std::get_if<field::StationAreaLight>(&actor.settings)) {
+        const auto kind=fixture(actor.id);
+        float gain=.064f;
+        switch(kind) {
+        case Fixture::Cabinet: gain=.125f; break;
+        case Fixture::Rack: gain=.065f; break;
+        case Fixture::Rail: gain=.083f; break;
+        default: break;
+        }
+        return area->color*(actor.enabled?area->intensity*gain:0.f);
+    }
+    const auto* c=std::get_if<engine::scene::ActorComponents>(&actor.settings);
+    if(!c || !c->pointLight || !c->pointLight->cone) return std::nullopt;
+    const float gain=actor.id=="actor/stand-freezer-corner-light"?.65f:.58f;
+    return c->pointLight->color*(actor.enabled?c->pointLight->intensity*gain:0.f);
+}
+namespace {
+void collectStationLights(engine::render::WorldEnvironmentLighting& world,std::span<const field::StationActor> actors,
+    std::optional<glm::vec3> roomFocus,bool storefront,bool doorway=false) {
     const auto array=[](glm::vec3 value){return std::array{value.x,value.y,value.z};};
     auto pointSlot=world.pointLights.end();
     const auto findIdentity=[&](std::string_view id) {
@@ -248,7 +345,7 @@ void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::spa
             identity=((identity+2)&authoredMask)|1ull;
         return identity;
     };
-    std::vector<WorldRectLight> room;
+    std::vector<WorldRectLight> room, cabinets, rack, rails;
     if(roomFocus) {
         world.rectLights={};
         world.pointLights={};
@@ -257,8 +354,11 @@ void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::spa
     for(const auto& actor:actors) {
         if(actor.insideStand!=roomFocus.has_value()) continue;
         const auto* settings=std::get_if<field::StationAreaLight>(&actor.settings);
-        const bool cabinet=roomFocus && settings && actor.id.starts_with("actor/stand-display-freezer-");
-        const bool strip=cabinet || (roomFocus && settings && settings->height<=.05f && settings->range<1.f);
+        const auto kind=roomFocus && settings?fixture(actor.id):Fixture::Other;
+        // Through an open door the stockroom and two entrance lamps
+        // are visible before the camera clears the jamb.
+        if(doorway && (kind==Fixture::Rail || actor.id.starts_with("actor/stand-bar-pendant-light-"))) continue;
+        auto* strip=kind==Fixture::Cabinet?&cabinets:kind==Fixture::Rack?&rack:kind==Fixture::Rail?&rails:nullptr;
         // A switched-off segment still defines the length and gaps of its row.
         if(!actor.enabled && !strip) continue;
         const auto* components=std::get_if<engine::scene::ActorComponents>(&actor.settings);
@@ -272,9 +372,19 @@ void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::spa
                 slot.source.cone=true;
                 slot.source.innerAngle=cone.innerAngle;
                 slot.source.outerAngle=cone.outerAngle;
+                if(roomFocus && actor.id.starts_with("actor/stand-")) {
+                    slot.source.attenuationCap=1.8f;
+                    slot.source.softness=1.65f;
+                    slot.shadow.softness=engine::render::WorldShadowSoftness::Soft;
+                    if(actor.id=="actor/stand-freezer-corner-light") {
+                        // The caged lamp sits inside its own metal shade.
+                        slot.participation&=~engine::render::WorldLightShadows;
+                        slot.source.attenuationCap=2.25f;
+                    }
+                }
             }
             if(pointSlot!=world.pointLights.begin()) *--pointSlot=slot;
-            else if(roomFocus) {
+            else if(roomFocus && !storefront) {
                 // FiniteSource also supports spot cones. Its luminous face
                 // supplies the direction, so keep a valid orthonormal frame.
                 const auto dir=glm::make_vec3(slot.source.axis.data());
@@ -282,7 +392,8 @@ void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::spa
                 const auto u=glm::normalize(glm::cross(up,dir));
                 room.push_back({.position=slot.position,.range=slot.radius,
                     .halfU=array(u*.02f),.halfV=array(glm::cross(dir,u)*.02f),.radiance=slot.intensity,
-                    .response=WorldRectLightResponse::FiniteSource,.identity=slot.identity,.source=slot.source});
+                    .response=WorldRectLightResponse::FiniteSource,.participation=slot.participation,
+                    .identity=slot.identity,.source=slot.source,.shadow=slot.shadow});
             }
         }
         if(components&&components->directionalLight) {
@@ -312,21 +423,42 @@ void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::spa
             continue;
         }
         if(strip) {
-            // A shared shelf spans three cases. Its center shadow would cross
-            // the dividers and a single specular lobe would mirror the gaps.
-            if(cabinet) light.participation&=~(engine::render::WorldLightShadows|engine::render::WorldLightSpecular);
-            else light.response=WorldRectLightResponse::FiniteLine;
+            // Seen through the windows, adjacent cabinets can share the
+            // same upper and lower keys. Keep each case separate indoors.
+            const float gap=(kind==Fixture::Cabinet && !storefront) ? .2f : .55f;
             bool merged=false;
-            for(auto& row:room) {
-                if(!extendStrip(row,light)) continue;
+            for(auto& row:*strip) {
+                if(!extendStrip(row,light,gap)) continue;
                 merged=true;
                 break;
             }
-            if(merged) continue;
+            if(!merged) strip->push_back(light);
+            continue;
+        }
+        if(kind==Fixture::Ceiling) {
+            if(storefront && !doorway && actor.id=="actor/stand-stockroom-utility-light") continue;
+            tube(light,kind);
+            if(actor.id=="actor/stand-aisle-light-2") {
+                // A broad fill reaches under the open merchandise shelves.
+                light.participation&=~engine::render::WorldLightShadows;
+                light.source.attenuationCap=.85f;
+            }
         }
         room.push_back(light);
     }
     if(!roomFocus) return;
+    for(auto& row:cabinets) {
+        if(!row.range) continue;
+        for(auto& other:cabinets) {
+            if(&row==&other || !other.range || !pairShelves(row,other)) continue;
+            other.range=0;
+            break;
+        }
+        tube(row,Fixture::Cabinet);
+        room.push_back(row);
+    }
+    for(auto& row:rack) { tube(row,Fixture::Rack); room.push_back(row); }
+    for(auto& row:rails) { tube(row,Fixture::Rail); room.push_back(row); }
     std::erase_if(room,[](const auto& row){return row.radiance==std::array<float,3>{};});
     // Use stable slots in the authored room. Rank only after edits exceed capacity.
     if(room.size()>world.rectLights.size()) {
@@ -339,19 +471,39 @@ void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::spa
     }
     std::copy_n(room.begin(),std::min(room.size(),world.rectLights.size()),world.rectLights.begin());
 }
+}
+void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::span<const field::StationActor> actors,
+    std::optional<glm::vec3> roomFocus) {
+    collectStationLights(world,actors,roomFocus,false);
+}
 void applyStorefrontLights(engine::render::WorldEnvironmentLighting& world,
-    std::span<const field::StationActor> actors,glm::vec3 eye) {
-    // From the street reserve the occupied slots for exterior fixtures.
-    // The long cabinet rows and overheads are visible through the windows.
+    std::span<const field::StationActor> actors,glm::vec3 eye,bool doorway) {
+    // The window view fits four overheads, two case rows, three backbar
+    // rows and a rail beside six canopy emitters. A doorway trades the
+    // rail for the stockroom tube and uses the two nearer spots.
     engine::render::WorldEnvironmentLighting shop;
-    applyStationLights(shop,actors,eye);
+    collectStationLights(shop,actors,eye,true,doorway);
+    auto point=world.pointLights.begin();
+    for(auto it=shop.pointLights.rbegin();it!=shop.pointLights.rend();++it) {
+        if(it->radius<=0) continue;
+        while(point!=world.pointLights.end() && point->radius>0 && point->intensity!=std::array<float,3>{}) ++point;
+        if(point==world.pointLights.end()) break;
+        *point++=*it;
+    }
     auto slot=world.rectLights.begin();
     for(const auto& light:shop.rectLights) {
-        if(light.range<=0 || light.response==engine::render::WorldRectLightResponse::FiniteSource) continue;
+        if(light.range<=0) continue;
         while(slot!=world.rectLights.end() && slot->range>0) ++slot;
         if(slot==world.rectLights.end()) break;
         *slot++=light;
     }
+}
+void applyStandGlassLighting(engine::render::WorldEnvironmentLighting& glass) {
+    // The small lights inside each case can hit several nested transparent
+    // layers. Full stock irradiance makes the film and bottles look opaque.
+    for(auto& light:glass.rectLights)
+        if(!light.affectsDiffuseProbes && (light.participation&engine::render::WorldLightTransparent))
+            for(auto& channel:light.radiance) channel*=.19f;
 }
 engine::render::WorldSunShadowInput outskirtSunShadowInput(
     const engine::render::WorldEnvironmentLighting& atmosphere,const std::array<float,3>& camera,

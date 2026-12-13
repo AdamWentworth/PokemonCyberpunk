@@ -48,6 +48,7 @@ private:
     bool audioStarted_=false;
 };
 
+float stationExposureAt(std::span<const StationActor>,glm::vec3 eye);
 const engine::scene::EnvironmentVolume* stationEnvironmentAt(std::span<const StationActor>,glm::vec3,
     engine::scene::EnvironmentVolumeMode mode=engine::scene::EnvironmentVolumeMode::Combined);
 

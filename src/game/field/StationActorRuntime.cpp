@@ -67,19 +67,33 @@ bool meshCollider(const StationActor& actor,float extraYaw,collision::CollisionW
     d.position=actor.position+d.rotation*glm::vec3(c.hinge?half.x:0,half.y,0);
     return world.addBox(d,half,out,error);
 }
-}
 
-const scene::EnvironmentVolume* stationEnvironmentAt(std::span<const StationActor> actors,glm::vec3 position,
-    scene::EnvironmentVolumeMode mode) {
-    const scene::EnvironmentVolume* best=nullptr;
+const StationActor* volumeAt(std::span<const StationActor> actors,glm::vec3 position,scene::EnvironmentVolumeMode mode) {
+    const StationActor* best=nullptr;
     for(const auto& actor:actors) {
         const auto* c=std::get_if<scene::ActorComponents>(&actor.settings);
         if(actor.enabled&&c&&c->environment&&
            (c->environment->mode==scene::EnvironmentVolumeMode::Combined||c->environment->mode==mode)&&
            scene::actorContains(actor.position,c->environment->half,position)&&
-           (!best||c->environment->priority>best->priority)) best=&*c->environment;
+           (!best||c->environment->priority>parts(*best).environment->priority)) best=&actor;
     }
     return best;
+}
+}
+const scene::EnvironmentVolume* stationEnvironmentAt(std::span<const StationActor> actors,glm::vec3 position,
+    scene::EnvironmentVolumeMode mode) {
+    const auto* actor=volumeAt(actors,position,mode);
+    return actor?&*parts(*actor).environment:nullptr;
+}
+float stationExposureAt(std::span<const StationActor> actors,glm::vec3 eye) {
+    const auto* actor=volumeAt(actors,eye,scene::EnvironmentVolumeMode::Exposure);
+    if(!actor) return 0;
+    const auto& volume=*parts(*actor).environment;
+    if(actor->id!="actor/stand-exposure") return volume.exposure;
+    // The camera crosses the two doors along X. Fade in stops within
+    // the authored volume, without changing the audio region.
+    const float depth=volume.half.x-std::abs(eye.x-actor->position.x);
+    return volume.exposure*glm::smoothstep(0.f,std::min(.5f,volume.half.x),depth);
 }
 
 void StationActorRuntime::bind(std::span<const StationActor> actors,collision::CollisionWorld& world,

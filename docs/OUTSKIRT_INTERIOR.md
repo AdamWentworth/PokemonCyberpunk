@@ -45,11 +45,15 @@ scenery. There is no purchase flow.
   items share the shadows of their shelves and cases. To find a light,
   search for its name or expand its fixture. Try **Bar pendant 1** or
   **Display freezer 1**. Select the light itself to change its output.
-  Each bar pendant has two downward cones inside its bulb. One lights
-  the counter and the other covers the area near the shade. Both affect
-  the bulb and its warm inner reflector. Switch both off to darken it.
-  The entrance pendant uses one cone. The combined shade and bulb
-  meshes do not cast shadows so they cannot block their own lights.
+  Each bar pendant and the entrance pendant has one downward spotlight
+  inside its bulb. Change the light's intensity or color to update the
+  bulb and brass reflector. Turn it off to darken both. The combined
+  shade and bulb meshes do not cast shadows. The wall cage has its own
+  coral light.
+- Expand each **Bar counter** section for its rail light. These three
+  controls replace the extra lights formerly inside the bar pendants.
+  Their light stays low across the panels, stools and floor. Moving the
+  parent moves its rail.
 - Expand a display freezer to select its glass separately. Moving the
   cabinet keeps the panes, light strips and stock with it. The glass
   and shrink wrap are decorative. The case doors stay closed. The
@@ -70,21 +74,52 @@ booth vinyl. The backbar uses three braced bays with strips set behind
 the bottles.
 See the [package notes](ENVIRONMENT_ASSETS.md#stand-materials).
 
-All 46 lights remain editable. Five overhead lights stay separate.
-The 24 freezer strips form four continuous area lights, one per shelf
-height across the three cases. These provide diffuse light. A shadow
-or a reflection from a single shared source would span the dividers.
-The nine bar uplights form three lines. Each row blends the colors of
-its segments. Moving a strip out of alignment can create an extra light.
-If edits exceed the available slots, the renderer prioritizes nearby
-sources by distance and range. The eight spotlights originate inside
-or just in front of their fixtures.
+### How the room is lit
 
-Phlosion uses its own lighting design. Amber pendants light the counter,
-three bands backlight the bottles, cyan strips illuminate the display
-cases and a coral wall lamp marks the freezer corner. When looking in
-from outside, the exterior fixtures keep their slots. The remaining rectangular lights
-illuminate the shelves and aisles. The complete set activates indoors.
+The lighting takes cues from Cyberpunk 2077's shop freezers and
+roadhouse interiors. A pair of short lights in each cabinet separates
+the stock from its neighbors. Narrow amber light on the bar contrasts
+with the cooler light on the shelves and floor. Phlosion sets the
+colors and output for this room.
+
+The 46 light controls in the Outliner fit 20 direct lights in the room.
+The renderer uses four point slots and sixteen area slots. One spotlight
+uses a small directional face in an area slot. The exposure volume,
+sun and sky are separate.
+
+| Fixture | Controls | Direct lights | Effect |
+| --- | ---: | ---: | --- |
+| Ceiling tubes | 5 | 5 | Cool work lights over the tables, stock and cases, warm light at the entrance. Four use soft shadows. The retail fill reaches under the shelves. |
+| Pendants and cage | 5 | 5 | Warm pools and a red accent by the stockroom. |
+| Display freezers | 24 | 6 | Two short sources per cabinet aim down and in. The upper one is greener, the lower one bluer. |
+| Backbar | 9 | 3 | Amber, pink and cyan uplights behind the bottles. |
+| Counter rails | 3 | 1 | A low amber wash across all three sections. |
+
+Straight runs combine by emitting area. Moving or turning a strip out
+of alignment can split a run. Dimming a segment lowers the combined
+output and its own lens. For example, switching off the middle third
+of a straight backbar strip dims the whole band. Two controls on one
+under-shelf lens share its glow. When extra lights exceed the room
+budget, area lights compete by distance relative to range.
+
+The cabinet lights have a wide cone, short reach and a limit on how
+bright they get at close range. Transparent surfaces receive 19% of
+the cabinet light so the panes, wrap, liquid and bottle don't build
+up a white layer. The short accents stay out of fog, shadow maps and
+indirect lighting. The forecourt still contributes indirect light
+when viewed from indoors.
+
+From the street, the canopy and exterior signs retain their lights.
+Through the glass the three cases share an upper and a lower source.
+The remaining slots cover the main room's four ceiling tubes, the
+backbar and the rail. Idle point slots can light the pendants.
+
+At an open doorway, the stockroom tube takes the rail's slot and
+the entrance pendant and wall cage take priority over the bar spots.
+Forecourt light fades over the last 1.5 m as the camera approaches
+the threshold. The room's indirect lighting continues across the
+threshold. Exposure blends in stops over the first half metre at
+either end of the stand's exposure volume.
 
 The front panes, freezer glass, smudges, clear six-pack wraps and
 Soda Pop glass and liquid draw against opaque depth. The storefront

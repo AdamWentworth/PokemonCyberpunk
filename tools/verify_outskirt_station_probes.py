@@ -86,7 +86,12 @@ for group in args.groups:
             other=root/'unlit'/path.with_suffix('.png').name
             control=json.loads(other.with_suffix('.json').read_text(encoding='utf-8-sig'))
             assert s['exploration']==control['exploration'] and s['imports']==control['imports'], path
-            assert not any(channel for vector in control['environment']['point_lights'] for channel in vector), path
+            # Disabled point sources still carry the participation mask in intensity.w.
+            points = control['environment']['point_lights']
+            assert len(points) == 20 and all(len(v) == 4 for v in points), path
+            for i, vector in enumerate(points):
+                assert not any(vector[:3] if i in (1, 3, 5, 7) else vector), (path, i, vector)
+            assert control['environment']['rect_lights'] == [[0]*4 for _ in range(112)], path
             assert all(f['emission']==[0,0,0] for f in control['environment']['fixtures']), path
             assert len(s['environment']['fixtures'])==15, path
             before=Image.open(other).convert('RGB')

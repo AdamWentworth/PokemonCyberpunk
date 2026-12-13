@@ -55,7 +55,8 @@ foreach ($probe in $probes) {
     if ($probe -eq 'returned') {
         $options.ReplayPath=Join-Path $projectRoot 'tests/outskirt_battle_rules_replay.json'
         $options.RulesOverride=Join-Path $projectRoot 'tests/fixtures/legacy_battle_rules.json'
-        $options.CaptureFrame=1857
+        # Match the battle-returned phase of Verify-Outskirt-Encounter after the victory confirm.
+        $options.CaptureFrame=3306
     }
     & (Join-Path $PSScriptRoot 'Verify-SkyWeather.ps1') @options
 }

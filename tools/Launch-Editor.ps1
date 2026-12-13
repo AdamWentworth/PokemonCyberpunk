@@ -714,12 +714,15 @@ try {
             if ($LASTEXITCODE -ne 0) { throw "Rain comparison verification failed: $locationTrace" }
             return
         }
+        # The station imports the field, Wes, Willie and four residents.
+        $stationImports = 3 + 4
         if ($ProbeSceneSwitch) {
             $samples = @(Get-Content -LiteralPath $locationTrace | ForEach-Object { $_ | ConvertFrom-Json })
             $expectedScenes = @($initialScene,$otherScene,$initialScene,$otherScene,$initialScene)
             if ($samples.Count -ne 5) { throw "Expected five rendered locations: $locationTrace" }
             $stationProfile = Get-Content (Join-Path $stationRoot 'profile.json') -Raw | ConvertFrom-Json
-            $stationRectangles = @($stationProfile.fixtures | Where-Object { $_.rectangle }).Count
+            # From spawn the storefront adds four tubes, two freezer rows, three backbar rows and a rail.
+            $stationRectangles = @($stationProfile.fixtures | Where-Object { $_.rectangle }).Count + 10
             $stationBounce = $null
             for ($i=0; $i -lt 5; ++$i) {
                 $sample=$samples[$i]; $isStation=$expectedScenes[$i] -eq 'fixture/scene'
@@ -727,7 +730,7 @@ try {
                     $sample.resources.pending_scopes -ne 0 -or $sample.resources.allocation_failures -ne 0 -or
                     $sample.story_enabled -ne (!$isStation -and !$referenceSkipOpening) -or
                     $sample.interior_enabled -ne (!$isStation -and !$referenceSkipOpening) -or
-                    @($sample.imports).Count -ne $(if ($isStation -or $referenceSkipOpening) {3} else {12}) -or
+                    @($sample.imports).Count -ne $(if ($isStation) {$stationImports} elseif ($referenceSkipOpening) {3} else {12}) -or
                     $sample.precipitation.environment_profile -ne $(if ($isStation) {$stationProfile.id} else {'legacy'}) -or
                     @($sample.environment.fixtures).Count -ne $(if ($isStation) {@($stationProfile.fixtures).Count} else {0})) {
                     throw "Scene switch content/resource mismatch at sample $i`: $locationTrace"
@@ -737,7 +740,7 @@ try {
                 if ($hasStationWes -ne $isStation -or $hasReferenceWes -eq $isStation) {
                     throw "Wrong Wes model after switching scenes at sample $i in $locationTrace"
                 }
-                if ($isStation -and $sample.imports[0].identity -ne $stationProfile.geometry_identity) {
+                if ($isStation -and @($sample.imports.identity -eq $stationProfile.geometry_identity).Count -ne 1) {
                     throw "Station geometry mismatch: $locationTrace"
                 }
                 $rectangles=@($sample.environment.rect_lights)
@@ -781,11 +784,11 @@ try {
                 }
                 if ($i -ge 2 -and ($sample.resources.live_scopes -ne $samples[$i-2].resources.live_scopes -or
                     $sample.resources.payload_bytes -ne $samples[$i-2].resources.payload_bytes -or
-                    $sample.imports[0].identity -ne $samples[$i-2].imports[0].identity)) {
+                    ($sample.imports.identity -join ",") -ne ($samples[$i-2].imports.identity -join ","))) {
                     throw "Location resources did not stabilize: $locationTrace"
                 }
             }
-            if ($samples[0].imports[0].identity -eq $samples[1].imports[0].identity -or
+            if (($samples[0].imports.identity -join ",") -eq ($samples[1].imports.identity -join ",") -or
                 $samples[-1].resources.reclaimed_bytes -le 0) { throw 'Locations did not replace and release their geometry' }
             Write-Host "PASS $Renderer same-session scene switching: $locationTrace"
             return
@@ -795,7 +798,7 @@ try {
             throw "Editor probe used $($state.api)/$($state.host), requested $Renderer/editor; see $output/editor.log"
         }
         if ($state.schema -ne 'phlosion-outskirt-encounter-v1' -or
-            $state.mode -ne 'overworld' -or @($state.imports).Count -ne $(if ($SkipOpening) { 3 } else { 12 }) -or
+            $state.mode -ne 'overworld' -or @($state.imports).Count -ne $(if ($OutskirtStation) { $stationImports } elseif ($SkipOpening) { 3 } else { 12 }) -or
             $state.exploration.case -ne 'outskirt-encounter' -or
             $state.exploration.can_interact -or $state.exploration.world_map.phase -ne 'field') {
             throw "Outskirt overworld did not load Wes and Willie away from interaction range: $handshake"
@@ -807,7 +810,7 @@ try {
                 !$state.animation.cloth -or $state.animation.cloth.peak_pin_error_m -ne 0) {
                 throw "Station player model, locomotion, hair or cloth mismatch: $handshake"
             }
-            if ($state.imports[0].identity -ne $profile.geometry_identity -or
+            if (@($state.imports.identity -eq $profile.geometry_identity).Count -ne 1 -or
                 $state.precipitation.environment_profile -ne $profile.id -or
                 @($state.environment.fixtures).Count -ne @($profile.fixtures).Count) {
                 throw "Default launch did not load the detailed station and fixtures: $handshake"

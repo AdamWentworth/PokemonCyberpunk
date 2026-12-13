@@ -38,10 +38,12 @@ bool outskirtFixturePreviewEnabled(const OutdoorProfile* profile = configuredOut
 engine::render::WorldEnvironmentLighting outskirtLighting(
     const engine::render::WorldEnvironmentLighting& atmosphere, bool fixturesEnabled = false,
     const OutdoorProfile* profile = configuredOutdoorProfile());
+std::optional<glm::vec3> standLampEmission(const field::StationActor&);
 void applyStationLights(engine::render::WorldEnvironmentLighting&,std::span<const field::StationActor>,
     std::optional<glm::vec3> roomFocus=std::nullopt);
 void applyStorefrontLights(engine::render::WorldEnvironmentLighting&,
-    std::span<const field::StationActor>,glm::vec3 eye);
+    std::span<const field::StationActor>,glm::vec3 eye,bool doorway=false);
+void applyStandGlassLighting(engine::render::WorldEnvironmentLighting&);
 // Recovered sky shells and distant painted billboards replaced by atmosphere.
 std::vector<int> outskirtAtmosphereBackdropNodes(
     const engine::render::gltf::scene::GltfSceneAsset& asset);

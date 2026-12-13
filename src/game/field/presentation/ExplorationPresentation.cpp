@@ -782,7 +782,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         stationLayout?std::span<const StationActor>(stationLayout->actors):std::span<const StationActor>{};
     auto vp=reviewMatrix?glm::make_mat4(reviewMatrix):viewProjection(activeCamera,width,height);
     const auto eye=activeCamera.position;
-    const bool inStand=eye.x>9.778f && eye.x<17.85f && std::abs(eye.z)<7.05f && eye.y>.15f && eye.y<3.1f;
+    const float outsideDistance=std::max(9.778f-eye.x,eye.x-17.85f);
+    const bool inStand=outsideDistance<0 && std::abs(eye.z)<7.05f && eye.y>.15f && eye.y<3.1f;
     const bool storefrontVisible=!authoredOnly_ && !s.indoors() && eye.x<9.8f &&
         stationDetailVisible(StationImport{.minimum={9.6f,.89f,-4.68f},.maximum={10.04f,2.63f,2.6f}},vp);
     const bool doorOpen=s.placedActors().hingeAngle("actor/stand-front-door")!=0 ||
@@ -792,16 +793,28 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     const auto windowClip=stationWindowClip(eye);
     const bool interiorLights=!s.indoors() && inStand && !authoredOnly_ &&
         std::ranges::any_of(authoredActors,&StationActor::insideStand);
+    const bool doorway=doorOpen && !inStand && !s.indoors() && !authoredOnly_ &&
+        eye.z>2.6f && eye.z<5.5f && eye.y>.15f && eye.y<3.1f;
+    const float streetGain=glm::smoothstep(0.f,1.5f,outsideDistance);
+    std::optional<render::WorldEnvironmentLighting> street,doorBounce;
+    if(interiorLights || (doorway && streetGain<1.f)) street=lastEnvironment_;
     if(!s.indoors()) {
         cyberpunk::environment::applyStationLights(lastEnvironment_,authoredActors,
             interiorLights?std::optional(eye+activeCamera.forward*2.f):std::nullopt);
-        if(storefrontVisible && !interiorLights)
-            cyberpunk::environment::applyStorefrontLights(lastEnvironment_,authoredActors,eye);
+        if(doorway && street) {
+            // Through the doorway keep the same indoor bounce on both sides
+            // while the direct spill from the forecourt fades at the jamb.
+            doorBounce=lastEnvironment_;
+            cyberpunk::environment::applyStationLights(*doorBounce,authoredActors,eye+activeCamera.forward*2.f);
+            for(auto& lamp:lastEnvironment_.pointLights) for(auto& c:lamp.intensity) c*=streetGain;
+            for(auto& lamp:lastEnvironment_.rectLights) for(auto& c:lamp.radiance) c*=streetGain;
+        }
+        if((storefrontVisible || doorway) && !interiorLights)
+            cyberpunk::environment::applyStorefrontLights(lastEnvironment_,authoredActors,eye,doorway);
     }
     if(rain_) lastEnvironment_=rain_->presentationEnvironment(lastEnvironment_,environment.mistEnabled);
     if(!s.indoors()) {
-        if(const auto* local=stationEnvironmentAt(authoredActors,activeCamera.position,engine::scene::EnvironmentVolumeMode::Exposure))
-            lastEnvironment_.exposure*=std::exp2(local->exposure);
+        lastEnvironment_.exposure*=std::exp2(stationExposureAt(authoredActors,eye));
         if(std::ranges::any_of(authoredActors,[](const StationActor& actor) {
             const auto* c=std::get_if<engine::scene::ActorComponents>(&actor.settings);
             return actor.enabled&&c&&c->fog&&c->fog->density>0;
@@ -1083,7 +1096,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             float depth;
         };
         // Both sides of the thin glass are visible through the case.
-        constexpr float sodaOpacity=.45f;
+        constexpr float sodaOpacity=.58f;
         auto prepareSoda=[&](const StationImport& drink) {
             if(sodaBody_.asset) return;
             sodaGlass_=sodaLayer(drink,true);
@@ -1096,20 +1109,11 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             glass.back().tint[3]*=opacity;
         };
         std::vector<PreparedStationProp> preparedProps;
-        std::unordered_map<std::string_view,glm::vec3> fixtureGlow;
+        std::unordered_map<std::string_view,glm::vec4> fixtureGlow;
         if(showRoom && !s.indoors()) for(const auto& light:authoredActors) {
-            if(!light.insideStand || light.attachedTo.empty()) continue;
-            if(const auto* area=std::get_if<StationAreaLight>(&light.settings)) {
-                const float scale=area->range<1.f?.045f:.07f;
-                fixtureGlow[light.attachedTo]=light.enabled?area->color*(area->intensity*scale):glm::vec3(0);
-            } else if(const auto* c=std::get_if<engine::scene::ActorComponents>(&light.settings);
-                      c && c->pointLight && c->pointLight->cone) {
-                // The short-range bulb and its pool can share one pendant.
-                // Neither source should mask edits to the other.
-                auto& glow=fixtureGlow.try_emplace(light.attachedTo,glm::vec3(0)).first->second;
-                const float scale=light.id.ends_with("-bulb-light")?14.f:.23f;
-                if(light.enabled) glow+=c->pointLight->color*(c->pointLight->intensity*scale);
-            }
+            // Some stock shelves share a lens across both doors.
+            if(const auto rgb=cyberpunk::environment::standLampEmission(light))
+                fixtureGlow.try_emplace(light.attachedTo,glm::vec4(0)).first->second+=glm::vec4(*rgb,1);
         }
         preparedProps.reserve(authoredActors.size());
         {
@@ -1229,7 +1233,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                         prepared.emissionCount=standalone->materials.size();
                         require(prepared.emissionCount>0 && prepared.emissionCount<=prepared.emission.size(),
                             "Unexpected lamp material layout");
-                        const auto rgb=glow->second;
+                        const auto rgb=glm::vec3(glow->second)/glow->second.w;
                         prepared.emission[prepared.emissionCount-1]={rgb.x,rgb.y,rgb.z};
                         if(prepared.pendant && prepared.emissionCount==3) {
                             // The inner brass reflector catches some of the bulb light.
@@ -1238,7 +1242,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     } else if(mesh.asset.ends_with("/counter1m.phlo") || mesh.asset.ends_with("/counter2m.phlo")) {
                         // Warm the emissive rail without tinting the painted counter.
                         prepared.emissionCount=1;
-                        prepared.emission[0]={1.15f,.39f,.14f};
+                        const auto rgb=glow==fixtureGlow.end()?glm::vec3(1.15f,.39f,.14f):
+                            glm::vec3(glow->second)/glow->second.w;
+                        prepared.emission[0]={rgb.x,rgb.y,rgb.z};
                     }
                 }
                 if (standalone) {
@@ -1622,9 +1628,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             drawGeometry(true,render::worldShadowCasterProjection(view).data(),nullptr,casters);
         });
         }
-        if(!s.indoors())diffuse_.apply(renderer,lastEnvironment_,baseOptions.cameraPosition,baseOptions.viewProjectionMatrix,
+        if(!s.indoors())diffuse_.apply(renderer,doorBounce?*doorBounce:lastEnvironment_,baseOptions.cameraPosition,baseOptions.viewProjectionMatrix,
             fixtures_.probeGains(lastEnvironment_,cyberpunk::environment::outskirtFixturePreviewEnabled(rain_?rain_->profile():nullptr)),
-            scope_,cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision),interiorLights);
+            scope_,cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision),street?&*street:nullptr);
         if (width>=128 && height>=128 && lastEnvironment_.enabled && !s.indoors() && rain_ && rain_->profile() &&
             !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTIONS") &&
             !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
@@ -1735,6 +1741,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             surface.materialMode=2;
             surface.translucent=true;
             surface.environment=lastEnvironment_;
+            cyberpunk::environment::applyStandGlassLighting(surface.environment);
             surface.environment.surfaceWeatherEnabled=false;
             render::WorldViewSubmission submission(renderer);
             for(const auto& pane:glass) {

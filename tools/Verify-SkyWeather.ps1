@@ -254,9 +254,17 @@ try {
             $capture=Get-Content -LiteralPath $state -Raw | ConvertFrom-Json
             if ($capture.api -ne $api -or $capture.host -ne $hostName) { throw "$label renderer/host mismatch" }
             if ($capture.environment.enabled -and ((-not $NightLightsPreview -and -not $OutskirtBlockout) -or $DisableNightLights)) {
-                $pointValues = @($capture.environment.point_lights | ForEach-Object { $_ })
-                if ($pointValues.Count -ne 32 -or @($pointValues | Where-Object { $_ -ne 0 }).Count) {
-                    throw "$label retained unplaced local lights"
+                # packWorldPointLights keeps channel masks even when every radius is zero.
+                $points = $capture.environment.point_lights
+                if ($points.Count -ne 20) { throw "$label unexpected point light packet" }
+                for ($row = 0; $row -lt $points.Count; ++$row) {
+                    $values = $points[$row]
+                    if ($values.Count -ne 4) { throw "$label malformed point light row $row" }
+                    $mask = $row -in 1,3,5,7
+                    if ($values[0] -ne 0 -or $values[1] -ne 0 -or $values[2] -ne 0 -or
+                        (-not $mask -and $values[3] -ne 0)) {
+                        throw "$label retained unplaced local lights in row $row"
+                    }
                 }
             }
             if ($preset -ne 'legacy' -and -not $capture.exploration.interior.inside -and -not $capture.environment.enabled) { throw "$label did not enable environment lighting" }

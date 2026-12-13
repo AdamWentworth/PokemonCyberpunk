@@ -43,14 +43,34 @@ void OutskirtDiffuseBinding::clear(IRenderBackend& renderer) {
 }
 void OutskirtDiffuseBinding::apply(IRenderBackend& renderer,const WorldEnvironmentLighting& environment,
     const std::array<float,3>& camera,const std::array<float,16>& viewProjection,const std::array<std::array<float,4>,32>& emission,
-    std::uint64_t identity,std::uint64_t revision,bool insideStand) {
+    std::uint64_t identity,std::uint64_t revision,const WorldEnvironmentLighting* street) {
     auto* gi=dynamic_cast<IWorldIndirectLighting*>(&renderer);
     if(!gi)throw std::runtime_error("Indirect transport renderer required");
     if(!transport_||!environment.enabled||engine::env::flagEnabled("PHLOSION_DISABLE_DIFFUSE_BOUNCE")){clear(renderer);return;}
     WorldIndirectLightingUpdate update;update.identity=identity;update.revision=revision;update.resourceScope=identity;
     update.transport=transport_;update.preparedTransport=prepared_;update.environment=environment;update.camera=camera;update.viewProjection=viewProjection;
     update.quality=settings::graphicsSettings().indirectLighting;update.environmentProbes={1,2,0,0};
-    if(insideStand) {
+    if(street) {
+        // The room uses the full direct budget, but its short accents have
+        // no bounce. Reuse just those slots in the transport copy so the
+        // forecourt still contributes through the windows.
+        auto& rectangles=update.environment.rectLights;
+        auto next=rectangles.begin();
+        const auto insert=[&](const WorldRectLight& light) {
+            while(next!=rectangles.end() && next->range>0 && next->affectsDiffuseProbes) ++next;
+            if(next!=rectangles.end()) *next++=light;
+        };
+        for(const auto& light:street->rectLights)
+            if(light.range>0 && light.affectsDiffuseProbes && (light.participation&WorldLightProbes)) insert(light);
+        for(const auto& lamp:street->pointLights) {
+            if(lamp.radius<=0 || !(lamp.participation&WorldLightProbes) || lamp.intensity==std::array<float,3>{}) continue;
+            // Diffuse transport integrates area to energy before splatting a
+            // point. Unit area preserves the original point intensity.
+            WorldRectLight proxy{.position=lamp.position,.range=lamp.radius,.halfU={.5f,0,0},.halfV={0,.5f,0},
+                .radiance=lamp.intensity,.channels=lamp.channels,.participation=WorldLightProbes};
+            if(lamp.source.native) for(auto& value:proxy.radiance) value*=lamp.source.intensityScale;
+            insert(proxy);
+        }
         // Only one probe layer lies inside the stand. Picking a new best
         // visibility score at its upper face draws a seam across the walls.
         // Interpolate the baked radiance continuously across that plane.

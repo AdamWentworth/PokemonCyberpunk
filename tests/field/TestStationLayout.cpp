@@ -312,8 +312,10 @@ void verifyStandRoom(const cyberpunk::field::StationLayout& layout) {
         CHECK(door.preset.ends_with("/stand-freezer-glazing.phlo"));
         CHECK(!std::get<scene::ActorComponents>(door.settings).mesh->solid);
         const auto pendant="actor/stand-bar-pendant-"+std::to_string(i);
-        checkPendant(find(pendant+"-bulb-light"),pendant);
         checkPendant(find("actor/stand-bar-pendant-light-"+std::to_string(i)),pendant);
+        const auto& rail=find("actor/stand-counter-rail-"+std::to_string(i));
+        CHECK(rail.attachedTo=="actor/stand-bar-counter-section-"+std::to_string(i));
+        CHECK(rail.insideStand && std::holds_alternative<StationAreaLight>(rail.settings));
     }
     presentation::StationImport item{.minimum={-.1f,0,-.1f},.maximum={.1f,.2f,.1f}};
     const auto throughWindow=presentation::stationWindowClip({6,1.76f,-1.04f});
@@ -328,31 +330,82 @@ void verifyStandRoom(const cyberpunk::field::StationLayout& layout) {
     })==4);
     CHECK(stationEnvironmentAt(layout.actors,{13,1,0},scene::EnvironmentVolumeMode::Exposure));
     CHECK(!stationEnvironmentAt(layout.actors,{0,1,-2},scene::EnvironmentVolumeMode::Exposure));
+    const float stops=stationExposureAt(layout.actors,{13,1.7f,4.05f});
+    CHECK(stops>0 && stationExposureAt(layout.actors,{9,1.7f,4.05f})==0);
+    CHECK(stationExposureAt(layout.actors,{9.5f,1.7f,4.05f})>0);
+    CHECK(stationExposureAt(layout.actors,{9.5f,1.7f,4.05f})<stops);
+    CHECK(stationExposureAt(layout.actors,{17.6f,1.7f,4.05f})<stops);
     render::WorldEnvironmentLighting lighting{};
     cyberpunk::environment::applyStationLights(lighting,layout.actors);
     CHECK(std::ranges::none_of(lighting.rectLights,[](const auto& light){return light.range>0;}));
     cyberpunk::environment::applyStationLights(lighting,layout.actors,glm::vec3(13,1,-4));
-    CHECK(std::ranges::count_if(lighting.rectLights,[](const auto& light){
-        return light.response==render::WorldRectLightResponse::FiniteLine && (light.participation&render::WorldLightShadows);
+    // Two short keys per case. Only the clear-surface pass reduces
+    // their energy. The unscaled response still reaches opaque stock.
+    auto glass=lighting;
+    cyberpunk::environment::applyStandGlassLighting(glass);
+    for(int i=1;i<=3;++i) {
+        const auto p=find("actor/stand-display-freezer-"+std::to_string(i)).position;
+        unsigned upper=0,lower=0;
+        for(const auto& l:lighting.rectLights) {
+            if(std::abs(l.position[2]-p.z)>.01f || std::abs(l.position[0]-p.x)>.65f) continue;
+            CHECK(l.response==render::WorldRectLightResponse::FiniteSource);
+            CHECK(l.participation==(render::WorldLightDiffuse|render::WorldLightSpecular|
+                render::WorldLightSurfaces|render::WorldLightTransparent));
+            const auto& clear=glass.rectLights[&l-lighting.rectLights.data()];
+            CHECK(clear.identity==l.identity && clear.radiance[0]>0 && clear.radiance[0]<l.radiance[0]*.5f);
+            CHECK(!l.affectsDiffuseProbes && l.range<2 && l.source.length>1 && l.source.length<2);
+            CHECK(l.source.attenuationCap>0 && l.source.cone);
+            const auto normal=glm::normalize(glm::cross(glm::make_vec3(l.halfU.data()),glm::make_vec3(l.halfV.data())));
+            CHECK(normal.x>0 && normal.y<0);
+            if(l.position[1]>2.3f && l.position[1]<2.55f) ++upper;
+            if(l.position[1]>1.3f && l.position[1]<1.55f) ++lower;
+        }
+        CHECK(upper==1 && lower==1);
+    }
+    CHECK(std::ranges::count_if(lighting.rectLights,[](const auto& l) {
+        return l.source.length>4 && l.range<1;
     })==3);
-    CHECK(std::ranges::count_if(lighting.rectLights,[](const auto& light){
-        const auto span=std::abs(light.halfU[2]);
-        return light.response==render::WorldRectLightResponse::Ltc && span>2.7f && light.range>span &&
-               light.participation==(render::WorldLightAll & ~(render::WorldLightShadows|render::WorldLightSpecular));
-    })==4);
+    CHECK(std::ranges::count_if(lighting.rectLights,[](const auto& l) {
+        return l.source.length>4.5f && l.position[1]<1.3f;
+    })==1);
+    CHECK(std::ranges::count_if(lighting.rectLights,[](const auto& l) {
+        return l.shadowFilter==render::WorldLocalShadowFilter::DistanceMoments;
+    })==5);
     CHECK(std::ranges::all_of(lighting.rectLights,[](const auto& light){
-        return light.range>0 && render::validWorldRectLight(light);
+        return light.range>0 && light.response==render::WorldRectLightResponse::FiniteSource &&
+               light.source.cone && render::validWorldRectLight(light);
     }));
-    CHECK(std::ranges::all_of(lighting.pointLights,[](const auto& light){return light.radius>0;}));
+    CHECK(std::ranges::all_of(lighting.pointLights,[](const auto& light){
+        return light.radius>0 && light.source.cone && render::validWorldLocalLightSource(light.source);
+    }));
     auto street=lighting;
+    for(std::size_t i=0;i<6;++i) street.rectLights[i].identity=100+i;
     for(std::size_t i=6;i<street.rectLights.size();++i) street.rectLights[i]={};
+    street.pointLights[2].identity=200;
+    street.pointLights[3].identity=201;
+    street.pointLights[0].intensity={};
+    street.pointLights[1]={};
+    auto doorway=street;
+    cyberpunk::environment::applyStorefrontLights(doorway,layout.actors,{9.5f,1.68f,4.05f},true);
+    const auto matchesPosition=[](const auto& light,glm::vec3 position) {
+        return glm::distance(glm::make_vec3(light.position.data()),position)<.005f;
+    };
+    CHECK(std::ranges::any_of(doorway.rectLights,[&](const auto& l) {
+        return matchesPosition(l,find("actor/stand-stockroom-utility-light").position);
+    }));
+    for(const auto* id:{"actor/stand-freezer-corner-light","actor/stand-entrance-booth-pendant-light"})
+        CHECK(std::ranges::any_of(doorway.pointLights,[&](const auto& l){return matchesPosition(l,find(id).position);}));
     cyberpunk::environment::applyStorefrontLights(street,layout.actors,{6,1.6f,0});
-    for(std::size_t i=0;i<6;++i) CHECK(street.rectLights[i].identity==lighting.rectLights[i].identity);
+    for(std::size_t i=0;i<6;++i) CHECK(street.rectLights[i].identity==100+i && doorway.rectLights[i].identity==100+i);
     for(std::size_t i=6;i<street.rectLights.size();++i)
         CHECK(street.rectLights[i].range>0 && render::validWorldRectLight(street.rectLights[i]));
-    CHECK(std::ranges::any_of(street.rectLights,[](const auto& light){
-        return light.response==render::WorldRectLightResponse::Ltc && light.range>0;
-    }));
+    for(std::size_t i=2;i<street.pointLights.size();++i)
+        CHECK(street.pointLights[i].identity==198+i && doorway.pointLights[i].identity==198+i);
+    for(std::size_t i=0;i<2;++i) CHECK(street.pointLights[i].intensity[0]>0);
+    const auto window=std::span(street.rectLights).subspan(6);
+    CHECK(std::ranges::count_if(window,[](const auto& l){return l.source.length>5 && l.range<2;})==2);
+    CHECK(std::ranges::count_if(window,[](const auto& l){return l.source.length>4 && l.range<1;})==3);
+    CHECK(std::ranges::count_if(window,[](const auto& l){return l.source.length>4.5f && l.position[1]<1.3f;})==1);
     const auto byBar=lighting;
     cyberpunk::environment::applyStationLights(lighting,layout.actors,glm::vec3(12,1,4));
     for(std::size_t i=0;i<lighting.rectLights.size();++i)
@@ -366,7 +419,11 @@ void verifyStandRoom(const cyberpunk::field::StationLayout& layout) {
         const auto* c=std::get_if<scene::ActorComponents>(&actor.settings);
         if(!actor.insideStand || !(std::holds_alternative<StationAreaLight>(actor.settings)||(c&&c->pointLight))) continue;
         ++sources;
+        const auto on=cyberpunk::environment::standLampEmission(actor);
+        CHECK(on && glm::length(*on)>0);
         actor.enabled=false;
+        const auto off=cyberpunk::environment::standLampEmission(actor);
+        CHECK(off && glm::length(*off)==0);
         render::WorldEnvironmentLighting test{};
         cyberpunk::environment::applyStationLights(test,edited,glm::vec3(13,1,-4));
         actor.enabled=true;
@@ -374,7 +431,7 @@ void verifyStandRoom(const cyberpunk::field::StationLayout& layout) {
             glm::vec3 sum{};
             for(const auto& l:lights.rectLights) {
                 const float area=l.response==render::WorldRectLightResponse::FiniteSource?
-                    1.f:4.f*glm::length(glm::make_vec3(l.halfU.data()))*glm::length(glm::make_vec3(l.halfV.data()));
+                    l.source.intensityScale:4.f*glm::length(glm::make_vec3(l.halfU.data()))*glm::length(glm::make_vec3(l.halfV.data()));
                 sum+=area*glm::make_vec3(l.radiance.data());
             }
             for(const auto& l:lights.pointLights) sum+=glm::make_vec3(l.intensity.data());
@@ -382,7 +439,7 @@ void verifyStandRoom(const cyberpunk::field::StationLayout& layout) {
         };
         CHECK(glm::length(flux(test)-flux(byBar))>.001f);
         if(std::holds_alternative<StationAreaLight>(actor.settings)&&
-           std::get<StationAreaLight>(actor.settings).height<=.05f) {
+           std::get<StationAreaLight>(actor.settings).height<.1f) {
             CHECK(std::ranges::all_of(test.rectLights,[](const auto& l){return l.range>0;}));
         }
     }
