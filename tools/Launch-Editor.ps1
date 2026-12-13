@@ -123,6 +123,16 @@ $referenceSkipOpening = $SkipOpening.IsPresent
 foreach ($key in @('DepotRoot','BattleCastRoot','FieldUiRoot','ModelCatalogRoot','VfxLibraryRoot')) {
     if ($PSBoundParameters.ContainsKey($key)) { $rootOptions[$key] = $PSBoundParameters[$key] }
 }
+# The Qt project picker reuses the installed plugin. A staged copy of its
+# effects keeps a newer working checkout from breaking that build on open.
+if ($SkipBuild -and !$VfxLibraryRoot) {
+    $plugin = Join-Path $projectRoot "build/$Configuration/CyberpunkBattleVfx.dll"
+    if (Test-Path -LiteralPath $plugin -PathType Leaf) {
+        $digest = (Get-FileHash -LiteralPath $plugin -Algorithm SHA256).Hash.ToLowerInvariant()
+        $staged = Join-Path $projectRoot ".phlosion/vfx/$digest"
+        if (Test-Path -LiteralPath "$staged/effects" -PathType Container) { $rootOptions.VfxLibraryRoot = $staged }
+    }
+}
 if (@($OutskirtStation, $OutskirtBlockout, $ColosseumOutskirt | Where-Object { $_ }).Count -gt 1) {
     throw 'Choose one of -OutskirtStation, -OutskirtBlockout or -ColosseumOutskirt'
 }
