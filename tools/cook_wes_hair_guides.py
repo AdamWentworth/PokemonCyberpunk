@@ -1,15 +1,20 @@
-"""Cook a Wes V004 hair-guide GLB from the prepared compact model and its LOD map."""
+"""Bind hair guides to the two prepared detail levels of a Wes model."""
 import argparse
 from hashlib import file_digest
 import json
 from pathlib import Path
+import re
 import struct
+
 parser = argparse.ArgumentParser(description=__doc__, epilog="Cooking requires NumPy.")
 parser.add_argument('model', type=Path, help='prepared compact GLB with head-skinned feathers')
 parser.add_argument('lod', type=Path, help='LOD map for the prepared compact GLB')
-parser.add_argument('cloth', type=Path, help='existing V004 cloth profile')
+parser.add_argument('cloth', type=Path, help='cloth profile matching the prepared GLB')
 parser.add_argument('guides', type=Path, help='authored head-space guide and collider profile')
 parser.add_argument('output', type=Path, help='folder for the cooked model and sidecars')
+parser.add_argument('--fit', type=Path,
+                    default=Path(__file__).resolve().parents[1] / 'config/characters/wes_hair_fit.json',
+                    help='model-specific scalp, temple mesh and output naming settings')
 args = parser.parse_args()
 try:
     import numpy as np
@@ -17,9 +22,16 @@ except ImportError as error:
     parser.error(f"Cooking requires NumPy in this Python environment ({error}).")
 
 base, lod, work = (args.model, args.lod, args.output)
-work.mkdir(parents=True, exist_ok=True)
-profile = json.loads(args.guides.read_text())
-stems = 'Wes-V004-guides'
+profile = json.loads(args.guides.read_text(encoding='utf-8-sig'))
+model_fit = json.loads(args.fit.read_text(encoding='utf-8-sig'))
+stems = model_fit['output_stem']
+if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]*', stems):
+    parser.error('The output stem must be a single name using letters, digits, hyphens and underscores.')
+sources = {p.resolve() for p in (base, lod, args.cloth, args.guides, args.fit)}
+if any((work / name).resolve() in sources for name in (
+        f'{stems}.glb', f'{stems}.lod.json', f'{stems}.hair.json', f'{stems}.cloth.json', 'cook-receipt.json')):
+    parser.error('Use a separate output path to preserve all inputs.')
+coat = json.loads(args.cloth.read_text(encoding='utf-8-sig'))
 with base.open('rb') as f:
     size = struct.unpack('<4sIII4s', f.read(20))[3]
     doc = json.loads(f.read(size))
@@ -79,22 +91,55 @@ def write_chunk(out):
         f.write(body)
 materials = json.dumps(doc['materials'])
 animations = json.dumps(doc['animations'])
-lods = json.loads(lod.read_text())
-old_nodes = {node.get('name'): i for i, node in enumerate(doc['nodes'])}
+if coat.get('schema') != 'phlosion-field-cloth-v1' or coat.get('model_sha256') != sha(base):
+    parser.error('The input cloth profile must match the prepared GLB before binding hair.')
+lods = json.loads(lod.read_text(encoding='utf-8-sig'))
+groups = lods['groups']
+if lods.get('schema') != 'phlosion-gltf-lod-v1' or not groups or any(
+        len(group['nodes']) != 2 or len(group['distances']) != 1 for group in groups):
+    parser.error('Expected pairs of close and gameplay nodes in the prepared hair LOD map.')
+anchor = groups[0].get('anchor')
+if not anchor or any(group.get('anchor') != anchor for group in groups):
+    parser.error('All hair groups must share one named head anchor.')
+draws = [name for group in groups for name in group['nodes']]
+required = {anchor, model_fit['temple_surface'], *draws}
+if len(required) != len(draws) + 2:
+    parser.error('Head, temple mesh and hair draw names must be distinct.')
+garment = {sphere['draw'] for sphere in profile.get('garment_contact', {}).get('spheres', [])}
+cloth_nodes = {b[k] for b in coat['bindings'] for k in ('node', 'joint')}
+if set(draws) & (garment | cloth_nodes):
+    parser.error('Hair draws cannot also be garment or cloth bindings.')
+required.update(garment, cloth_nodes)
+old_nodes = {}
+for index, node in enumerate(doc['nodes']):
+    name = node.get('name')
+    if name in required:
+        if name in old_nodes:
+            parser.error(f'Ambiguous binding: {name}')
+        old_nodes[name] = index
+if required - old_nodes.keys():
+    parser.error(f'Missing bindings: {sorted(required - old_nodes.keys())}')
 parents = {child: i for i, node in enumerate(doc['nodes']) for child in node.get('children', [])}
-head_id = old_nodes['WesHead']
+head_id = old_nodes[anchor]
 head = doc['nodes'][head_id]
-assert 'children' not in head
-first_skin = doc['skins'][doc['nodes'][old_nodes[lods['groups'][0]['nodes'][0]]]['skin']]
-assert first_skin['joints'] == [head_id]
-bind = array(first_skin['inverseBindMatrices']).tobytes()
-assert len(bind) == 64
+bind = None
+for name in draws:
+    node = doc['nodes'][old_nodes[name]]
+    if 'skin' not in node or 'mesh' not in node or old_nodes[name] not in parents:
+        parser.error(f'{name} needs a skinned mesh and a parent node.')
+    skin_data = doc['skins'][node['skin']]
+    if len(doc['meshes'][node['mesh']]['primitives']) != 1 or skin_data['joints'] != [head_id]:
+        parser.error(f'{name} needs one primitive bound to the head alone.')
+    inverse_bind = array(skin_data['inverseBindMatrices']).tobytes()
+    if len(inverse_bind) != 64 or (bind is not None and bind != inverse_bind):
+        parser.error(f'Inconsistent head bind transform on {name}.')
+    bind = inverse_bind
 max_active_joints = 124
 joints = [head_id]
 for i in range(max_active_joints):
     joints.append(len(doc['nodes']))
     doc['nodes'].append({'name': f'Wes feather palette slot {i + 1:03d}'})
-head['children'] = joints[1:]
+head.setdefault('children', []).extend(joints[1:])
 bcount = len(joints)
 body.extend(bytes(-len(body) % 4))
 ibv = len(doc['bufferViews'])
@@ -104,8 +149,11 @@ iba = len(doc['accessors'])
 doc['accessors'].append({'bufferView': ibv, 'componentType': 5126, 'count': bcount, 'type': 'MAT4'})
 skin = len(doc['skins'])
 doc['skins'].append({'name': 'Wes feather palettes', 'joints': joints, 'inverseBindMatrices': iba})
-scalp = np.array([0.0, 1.701, -0.063], dtype=np.float32)
-radii = np.array([0.091, 0.111, 0.108], dtype=np.float32)
+scalp = np.asarray(model_fit['scalp_center_m'], dtype=np.float32)
+radii = np.asarray(model_fit['scalp_radii_m'], dtype=np.float32)
+if (scalp.shape != (3,) or radii.shape != (3,) or not np.isfinite(scalp).all() or
+        not np.isfinite(radii).all() or np.any(radii <= 0)):
+    parser.error('Expected a finite scalp center and three positive scalp radii in metres.')
 guides = profile['guides']
 guide_points = np.array([guide['points'] for guide in guides])
 guide_axes = guide_points[:, 2] - guide_points[:, 0]
@@ -125,11 +173,14 @@ def guide_for(root, direction, length):
 
 def temple_surface():
     """Rasterize the bind head along each lateral axis in millimeter cells."""
-    part, = doc['meshes'][doc['nodes'][old_nodes['Wes draw 9']]['mesh']]['primitives']
+    part, = doc['meshes'][doc['nodes'][old_nodes[model_fit['temple_surface']]]['mesh']]['primitives']
     xyz = array(part['attributes']['POSITION'])
     triangles = xyz[array(part['indices']).reshape(-1, 3)]
-    origin = np.array([1.62, -.145])
-    shape = np.array([170, 120])
+    origin = np.asarray(model_fit['temple_yz_min_m'], dtype=float)
+    shape = np.asarray(model_fit['temple_yz_cells'])
+    if (origin.shape != (2,) or not np.isfinite(origin).all() or shape.shape != (2,) or
+            shape.dtype.kind not in 'iu' or np.any(shape < 1) or np.any(shape > 1024)):
+        parser.error('Invalid temple grid. Expect a YZ origin and 1 to 1024 millimetre cells per axis.')
     depth = np.full((2, *shape), -np.inf, dtype='f4')
     normals = np.zeros((*depth.shape, 3), dtype='f4')
     for tri in triangles:
@@ -159,6 +210,8 @@ def temple_surface():
             new = inside & (sign*x > depth[index,y,z])
             depth[index,y[new],z[new]] = sign*x[new]
             normals[index,y[new],z[new]] = sign*normal
+    if not all((side > 0).any() for side in depth):
+        parser.error('The temple grid must intersect the head mesh on both sides.')
     return origin, depth, normals
 
 shell_origin, shell_depth, shell_normals = temple_surface() if any(
@@ -376,14 +429,14 @@ if len(fit_bindings):
     print('Protected ribbons per authored fit:', fit_bindings.tolist(), flush=True)
 assert animations == json.dumps(doc['animations']) and materials == json.dumps(doc['materials'])
 assert all(bound_counts), bound_counts
+work.mkdir(parents=True, exist_ok=True)
 out = work / f'{stems}.glb'
 write_chunk(out)
 digest = sha(out)
-coat = json.loads(args.cloth.read_text())
 coat['model_sha256'] = digest
 (work / f'{stems}.cloth.json').write_text(json.dumps(coat, separators=(',', ':')) + '\n')
 (work / f'{stems}.hair.json').write_text(json.dumps({**profile, 'schema': 'phlosion-field-hair-wind-v3', 'model_sha256': digest, 'banks': packets}, separators=(',', ':')) + '\n')
 (work / f'{stems}.lod.json').write_text(json.dumps({**lods, 'groups': lower_config}, indent=2) + '\n')
-evidence = {'source_sha256': sha(base), 'model_sha256': digest, 'banks': len(packets), 'source_groups': receipt, 'moved_feathers': sum((len(bank['feathers']) for bank in packets)), 'guided_feathers': dict(zip((guide['name'] for guide in guides), bound_counts, strict=True))}
+evidence = {'fit_sha256': sha(args.fit), 'anchor': anchor, 'source_sha256': sha(base), 'model_sha256': digest, 'banks': len(packets), 'source_groups': receipt, 'moved_feathers': sum((len(bank['feathers']) for bank in packets)), 'guided_feathers': dict(zip((guide['name'] for guide in guides), bound_counts, strict=True))}
 (work / 'cook-receipt.json').write_text(json.dumps(evidence, indent=2) + '\n')
 print(evidence['moved_feathers'], 'independent feather ribbons,', sum(bound_counts), 'guided', flush=True)

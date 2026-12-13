@@ -1,0 +1,8 @@
+{
+  "output_stem": "Wes-V004-guides",
+  "temple_surface": "Wes draw 9",
+  "scalp_center_m": [0, 1.701, -0.063],
+  "scalp_radii_m": [0.091, 0.111, 0.108],
+  "temple_yz_min_m": [1.62, -0.145],
+  "temple_yz_cells": [170, 120]
+}
