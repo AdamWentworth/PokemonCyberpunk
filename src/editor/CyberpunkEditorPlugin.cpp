@@ -602,6 +602,10 @@ public:
     }
     bool gamePreviewReady() const noexcept override {return ready_;}
     const char* sceneParent(std::string_view id) const noexcept {
+        if(id.starts_with("actor/")) {
+            const auto* actor=layoutEditor_.actor(id);
+            return actor&&!actor->attachedTo.empty()?actor->attachedTo.c_str():nullptr;
+        }
         const auto parts=editorStationAssembly();
         const auto child=std::ranges::find(parts,id,[](const auto& part){return std::string_view(part.id);});
         return child==parts.end()?nullptr:child->parentId;

@@ -39,15 +39,15 @@
     {
       "id": "outskirt-station-v1",
       "owner": "game",
-      "release": "outskirt-station-v1/2026-12-12-interior",
-      "manifest_sha256": "4e4cc69434c3074357ca823f34f87c1bd9546be879c0be34e5c1169e90c42a35",
+      "release": "outskirt-station-v1/2026-12-12-interior-materials",
+      "manifest_sha256": "75ce484c1fd6674ddda89374520bd387135def697273dfcf2120c3db08a2aa72",
       "target": ".phlosion/outskirt-station/v1"
     },
     {
       "id": "outskirt-indirect-v1",
       "owner": "game",
-      "release": "outskirt-indirect-v1/2026-12-12-interior",
-      "manifest_sha256": "4f2a600638467f11a5a467e1a79da2ef86a68b7718e4747483624408a6f742c3",
+      "release": "outskirt-indirect-v1/2026-12-12-interior-materials",
+      "manifest_sha256": "c35c635f651518cd79f5034fe102d1d70178b447762af38d1042fba1a198949e",
       "target": ".phlosion/outskirt-station/v1"
     },
     {
@@ -123,8 +123,8 @@
     {
       "id": "outskirt-interior-v1",
       "owner": "game",
-      "release": "outskirt-interior-v1/2026-12-12-interior-furnished",
-      "manifest_sha256": "076105f525c850f1493baff09f9eb1a56d44ff0bd2fd85daf6f4bb54475b3d9e",
+      "release": "outskirt-interior-v1/2026-12-12-interior-materials",
+      "manifest_sha256": "22310a99240148c503a658d17c538e9fed61dbb45465f71c1168d3b7302d02cd",
       "target": "content/phlosion/Imported"
     }
   ]

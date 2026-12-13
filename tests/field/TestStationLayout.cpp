@@ -223,6 +223,58 @@ void verifyRepeatedMeshes(const std::filesystem::path& path) {
     CHECK(editor.stageHistory(true,&error)&&editor.commit(&error)&&StationLayout::load(path).actors.size()==101);
 }
 
+void verifyAttachments(const std::filesystem::path& path,cyberpunk::field::StationLayout layout) {
+    using namespace cyberpunk::field;
+    using engine::editor::EditorProjectLayoutEdit;
+    using engine::scene::ActorComponents;
+    { std::ofstream file(path);file<<layout.json().dump(); }
+    cyberpunk::editor::StationLayoutEditor editor;
+    editor.bind(path.string());
+    const char* bar="actor/stand-service-bar";
+    const char* strip="actor/stand-backbar-lower-beer-strip";
+    const char* lamp="actor/stand-backbar-lower-beer-uplight";
+    auto move=[&](const char* id) {
+        const auto& actor=*editor.actor(id);
+        const auto& mesh=*std::get<ActorComponents>(actor.settings).mesh;
+        return EditorProjectLayoutEdit{.stableId=id,.translation={actor.position.x+.25f,actor.position.y,actor.position.z},
+            .rotationDegrees={mesh.pitch,mesh.yaw,mesh.roll},.scale={1,1,1}};
+    };
+    std::string error;
+    const auto origin=editor.actor(bar)->position;
+    const auto at=editor.actor(lamp)->position;
+    const auto shifted=at+glm::vec3(.25f,0,0);
+    auto first=move(bar);
+    CHECK(editor.preview(first,&error)&&editor.preview(first,&error));
+    CHECK(glm::distance(editor.actor(lamp)->position,shifted)<.0001f);
+    editor.cancel();
+    CHECK(editor.actor(lamp)->position==at);
+    auto second=move(strip);
+    EditorProjectLayoutEdit edits[]{first,second};
+    CHECK(editor.stageBatch(edits,&error));
+    CHECK(glm::distance(editor.actor(lamp)->position,shifted)<.0001f);
+    editor.cancel();
+    first.rotationDegrees[1]+=90;
+    CHECK(editor.preview(first,&error));
+    const auto d=at-origin;
+    CHECK(glm::distance(editor.actor(lamp)->position,origin+glm::vec3(d.z+.25f,d.y,-d.x))<.0001f);
+    editor.cancel();
+    first=move(bar);
+    CHECK(editor.preview(first,&error)&&editor.commit(&error));
+    editor.bind(path.string());
+    CHECK(glm::distance(editor.actor(lamp)->position,shifted)<.0001f);
+    CHECK(editor.stageRemove(strip,&error)&&editor.commit(&error));
+    CHECK(editor.actor(lamp)->attachedTo.empty()&&glm::distance(editor.actor(lamp)->position,shifted)<.0001f);
+    CHECK(editor.stageHistory(false,&error)&&editor.commit(&error));
+    CHECK(editor.actor(lamp)->attachedTo==strip);
+    auto parent=std::ranges::find(layout.actors,bar,&StationActor::id);
+    for(const auto* invalid:{strip,"actor/missing-parent"}) {
+        parent->attachedTo=invalid;
+        bool rejected=false;
+        try {layout.validate();} catch(const std::runtime_error&) {rejected=true;}
+        CHECK(rejected);
+    }
+}
+
 void verifyStandRoom(const cyberpunk::field::StationLayout& layout) {
     using namespace cyberpunk::field;
     using namespace engine;
@@ -236,6 +288,8 @@ void verifyStandRoom(const cyberpunk::field::StationLayout& layout) {
         CHECK(door.hinge && door.trigger && door.mesh && door.mesh->solid);
     }
     CHECK(find("actor/stand-market-island").insideStand);
+    CHECK(find("actor/stand-market-antidote-1").attachedTo=="actor/stand-market-island");
+    CHECK(find("actor/stand-bar-pendant-light-1").attachedTo=="actor/stand-bar-pendant-1");
     CHECK(find("actor/stand-finished-walls").meshCollision);
     presentation::StationImport item{.minimum={-.1f,0,-.1f},.maximum={.1f,.2f,.1f}};
     CHECK(presentation::stationDetailVisible(item,glm::mat4(1)));
@@ -250,7 +304,47 @@ void verifyStandRoom(const cyberpunk::field::StationLayout& layout) {
     cyberpunk::environment::applyStationLights(lighting,layout.actors);
     CHECK(std::ranges::none_of(lighting.rectLights,[](const auto& light){return light.range>0;}));
     cyberpunk::environment::applyStationLights(lighting,layout.actors,glm::vec3(13,1,-4));
-    CHECK(std::ranges::any_of(lighting.rectLights,[](const auto& light){return light.range>2;}));
+    CHECK(std::ranges::count_if(lighting.rectLights,[](const auto& light){
+        return light.response==render::WorldRectLightResponse::FiniteLine;
+    })==7);
+    CHECK(std::ranges::all_of(lighting.rectLights,[](const auto& light){
+        return light.range>0 && render::validWorldRectLight(light);
+    }));
+    CHECK(std::ranges::all_of(lighting.pointLights,[](const auto& light){return light.radius>0;}));
+    const auto byBar=lighting;
+    cyberpunk::environment::applyStationLights(lighting,layout.actors,glm::vec3(12,1,4));
+    for(std::size_t i=0;i<lighting.rectLights.size();++i)
+        CHECK(lighting.rectLights[i].identity==byBar.rectLights[i].identity);
+    for(std::size_t i=0;i<lighting.pointLights.size();++i)
+        CHECK(lighting.pointLights[i].identity==byBar.pointLights[i].identity);
+    // Every source must affect the result, including the far ends of the cabinet rows.
+    auto edited=layout.actors;
+    unsigned sources=0;
+    for(auto& actor:edited) {
+        const auto* c=std::get_if<scene::ActorComponents>(&actor.settings);
+        if(!actor.insideStand || !(std::holds_alternative<StationAreaLight>(actor.settings)||(c&&c->pointLight))) continue;
+        ++sources;
+        actor.enabled=false;
+        render::WorldEnvironmentLighting test{};
+        cyberpunk::environment::applyStationLights(test,edited,glm::vec3(13,1,-4));
+        actor.enabled=true;
+        const auto flux=[](const auto& lights) {
+            glm::vec3 sum{};
+            for(const auto& l:lights.rectLights) {
+                const float area=l.response==render::WorldRectLightResponse::FiniteSource?
+                    1.f:4.f*glm::length(glm::make_vec3(l.halfU.data()))*glm::length(glm::make_vec3(l.halfV.data()));
+                sum+=area*glm::make_vec3(l.radiance.data());
+            }
+            for(const auto& l:lights.pointLights) sum+=glm::make_vec3(l.intensity.data());
+            return sum;
+        };
+        CHECK(glm::length(flux(test)-flux(byBar))>.001f);
+        if(std::holds_alternative<StationAreaLight>(actor.settings)&&
+           std::get<StationAreaLight>(actor.settings).range<1.f) {
+            CHECK(std::ranges::all_of(test.rectLights,[](const auto& l){return l.range>0;}));
+        }
+    }
+    CHECK(sources==46);
 
     const StationActor zones[]{find("actor/stand-outskirt-stand-indoor-camera"),find("actor/stand-bar-camera")};
     StationLayout invalid=layout;
@@ -285,6 +379,7 @@ int main(int argc,char** argv) try {
     auto layout=StationLayout::load(argv[1]);
     CHECK(StationLayout::parse(layout.json())==layout);
     verifyStandRoom(layout);
+    verifyAttachments(std::filesystem::temp_directory_path()/"cyberpunk-stand-links-test.json",layout);
     layout.actors.clear();
     layout.props.clear();
     CHECK(layout.arena==glm::vec2(0,0));CHECK(layout.exits().size()==layout.boundary.size());

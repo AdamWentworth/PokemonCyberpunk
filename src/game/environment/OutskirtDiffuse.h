@@ -10,7 +10,7 @@ public:
     void clear(IRenderBackend&);
     void apply(IRenderBackend&,const engine::render::WorldEnvironmentLighting&,
         const std::array<float,3>& camera,const std::array<float,16>& viewProjection,const std::array<std::array<float,4>,32>& emission,
-        std::uint64_t identity,std::uint64_t revision);
+        std::uint64_t identity,std::uint64_t revision,bool insideStand=false);
     nlohmann::json state() const;
 private:
     std::shared_ptr<const engine::render::IndirectTransport> transport_;

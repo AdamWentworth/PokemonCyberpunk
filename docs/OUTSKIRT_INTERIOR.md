@@ -3,8 +3,8 @@
 ## Main station
 
 Open **Outskirt Stand** (`fixture/scene`) in Qt. Expand **Outskirt Stand →
-Interior**. Select **Market island** in **Fixtures → Shop** or an individual item under
-**Stock → Market Island** and press **F** to frame the selection. Turn off Scene guides
+Interior → Fixtures → Shop → Market island**. Select the island or expand
+it to select a single product. Press **F** to frame the selection. Turn off Scene guides
 to inspect the lighting. The front and rear doors are siblings of Interior
 under Outskirt Stand. Edit **Stand Front Door** and **Stand Rear Door**
 for swing speed, trigger size and sound. The **Door Assembly** rows show the
@@ -29,8 +29,8 @@ scenery. There is no purchase flow.
   describes the differences from Unreal. Save a layout copy for experiments.
 - `config/scenes/outskirt_stand_residents.json` associates each resident
   preset with its model, idle clip, scale, talk distance and dialogue.
-  Position and facing come from the selected layout actor. Move a seated
-  resident with the chair or stool when editing their placement.
+  Move a chair, bench or stool to bring its seated resident along.
+  Select the resident directly to fine-tune their position and facing.
 - The [prepared packages](ENVIRONMENT_ASSETS.md) supply the shell, imported
   meshes, textures, resident models and compressor loop. `Finished walls`
   uses its mesh for collision so the stockroom opening stays clear.
@@ -38,10 +38,33 @@ scenery. There is no purchase flow.
   use box collision. Individual products are non-solid.
 - Use **Interior → Lighting → Interior Exposure** to adjust the room in
   stops. The authored exposure volume covers the room only. Small display
-  items share the shadows of their shelves and cases. Overhead and cabinet
-  lights share the renderer's available slots.
+  items share the shadows of their shelves and cases. To find a light,
+  search for its name or expand its fixture. Try **Bar pendant 1** or
+  **Display freezer 1**. Select the light itself to change its output.
 - **Outskirt Stand (Rebuild)** remains a separate authoring fixture. The original
   room and its opening sequence are in **Outskirt Stand (Colosseum reference)**.
+
+### What carries over from Unreal
+
+The retail floor uses the room's tile projection, normal map and roughness.
+The trim keeps its own UVs. The ceiling grid and structural ceiling have
+separate materials. Look toward the stockroom for the three worn wall
+surfaces. The entry mat has its own normal map. The floor wear uses the
+stock atlas. Counters, seating, tables, cases and bottles use the available
+surface detail maps. See the [package notes](ENVIRONMENT_ASSETS.md#stand-materials).
+
+All 46 lights remain editable. The five broad lights stay separate. The
+24 freezer strips and nine bar uplights form four and three continuous
+lines respectively. The three bulbs and five spotlights use eight local
+sources. A shared line blends the colors of its segments. Moving a strip
+out of alignment can create an extra light. If edits exceed the available
+slots, the renderer prioritizes nearby sources by distance and range.
+
+This is a conversion. The sealed storefront, frosted cases, bottle glass,
+fine smudges and floor wear use opaque or cutout surfaces. Refraction,
+the original translucent layering, per-strip shadows and Unreal's indirect
+lighting differ. Some small products use simplified meshes and finishes.
+The exterior sky, weather and signs still use the Phlosion station profile.
 
 ## Colosseum reference
 

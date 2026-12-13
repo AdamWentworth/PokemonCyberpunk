@@ -43,13 +43,20 @@ void OutskirtDiffuseBinding::clear(IRenderBackend& renderer) {
 }
 void OutskirtDiffuseBinding::apply(IRenderBackend& renderer,const WorldEnvironmentLighting& environment,
     const std::array<float,3>& camera,const std::array<float,16>& viewProjection,const std::array<std::array<float,4>,32>& emission,
-    std::uint64_t identity,std::uint64_t revision) {
+    std::uint64_t identity,std::uint64_t revision,bool insideStand) {
     auto* gi=dynamic_cast<IWorldIndirectLighting*>(&renderer);
     if(!gi)throw std::runtime_error("Indirect transport renderer required");
     if(!transport_||!environment.enabled||engine::env::flagEnabled("PHLOSION_DISABLE_DIFFUSE_BOUNCE")){clear(renderer);return;}
     WorldIndirectLightingUpdate update;update.identity=identity;update.revision=revision;update.resourceScope=identity;
     update.transport=transport_;update.preparedTransport=prepared_;update.environment=environment;update.camera=camera;update.viewProjection=viewProjection;
     update.quality=settings::graphicsSettings().indirectLighting;update.environmentProbes={1,2,0,0};
+    if(insideStand) {
+        // Only one probe layer lies inside the stand. Picking a new best
+        // visibility score at its upper face draws a seam across the walls.
+        // Interpolate the baked radiance continuously across that plane.
+        update.controls.shadowDistanceWeight=0;
+        update.controls.normalWeight=0;
+    }
     for(unsigned i=0;i<32;++i)for(unsigned c=0;c<3;++c)update.emission[i][c]=emission[i][c]*emissionScale_[i][c];
     if(!gi->prepareWorldIndirectLighting(std::span(&update,1),identity))throw std::runtime_error("Station indirect update rejected");
     enabled_=true;

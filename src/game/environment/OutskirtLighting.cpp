@@ -208,6 +208,32 @@ engine::render::WorldEnvironmentLighting outskirtLighting(
         for (auto& channel : result.pointLights[i].intensity) channel *= groupGains[i];
     return result;
 }
+namespace {
+using engine::render::WorldRectLight;
+using engine::render::WorldRectLightResponse;
+
+// Adjacent case strips share one finite line. Integrate radiance over
+// the emitting area, including the non-emitting gaps between doors.
+bool extendStrip(WorldRectLight& row,const WorldRectLight& next) {
+    if(row.response!=WorldRectLightResponse::FiniteLine || row.range!=next.range ||
+       row.halfV!=next.halfV) return false;
+    const auto u=glm::make_vec3(row.halfU.data()),v=glm::make_vec3(next.halfU.data());
+    const float a=glm::length(u),b=glm::length(v);
+    const auto axis=u/a;
+    if(glm::distance(axis,v/b)>.001f) return false;
+    const auto delta=glm::make_vec3(next.position.data())-glm::make_vec3(row.position.data());
+    const float offset=glm::dot(axis,delta);
+    const float gap=std::abs(offset)-a-b;
+    if(glm::length(delta-axis*offset)>.005f || gap<-.01f || gap>.55f) return false;
+    const float half=(std::abs(offset)+a+b)*.5f;
+    for(int i=0;i<3;++i) {
+        row.position[i]+=axis[i]*std::copysign(half-a,offset);
+        row.halfU[i]=axis[i]*half;
+        row.radiance[i]=(row.radiance[i]*a+next.radiance[i]*b)/half;
+    }
+    return true;
+}
+}
 void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::span<const field::StationActor> actors,
     std::optional<glm::vec3> roomFocus) {
     const auto array=[](glm::vec3 value){return std::array{value.x,value.y,value.z};};
@@ -222,44 +248,40 @@ void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::spa
             identity=((identity+2)&authoredMask)|1ull;
         return identity;
     };
-    // The exterior already owns most local-light slots. Inside the sealed
-    // stand, spend the same bounded budget on nearby interior fixtures.
-    std::vector<const field::StationActor*> selected;
+    std::vector<WorldRectLight> room;
     if(roomFocus) {
         world.rectLights={};
         world.pointLights={};
+        room.reserve(world.rectLights.size());
     }
     for(const auto& actor:actors) {
-        if(!actor.enabled || actor.insideStand!=roomFocus.has_value()) continue;
-        const auto* c=std::get_if<engine::scene::ActorComponents>(&actor.settings);
-        if((c&&(c->pointLight||c->directionalLight||c->skyLight)) ||
-           std::holds_alternative<field::StationAreaLight>(actor.settings)) selected.push_back(&actor);
-    }
-    if(roomFocus) {
-        const auto distance=[&](const auto* actor) {
-            const auto v=actor->position-*roomFocus;
-            // Keep broad ceiling lights in the budget among short shelf strips.
-            const auto* area=std::get_if<field::StationAreaLight>(&actor->settings);
-            const float range=area?std::max(area->range,.1f):1.f;
-            return glm::dot(v,v)/(range*range);
-        };
-        std::stable_sort(selected.begin(),selected.end(),[&](auto a,auto b){return distance(a)<distance(b);});
-    }
-    for(const auto* source:selected) {
-        const auto& actor=*source;
+        if(actor.insideStand!=roomFocus.has_value()) continue;
+        const auto* settings=std::get_if<field::StationAreaLight>(&actor.settings);
+        const bool strip=roomFocus && settings && settings->height<=.05f && settings->range<1.f;
+        // A switched-off segment still defines the length and gaps of its row.
+        if(!actor.enabled && !strip) continue;
         const auto* components=std::get_if<engine::scene::ActorComponents>(&actor.settings);
-        if(components&&components->pointLight&&components->pointLight->intensity>0&&pointSlot!=world.pointLights.begin()) {
+        if(components&&components->pointLight&&components->pointLight->intensity>0) {
             const auto& light=*components->pointLight;
-            const auto id=findIdentity(actor.id);
-            auto& slot=*--pointSlot;
-            slot={.position=array(actor.position),.radius=light.range,.intensity=array(light.color*light.intensity),.identity=id};
+            engine::render::WorldPointLight slot{.position=array(actor.position),.radius=light.range,
+                .intensity=array(light.color*light.intensity),.identity=findIdentity(actor.id)};
             if(light.cone) {
                 const auto& cone=*light.cone;
-                const auto aim=field::stationCameraForward({cone.yaw,cone.pitch});
-                slot.source.axis=array(aim);
+                slot.source.axis=array(field::stationCameraForward({cone.yaw,cone.pitch}));
                 slot.source.cone=true;
                 slot.source.innerAngle=cone.innerAngle;
                 slot.source.outerAngle=cone.outerAngle;
+            }
+            if(pointSlot!=world.pointLights.begin()) *--pointSlot=slot;
+            else if(roomFocus) {
+                // FiniteSource also supports spot cones. Its luminous face
+                // supplies the direction, so keep a valid orthonormal frame.
+                const auto dir=glm::make_vec3(slot.source.axis.data());
+                const auto up=std::abs(dir.y)<.99f?glm::vec3(0,1,0):glm::vec3(0,0,1);
+                const auto u=glm::normalize(glm::cross(up,dir));
+                room.push_back({.position=slot.position,.range=slot.radius,
+                    .halfU=array(u*.02f),.halfV=array(glm::cross(dir,u)*.02f),.radiance=slot.intensity,
+                    .response=WorldRectLightResponse::FiniteSource,.identity=slot.identity,.source=slot.source});
             }
         }
         if(components&&components->directionalLight) {
@@ -271,21 +293,47 @@ void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::spa
             const auto& sky=*components->skyLight;
             world.ambientRadiance=array(sky.color*sky.intensity);
         }
-        const auto* settings=std::get_if<field::StationAreaLight>(&actor.settings);
-        if(!settings||settings->intensity==0) continue;
-        auto slot=std::ranges::find(world.rectLights,0.f,&engine::render::WorldRectLight::range);
-        if(slot==world.rectLights.end()) continue;
+        if(!settings||(!strip && settings->intensity==0)) continue;
+        WorldRectLight light;
         const auto angles=glm::radians(settings->rotation);
         auto transform=glm::rotate(glm::mat4(1),angles.y,glm::vec3(0,1,0));
         transform=glm::rotate(transform,angles.x,glm::vec3(1,0,0));
         const glm::mat3 rotation(glm::rotate(transform,angles.z,glm::vec3(0,0,1)));
-        slot->position=array(actor.position);
-        slot->range=settings->range;
-        slot->halfU=array(rotation*glm::vec3(settings->width*.5f,0,0));
-        slot->halfV=array(rotation*glm::vec3(0,settings->height*.5f,0));
-        slot->radiance=array(settings->color*settings->intensity);
-        slot->identity=findIdentity(actor.id);
+        light.position=array(actor.position);
+        light.range=settings->range;
+        light.halfU=array(rotation*glm::vec3(settings->width*.5f,0,0));
+        light.halfV=array(rotation*glm::vec3(0,settings->height*.5f,0));
+        if(actor.enabled) light.radiance=array(settings->color*settings->intensity);
+        light.identity=findIdentity(actor.id);
+        if(!roomFocus) {
+            auto out=std::ranges::find(world.rectLights,0.f,&WorldRectLight::range);
+            if(out!=world.rectLights.end()) *out=light;
+            continue;
+        }
+        if(strip) {
+            light.response=WorldRectLightResponse::FiniteLine;
+            bool merged=false;
+            for(auto& row:room) {
+                if(!extendStrip(row,light)) continue;
+                merged=true;
+                break;
+            }
+            if(merged) continue;
+        }
+        room.push_back(light);
     }
+    if(!roomFocus) return;
+    std::erase_if(room,[](const auto& row){return row.radiance==std::array<float,3>{};});
+    // Use stable slots in the authored room. Rank only after edits exceed capacity.
+    if(room.size()>world.rectLights.size()) {
+        std::stable_sort(room.begin(),room.end(),[&](const auto& a,const auto& b) {
+            const auto score=[&](const auto& l) {
+                return glm::distance(*roomFocus,glm::make_vec3(l.position.data()))/l.range;
+            };
+            return score(a)<score(b);
+        });
+    }
+    std::copy_n(room.begin(),std::min(room.size(),world.rectLights.size()),world.rectLights.begin());
 }
 engine::render::WorldSunShadowInput outskirtSunShadowInput(
     const engine::render::WorldEnvironmentLighting& atmosphere,const std::array<float,3>& camera,

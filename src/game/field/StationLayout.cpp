@@ -9,6 +9,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <unordered_set>
+#include <unordered_map>
 #include <glm/gtc/constants.hpp>
 
 namespace cyberpunk::field {
@@ -146,6 +147,7 @@ StationActor readActor(const nlohmann::json& value) {
     const auto& settings=value.at("settings");
     actor.insideStand=value.value("inside_stand",false);
     actor.meshCollision=value.value("mesh_collision",false);
+    actor.attachedTo=value.value("attached_to","");
     if(const auto zone=value.find("follow_zone");zone!=value.end()) {
         actor.followZone=StationFollowZone{zone->at("distance"),zone->at("pivot_height"),zone->at("eye_height"),
             zone->at("extra_fov"),zone->at("downward_tilt"),zone->at("priority")};
@@ -188,6 +190,7 @@ nlohmann::json writeActor(const StationActor& actor) {
         {"position",coordinates(actor.position)},{"enabled",actor.enabled},{"settings",std::move(settings)}};
     if(actor.insideStand) result["inside_stand"]=true;
     if(actor.meshCollision) result["mesh_collision"]=true;
+    if(!actor.attachedTo.empty()) result["attached_to"]=actor.attachedTo;
     if(const auto& zone=actor.followZone) result["follow_zone"]={{"distance",zone->distance},
         {"pivot_height",zone->pivotHeight},{"eye_height",zone->eyeHeight},{"extra_fov",zone->extraFov},
         {"downward_tilt",zone->downwardTilt},{"priority",zone->priority}};
@@ -305,6 +308,20 @@ void StationLayout::validate() const {
     require(actors.size()<=maxActors,"Use at most 768 placed scene actors including repeated decoration");
     require(actors.size()<=maxActorSlots||actorSlots()<=maxActorSlots,
         "Above 192 actors, use repeated non-solid meshes without additional components");
+    if(std::ranges::any_of(actors,[](const auto& actor){return !actor.attachedTo.empty();})) {
+        std::unordered_map<std::string_view,const StationActor*> byId;
+        for(const auto& actor:actors) byId.emplace(actor.id,&actor);
+        for(const auto& actor:actors) {
+            auto* at=&actor;
+            for(std::size_t depth=0;!at->attachedTo.empty();++depth) {
+                require(depth<actors.size(),"Cyclic station attachment");
+                const auto it=byId.find(at->attachedTo);
+                require(it!=byId.end(),"Missing station attachment parent");
+                at=it->second;
+                require(isStationStaticGeometry(*at),"Attach to a stationary mesh");
+            }
+        }
+    }
     unsigned lights=0,weatherActors=0;
     std::size_t pointLights=0, directionalLights=0, skyLights=0, playerPawns=0;
     for(const auto& actor:actors) {

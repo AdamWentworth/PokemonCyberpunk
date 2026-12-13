@@ -1,15 +1,15 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('all','plan','authoring','batch','views','movement')][string]$Stage='all',
+    [ValidateSet('all','plan','authoring','attachments','batch','views','movement')][string]$Stage='all',
     [string]$OutputRoot='artifacts/station-layout-open/native',
     [string]$BuildDirectory,
     [string]$VfxLibraryRoot,
     [switch]$LegacyEditor
 )
 $ErrorActionPreference='Stop'
-if ($Stage -in @('authoring','batch') -and $LegacyEditor) { throw 'Station authoring verification requires Qt.' }
-if ($BuildDirectory -and $Stage -notin @('plan','authoring','batch')) {
-    throw 'BuildDirectory applies to the plan, authoring, and batch stages.'
+if ($Stage -in @('authoring','attachments','batch') -and $LegacyEditor) { throw 'Station authoring verification requires Qt.' }
+if ($BuildDirectory -and $Stage -notin @('plan','authoring','attachments','batch')) {
+    throw 'BuildDirectory applies to the plan, authoring, attachments and batch stages.'
 }
 $root=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $output=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputRoot)
@@ -127,7 +127,7 @@ function Test-StationTransformBatch {
     Write-Output "PASS ${Api}: invalid batch rejected, then Qt previewed, discarded, saved and undid/redid two edits together"
 }
 
-if ($Stage -in @('all','plan','authoring','batch')) {
+if ($Stage -in @('all','plan','authoring','attachments','batch')) {
     $editor = if ($LegacyEditor) {
         Join-Path $paths.EngineRoot 'build-presentation/RelWithDebInfo/PhlosionEditor.exe'
     } else {
@@ -179,7 +179,7 @@ if ($Stage -in @('all','plan','authoring','batch')) {
             $arguments = @("--project=$root/phlosion.project.json", "--renderer=$api", '--hidden', '--scene=fixture/scene',
                 '--fixed-delta=0.016666667')
             if (!$LegacyEditor) { $arguments += '--viewport-size=1280x720' }
-            if ($Stage -notin @('authoring','batch')) {
+            if ($Stage -notin @('authoring','attachments','batch')) {
                 $env:PHLOSION_EDITOR_LOCATIONS_JSON = $inputs.PHLOSION_EDITOR_LOCATIONS_JSON
                 $dir = Join-Path $output "plan-$api"
                 $plan = @('--frames=7','--scene-camera-position=0,70,-5','--scene-camera-target=0,0,-6.5')
@@ -206,7 +206,7 @@ if ($Stage -in @('all','plan','authoring','batch')) {
             }
             if ($LegacyEditor -or $Stage -eq 'plan') { continue }
 
-            $dir = Join-Path $output "$(if ($Stage -eq 'batch') {'batch'} else {'authoring'})-$api"
+            $dir = Join-Path $output "$(if ($Stage -eq 'all') {'authoring'} else {$Stage})-$api"
             New-Item -ItemType Directory -Force -Path $dir | Out-Null
             $layoutCopy = Join-Path $dir 'station-layout.json'
             Copy-Item -LiteralPath $layoutPath -Destination $layoutCopy -Force
@@ -228,16 +228,31 @@ if ($Stage -in @('all','plan','authoring','batch')) {
                 continue
             }
 
-            $point = $layout.boundary[0]
+            $attachments = $Stage -eq 'attachments'
+            $tolerance = if ($attachments) { .00001 } else { 0 }
+            if ($attachments) {
+                $point = $layout.scene_actors | Where-Object id -eq 'actor/stand-market-antidote-1'
+                $support = $layout.scene_actors | Where-Object id -eq 'actor/stand-market-island'
+                if (!$support -or $point.attached_to -ne $support.id) { throw 'Expected a stocked market island' }
+                $editId = $support.id
+                $move = @($($support.position[0] + 0.025), $support.position[1], $support.position[2])
+                $afterX = $point.position[0] + 0.025
+                $expectedZ = $point.position[2]
+            } else {
+                $point = $layout.boundary[0]
+                $editId = $point.id
+                $afterX = $point.position[0] + 0.5
+                $move = @($afterX, 0.3, $point.position[1])
+                $expectedZ = $point.position[1]
+            }
             $beforeX = $point.position[0]
-            $afterX = $beforeX + 0.5
             $steps = @(
                 @{frame=0; op='inspect'; object=$point.id},
-                @{frame=1; op='preview'; object=$point.id; translation=@($afterX, 0.3, $point.position[1])},
+                @{frame=1; op='preview'; object=$editId; translation=$move},
                 @{frame=2; op='inspect'; object=$point.id},
                 @{frame=3; op='cancel'},
                 @{frame=4; op='inspect'; object=$point.id},
-                @{frame=5; op='preview'; object=$point.id; translation=@($afterX, 0.3, $point.position[1])},
+                @{frame=5; op='preview'; object=$editId; translation=$move},
                 @{frame=6; op='commit'},
                 @{frame=7; op='inspect'; object=$point.id},
                 @{frame=8; op='undo'},
@@ -255,12 +270,31 @@ if ($Stage -in @('all','plan','authoring','batch')) {
                 $observations.Count -ne $expected.Count) { throw "Missing station authoring evidence: $dir/metrics.json" }
             for ($index=0; $index -lt $expected.Count; $index++) {
                 $actual = $observations[$index]
-                if ($actual.id -ne $point.id -or $actual.translation[0] -ne $expected[$index] -or
-                    $actual.translation[2] -ne $point.position[1]) { throw "Unexpected station edit at observation $index in $dir" }
+                if ($actual.id -ne $point.id -or [Math]::Abs($actual.translation[0] - $expected[$index]) -gt $tolerance -or
+                    [Math]::Abs($actual.translation[2] - $expectedZ) -gt $tolerance) { throw "Unexpected station edit at observation $index in $dir" }
             }
 
             $savedLayout = Get-Content -LiteralPath $layoutCopy -Raw | ConvertFrom-Json
-            if ($savedLayout.boundary[0].position[0] -ne $afterX -or (Get-FileHash -LiteralPath $layoutPath).Hash -ne $layoutHash) {
+            $savedPoint = $savedLayout.boundary[0]
+            if ($attachments) {
+                $savedPoint = $savedLayout.scene_actors | Where-Object id -eq $point.id
+                $stock = @($layout.scene_actors | Where-Object attached_to -eq $support.id)
+                if ($stock.Count -ne 114) { throw 'Unexpected number of products on the market island' }
+                $byId = @{}
+                foreach ($row in $savedLayout.scene_actors) { $byId[$row.id] = $row }
+                if ($byId.Count -ne $layout.scene_actors.Count) { throw 'Missing actors after the island edit' }
+                foreach ($item in $layout.scene_actors) {
+                    $savedItem = $byId[$item.id]
+                    $delta = if ($item.attached_to -eq $support.id -or $item.id -eq $support.id) { 0.025 } else { 0 }
+                    if (!$savedItem -or $savedItem.attached_to -ne $item.attached_to -or
+                        [Math]::Abs($savedItem.position[0] - $item.position[0] - $delta) -gt $tolerance -or
+                        [Math]::Abs($savedItem.position[1] - $item.position[1]) -gt $tolerance -or
+                        [Math]::Abs($savedItem.position[2] - $item.position[2]) -gt $tolerance) {
+                        throw "Unexpected attachment or position for $($item.id)"
+                    }
+                }
+            }
+            if ([Math]::Abs($savedPoint.position[0] - $afterX) -gt $tolerance -or (Get-FileHash -LiteralPath $layoutPath).Hash -ne $layoutHash) {
                 throw "Station edit did not persist to the disposable layout copy: $layoutCopy"
             }
             $reopenScript = Join-Path $dir 'reopen.json'
@@ -268,7 +302,7 @@ if ($Stage -in @('all','plan','authoring','batch')) {
                 ConvertTo-Json -Depth 6 | Set-Content -Encoding UTF8 -LiteralPath $reopenScript
             $reopened = Invoke-StationSceneCapture $editor ($arguments + @('--frames=4', "--scene-transform-script=$reopenScript")) (Join-Path $dir 'reopened') 2
             $reopenedPoint = @($reopened.capture.scene_transform_inspections)[0]
-            if ($reopenedPoint.id -ne $point.id -or $reopenedPoint.translation[0] -ne $afterX) {
+            if ($reopenedPoint.id -ne $point.id -or [Math]::Abs($reopenedPoint.translation[0] - $afterX) -gt $tolerance) {
                 throw "Station scene did not reopen with the saved position: $dir/reopened/metrics.json"
             }
             Write-Output "PASS ${api}: preview, cancel, save, undo, redo and reopen copied station layout"

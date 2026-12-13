@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <unordered_set>
+#include <unordered_map>
 namespace cyberpunk::editor {
 namespace {
 const char* defaultPropFolder(field::StationPropKind kind) {
@@ -54,6 +55,65 @@ std::string read(const std::string& path) {
 template<class F> bool attempt(std::string* error,F f) {
     try { f();if(error) error->clear();return true; }
     catch(const std::exception& e) { if(error) *error=e.what();return false; }
+}
+// The layout saves world poses. Compute each inherited change from the saved
+// pose once, even for nested packs or multi-selection that includes a child.
+void moveAttachments(const field::StationLayout& saved,field::StationLayout& candidate,
+                     const std::unordered_set<std::string_view>& edited) {
+    if(edited.empty()) return;
+    std::unordered_map<std::string_view,std::size_t> parents;
+    for(std::size_t i=0;i<saved.actors.size();++i)
+        parents.emplace(saved.actors[i].id,i);
+    for(std::size_t i=0;i<saved.actors.size();++i) {
+        const auto& source=saved.actors[i];
+        if(source.attachedTo.empty()||edited.contains(source.id)) continue;
+        auto id=std::string_view(source.attachedTo);
+        while(!id.empty()&&!edited.contains(id)) id=saved.actors[parents.at(id)].attachedTo;
+        if(id.empty()) continue;
+        const auto parent=parents.at(id);
+        const auto& before=saved.actors[parent];
+        const auto& after=candidate.actors[parent];
+        const auto& a=*std::get<ActorComponents>(before.settings).mesh;
+        const auto& b=*std::get<ActorComponents>(after.settings).mesh;
+        auto& child=candidate.actors[i];
+        const bool rotated=a.pitch!=b.pitch||a.roll!=b.roll||a.yaw!=b.yaw;
+        if(!rotated && b.scale==a.scale) {
+            child.position+=after.position-before.position;
+            continue;
+        }
+        const auto turn=engine::scene::staticMeshRotation(b)*glm::inverse(engine::scene::staticMeshRotation(a));
+        const float ratio=b.scale/a.scale;
+        child.position=after.position+turn*((source.position-before.position)*ratio);
+        auto rotate=[&](glm::vec3 angles) {
+            if(a.pitch==b.pitch && a.roll==b.roll)
+                return angles+glm::vec3(0,b.yaw-a.yaw,0);
+            const glm::mat3 r=glm::mat3_cast(turn*engine::scene::staticMeshRotation(
+                engine::scene::StaticMesh{.yaw=angles.y,.pitch=angles.x,.roll=angles.z}));
+            const bool pole=std::abs(r[2].y)>.999999f;
+            return glm::degrees(glm::vec3(std::asin(std::clamp(-r[2].y,-1.f,1.f)),
+                pole?std::atan2(-r[0].z,r[0].x):std::atan2(r[2].x,r[2].z),
+                pole?0.f:std::atan2(r[0].y,r[1].y)));
+        };
+        if(auto* c=std::get_if<ActorComponents>(&child.settings)) {
+            if(c->mesh) {
+                auto& mesh=*c->mesh;
+                const auto angles=rotate({mesh.pitch,mesh.yaw,mesh.roll});
+                mesh.pitch=angles.x;mesh.yaw=std::remainder(angles.y,360.f);mesh.roll=angles.z;
+                mesh.scale*=ratio;
+            }
+            if(c->character) c->character->yaw=std::remainder(rotate({0,c->character->yaw,0}).y,360.f);
+            if(c->marker) c->marker->yaw=std::remainder(rotate({0,c->marker->yaw,0}).y,360.f);
+            if(c->pointLight&&c->pointLight->cone) {
+                auto& cone=*c->pointLight->cone;
+                const auto aim=turn*field::stationCameraForward({cone.yaw,cone.pitch});
+                cone.yaw=glm::degrees(std::atan2(-aim.x,-aim.z));
+                cone.pitch=std::clamp(glm::degrees(std::asin(std::clamp(aim.y,-1.f,1.f))),-89.f,89.f);
+            }
+        } else if(auto* light=std::get_if<field::StationAreaLight>(&child.settings)) {
+            light->rotation=rotate(light->rotation);
+            light->rotation.y=std::remainder(light->rotation.y,360.f);
+        }
+    }
 }
 void setPosition(field::StationLayout& layout,const engine::editor::EditorProjectLayoutEdit& edit,bool batch=false) {
     if(!edit.stableId) throw std::runtime_error("Select a layout object");
@@ -212,7 +272,13 @@ bool StationLayoutEditor::preview(const engine::editor::EditorProjectLayoutEdit&
     return attempt(error,[&] {
         if(!available()) throw std::runtime_error("No station layout is active");
         if(dressingPreviewCount()) throw std::runtime_error("Apply or cancel the forecourt dressing preview first");
-        setPosition(draft_,edit);
+        if(edit.stableId && std::ranges::any_of(saved_.actors,[&](const auto& a){return a.attachedTo==edit.stableId;})) {
+            auto candidate=saved_;
+            setPosition(candidate,edit,true);
+            moveAttachments(saved_,candidate,{edit.stableId});
+            candidate.validate();
+            draft_=std::move(candidate);
+        } else setPosition(draft_,edit);
     });
 }
 void StationLayoutEditor::requireCleanDraft() const {
@@ -649,6 +715,7 @@ bool StationLayoutEditor::stageBatch(std::span<const engine::editor::EditorProje
                 throw std::runtime_error("Station layout batches only move points on the X/Z plane");
             setPosition(candidate,edit,true);
         }
+        moveAttachments(saved_,candidate,objects);
         candidate.validate();
         draft_=std::move(candidate);
     });
@@ -770,6 +837,7 @@ bool StationLayoutEditor::stageActorField(std::string_view id,const engine::edit
             else if(key=="mist") weather.mist=value.booleanValue;
             else weather.cycle=value.booleanValue;
         }
+        moveAttachments(saved_,candidate,{id});
         candidate.validate();
         draft_=std::move(candidate);
     });
@@ -995,6 +1063,7 @@ bool StationLayoutEditor::stageRepeat(const engine::editor::EditorSceneRepeat& r
         std::vector<std::string> copies;
         unsigned ordinal=1;
         for(std::uint32_t row=1;row<=repeat.copies;++row) {
+            const auto first=candidate.actors.size();
             for(std::size_t i=0;i<repeat.count;++i) {
                 auto copy=*actor(repeat.objects[i]);
                 do { copy.id="actor/placed-"+std::to_string(ordinal++); }
@@ -1004,6 +1073,14 @@ bool StationLayoutEditor::stageRepeat(const engine::editor::EditorSceneRepeat& r
                 if(copy.name.size()+suffix.size()<=100) copy.name+=suffix;
                 copies.push_back(copy.id);
                 candidate.actors.push_back(std::move(copy));
+            }
+            for(auto i=first;i<candidate.actors.size();++i) {
+                auto& parent=candidate.actors[i].attachedTo;
+                if(parent.empty()) continue;
+                for(std::size_t j=0;j<repeat.count;++j) if(parent==repeat.objects[j]) {
+                    parent=candidate.actors[first+j].id;
+                    break;
+                }
             }
         }
         candidate.validate();
@@ -1059,6 +1136,7 @@ bool StationLayoutEditor::stageFolderMove(const engine::editor::EditorProjectLay
         }
         if(auto item=findActor(candidate,selected);item!=candidate.actors.end()&&command.value) {
             item->folder=command.value;
+            item->attachedTo.clear();
             candidate.validate();
             draft_=std::move(candidate);
             return;
@@ -1088,6 +1166,7 @@ bool StationLayoutEditor::stageRemove(std::span<const char* const> ids,std::stri
                 candidate.actors.erase(item);
                 std::erase_if(candidate.meshPaint,[&](const auto& paint) {return paint.target==selected;});
                 for(auto& actor:candidate.actors) {
+                    if(actor.attachedTo==selected) actor.attachedTo.clear();
                     if(auto* c=std::get_if<ActorComponents>(&actor.settings);c&&c->trigger&&c->trigger->target==selected)
                         c->trigger->target.clear();
                     if(auto* camera=std::get_if<field::StationCamera>(&actor.settings)) {

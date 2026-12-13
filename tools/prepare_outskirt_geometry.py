@@ -113,10 +113,37 @@ def compact(j, binary):
     return out
 
 
+def clear_stand_subfloor(j, binary, mesh):
+    # The generated shell has a sloped remnant above the repaired apron.
+    # Keep the wall returns and doorway, but let the furnished floor show.
+    removed = 0
+    for primitive in mesh["primitives"]:
+        pos = values(j, binary, primitive["attributes"]["POSITION"])
+        acc = j["accessors"][primitive["indices"]]
+        view = j["bufferViews"][acc["bufferView"]]
+        dtype = {5123: "<u2", 5125: "<u4"}[acc["componentType"]]
+        offset = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        indices = np.frombuffer(binary, dtype=dtype, count=acc["count"], offset=offset).reshape(-1, 3)
+        tri = pos[indices]
+        normal = np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0])
+        horizontal = np.abs(normal[:, 1]) > .9*np.linalg.norm(normal, axis=1)
+        inside = (np.abs(tri[:, :, 0]).max(1) < 6.75) & (np.abs(tri[:, :, 2]).max(1) < 3.9)
+        old = horizontal & inside & (tri[:, :, 1].max(1) < .36)
+        kept = indices[~old]
+        removed += len(indices)-len(kept)
+        indices[:len(kept)] = kept
+        acc["count"] = kept.size
+        if "min" in acc:
+            acc.update(min=[int(kept.min())], max=[int(kept.max())])
+    return removed
+
+
 def cook(station, rocks, output):
     station, rocks, output = map(Path, (station, rocks, output))
     output.mkdir(parents=True, exist_ok=True)
     j, binary = read(station/"station.glb")
+    shell = next(n for n in j["nodes"] if n.get("name") == "Generated shell | preserved topology")
+    removed = clear_stand_subfloor(j, binary, j["meshes"][shell["mesh"]])
     layers = json.loads((output/"layered-materials/materials.json").read_text())
     replaced = {name for m in layers["materials"] for name in m["bindings"]}
     # Road paint remains a distinct authored surface; it must not inherit the
@@ -198,7 +225,7 @@ def cook(station, rocks, output):
     metadata["surface_preparation"] = dict(recipe_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         original_station_sha256=hashlib.sha256((station/"station.glb").read_bytes()).hexdigest(),
         lod_sha256=hashlib.sha256((rocks/"rocks-lod.glb").read_bytes()).hexdigest(),
-        original_collision_preserved=True, source_uvs_restored=True)
+        original_collision_preserved=True, source_uvs_restored=True, retired_subfloor_triangles=removed)
     provenance = json.loads((output/"layered-materials/provenance.json").read_text())
     metadata["surface_preparation"]["inputs"] = provenance["inputs"]
     metadata["surface_preparation"]["mask_layout"] = "shared terrain/road/court, sparse high/low layer tables"

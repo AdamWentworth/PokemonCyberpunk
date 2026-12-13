@@ -95,6 +95,7 @@ struct StationActor {
     bool insideStand = false;
     bool meshCollision = false;
     std::optional<StationFollowZone> followZone{};
+    std::string attachedTo{};
     bool operator==(const StationActor&) const = default;
 };
 inline bool isStationImport(std::string_view id) {

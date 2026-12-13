@@ -36,6 +36,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <unordered_map>
 
 namespace cyberpunk::field::presentation {
 using namespace render::gltf::scene;
@@ -702,9 +703,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     const bool inStand=eye.x>9.2f && eye.x<17.85f && std::abs(eye.z)<7.05f && eye.y>.15f && eye.y<3.1f;
     const bool showRoom=inStand || s.placedActors().hingeAngle("actor/stand-front-door")!=0 ||
         s.placedActors().hingeAngle("actor/stand-rear-door")!=0;
+    const bool interiorLights=!s.indoors() && inStand && !authoredOnly_ &&
+        std::ranges::any_of(authoredActors,&StationActor::insideStand);
     if(!s.indoors()) {
-        const bool interiorLights=inStand && !authoredOnly_ &&
-            std::ranges::any_of(authoredActors,&StationActor::insideStand);
         cyberpunk::environment::applyStationLights(lastEnvironment_,authoredActors,
             interiorLights?std::optional(eye+activeCamera.forward*2.f):std::nullopt);
     }
@@ -974,9 +975,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         std::optional<std::size_t> collectedLandscape;
         struct PreparedStationProp {
             std::size_t collected=0;
-            std::string_view id;
+            std::uint64_t motion=0;
             std::string_view instanceAsset;
-            bool imported=false;
+            const StationImport* imported=nullptr;
             bool smallDetail=false;
             const StationAssemblyPart* asset=nullptr;
             std::array<float,16> placement{};
@@ -1007,7 +1008,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     if(prop.propKind==StationPropKind::MarkerPost) continue;
                     const auto* asset=stationAssetPart(stationPropAssetId(prop.propKind));
                     if(!asset) continue;
-                    PreparedStationProp prepared{.id=prop.id,.asset=asset};
+                    PreparedStationProp prepared{.motion=motionObject(prop.id),.asset=asset};
                     auto placement=glm::translate(glm::mat4(1),
                         glm::vec3(prop.position.x,stationLayout->propHeight(prop),prop.position.y));
                     if(prop.foliage) {
@@ -1020,20 +1021,22 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     preparedProps.push_back(std::move(prepared));
                 }
             }
+            // All placements of a static asset sample the same immutable bind pose.
+            std::unordered_map<const GltfSceneAsset*,GltfScenePose> bindPoses;
             if(!s.indoors()) for(const auto& actor:authoredActors) {
                 const auto* components=std::get_if<engine::scene::ActorComponents>(&actor.settings);
                 if(!actor.enabled||!components||!components->mesh) continue;
                 if(actor.insideStand && !showRoom) continue;
                 const auto& mesh=*components->mesh;
-                const auto* asset=stationAssetPart(mesh.asset);
-                const auto primitive=primitiveSceneAsset(mesh.asset);
-                const auto* imported = stationImport(mesh.asset);
+                const auto* imported=stationImport(mesh.asset);
+                const auto* asset=imported?nullptr:stationAssetPart(mesh.asset);
+                const auto primitive=imported?nullptr:primitiveSceneAsset(mesh.asset);
                 const auto& standalone = imported ? imported->asset : primitive;
                 if (!asset && !standalone) continue;
-                PreparedStationProp prepared{.id=actor.id,.asset=asset,.tint={mesh.tint.r,mesh.tint.g,mesh.tint.b,1},
+                PreparedStationProp prepared{.motion=motionObject(actor.id),.asset=asset,.tint={mesh.tint.r,mesh.tint.g,mesh.tint.b,1},
                     .material=standalone?-1:resolveStationMaterial(*outskirt_,mesh.material)};
                 if(imported) {
-                    prepared.imported=true;
+                    prepared.imported=imported;
                     if(!mesh.solid && isStationStaticGeometry(actor)) prepared.instanceAsset=mesh.asset;
                 }
                 auto origin=asset?asset->origin:glm::vec3(0);
@@ -1053,9 +1056,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 }
                 std::copy_n(glm::value_ptr(placement),16,prepared.placement.begin());
                 if (standalone) {
-                    GltfScenePose pose;
-                    require(sampleGltfScenePose(standalone,0,kBindPoseClip,pose,&error),error);
-                    require(family.collect(standalone,pose,prepared.placement,prepared.collected,&error),error);
+                    auto [entry,added]=bindPoses.try_emplace(standalone.get());
+                    if(added) require(sampleGltfScenePose(standalone,0,kBindPoseClip,entry->second,&error),error);
+                    require(family.collect(standalone,entry->second,prepared.placement,prepared.collected,&error),error);
                 } else {
                     require(family.collect(outskirt_,outskirtPose_,prepared.placement,prepared.collected,&error),error);
                 }
@@ -1157,13 +1160,21 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 landscapeOptions.motionObject=motionObject("authored-landscape");
                 requests.push_back({*collectedLandscape,landscapeOptions});
             }
+            // Reject complete rigid imports before allocating per-view draw options.
+            // Keep potential off-screen casters for the relevant light frustum.
+            const auto clip=shadowPass ? options.cullingViewProjection :
+                std::optional(options.viewProjectionMatrix);
             for(const auto& prop:preparedProps) {
-                if(shadowPass && prop.smallDetail) continue;
+                if(prop.smallDetail) {
+                    if(shadowPass) continue;
+                } else if(clip && prop.imported &&
+                    !stationDetailVisible(*prop.imported,glm::make_mat4(clip->data())*glm::make_mat4(prop.placement.data()))) continue;
                 auto propOptions=options;
                 if(prop.imported) {
                     // The authored room streams in separately from the exterior and weather.
                     if(!importsScope_) {
-                        importsScope_=scopes_->createWorldResourceScope(256ull*1024*1024);
+                        // Allow for repeated material bindings and mip chains across objects.
+                        importsScope_=scopes_->createWorldResourceScope(384ull*1024*1024);
                         require(importsScope_!=0,"Could not create the imported mesh scope");
                     }
                     propOptions.resourceScope=importsScope_;
@@ -1175,7 +1186,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     propOptions.baseColorFactors={};
                     propOptions.probeEmissionChannels={};
                 }
-                propOptions.motionObject=motionObject(std::string(prop.id));
+                propOptions.motionObject=prop.motion;
                 propOptions.tint=prop.tint;
                 propOptions.opaqueMaterialOverride=prop.material;
                 propOptions.instanceTransform=prop.placement;
@@ -1400,7 +1411,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         }
         if(!s.indoors())diffuse_.apply(renderer,lastEnvironment_,baseOptions.cameraPosition,baseOptions.viewProjectionMatrix,
             fixtures_.probeGains(lastEnvironment_,cyberpunk::environment::outskirtFixturePreviewEnabled(rain_?rain_->profile():nullptr)),
-            scope_,cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision));
+            scope_,cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision),interiorLights);
         if (width>=128 && height>=128 && lastEnvironment_.enabled && !s.indoors() && rain_ && rain_->profile() &&
             !engine::env::flagEnabled("PHLOSION_DISABLE_LOCAL_REFLECTIONS") &&
             !engine::env::flagEnabled("PHLOSION_DISABLE_SCENE_RADIANCE")) {
