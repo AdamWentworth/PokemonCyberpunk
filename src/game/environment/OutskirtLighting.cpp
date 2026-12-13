@@ -335,6 +335,20 @@ void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::spa
     }
     std::copy_n(room.begin(),std::min(room.size(),world.rectLights.size()),world.rectLights.begin());
 }
+void applyStorefrontLights(engine::render::WorldEnvironmentLighting& world,
+    std::span<const field::StationActor> actors,glm::vec3 eye) {
+    // From the street reserve the occupied slots for exterior fixtures.
+    // The long cabinet rows and overheads are visible through the windows.
+    engine::render::WorldEnvironmentLighting shop;
+    applyStationLights(shop,actors,eye);
+    auto slot=world.rectLights.begin();
+    for(const auto& light:shop.rectLights) {
+        if(light.range<=0 || light.response==engine::render::WorldRectLightResponse::FiniteSource) continue;
+        while(slot!=world.rectLights.end() && slot->range>0) ++slot;
+        if(slot==world.rectLights.end()) break;
+        *slot++=light;
+    }
+}
 engine::render::WorldSunShadowInput outskirtSunShadowInput(
     const engine::render::WorldEnvironmentLighting& atmosphere,const std::array<float,3>& camera,
     const std::array<float,3>& forward,const glm::mat4& projection,unsigned quality,bool enabled) {

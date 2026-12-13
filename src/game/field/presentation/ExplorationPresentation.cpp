@@ -118,10 +118,10 @@ std::vector<StationAssemblyPart> findStationAssembly(const GltfSceneAsset& asset
         {"outskirt/main-sign","Outskirt Stand Sign","station/main-sign","Main sign | separate letters",building,bar},
         {"outskirt/booze-sign","Booze Sign","station/booze-sign","Booze sign | separate letters",building,bar},
         {"outskirt/open-sign","Open Sign","station/open-sign","Open sign | separate letters",building,bar,"OPEN | "},
-        {"outskirt/window-1","Sealed Window 1","station/window-1","Sealed window backing 1",building,bar},
-        {"outskirt/window-2","Sealed Window 2","station/window-2","Sealed window backing 2",building,bar},
-        {"outskirt/window-3","Sealed Window 3","station/window-3","Sealed window backing 3",building,bar},
-        {"outskirt/window-4","Sealed Window 4","station/window-4","Sealed window backing 4",building,bar},
+        {"outskirt/window-1","Storefront Frame 1","station/window-1","Storefront frame 1",building,bar},
+        {"outskirt/window-2","Storefront Frame 2","station/window-2","Storefront frame 2",building,bar},
+        {"outskirt/window-3","Storefront Frame 3","station/window-3","Storefront frame 3",building,bar},
+        {"outskirt/window-4","Storefront Frame 4","station/window-4","Storefront frame 4",building,bar},
         {"outskirt/porch-light-1","Porch Light 1","station/porch-light-1",nullptr,building,bar,"Porch 1 | "},
         {"outskirt/porch-light-2","Porch Light 2","station/porch-light-2",nullptr,building,bar,"Porch 2 | "},
         {"outskirt/road","Worn Asphalt Road","station/road","Terrain | worn asphalt road",terrain,nullptr},
@@ -699,15 +699,23 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr), rain_ ? rain_->profile() : nullptr);
     const std::span<const StationActor> authoredActors=actorDraft?*actorDraft:
         stationLayout?std::span<const StationActor>(stationLayout->actors):std::span<const StationActor>{};
+    auto vp=reviewMatrix?glm::make_mat4(reviewMatrix):viewProjection(activeCamera,width,height);
     const auto eye=activeCamera.position;
-    const bool inStand=eye.x>9.2f && eye.x<17.85f && std::abs(eye.z)<7.05f && eye.y>.15f && eye.y<3.1f;
-    const bool showRoom=inStand || s.placedActors().hingeAngle("actor/stand-front-door")!=0 ||
+    const bool inStand=eye.x>9.778f && eye.x<17.85f && std::abs(eye.z)<7.05f && eye.y>.15f && eye.y<3.1f;
+    const bool storefrontVisible=!authoredOnly_ && !s.indoors() && eye.x<9.8f &&
+        stationDetailVisible(StationImport{.minimum={9.6f,.89f,-4.68f},.maximum={10.04f,2.63f,2.6f}},vp);
+    const bool doorOpen=s.placedActors().hingeAngle("actor/stand-front-door")!=0 ||
         s.placedActors().hingeAngle("actor/stand-rear-door")!=0;
+    const bool showRoom=inStand || storefrontVisible || doorOpen;
+    const bool windowOnly=storefrontVisible && !inStand && !doorOpen && eye.x<9.6f;
+    const auto windowClip=stationWindowClip(eye);
     const bool interiorLights=!s.indoors() && inStand && !authoredOnly_ &&
         std::ranges::any_of(authoredActors,&StationActor::insideStand);
     if(!s.indoors()) {
         cyberpunk::environment::applyStationLights(lastEnvironment_,authoredActors,
             interiorLights?std::optional(eye+activeCamera.forward*2.f):std::nullopt);
+        if(storefrontVisible && !interiorLights)
+            cyberpunk::environment::applyStorefrontLights(lastEnvironment_,authoredActors,eye);
     }
     if(rain_) lastEnvironment_=rain_->presentationEnvironment(lastEnvironment_,environment.mistEnabled);
     if(!s.indoors()) {
@@ -774,7 +782,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     require(scopes_->endWorldResourceScope(),"Sky scope close failed");
     }
     if (calibrationSkyOnly_) return;
-    GltfSceneDrawOptions options; auto vp=reviewMatrix?glm::make_mat4(reviewMatrix):viewProjection(activeCamera,width,height);
+    GltfSceneDrawOptions options;
     // The editor's overhead layout camera has no perspective depth. Its authoring
     // view must not enter perspective-only temporal/contact/reflection reconstruction.
     const bool perspectiveView=glm::length(glm::vec3(vp[0][3],vp[1][3],vp[2][3]))>1e-6f;
@@ -983,8 +991,22 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             std::array<float,16> placement{};
             std::array<float,4> tint{1,1,1,1};
             int material=-1;
+            std::array<std::array<float,3>,2> emission{};
+            std::size_t emissionCount=0;
         };
+        std::vector<PreparedStationProp> glass;
         std::vector<PreparedStationProp> preparedProps;
+        std::unordered_map<std::string_view,glm::vec3> fixtureGlow;
+        if(showRoom && !s.indoors()) for(const auto& light:authoredActors) {
+            if(!light.insideStand || light.attachedTo.empty()) continue;
+            if(const auto* area=std::get_if<StationAreaLight>(&light.settings)) {
+                const float scale=area->range<1.f?.045f:.07f;
+                fixtureGlow[light.attachedTo]=light.enabled?area->color*(area->intensity*scale):glm::vec3(0);
+            } else if(const auto* c=std::get_if<engine::scene::ActorComponents>(&light.settings);
+                      c && c->pointLight && c->pointLight->cone) {
+                fixtureGlow[light.attachedTo]=light.enabled?c->pointLight->color*(c->pointLight->intensity*.28f):glm::vec3(0);
+            }
+        }
         preparedProps.reserve(authoredActors.size());
         {
             engine::render::RenderPhaseScope phase(renderer,"scene-collect");
@@ -1051,10 +1073,33 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 // visible items for the primary view. Probe captures use the shell.
                 if(actor.insideStand && imported && !prepared.instanceAsset.empty() &&
                    glm::length(imported->maximum-imported->minimum)*mesh.scale<=.5f) {
-                    if(!stationDetailVisible(*imported,vp*placement)) continue;
+                    if(!stationDetailVisible(*imported,vp*placement) ||
+                       (windowOnly && !stationDetailVisible(*imported,windowClip*placement))) continue;
                     prepared.smallDetail=true;
                 }
                 std::copy_n(glm::value_ptr(placement),16,prepared.placement.begin());
+                if(imported && mesh.asset.ends_with("/stand-window-glass.phlo")) {
+                    if(stationDetailVisible(*imported,vp*placement)) glass.push_back(prepared);
+                    continue;
+                }
+                if(imported && actor.insideStand) {
+                    const auto glow=fixtureGlow.find(actor.id);
+                    // Only the lens emits. Keep the housing material unchanged.
+                    if(glow!=fixtureGlow.end() &&
+                       (mesh.asset.find("/stand-cooler-light-strip-")!=std::string::npos ||
+                        mesh.asset.find("/stand-bar-pendant")!=std::string::npos ||
+                        mesh.asset.ends_with("/stand-freezer-corner-lamp.phlo"))) {
+                        prepared.emissionCount=standalone->materials.size();
+                        require(prepared.emissionCount>0 && prepared.emissionCount<=prepared.emission.size(),
+                            "Unexpected lamp material layout");
+                        const auto rgb=glow->second;
+                        prepared.emission[prepared.emissionCount-1]={rgb.x,rgb.y,rgb.z};
+                    } else if(mesh.asset.ends_with("/counter1m.phlo") || mesh.asset.ends_with("/counter2m.phlo")) {
+                        // Warm the emissive rail without tinting the painted counter.
+                        prepared.emissionCount=1;
+                        prepared.emission[0]={1.15f,.39f,.14f};
+                    }
+                }
                 if (standalone) {
                     auto [entry,added]=bindPoses.try_emplace(standalone.get());
                     if(added) require(sampleGltfScenePose(standalone,0,kBindPoseClip,entry->second,&error),error);
@@ -1111,6 +1156,14 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         else if(local)projection=local->viewProjection;
         return GeometryKey{shadow?1:reflection?2:local?3:0,casters,screen,probe,projection};
     };
+        auto importScope=[&] {
+            if(!importsScope_) {
+                // Allow for repeated material bindings and mip chains across objects.
+                importsScope_=scopes_->createWorldResourceScope(384ull*1024*1024);
+                require(importsScope_!=0,"Could not create the imported mesh scope");
+            }
+            return importsScope_;
+        };
         auto planGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr,
                                 render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr, render::WorldMotionHistory* motion=nullptr,bool probeCapture=false) {
         (void)motion;
@@ -1172,17 +1225,12 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 auto propOptions=options;
                 if(prop.imported) {
                     // The authored room streams in separately from the exterior and weather.
-                    if(!importsScope_) {
-                        // Allow for repeated material bindings and mip chains across objects.
-                        importsScope_=scopes_->createWorldResourceScope(384ull*1024*1024);
-                        require(importsScope_!=0,"Could not create the imported mesh scope");
-                    }
-                    propOptions.resourceScope=importsScope_;
+                    propOptions.resourceScope=importScope();
                 }
                 if(prop.asset) propOptions.excludedNodes=prop.asset->excludedNodes;
                 else {
                     propOptions.excludedNodes={};
-                    propOptions.emissiveFactors={};
+                    propOptions.emissiveFactors=std::span(prop.emission).first(prop.emissionCount);
                     propOptions.baseColorFactors={};
                     propOptions.probeEmissionChannels={};
                 }
@@ -1512,6 +1560,30 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             { cyberpunk::battle::presentation::BattlePerformance trace("field-geometry",s.ticks()); engine::render::RenderPhaseScope gpuPhase(renderer,"geometry");
               drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,nullptr,
                   motionCapture && !nativeMotion?&motionHistory_:nullptr); }
+        }
+        // Composite against the finished opaque scene. Panes never enter the
+        // depth prepass, shadow maps, or reflection captures.
+        for(const auto& pane:glass) {
+            const auto& model=*pane.imported;
+            const auto transform=glm::make_mat4(pane.placement.data());
+            const auto center=glm::vec3(transform*glm::vec4((model.minimum+model.maximum)*.5f,1));
+            const auto normal=glm::normalize(glm::vec3(transform[0]));
+            const float facing=std::abs(glm::dot(eye-center,normal))/std::max(.001f,glm::distance(eye,center));
+            auto window=baseOptions;
+            window.resourceScope=importScope();
+            window.materialMode=2;
+            window.translucent=true;
+            window.environment=lastEnvironment_;
+            window.environment.surfaceWeatherEnabled=false;
+            window.instanceTransform=pane.placement;
+            window.tint=pane.tint;
+            window.tint[3]=.13f+.38f*std::pow(1.f-facing,4.f);
+            GltfScenePose pose;
+            GltfSceneDrawStats stats;
+            std::string error;
+            require(sampleGltfScenePose(model.asset,0,kBindPoseClip,pose,&error),error);
+            render::WorldViewSubmission submission(renderer);
+            require(drawGltfSceneAsset(renderer,*model.asset,pose,window,stats,&error),error);
         }
         if(!s.indoors()&&(paintDraft||stationLayout)) {
             const auto& paint=paintDraft?*paintDraft:stationLayout->meshPaint;

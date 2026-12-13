@@ -291,7 +291,15 @@ void verifyStandRoom(const cyberpunk::field::StationLayout& layout) {
     CHECK(find("actor/stand-market-antidote-1").attachedTo=="actor/stand-market-island");
     CHECK(find("actor/stand-bar-pendant-light-1").attachedTo=="actor/stand-bar-pendant-1");
     CHECK(find("actor/stand-finished-walls").meshCollision);
+    const auto& pane=find("actor/stand-storefront-panes");
+    CHECK(pane.insideStand && pane.attachedTo=="actor/stand-storefront-glazing");
+    CHECK(pane.preset.ends_with("/stand-window-glass.phlo"));
+    CHECK(!std::get<scene::ActorComponents>(pane.settings).mesh->solid);
     presentation::StationImport item{.minimum={-.1f,0,-.1f},.maximum={.1f,.2f,.1f}};
+    const auto throughWindow=presentation::stationWindowClip({6,1.76f,-1.04f});
+    CHECK(presentation::stationDetailVisible(item,glm::translate(throughWindow,glm::vec3(14,1.5f,-1))));
+    CHECK(!presentation::stationDetailVisible(item,glm::translate(throughWindow,glm::vec3(11,.3f,-1))));
+    CHECK(!presentation::stationDetailVisible(item,glm::translate(throughWindow,glm::vec3(11,1.5f,6))));
     CHECK(presentation::stationDetailVisible(item,glm::mat4(1)));
     CHECK(presentation::stationDetailVisible(item,glm::translate(glm::mat4(1),glm::vec3(1.08f,0,0))));
     CHECK(!presentation::stationDetailVisible(item,glm::translate(glm::mat4(1),glm::vec3(1.2f,0,0))));
@@ -311,6 +319,15 @@ void verifyStandRoom(const cyberpunk::field::StationLayout& layout) {
         return light.range>0 && render::validWorldRectLight(light);
     }));
     CHECK(std::ranges::all_of(lighting.pointLights,[](const auto& light){return light.radius>0;}));
+    auto street=lighting;
+    for(std::size_t i=6;i<street.rectLights.size();++i) street.rectLights[i]={};
+    cyberpunk::environment::applyStorefrontLights(street,layout.actors,{6,1.6f,0});
+    for(std::size_t i=0;i<6;++i) CHECK(street.rectLights[i].identity==lighting.rectLights[i].identity);
+    for(std::size_t i=6;i<street.rectLights.size();++i)
+        CHECK(street.rectLights[i].range>0 && render::validWorldRectLight(street.rectLights[i]));
+    CHECK(std::ranges::any_of(street.rectLights,[](const auto& light){
+        return light.response==render::WorldRectLightResponse::Ltc && light.range>0;
+    }));
     const auto byBar=lighting;
     cyberpunk::environment::applyStationLights(lighting,layout.actors,glm::vec3(12,1,4));
     for(std::size_t i=0;i<lighting.rectLights.size();++i)

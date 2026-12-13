@@ -113,37 +113,110 @@ def compact(j, binary):
     return out
 
 
-def clear_stand_subfloor(j, binary, mesh):
-    # The generated shell has a sloped remnant above the repaired apron.
-    # Keep the wall returns and doorway, but let the furnished floor show.
-    removed = 0
-    for primitive in mesh["primitives"]:
-        pos = values(j, binary, primitive["attributes"]["POSITION"])
+def subtract_box(triangles, minimum, maximum):
+    # Split only triangles touching the cut. Interpolate every vertex attribute
+    # along the clipped edges so UVs stay aligned with the exterior bake.
+    xyz = triangles[:, :, :3]
+    outside = ((xyz.max(1) <= minimum) | (xyz.min(1) >= maximum)).any(1)
+    inside = ((xyz.min(1) >= minimum) & (xyz.max(1) <= maximum)).all(1)
+    result = []
+    for tri in triangles[~outside & ~inside]:
+        polygon = list(tri)
+        for axis, limit, sign in [(i, bound[i], s) for i in range(3)
+                                   for bound, s in ((minimum, 1), (maximum, -1))]:
+            if not polygon:
+                break
+            keep, rest = [], []
+            previous = polygon[-1]
+            a = (previous[axis] - limit) * sign
+            for point in polygon:
+                b = (point[axis] - limit) * sign
+                if (a < 0) != (b < 0):
+                    edge = previous + (point-previous)*(a/(a-b))
+                    keep.append(edge)
+                    rest.append(edge)
+                (keep if b < 0 else rest).append(point)
+                previous, a = point, b
+            result.extend((keep[0], keep[i-1], keep[i]) for i in range(2, len(keep)))
+            polygon = rest
+    if not result:
+        return triangles[outside]
+    cut = np.asarray(result, dtype="<f4")
+    a, b, c = cut[:, 0, :3], cut[:, 1, :3], cut[:, 2, :3]
+    valid = np.linalg.norm(np.cross(b-a, c-a), axis=1) > 1e-9
+    return np.concatenate((triangles[outside], cut[valid]))
+
+
+def replace_geometry(j, binary, primitive, triangles):
+    def append(data, target, kind, component):
+        binary.extend(bytes((-len(binary)) % 4))
+        view = len(j["bufferViews"])
+        j["bufferViews"].append(dict(buffer=0, byteOffset=len(binary), byteLength=data.nbytes, target=target))
+        binary.extend(data.tobytes())
+        j["accessors"].append(dict(bufferView=view, componentType=component, count=len(data), type=kind))
+        return len(j["accessors"])-1
+
+    vertices, indices = np.unique(triangles.reshape(-1, 12), axis=0, return_inverse=True)
+    primitive["indices"] = append(indices.reshape(-1).astype("<u4"), 34963, "SCALAR", 5125)
+    n, t = vertices[:, 3:6], vertices[:, 8:11]
+    n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-8)
+    t -= n*(t*n).sum(1, keepdims=True)
+    t /= np.maximum(np.linalg.norm(t, axis=1, keepdims=True), 1e-8)
+    vertices[:, 11] = np.where(vertices[:, 11] < 0, -1, 1)
+    for key, data in (("POSITION", vertices[:, :3]), ("NORMAL", n),
+                      ("TEXCOORD_0", vertices[:, 6:8]), ("TANGENT", vertices[:, 8:])):
+        index = append(data.astype("<f4"), 34962, "VEC"+str(data.shape[1]), 5126)
+        primitive["attributes"][key] = index
+        if key == "POSITION":
+            j["accessors"][index].update(min=data.min(0).tolist(), max=data.max(0).tolist())
+
+
+def open_storefront(j, binary):
+    def triangles(primitive):
+        attributes = primitive["attributes"]
+        order = ("POSITION", "NORMAL", "TEXCOORD_0", "TANGENT")
+        assert set(attributes) == set(order)
+        vertices = np.column_stack([values(j, binary, attributes[k]) for k in order])
         acc = j["accessors"][primitive["indices"]]
         view = j["bufferViews"][acc["bufferView"]]
-        dtype = {5123: "<u2", 5125: "<u4"}[acc["componentType"]]
-        offset = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
-        indices = np.frombuffer(binary, dtype=dtype, count=acc["count"], offset=offset).reshape(-1, 3)
-        tri = pos[indices]
-        normal = np.cross(tri[:, 1]-tri[:, 0], tri[:, 2]-tri[:, 0])
-        horizontal = np.abs(normal[:, 1]) > .9*np.linalg.norm(normal, axis=1)
-        inside = (np.abs(tri[:, :, 0]).max(1) < 6.75) & (np.abs(tri[:, :, 2]).max(1) < 3.9)
-        old = horizontal & inside & (tri[:, :, 1].max(1) < .36)
-        kept = indices[~old]
-        removed += len(indices)-len(kept)
-        indices[:len(kept)] = kept
-        acc["count"] = kept.size
-        if "min" in acc:
-            acc.update(min=[int(kept.min())], max=[int(kept.max())])
-    return removed
+        offset = view.get("byteOffset", 0)+acc.get("byteOffset", 0)
+        idx = np.frombuffer(binary, dtype={5123: "<u2", 5125: "<u4"}[acc["componentType"]],
+                            count=acc["count"], offset=offset)
+        return vertices[idx.reshape(-1, 3)]
 
+    # The Bar root turns local X into station Z and local Z toward the road.
+    nodes = {n["name"]: n for n in j["nodes"] if "mesh" in n}
+    windows = [nodes[f"Sealed window backing {i}"] for i in range(1, 5)]
+    shell = j["meshes"][nodes["Generated shell | preserved topology"]["mesh"]]
+    for primitive in shell["primitives"]:
+        # Stop inside the thickness of the finished walls. Retain jambs,
+        # the apron and the outer facade. The old sloped subfloor goes too.
+        cut = subtract_box(triangles(primitive), [-6.95, .178, -4.11], [6.95, 3.11, 3.50])
+        for window in windows:
+            x, y, z = window["translation"]
+            cut = subtract_box(cut, [x-.86, y-.825, 3.49], [x+.86, y+.825, 4.55])
+        replace_geometry(j, binary, primitive, cut)
+
+    # Reuse each backing's metal and UVs on a recessed four-sided frame.
+    for i, window in enumerate(windows, 1):
+        window["name"] = f"Storefront frame {i}"
+        for primitive in j["meshes"][window["mesh"]]["primitives"]:
+            box = triangles(primitive)
+            assert np.allclose(abs(box[:, :, :3]), [.9, .88, .0175], atol=1e-4)
+            strips = []
+            for sign in (-1, 1):
+                for half, center in (([.0225, .88, .173], [.8775*sign, 0, 0]),
+                                     ([.855, .03, .173], [0, .85*sign, 0])):
+                    strip = box.copy()
+                    strip[:, :, :3] = np.sign(strip[:, :, :3])*half + center
+                    strips.append(strip)
+            replace_geometry(j, binary, primitive, np.concatenate(strips))
 
 def cook(station, rocks, output):
     station, rocks, output = map(Path, (station, rocks, output))
     output.mkdir(parents=True, exist_ok=True)
     j, binary = read(station/"station.glb")
-    shell = next(n for n in j["nodes"] if n.get("name") == "Generated shell | preserved topology")
-    removed = clear_stand_subfloor(j, binary, j["meshes"][shell["mesh"]])
+    open_storefront(j, binary)
     layers = json.loads((output/"layered-materials/materials.json").read_text())
     replaced = {name for m in layers["materials"] for name in m["bindings"]}
     # Road paint remains a distinct authored surface; it must not inherit the
@@ -225,7 +298,7 @@ def cook(station, rocks, output):
     metadata["surface_preparation"] = dict(recipe_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         original_station_sha256=hashlib.sha256((station/"station.glb").read_bytes()).hexdigest(),
         lod_sha256=hashlib.sha256((rocks/"rocks-lod.glb").read_bytes()).hexdigest(),
-        original_collision_preserved=True, source_uvs_restored=True, retired_subfloor_triangles=removed)
+        original_collision_preserved=True, source_uvs_restored=True, storefront_openings=4)
     provenance = json.loads((output/"layered-materials/provenance.json").read_text())
     metadata["surface_preparation"]["inputs"] = provenance["inputs"]
     metadata["surface_preparation"]["mask_layout"] = "shared terrain/road/court, sparse high/low layer tables"

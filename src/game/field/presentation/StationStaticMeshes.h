@@ -39,6 +39,17 @@ inline bool stationDetailVisible(const StationImport& model, const glm::mat4& cl
     return true;
 }
 
+// Sight lines through the storefront form a second frustum. Its depth is
+// distance along +X, with the aperture in the YZ plane. No far clip.
+inline glm::mat4 stationWindowClip(glm::vec3 eye) {
+    constexpr glm::vec3 center{9.778f,1.76f,-1.04f};
+    const auto delta=center-eye;
+    const glm::vec4 depth(1,0,0,-eye.x);
+    const auto horizontal=(delta.x*glm::vec4(0,0,1,-eye.z)-delta.z*depth)/3.64f;
+    const auto vertical=(delta.x*glm::vec4(0,1,0,-eye.y)-delta.y*depth)/.87f;
+    return glm::transpose(glm::mat4(horizontal,vertical,glm::vec4(0),depth));
+}
+
 inline bool loadStationImport(const std::filesystem::path& root, std::string_view id,
                               StationImport& out, std::string* error) {
     namespace fs = std::filesystem;

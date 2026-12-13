@@ -34,13 +34,19 @@ scenery. There is no purchase flow.
 - The [prepared packages](ENVIRONMENT_ASSETS.md) supply the shell, imported
   meshes, textures, resident models and compressor loop. `Finished walls`
   uses its mesh for collision so the stockroom opening stays clear.
-  The shell supplies the main walls, lintels and ceiling. Larger furnishings
-  use box collision. Individual products are non-solid.
+  The shell supplies perimeter collision, lintels and the roof. Larger
+  furnishings use box collision. Individual products are non-solid.
+- Expand **Architecture → Storefront glazing** for **Storefront glass**.
+  Move the parent to keep the glass with its trim. Four fixed apertures
+  in the exterior assembly determine where the windows fit. The glass is
+  visible from either side and the storefront remains solid to the player.
 - Use **Interior → Lighting → Interior Exposure** to adjust the room in
   stops. The authored exposure volume covers the room only. Small display
   items share the shadows of their shelves and cases. To find a light,
   search for its name or expand its fixture. Try **Bar pendant 1** or
   **Display freezer 1**. Select the light itself to change its output.
+  The strip and pendant lenses follow their attached area and spot lights.
+  The three bulb lights provide a separate warm ceiling glow.
 - **Outskirt Stand (Rebuild)** remains a separate authoring fixture. The original
   room and its opening sequence are in **Outskirt Stand (Colosseum reference)**.
 
@@ -48,9 +54,10 @@ scenery. There is no purchase flow.
 
 The retail floor uses the room's tile projection, normal map and roughness.
 The trim keeps its own UVs. The ceiling grid and structural ceiling have
-separate materials. Look toward the stockroom for the three worn wall
-surfaces. The entry mat has its own normal map. The floor wear uses the
-stock atlas. Counters, seating, tables, cases and bottles use the available
+separate materials. The perimeter shows the painted stripe and worn teal
+panels, including behind the bar and the route sign. The stockroom has
+three worn wall surfaces. The entry mat has its own normal map. The floor
+wear uses the stock atlas. Counters, seating, tables, cases and bottles use the available
 surface detail maps. See the [package notes](ENVIRONMENT_ASSETS.md#stand-materials).
 
 All 46 lights remain editable. The five broad lights stay separate. The
@@ -60,11 +67,19 @@ sources. A shared line blends the colors of its segments. Moving a strip
 out of alignment can create an extra light. If edits exceed the available
 slots, the renderer prioritizes nearby sources by distance and range.
 
-This is a conversion. The sealed storefront, frosted cases, bottle glass,
-fine smudges and floor wear use opaque or cutout surfaces. Refraction,
-the original translucent layering, per-strip shadows and Unreal's indirect
-lighting differ. Some small products use simplified meshes and finishes.
-The exterior sky, weather and signs still use the Phlosion station profile.
+Phlosion uses its own lighting design. Amber pendants light the counter,
+three bands backlight the bottles, cyan strips illuminate the display
+cases and a coral light marks the entrance. When looking in from outside,
+the exterior fixtures keep their slots. The remaining rectangular lights
+illuminate the shelves and aisles. The complete set activates indoors.
+
+The front panes use depth-tested transparency with a stronger tint at
+grazing angles. They do not refract the scene or cast opaque shadows.
+The room remains visible through the glass when both doors are shut.
+The frosted cases, bottle glass, fine smudges and floor wear still use
+opaque or cutout surfaces. Small products use simplified meshes and
+finishes. Per-strip shadows and Unreal's indirect lighting differ.
+The exterior sky, weather and signs use the Phlosion station profile.
 
 ## Colosseum reference
 
