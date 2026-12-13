@@ -60,12 +60,12 @@ public:
         std::optional<std::span<const StationActor>> actorDraft={},
         const std::optional<engine::scene::LandscapeTerrain>* landscapeDraft=nullptr,
         const std::vector<engine::scene::MeshPaintStamp>* paintDraft=nullptr,bool livePaint=false);
-    struct MeshPaintPick {
+    struct MeshSurfacePick {
         render::gltf::scene::PaintSurfaceHit hit;
-        engine::scene::MeshPaintStamp stamp;
+        glm::mat4 placement;
+        std::string target, source;
     };
-    std::optional<MeshPaintPick> pickMeshPaint(std::span<const StationActor>,glm::vec3 from,glm::vec3 to,
-        float radius,float opacity,engine::scene::MeshPaintPigment) const;
+    std::optional<MeshSurfacePick> pickMeshSurface(std::span<const StationActor>,glm::vec3 from,glm::vec3 to) const;
     void prewarmAtmosphere(IRenderBackend& renderer);
     nlohmann::json environmentState() const;
     nlohmann::json rainState() const { return rain_?rain_->state():nlohmann::json(); }
@@ -96,6 +96,10 @@ public:
     const StationAssemblyPart* stationAssetPart(std::string_view assetId) const;
     bool hasLandscapeMaterialLibrary() const;
     bool refreshStaticImport(std::string_view id, std::string* error);
+    using StationImports = std::map<std::string, StationImport, std::less<>>;
+    // Transfer already loaded entries only after the scene commit succeeds.
+    // Existing entries keep their current revision until explicit reimport.
+    void adoptStaticImports(StationImports&& ready) { stationImports_.merge(ready); }
     render::LandscapeSurfaceSource landscapeSurface(std::string_view id) const;
     const render::LandscapePalette& landscapePalette(std::string_view id) const;
     const char* scrubSource() const noexcept { return foliage_?foliage_->scrubSource():nullptr; }
@@ -162,7 +166,7 @@ private:
     render::WorldResourceScopeId landscapeScope_ = 0;
     std::optional<engine::scene::LandscapeTerrain> landscapeSnapshot_;
     const StationImport* stationImport(std::string_view id) const;
-    std::map<std::string, StationImport, std::less<>> stationImports_;
+    StationImports stationImports_;
     std::filesystem::path projectRoot_, landscapeLibraryRoot_;
     mutable std::map<std::string,render::LandscapePalette,std::less<>> landscapePalettes_;
     std::uint64_t landscapeGeometryGroup_ = 0;

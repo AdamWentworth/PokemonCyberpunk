@@ -939,12 +939,14 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         struct PreparedStationProp {
             std::size_t collected=0;
             std::string_view id;
+            std::string_view instanceAsset;
             const StationAssemblyPart* asset=nullptr;
             std::array<float,16> placement{};
             std::array<float,4> tint{1,1,1,1};
             int material=-1;
         };
         std::vector<PreparedStationProp> preparedProps;
+        preparedProps.reserve(authoredActors.size());
         {
             engine::render::RenderPhaseScope phase(renderer,"scene-collect");
             collectionScheduler_.collectIndependent([&] {
@@ -991,12 +993,13 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 if (!asset && !standalone) continue;
                 PreparedStationProp prepared{.id=actor.id,.asset=asset,.tint={mesh.tint.r,mesh.tint.g,mesh.tint.b,1},
                     .material=standalone?-1:resolveStationMaterial(*outskirt_,mesh.material)};
+                if (imported && !mesh.solid && isStationStaticGeometry(actor)) prepared.instanceAsset=mesh.asset;
                 auto origin=asset?asset->origin:glm::vec3(0);
                 if (imported) origin = stationImportOrigin(*imported, components->hinge.has_value());
                 if(asset&&components->hinge) origin={asset->minimum.x,asset->minimum.y,asset->origin.z};
-                const auto angle=mesh.yaw+s.placedActors().hingeAngle(actor.id);
+                const auto hinge=components->hinge?s.placedActors().hingeAngle(actor.id):0.f;
                 const auto placement=glm::translate(glm::mat4(1),actor.position)*
-                    glm::rotate(glm::mat4(1),glm::radians(angle),glm::vec3(0,1,0))*
+                    glm::mat4_cast(engine::scene::staticMeshRotation(mesh,hinge))*
                     glm::scale(glm::mat4(1),primitive?engine::scene::primitiveMeshDimensions(mesh):glm::vec3(mesh.scale))*
                     glm::translate(glm::mat4(1),-origin);
                 std::copy_n(glm::value_ptr(placement),16,prepared.placement.begin());
@@ -1008,6 +1011,14 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     require(family.collect(outskirt_,outskirtPose_,prepared.placement,prepared.collected,&error),error);
                 }
                 preparedProps.push_back(std::move(prepared));
+            }
+            // Group consecutive imported decorations for rendering only. Preserve
+            // actor IDs, the saved scene order and all other submission boundaries.
+            for (auto first=preparedProps.begin();first!=preparedProps.end();) {
+                if (first->instanceAsset.empty()) { ++first; continue; }
+                auto last=std::find_if(first,preparedProps.end(),[](const auto& p){return p.instanceAsset.empty();});
+                std::stable_sort(first,last,[](const auto& a,const auto& b){return a.instanceAsset<b.instanceAsset;});
+                first=last;
             }
             }, !s.indoors() && foliage_ ? std::function<void()>([&]{foliage_->collect(lastEnvironment_);}) :
                 std::function<void()>{});
@@ -1076,6 +1087,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         if(probeCapture){options.emissiveFactors=fixtures_.probeEmission();options.probeEmissionChannels=fixtures_.probeChannels();}
         const bool hasStatic=casters!=render::WorldShadowCasters::Dynamic;
         std::vector<GltfSceneViewRequest> requests;
+        requests.reserve(preparedProps.size()+preparedActors.size()+2);
         std::optional<std::size_t> playerRequest;
         if (hasStatic && !authoredOnly_) {
             auto fieldOptions = options;
@@ -1109,7 +1121,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 propOptions.tint=prop.tint;
                 propOptions.opaqueMaterialOverride=prop.material;
                 propOptions.instanceTransform=prop.placement;
-                requests.push_back({prop.collected,propOptions});
+                requests.push_back({prop.collected,propOptions,!prop.instanceAsset.empty()});
             }
             auto actorOptions=options;
         actorOptions.temporalMaterial=render::WorldTemporalMaterial::Character;
@@ -1164,12 +1176,13 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             if(previewBoundary_) options.resourceScope=previewBoundaryScope_;
             visibleBoundary->draw(renderer,options);
         }
-    engine::render::RenderCpuPhaseScope actorPhase(renderer,"actors");
-        for(std::size_t i=hasStatic&&!authoredOnly_?1:0;i<collectedView.size();++i) {
-            require(collectedView.drawWithMotion(renderer,i,motion,stats,&error),error);
-            if (motion && found->playerRequest == i)
+        engine::render::RenderCpuPhaseScope actorPhase(renderer,"actors");
+        for(std::size_t i=hasStatic&&!authoredOnly_?1:0;i<collectedView.size();) {
+            const auto first=i;
+            require(collectedView.drawNextWithMotion(renderer,i,motion,stats,&error),error);
+            if (motion && found->playerRequest == first)
                 playerSurfaceTriangles_ = stats.triangles;
-            ++framePreparation_[2];
+            framePreparation_[2]+=static_cast<unsigned>(i-first);
         }
         };
     const auto rainMapJobs=!s.indoors() && rain_

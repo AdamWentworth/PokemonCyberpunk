@@ -221,6 +221,17 @@ bool StationLayout::contains(glm::vec2 p,float clearance) const {
     }
     return inside;
 }
+std::size_t StationLayout::actorSlots() const {
+    // Only repeated, non-solid mesh-only actors share a slot.
+    std::unordered_set<std::string_view> decorations;
+    auto slots=actors.size();
+    for(const auto& actor:actors) {
+        const auto* parts=std::get_if<ActorComponents>(&actor.settings);
+        if(parts&&parts->mesh&&!parts->mesh->solid&&*parts==ActorComponents{.mesh=parts->mesh}&&
+           !decorations.insert(parts->mesh->asset).second) --slots;
+    }
+    return slots;
+}
 void StationLayout::validate() const {
     if(landscape) landscape->validate();
     require(validFolder(landscapeFolder)&&(landscape||landscapeFolder.empty()),"Invalid Landscape folder path");
@@ -274,7 +285,9 @@ void StationLayout::validate() const {
             inRange(paint.opacity,.01f,1.f)&&static_cast<std::size_t>(paint.pigment)<paintPigments.size(),
             "Invalid mesh paint brush");
     }
-    require(actors.size()<=96,"Use at most 96 placed scene actors");
+    require(actors.size()<=maxActors,"Use at most 256 placed scene actors including repeated decoration");
+    require(actors.size()<=maxActorSlots||actorSlots()<=maxActorSlots,
+        "Above 96 actors, use repeated non-solid meshes without additional components");
     unsigned lights=0,weatherActors=0;
     std::size_t pointLights=0, directionalLights=0, skyLights=0, playerPawns=0;
     for(const auto& actor:actors) {
@@ -317,7 +330,7 @@ void StationLayout::validate() const {
         } else if(const auto* light=std::get_if<StationAreaLight>(&actor.settings)) {
             ++lights;
             require(inRange(light->rotation,-360,360)&&inRange(light->color,0,1)&&inRange(light->intensity,0,200)&&
-                inRange(light->range,.5f,60)&&inRange(light->width,.1f,10)&&inRange(light->height,.1f,10),
+                inRange(light->range,.5f,60)&&inRange(light->width,.01f,10)&&inRange(light->height,.01f,10),
                 "Area light settings are out of range");
         } else {
             ++weatherActors;

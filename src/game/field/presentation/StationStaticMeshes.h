@@ -1,23 +1,24 @@
 #pragma once
 
 #include "engine/render/gltf/CookedStaticScene.h"
-#include "engine/scene/ActorComponents.h"
+#include "engine/render/gltf/GltfSurfacePaint.h"
+#include "game/field/StationLayout.h"
 
 #include <filesystem>
 #include <string_view>
 
 namespace cyberpunk::field::presentation {
 
-inline bool isStationImport(std::string_view id) {
-    constexpr std::string_view folder = "content/phlosion/Imported/objects/";
-    if (!id.starts_with(folder) || !id.ends_with(".phlo") || !engine::scene::actorReference(id)) return false;
-    const auto relative = id.substr(folder.size());
-    const auto slash = relative.find('/');
-    return slash != std::string_view::npos && slash != 0 && slash + 6 < relative.size() &&
-           relative.rfind('/') == slash && relative.find('.') == relative.size() - 5;
-}
-
 using StationImport = engine::render::gltf::scene::CookedStaticScene;
+
+// The baked mesh pivots on its bottom face. Keep precise shelf coordinates
+// and reject side/underside hits instead of dropping through to the floor.
+inline std::optional<glm::vec3> stationMeshLanding(glm::vec3 from,
+    const engine::render::gltf::scene::PaintSurfaceHit* hit, std::optional<glm::vec3> terrain) {
+    if (terrain && (!hit || glm::distance(from, *terrain) < glm::distance(from, hit->position))) return terrain;
+    if (hit && hit->normal.y >= .98f) return hit->position;
+    return std::nullopt;
+}
 
 inline glm::vec3 stationImportOrigin(const StationImport& model, bool hinged = false) {
     const glm::vec3 center = (model.maximum + model.minimum) * .5f;

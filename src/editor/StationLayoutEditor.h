@@ -6,6 +6,7 @@
 #include "engine/editor/EditorFoliage.h"
 #include "engine/editor/EditorModeling.h"
 #include "engine/editor/EditorProjectPlugin.h"
+#include "engine/editor/EditorSceneTransforms.h"
 #include <span>
 
 namespace cyberpunk::field {
@@ -52,6 +53,7 @@ public:
     bool hasDraft() const { return available() && draft_!=saved_; }
     bool onlyPropsChanged() const;
     bool onlyActorsChanged() const;
+    bool canReuseStaticMeshes(std::span<const field::StationActor> current, std::string_view preparedImport={}) const;
     bool onlyLandscapeChanged() const;
     bool onlyMeshPaintChanged() const;
     bool stageLandscape(std::optional<engine::scene::LandscapeTerrain>,std::string*);
@@ -77,6 +79,8 @@ public:
     void cancel() { draft_=saved_;change_=Change::Edit;endLandscapeStroke();endFoliageStroke();clearModeling(true);endMeshPaint(); }
     bool stageReset(const char*,std::string*);
     bool stageDuplicate(const char*,std::string*,std::string*);
+    std::uint32_t repeatLimit(const char* const* ids,std::size_t count) const;
+    bool stageRepeat(const engine::editor::EditorSceneRepeat&,std::vector<std::string>* created,std::string* error);
     bool stageFolderMove(const engine::editor::EditorProjectLayoutObjectCommand&,std::string*);
     bool stageRemove(const char*,std::string*);
     bool stageRemove(std::span<const char* const>,std::string*);

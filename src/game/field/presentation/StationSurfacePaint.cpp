@@ -60,7 +60,7 @@ render::gltf::scene::PaintMeshView ExplorationPresentation::paintTarget(std::str
     if (!part && !primitive && !imported) return {};
     const auto origin = imported ? stationImportOrigin(*imported) : (part ? part->origin : glm::vec3(0));
     const glm::mat4 placement=glm::translate(glm::mat4(1),found->position)*
-        glm::rotate(glm::mat4(1),glm::radians(mesh->yaw),glm::vec3(0,1,0))*
+        glm::mat4_cast(engine::scene::staticMeshRotation(*mesh))*
         glm::scale(glm::mat4(1),primitive?engine::scene::primitiveMeshDimensions(*mesh):glm::vec3(mesh->scale))*
         glm::translate(glm::mat4(1),-origin);
     static constexpr std::array<glm::mat4,1> unit{glm::mat4(1)};
@@ -69,30 +69,29 @@ render::gltf::scene::PaintMeshView ExplorationPresentation::paintTarget(std::str
     return {outskirt_.get(),outskirtPose_.global,placement,part->excludedNodes};
 }
 
-std::optional<ExplorationPresentation::MeshPaintPick> ExplorationPresentation::pickMeshPaint(std::span<const StationActor> actors,
-    glm::vec3 from,glm::vec3 to,float radius,float opacity,engine::scene::MeshPaintPigment pigment) const {
+std::optional<ExplorationPresentation::MeshSurfacePick> ExplorationPresentation::pickMeshSurface(
+    std::span<const StationActor> actors,glm::vec3 from,glm::vec3 to) const {
     using namespace render::gltf::scene;
-    if(!outskirt_) return {};
     const PaintMeshView environment{outskirt_.get(),outskirtPose_.global,glm::mat4(1),atmosphereBackdropNodes_};
-    const auto base=authoredOnly_?std::nullopt:pickPaintSurface(environment,from,to);
+    const auto base=authoredOnly_||!outskirt_?std::nullopt:pickPaintSurface(environment,from,to);
     auto distance=base?base->fraction:1.f;
-    std::optional<MeshPaintPick> picked;
+    std::optional<MeshSurfacePick> picked;
     if(base) {
         for(const auto asset:preparedPaintSurfaces) {
             const auto* part=stationAssetPart(asset);
             if(!part||std::ranges::binary_search(part->excludedNodes,base->nodeIndex)) continue;
-            picked=MeshPaintPick{*base,makePaintStamp(*base,glm::mat4(1),part->id,part->assetId,radius,opacity,pigment)};
+            picked=MeshSurfacePick{*base,glm::mat4(1),part->id,part->assetId};
             break;
         }
     }
     for(const auto& actor:actors) {
         const auto* mesh=paintableMesh(actor);
         if(!mesh) continue;
-        const auto view=paintTarget(actor.id,mesh->asset,actors);
+        const auto view=paintTarget(actor.id,mesh->asset,{&actor,1});
         const auto hit=pickPaintSurface(view,from,to);
         if(!hit||hit->fraction>=distance) continue;
         distance=hit->fraction;
-        picked=MeshPaintPick{*hit,makePaintStamp(*hit,view.placement,actor.id,mesh->asset,radius,opacity,pigment)};
+        picked=MeshSurfacePick{*hit,view.placement,actor.id,mesh->asset};
     }
     return picked;
 }

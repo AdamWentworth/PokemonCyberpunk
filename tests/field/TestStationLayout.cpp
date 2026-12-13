@@ -137,6 +137,91 @@ void verifyActorRuntime() {
 }
 
 template<class F> void rejects(F f) { bool rejected=false;try {f();} catch(const std::exception&) {rejected=true;} CHECK(rejected); }
+
+void verifyRepeatedMeshes(const std::filesystem::path& path) {
+    using namespace cyberpunk::field;
+    using namespace engine::scene;
+    StationLayout layout;
+    layout.authoredOnly=true;
+    ActorComponents parts;
+    parts.mesh=StaticMesh{.asset="primitive/cube",.half={.3f,.5f,.2f},.solid=false};
+    for(int i=0;i<257;++i) {
+        layout.actors.push_back({"actor/item-"+std::to_string(i),"Item","Rack/Stock","primitive/cube",
+            {float(i%16),0,float(i/16)},true,parts});
+    }
+    rejects([&]{layout.validate();});
+    layout.actors.pop_back();
+    layout.validate();
+    layout.actors.resize(97);
+    auto invalid=layout;
+    for(auto& actor:invalid.actors) std::get<ActorComponents>(actor.settings).mesh->solid=true;
+    rejects([&]{invalid.validate();});
+    invalid=layout;
+    for(auto& actor:invalid.actors) std::get<ActorComponents>(actor.settings).trigger.emplace();
+    rejects([&]{invalid.validate();});
+    invalid=layout;
+    for(auto& actor:invalid.actors) std::get<ActorComponents>(actor.settings).mesh->asset=actor.id;
+    rejects([&]{invalid.validate();});
+    invalid.actors.pop_back();
+    invalid.validate();
+
+    { std::ofstream file(path);file<<layout.json().dump(2); }
+    cyberpunk::editor::StationLayoutEditor editor;
+    editor.bind(path.string());
+    CHECK(editor.count()==97);
+    std::vector<engine::editor::EditorProjectLayoutEdit> edits;
+    for(const auto& actor:layout.actors) {
+        const auto p=actor.position;
+        edits.push_back({.stableId=actor.id.c_str(),.translation={p.x+.25f,p.y,p.z},
+            .rotationDegrees={0,0,90},.scale={.3f,.5f,.2f}});
+    }
+    std::string error;
+    edits.back().rotationDegrees[0]=361;
+    CHECK(!editor.stageBatch(edits,&error)&&!editor.hasDraft());
+    edits.back().rotationDegrees[0]=15;
+    CHECK(editor.stageBatch(edits,&error));
+    const auto first=editor.object(0);
+    CHECK(std::abs(first.boundsMinimum[0]+.75f)<.0001f&&std::abs(first.boundsMaximum[0]-.25f)<.0001f);
+    CHECK(std::abs(first.boundsMinimum[1]+.3f)<.0001f&&std::abs(first.boundsMaximum[1]-.3f)<.0001f);
+    CHECK(editor.commit(&error));
+    const auto saved=StationLayout::load(path);
+    CHECK(saved.actors.size()==97&&std::get<ActorComponents>(saved.actors.back().settings).mesh->pitch==15);
+    CHECK(editor.stageHistory(false,&error)&&editor.commit(&error));
+    CHECK(StationLayout::load(path).actors==layout.actors);
+    CHECK(editor.stageHistory(true,&error)&&editor.commit(&error));
+    CHECK(StationLayout::load(path)==saved);
+    editor.bind(path.string());
+    CHECK(editor.object(96).rotationDegrees==edits.back().rotationDegrees);
+    const char* ids[]{"actor/item-0","actor/item-96"};
+    CHECK(editor.repeatLimit(ids,2)==79);
+    const char* repeated[]{ids[0],ids[0]};
+    CHECK(!editor.repeatLimit(repeated,2)&&!editor.repeatLimit(nullptr,1));
+    engine::editor::EditorSceneRepeat row{ids,2,3,{0,0,.125f}};
+    std::vector<std::string> copies;
+    CHECK(editor.stageRepeat(row,&copies,&error)&&copies.size()==6);
+    CHECK(editor.count()==103&&StationLayout::load(path)==saved);
+    for(std::size_t i=0;i<copies.size();++i) {
+        const auto* copy=editor.actor(copies[i]);
+        const auto* source=editor.actor(ids[i%2]);
+        CHECK(copy&&source&&copy->folder==source->folder&&copy->settings==source->settings);
+        CHECK(copy->position==source->position+glm::vec3(0,0,.125f*(1+i/2)));
+    }
+    editor.cancel();
+    CHECK(editor.draft()==saved);
+    row.copies=80;
+    CHECK(!editor.stageRepeat(row,&copies,&error)&&copies.empty()&&editor.draft()==saved);
+    row.copies=2;
+    row.offset={};
+    CHECK(!editor.stageRepeat(row,&copies,&error)&&editor.draft()==saved);
+    row.offset={80,0,0};
+    CHECK(!editor.stageRepeat(row,&copies,&error)&&editor.draft()==saved);
+    row.offset={-.125f,0,0};
+    CHECK(editor.stageRepeat(row,&copies,&error)&&editor.commit(&error));
+    CHECK(StationLayout::load(path).actors.size()==101);
+    CHECK(editor.stageHistory(false,&error)&&editor.commit(&error)&&StationLayout::load(path)==saved);
+    CHECK(editor.stageHistory(true,&error)&&editor.commit(&error)&&StationLayout::load(path).actors.size()==101);
+}
+
 int main(int argc,char** argv) try {
     using namespace cyberpunk::field;
     CHECK(argc==2||argc==3);
@@ -185,6 +270,7 @@ int main(int argc,char** argv) try {
     }
     // Drafts never write; committed edits persist through reload, undo and redo.
     const auto path=std::filesystem::temp_directory_path()/"cyberpunk-station-layout-test.json";
+    verifyRepeatedMeshes(path);
     {std::ofstream f(path);f<<layout.json().dump(2);}
     cyberpunk::editor::StationLayoutEditor editor;editor.bind(path.string());
     const auto undo=[&] {return editor.stageHistory(false,&error)&&editor.commit(&error);};
@@ -213,6 +299,42 @@ int main(int argc,char** argv) try {
         for (const auto& actor : pair.actors) if (actor.id == left || actor.id == right) {
             CHECK(actor.preset == asset && std::get<engine::scene::ActorComponents>(actor.settings) == components);
         }
+        CHECK(!editor.canReuseStaticMeshes(layout.actors));
+        CHECK(editor.canReuseStaticMeshes(layout.actors,asset));
+        CHECK(!editor.canReuseStaticMeshes(layout.actors,"content/phlosion/Imported/objects/other-1234567890abcdef/other.phlo"));
+        auto previous=pair.actors;
+        previous.pop_back();
+        CHECK(editor.canReuseStaticMeshes(previous));
+        std::get<engine::scene::ActorComponents>(previous.back().settings).trigger.emplace();
+        CHECK(!editor.canReuseStaticMeshes(previous));
+        CHECK(!editor.canReuseStaticMeshes(previous,asset));
+        previous=pair.actors;
+        std::get<engine::scene::ActorComponents>(previous.back().settings).mesh->asset=
+            "content/phlosion/Imported/objects/other-1234567890abcdef/other.phlo";
+        CHECK(!editor.canReuseStaticMeshes(previous));
+        CHECK(!editor.canReuseStaticMeshes(previous,asset));
+
+        auto shelf=pair.actors.back();
+        auto& mesh=*std::get<engine::scene::ActorComponents>(shelf.settings).mesh;
+        mesh.solid=true;
+        mesh.roll=90;
+        CHECK(isStationStaticGeometry(shelf));
+        engine::collision::CollisionWorld solids;
+        StationActorRuntime runtime;
+        runtime.bind(std::array{shelf},solids);
+        std::optional<engine::collision::Hit> shelfHit;
+        CHECK(solids.rayCast({0,5,-15},{0,-6,0},shelfHit,{},&error)&&shelfHit&&std::abs(shelfHit->point.y-3)<.001f);
+        shelf.position.x+=5;
+        std::vector<engine::collision::ColliderId> prepared;
+        CHECK(StationActorRuntime::prepareBlockout(std::array{shelf},solids,prepared,&error));
+        CHECK(solids.colliderCount()==2);
+        StationActorRuntime::discardBlockout(solids,prepared);
+        CHECK(solids.rayCast({0,5,-15},{0,-6,0},shelfHit,{},&error)&&shelfHit);
+        CHECK(StationActorRuntime::prepareBlockout(std::array{shelf},solids,prepared,&error));
+        runtime.replaceBlockout(solids,std::move(prepared));
+        CHECK(solids.colliderCount()==1);
+        CHECK(solids.rayCast({0,5,-15},{0,-6,0},shelfHit,{},&error)&&!shelfHit);
+        CHECK(solids.rayCast({5,5,-15},{0,-6,0},shelfHit,{},&error)&&shelfHit);
         CHECK(undo() && StationLayout::load(path).actors.size() == pair.actors.size() - 1);
         CHECK(redo() && StationLayout::load(path) == pair);
         CHECK(undo() && undo() && StationLayout::load(path) == layout);
@@ -588,7 +710,9 @@ int main(int argc,char** argv) try {
     const auto spotId=addActor("actors/spot-light",{4,-24});
     CHECK(editor.stageActorField(spotId,{.id="inner-cone",.floatValue=22.f},&error)&&editor.commit(&error));
     CHECK(!editor.stageActorField(spotId,{.id="outer-cone",.floatValue=5.f},&error)&&!editor.hasDraft());
-    addActor("station/rect-light",{-2,-24});
+    const auto stripId=addActor("station/rect-light",{-2,-24});
+    CHECK(editor.stageActorField(stripId,{.id="height",.floatValue=.055f},&error)&&editor.commit(&error));
+    CHECK(!editor.stageActorField(stripId,{.id="width",.floatValue=.001f},&error)&&!editor.hasDraft());
     addActor("actors/directional-light",{5,-24});
     addActor("actors/sky-light",{6,-24});
     const auto audioVolume=addActor("actors/audio-volume",{3,-23});
@@ -616,6 +740,7 @@ int main(int argc,char** argv) try {
         CHECK(found!=qualified.actors.end());
         return *found;
     };
+    CHECK(std::get<StationAreaLight>(stationActor(stripId).settings).height==.055f);
     const auto view=stationCameraView(stationActor(rail),qualified.actors,3);
     CHECK(view.position==stationActor(railEnd).position);
     CHECK(glm::dot(view.forward,glm::normalize(stationActor(aim).position-view.position))>.999f);
@@ -1032,6 +1157,17 @@ int main(int argc,char** argv) try {
     CHECK(paintHit&&glm::distance(paintHit->position,glm::vec3(4,.2f,-26))<.002f);
     const auto wallHit=pickPaintSurface(roadSurface,{5.5f,.1f,-26},{3,.1f,-26});
     CHECK(wallHit&&wallHit->normal.x>.99f);
+    using cyberpunk::field::presentation::stationMeshLanding;
+    const glm::vec3 aboveShelf{4.117f,5,-26.062f};
+    const auto shelf=pickPaintSurface(roadSurface,aboveShelf,aboveShelf-glm::vec3(0,6,0));
+    CHECK(shelf&&stationMeshLanding(aboveShelf,&*shelf,glm::vec3(4,0,-26))==shelf->position);
+    CHECK(std::abs(shelf->position.x-aboveShelf.x)<.0001f);
+    CHECK(!stationMeshLanding({5.5f,.1f,-26},&*wallHit,glm::vec3(3,0,-26)));
+    const auto underside=pickPaintSurface(roadSurface,{4,-1,-26},{4,1,-26});
+    CHECK(underside&&!stationMeshLanding({4,-1,-26},&*underside,std::nullopt));
+    const glm::vec3 mound{4,.5f,-26};
+    CHECK(stationMeshLanding(aboveShelf,&*shelf,mound)==mound);
+    CHECK(stationMeshLanding(aboveShelf,nullptr,mound)==mound);
     CHECK(!pickPaintSurface(roadSurface,{6,5,-26},{6,-1,-26}));
     const auto paint=makePaintStamp(*paintHit,roadTransform,road.id,"primitive/cube",.72f,.94f,MeshPaintPigment::Soot);
     CHECK(paint.pigment==MeshPaintPigment::Soot);

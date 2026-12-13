@@ -16,7 +16,6 @@ const scene::ActorComponents& parts(const StationActor& actor) {
 void require(bool ok,const std::string& error) {
     if(!ok) throw std::runtime_error(error);
 }
-constexpr glm::vec3 up{0,1,0};
 
 std::shared_ptr<const audio::AudioClip> clip(std::string_view asset) {
     if(asset.empty()) return {};
@@ -36,7 +35,7 @@ bool meshCollider(const StationActor& actor,float extraYaw,collision::CollisionW
     const auto& c=parts(actor);
     const auto half=c.mesh->half*c.mesh->scale;
     collision::StaticColliderDesc d;
-    d.rotation=glm::angleAxis(glm::radians(c.mesh->yaw+extraYaw),up);
+    d.rotation=scene::staticMeshRotation(*c.mesh,extraYaw);
     if(const auto primitive=render::gltf::scene::primitiveSceneAsset(c.mesh->asset)) {
         const auto dimensions=scene::primitiveMeshDimensions(*c.mesh);
         const auto& mesh=primitive->primitives.front();
@@ -69,7 +68,7 @@ void StationActorRuntime::bind(std::span<const StationActor> actors,collision::C
     std::string blockoutError;
     require(prepareBlockout(actors,world,blockoutColliders_,&blockoutError),blockoutError);
     for(const auto& actor:actors) {
-        if(!actor.enabled||actor.id==controlledPawn||isStationBlockoutActor(actor)) continue;
+        if(!actor.enabled||actor.id==controlledPawn||isStationStaticGeometry(actor)) continue;
         if(std::holds_alternative<StationCamera>(actor.settings)) cameras_.push_back(actor);
         if(isStationCameraTarget(actor)) cameraTargets_.push_back(actor);
         const auto* c=std::get_if<scene::ActorComponents>(&actor.settings);
@@ -117,7 +116,7 @@ bool StationActorRuntime::prepareBlockout(std::span<const StationActor> actors,c
     try {
         pending.reserve(actors.size());
         for(const auto& actor:actors) {
-            if(!actor.enabled||!isStationBlockoutActor(actor)||!parts(actor).mesh->solid) continue;
+            if(!actor.enabled||!isStationStaticGeometry(actor)||!parts(actor).mesh->solid) continue;
             collision::ColliderId collider;
             if(!meshCollider(actor,0,world,collider,error)) {
                 discardBlockout(world,pending);

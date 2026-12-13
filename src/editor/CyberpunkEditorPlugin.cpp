@@ -805,6 +805,19 @@ public:
     bool renameLayoutObject(const engine::editor::EditorProjectLayoutObjectCommand& command,std::string* error) override {
         return layoutEditor_.stageActorName(command,error)&&saveLayoutDraft(error);
     }
+    std::uint32_t repeatLimit(const char* const* ids,std::size_t count) const {
+        return layoutEditor_.repeatLimit(ids,count);
+    }
+    bool previewRepeat(const engine::editor::EditorSceneRepeat* repeat,std::string* error) {
+        if(!repeat) { layoutEditor_.cancel();return true; }
+        return layoutEditor_.stageRepeat(*repeat,nullptr,error);
+    }
+    bool applyRepeat(const engine::editor::EditorSceneRepeat& repeat,std::vector<std::string>* created,std::string* error) {
+        std::vector<std::string> copies;
+        if(!layoutEditor_.stageRepeat(repeat,&copies,error)||!saveLayoutDraft(error)) return false;
+        if(created) *created=std::move(copies);
+        return true;
+    }
     bool duplicateLayoutObject(const char* id,std::string* created,std::string* error) override {
         if(created) created->clear();
         std::string duplicate;
@@ -1130,7 +1143,7 @@ public:
             std::set<std::string_view> seen;
             for(const auto& part:editorStationAssembly())
                 if(seen.insert(part.assetId).second) meshes.push_back(choice(part.assetId,part.label));
-            const bool imported = cyberpunk::field::presentation::isStationImport(c->mesh->asset);
+            const bool imported = cyberpunk::field::isStationImport(c->mesh->asset);
             if (imported) meshes.push_back(choice(c->mesh->asset, std::filesystem::path(c->mesh->asset).stem().string()));
             add("mesh","Mesh asset",c->mesh->asset,std::move(meshes));
             auto materials=json::array({choice("","Authored materials")});
@@ -1735,8 +1748,7 @@ public:
            !std::isfinite(brush.opacity)||brush.opacity<.01f||brush.opacity>1) return false;
         const auto ray=layoutEditor_.viewportSegment(stroke.pixel);
         if(!ray) return false;
-        auto picked=presentation_->pickMeshPaint(layoutEditor_.draft().actors,ray->first,ray->second,
-            brush.radius,brush.opacity,brush.pigment);
+        auto picked=presentation_->pickMeshSurface(layoutEditor_.draft().actors,ray->first,ray->second);
         if(picked&&layoutEditor_.draft().landscape) {
             const auto terrain=layoutEditor_.draft().landscape->hit(ray->first,ray->second);
             if(terrain&&glm::distance(ray->first,*terrain)<glm::distance(ray->first,picked->hit.position)) picked.reset();
@@ -1757,7 +1769,9 @@ public:
             if(!layoutEditor_.beginMeshPaint(error)) return false;
             meshPaintDragging_=true;
         }
-        if(meshPaintDragging_) layoutEditor_.paintMesh(std::move(picked->stamp),brush.erase);
+        if(meshPaintDragging_) layoutEditor_.paintMesh(engine::render::gltf::scene::makePaintStamp(
+            picked->hit,picked->placement,std::move(picked->target),std::move(picked->source),
+            brush.radius,brush.opacity,brush.pigment),brush.erase);
         return meshPaintDragging_;
     }
 
@@ -1941,6 +1955,21 @@ public:
         if(id&&drop) if(const auto* preset=cyberpunk::field::stationActorPreset(id);
             preset&&std::holds_alternative<cyberpunk::field::StationWeather>(preset->settings))
             return placeStationProp(id,std::nullopt,created,error);
+        if(id&&drop&&presentation_&&canPlaceStationProp()&&!comparison_&&cyberpunk::field::isStationImport(id)) {
+            const auto& layout=layoutEditor_.draft();
+            if(const auto ray=layoutEditor_.viewportSegment(*drop)) {
+                const auto [from,to]=*ray;
+                const auto picked=presentation_->pickMeshSurface(layout.actors,from,to);
+                const auto terrain=layout.landscape?layout.landscape->hit(from,to):std::nullopt;
+                if(picked||terrain) {
+                    if(created) created->clear();
+                    const auto at=cyberpunk::field::presentation::stationMeshLanding(from,picked?&picked->hit:nullptr,terrain);
+                    if(at) return placeStationImport(id,*at,created,error);
+                    if(error) *error="Drop the mesh on a level surface. Aim at the top of the shelf or floor.";
+                    return false;
+                }
+            }
+        }
         const auto position=drop?layoutEditor_.dropPosition(*drop):std::nullopt;
         if(!position) {
             if(created) created->clear();
@@ -2306,6 +2335,28 @@ private:
         std::ranges::sort(actorPrefabs_,{},&SavedActorPrefab::id);
     }
 
+    bool placeStationImport(const char* id, glm::vec3 at, std::string* created, std::string* error) {
+        const std::string_view asset=id;
+        cyberpunk::field::presentation::ExplorationPresentation::StationImports ready;
+        auto& model=ready[id];
+        if (!cyberpunk::field::presentation::loadStationImport(projectRoot_, asset, model, error)) return false;
+        const auto half = glm::clamp((model.maximum - model.minimum) * .5f, glm::vec3(.01f), glm::vec3(30.f));
+        const auto name = std::filesystem::path(asset).stem().string();
+        engine::scene::ActorComponents components;
+        components.mesh = engine::scene::StaticMesh{std::string(asset), half, 0, 1, false};
+        const cyberpunk::field::StationActorPreset preset{id, name.c_str(), "Actors/Placed Meshes", at, std::move(components)};
+        std::string placed;
+        if (!layoutEditor_.stageActor(preset, std::nullopt, &placed, error)) return false;
+        const auto* scene=session_?session_->encounterScene():nullptr;
+        if (presentation_ && scene && scene->layout && layoutEditor_.savesTo(scene->layoutPath) &&
+            layoutEditor_.onlyActorsChanged() && layoutEditor_.canReuseStaticMeshes(scene->layout->actors,asset)) {
+            if (!saveStaticGeometryDraft(error)) return false;
+            presentation_->adoptStaticImports(std::move(ready));
+        } else if (!saveLayoutDraft(error)) return false;
+        if (created) *created = std::move(placed);
+        return true;
+    }
+
     bool placeStationProp(const char* id,std::optional<glm::vec2> position,std::string* created,std::string* error) {
         if(created) created->clear();
         const std::string_view asset=id?id:"";
@@ -2318,19 +2369,10 @@ private:
             if(created) *created=std::move(placed);
             return true;
         }
-        if (canPlaceStationProp() && !comparison_ && cyberpunk::field::presentation::isStationImport(asset)) {
-            cyberpunk::field::presentation::StationImport model;
-            if (!cyberpunk::field::presentation::loadStationImport(projectRoot_, asset, model, error)) return false;
-            const auto half = glm::clamp((model.maximum - model.minimum) * .5f, glm::vec3(.01f), glm::vec3(30.f));
-            const auto name = std::filesystem::path(asset).stem().string();
-            engine::scene::ActorComponents components;
-            components.mesh = engine::scene::StaticMesh{std::string(asset), half, 0, 1, false};
-            const auto at = layoutEditor_.draft().authoredOnly ? glm::vec3(0) : glm::vec3(-4, 0, -16);
-            const cyberpunk::field::StationActorPreset preset{id, name.c_str(), "Actors/Placed Meshes", at, std::move(components)};
-            std::string placed;
-            if (!layoutEditor_.stageActor(preset, position, &placed, error) || !saveLayoutDraft(error)) return false;
-            if (created) *created = std::move(placed);
-            return true;
+        if (canPlaceStationProp() && !comparison_ && cyberpunk::field::isStationImport(asset)) {
+            auto at = layoutEditor_.draft().authoredOnly ? glm::vec3(0) : glm::vec3(-4, 0, -16);
+            if (position) at = {position->x, 0, position->y};
+            return placeStationImport(id, at, created, error);
         }
         const auto kind=cyberpunk::field::stationMeshPropKind(asset);
         if(!kind&&canPlaceStationProp()&&presentation_) if(const auto* part=presentation_->stationAssetPart(asset)) {
@@ -2369,9 +2411,7 @@ private:
         if(layoutEditor_.onlyActorsChanged()&&current&&current->layout&&layoutEditor_.savesTo(current->layoutPath)) {
             const auto& before=current->layout->actors;
             const auto& after=layoutEditor_.draft().actors;
-            const auto other=[](const auto& actor) { return !cyberpunk::field::isStationBlockoutActor(actor); };
-            if(std::ranges::equal(before|std::views::filter(other),after|std::views::filter(other)))
-                return saveBlockoutDraft(error);
+            if(layoutEditor_.canReuseStaticMeshes(before)) return saveStaticGeometryDraft(error);
             if(!hasComponents(before)&&!hasComponents(after)) return saveActorDraft(*current->layout,error);
         }
         if(loadLocation(activeScene_,error,&layoutEditor_.draft())) return true;
@@ -2420,7 +2460,7 @@ private:
         }
     }
 
-    bool saveBlockoutDraft(std::string* error) {
+    bool saveStaticGeometryDraft(std::string* error) {
         std::vector<engine::collision::ColliderId> prepared;
         try {
             auto actors=layoutEditor_.draft().actors;
@@ -2935,6 +2975,20 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorProjectPluginContract
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSdlGameInputExtension* phlosionEditorSdlGameInput(){return &extension;}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneViewExtension* phlosionEditorSceneView(){return &sceneView;}
 
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneRepeatTools* phlosionEditorSceneRepeatToolsV1() {
+    using namespace engine::editor;
+    static const EditorSceneRepeatTools tools{
+        [](const IEditorProjectRuntime* runtime,const char* const* ids,std::size_t count) {
+            return static_cast<const Runtime*>(runtime)->repeatLimit(ids,count);
+        },
+        [](IEditorProjectRuntime* runtime,const EditorSceneRepeat* repeat,std::string* error) {
+            return static_cast<Runtime*>(runtime)->previewRepeat(repeat,error);
+        },
+        [](IEditorProjectRuntime* runtime,const EditorSceneRepeat& repeat,std::vector<std::string>* created,std::string* error) {
+            return static_cast<Runtime*>(runtime)->applyRepeat(repeat,created,error);
+        }};
+    return &tools;
+}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneProjectionTools* phlosionEditorSceneProjectionToolsV1() {
     using namespace engine::editor;
     static const EditorSceneProjectionTools tools{

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <fstream>
 #include <random>
+#include <ranges>
 #include <stdexcept>
 #include <string_view>
 #include <unordered_set>
@@ -54,7 +55,7 @@ template<class F> bool attempt(std::string* error,F f) {
     try { f();if(error) error->clear();return true; }
     catch(const std::exception& e) { if(error) *error=e.what();return false; }
 }
-void setPosition(field::StationLayout& layout,const engine::editor::EditorProjectLayoutEdit& edit) {
+void setPosition(field::StationLayout& layout,const engine::editor::EditorProjectLayoutEdit& edit,bool batch=false) {
     if(!edit.stableId) throw std::runtime_error("Select a layout object");
     if(auto actor=findActor(layout,edit.stableId);actor!=layout.actors.end()) {
         if(!std::holds_alternative<field::StationWeather>(actor->settings))
@@ -63,7 +64,9 @@ void setPosition(field::StationLayout& layout,const engine::editor::EditorProjec
             light->rotation={edit.rotationDegrees[0],edit.rotationDegrees[1],edit.rotationDegrees[2]};
         if(auto* components=std::get_if<ActorComponents>(&actor->settings)) {
             if(components->mesh) {
+                components->mesh->pitch=edit.rotationDegrees[0];
                 components->mesh->yaw=edit.rotationDegrees[1];
+                components->mesh->roll=edit.rotationDegrees[2];
                 if(engine::scene::isPrimitiveMesh(*components->mesh))
                     components->mesh->half=glm::vec3(edit.scale[0],edit.scale[1],edit.scale[2])/components->mesh->scale;
             }
@@ -77,7 +80,7 @@ void setPosition(field::StationLayout& layout,const engine::editor::EditorProjec
             }
         }
         actor->enabled=!edit.suppressed;
-        layout.validate();
+        if(!batch) layout.validate();
         return;
     }
     const std::string_view id(edit.stableId);
@@ -218,6 +221,23 @@ bool StationLayoutEditor::onlyPropsChanged() const {
         draft_.arena==saved_.arena && draft_.fieldCenter==saved_.fieldCenter && draft_.actors==saved_.actors &&
         draft_.playerStart==saved_.playerStart && draft_.wesOverrides==saved_.wesOverrides &&
         draft_.willieOverrides==saved_.willieOverrides;
+}
+bool StationLayoutEditor::canReuseStaticMeshes(std::span<const field::StationActor> current, std::string_view preparedImport) const {
+    const auto dynamic=[](const auto& actor) { return !field::isStationStaticGeometry(actor); };
+    if(!std::ranges::equal(current|std::views::filter(dynamic),draft_.actors|std::views::filter(dynamic))) return false;
+    // Count disabled meshes too. The first placement can bring its own
+    // validated model. Last removal still needs the old GPU scope retired.
+    const auto imports=[](std::span<const field::StationActor> actors) {
+        std::unordered_set<std::string_view> assets;
+        for(const auto& actor:actors) {
+            const auto* parts=std::get_if<ActorComponents>(&actor.settings);
+            if(parts&&parts->mesh&&field::isStationImport(parts->mesh->asset)) assets.insert(parts->mesh->asset);
+        }
+        return assets;
+    };
+    auto available=imports(current);
+    if(!preparedImport.empty()) available.insert(preparedImport);
+    return available==imports(draft_.actors);
 }
 bool StationLayoutEditor::onlyActorsChanged() const {
     return available() && draft_.meshPaint==saved_.meshPaint && draft_.landscape==saved_.landscape && draft_.actors!=saved_.actors && draft_.boundary==saved_.boundary &&
@@ -624,7 +644,7 @@ bool StationLayoutEditor::stageBatch(std::span<const engine::editor::EditorProje
             if((!scalable&&edit.scale!=std::array<float,3>{1,1,1}) ||
                 (!isActor&&(edit.rotationDegrees!=rotation||edit.suppressed)))
                 throw std::runtime_error("Station layout batches only move points on the X/Z plane");
-            setPosition(candidate,edit);
+            setPosition(candidate,edit,true);
         }
         candidate.validate();
         draft_=std::move(candidate);
@@ -676,7 +696,7 @@ std::vector<engine::editor::EditorProjectCommandField> StationLayoutEditor::acto
     }
     if(const auto* light=std::get_if<field::StationAreaLight>(&item->settings)) return {
         number("intensity","Intensity",light->intensity,0,200,1),number("range","Range",light->range,.5f,60,.5f),
-        number("width","Source Width",light->width,.1f,10,.1f),number("height","Source Height",light->height,.1f,10,.1f),
+        number("width","Source Width",light->width,.01f,10,.005f),number("height","Source Height",light->height,.01f,10,.005f),
         number("red","Red",light->color.r,0,1,.05f),number("green","Green",light->color.g,0,1,.05f),
         number("blue","Blue",light->color.b,0,1,.05f)};
     if(const auto* c=std::get_if<ActorComponents>(&item->settings)) {
@@ -929,6 +949,50 @@ bool StationLayoutEditor::stageReset(const char* id,std::string* error) {
         }
     });
 }
+std::uint32_t StationLayoutEditor::repeatLimit(const char* const* ids,std::size_t count) const {
+    if(!available()||!ids||!count||count>saved_.actors.size()||hasDraft()) return 0;
+    std::unordered_set<std::string_view> selected;
+    std::size_t solids=0;
+    for(std::size_t i=0;i<count;++i) {
+        if(!ids[i]||!selected.insert(ids[i]).second) return 0;
+        const auto* item=actor(ids[i]);
+        const auto* parts=item?std::get_if<ActorComponents>(&item->settings):nullptr;
+        if(!parts||!parts->mesh||*parts!=ActorComponents{.mesh=parts->mesh}) return 0;
+        if(parts->mesh->solid) ++solids;
+    }
+    auto limit=(field::StationLayout::maxActors-saved_.actors.size())/count;
+    if(solids) limit=std::min(limit,(field::StationLayout::maxActorSlots-saved_.actorSlots())/solids);
+    return static_cast<std::uint32_t>(limit);
+}
+bool StationLayoutEditor::stageRepeat(const engine::editor::EditorSceneRepeat& repeat,
+    std::vector<std::string>* created,std::string* error) {
+    if(created) created->clear();
+    return attempt(error,[&] {
+        requireCleanDraft();
+        if(!repeat.copies||repeat.copies>repeatLimit(repeat.objects,repeat.count))
+            throw std::runtime_error("Select static meshes and choose a copy count within the scene budget.");
+        const glm::vec3 offset{repeat.offset[0],repeat.offset[1],repeat.offset[2]};
+        if(offset==glm::vec3(0)) throw std::runtime_error("Enter a nonzero offset between copies.");
+        auto candidate=saved_;
+        std::vector<std::string> copies;
+        unsigned ordinal=1;
+        for(std::uint32_t row=1;row<=repeat.copies;++row) {
+            for(std::size_t i=0;i<repeat.count;++i) {
+                auto copy=*actor(repeat.objects[i]);
+                do { copy.id="actor/placed-"+std::to_string(ordinal++); }
+                while(findActor(saved_,copy.id)!=saved_.actors.end());
+                copy.position+=static_cast<float>(row)*offset;
+                const auto suffix=" Copy "+std::to_string(row);
+                if(copy.name.size()+suffix.size()<=100) copy.name+=suffix;
+                copies.push_back(copy.id);
+                candidate.actors.push_back(std::move(copy));
+            }
+        }
+        candidate.validate();
+        draft_=std::move(candidate);
+        if(created) *created=std::move(copies);
+    });
+}
 bool StationLayoutEditor::stageDuplicate(const char* id,std::string* created,std::string* error) {
     if(created) created->clear();
     return attempt(error,[&] {
@@ -1084,7 +1148,8 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
             result.inspectorSummary="Place components in the level and edit their runtime settings.";
             if(c->mesh||c->marker||c->character) {
                 result.capabilities|=engine::editor::EditorProjectLayoutRotate;
-                result.rotationDegrees[1]=c->mesh?c->mesh->yaw:c->marker?c->marker->yaw:c->character->yaw;
+                if(c->mesh) result.rotationDegrees={c->mesh->pitch,c->mesh->yaw,c->mesh->roll};
+                else result.rotationDegrees[1]=c->marker?c->marker->yaw:c->character->yaw;
             }
             if(c->mesh?engine::scene::isPrimitiveMesh(*c->mesh):(c->environment||c->fog||(c->trigger&&!c->trigger->radius))) {
                 const auto half=engine::scene::actorBounds(*c);
@@ -1095,14 +1160,14 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
         if(weather) result.viewportMask=EditorProjectLayoutViewportNone;
         else {
             auto half=c?engine::scene::actorBounds(*c):glm::vec3(.35f);
-            const auto boundsCenter=actor.position+(c&&(c->mesh||c->character)?glm::vec3(0,half.y,0):glm::vec3{});
-            if(isStationBlockoutActor(actor)) {
-                const auto yaw=glm::radians(std::get<ActorComponents>(actor.settings).mesh->yaw);
-                const glm::vec2 horizontal=
-                    glm::abs(glm::vec2(std::cos(yaw),std::sin(yaw)))*half.x+
-                    glm::abs(glm::vec2(std::sin(yaw),std::cos(yaw)))*half.z;
-                half.x=horizontal.x;
-                half.z=horizontal.y;
+            auto boundsCenter=actor.position;
+            if(c&&c->mesh&&!c->environment&&!c->fog&&!c->character&&(!c->trigger||c->hinge)) {
+                const auto axes=glm::mat3_cast(engine::scene::staticMeshRotation(*c->mesh));
+                const bool sidePivot=c->hinge&&!engine::scene::isPrimitiveMesh(*c->mesh);
+                boundsCenter+=axes*glm::vec3(sidePivot?half.x:0,half.y,0);
+                half=glm::abs(axes[0])*half.x+glm::abs(axes[1])*half.y+glm::abs(axes[2])*half.z;
+            } else if(c&&c->character) {
+                boundsCenter.y+=half.y;
             }
             result.boundsMinimum={boundsCenter.x-half.x,boundsCenter.y-half.y,boundsCenter.z-half.z};
             result.boundsMaximum={boundsCenter.x+half.x,boundsCenter.y+half.y,boundsCenter.z+half.z};

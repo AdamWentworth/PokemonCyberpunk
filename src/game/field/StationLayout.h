@@ -89,10 +89,26 @@ struct StationActor {
     StationActorSettings settings;
     bool operator==(const StationActor&) const = default;
 };
+inline bool isStationImport(std::string_view id) {
+    constexpr std::string_view folder = "content/phlosion/Imported/objects/";
+    if (!id.starts_with(folder) || !id.ends_with(".phlo") || !engine::scene::actorReference(id)) return false;
+    const auto relative = id.substr(folder.size());
+    const auto slash = relative.find('/');
+    return slash != std::string_view::npos && slash != 0 && slash + 6 < relative.size() &&
+           relative.rfind('/') == slash && relative.find('.') == relative.size() - 5;
+}
+
 inline bool isStationBlockoutActor(const StationActor& actor) {
     if(!actor.preset.starts_with("blockout/")) return false;
     const auto* parts=std::get_if<engine::scene::ActorComponents>(&actor.settings);
     return parts&&parts->mesh&&(parts->mesh->asset=="primitive/cube"||parts->mesh->asset=="primitive/ramp")&&
+        *parts==engine::scene::ActorComponents{.mesh=parts->mesh};
+}
+// Static geometry can replace its collision without restarting triggers, audio or the player.
+inline bool isStationStaticGeometry(const StationActor& actor) {
+    if(isStationBlockoutActor(actor)) return true;
+    const auto* parts=std::get_if<engine::scene::ActorComponents>(&actor.settings);
+    return parts&&parts->mesh&&parts->mesh->material.empty()&&isStationImport(parts->mesh->asset)&&
         *parts==engine::scene::ActorComponents{.mesh=parts->mesh};
 }
 std::span<const StationActorPreset> stationActorPresets();
@@ -118,6 +134,8 @@ struct StationPlayerStart {
 
 struct StationLayout {
     static constexpr std::size_t maxProps=64, maxFoliage=512;
+    static constexpr std::size_t maxActors=256, maxActorSlots=96;
+    std::size_t actorSlots() const;
     std::size_t foliageCount() const;
     bool authoredOnly = false;
     glm::vec2 arena{-8,-2};
