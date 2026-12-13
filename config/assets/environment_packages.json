@@ -123,8 +123,8 @@
     {
       "id": "outskirt-interior-v1",
       "owner": "game",
-      "release": "outskirt-interior-v1/2026-12-13-market-profiles",
-      "manifest_sha256": "f8c7680144c88586d643120a5fc8d3e7bb5ae0d7b73a492c394c192b43846ba7",
+      "release": "outskirt-interior-v1/2026-12-13-stand-stock-lod",
+      "manifest_sha256": "3403da6430be76c2bc1b17ec36c3112f47deb2ff426f9fc3d891832f97342e31",
       "target": "content/phlosion/Imported"
     }
   ]

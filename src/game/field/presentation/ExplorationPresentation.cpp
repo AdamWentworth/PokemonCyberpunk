@@ -16,6 +16,7 @@
 #include "game/environment/OutskirtShadowCache.h"
 #include "game/environment/OutskirtReflections.h"
 #include "game/field/presentation/ExplorationPresentation.h"
+#include "game/field/presentation/StationStock.h"
 #include "game/field/presentation/OutskirtCloth.h"
 #include "game/field/presentation/OutskirtHairWind.h"
 #include "game/field/presentation/CharacterLodProfile.h"
@@ -341,7 +342,14 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
                     if (isStationImport(id)) {
                         require(c->mesh->material.empty(), "Imported meshes use their cooked materials.");
                         auto [entry, added] = stationImports_.try_emplace(id);
-                        if (added) require(loadStationImport(projectRoot_, id, entry->second, &error), error);
+                        if (added) {
+                            require(loadStationImport(projectRoot_, id, entry->second, &error), error);
+                            if(isStandStock(id)) {
+                                StationImport small;
+                                require(loadStockLod(entry->second,small,&error),error);
+                                if(small.asset) stockLods_.emplace(id,std::move(small));
+                            }
+                        }
                     } else {
                         require(stationAssetPart(id) || primitiveSceneAsset(id), "Missing actor mesh: " + id);
                         if (!engine::scene::isPrimitiveMesh(*c->mesh)) (void)resolveStationMaterial(*outskirt_,c->mesh->material);
@@ -561,9 +569,16 @@ const StationImport* ExplorationPresentation::stationImport(std::string_view id)
 bool ExplorationPresentation::refreshStaticImport(std::string_view id, std::string* error) {
     const auto found = stationImports_.find(id);
     if (found == stationImports_.end()) return true;
-    if(!loadStationImport(projectRoot_, id, found->second, error)) return false;
-    freezerStock_.erase(found->first);
-    bottleLayers_.erase(found->first);
+    StationImport full,small;
+    if(!loadStationImport(projectRoot_,id,full,error) || (isStandStock(id) && !loadStockLod(full,small,error))) return false;
+    std::erase_if(freezerStock_,[&](const auto& batch){return batch.first.first==id;});
+    bottleLayers_.erase(found->second.asset->sourceIdentity);
+    if(const auto prior=stockLods_.find(id);prior!=stockLods_.end()) {
+        bottleLayers_.erase(prior->second.asset->sourceIdentity);
+        stockLods_.erase(prior);
+    }
+    found->second=std::move(full);
+    if(small.asset) stockLods_.emplace(id,std::move(small));
     return true;
 }
 
@@ -726,6 +741,8 @@ nlohmann::json ExplorationPresentation::environmentState() const {
         {"scene_preparation",{{"static_revision_preparations",framePreparation_[0]},
         {"gltf_pose_samples",framePreparation_[1]},{"gltf_pose_draws",framePreparation_[2]},
         {"player_surface_triangles",playerSurfaceTriangles_}}},
+        {"stand_stock",{{"full",stockStats_.full},{"reduced",stockStats_.reduced},{"panel_hidden",stockStats_.hidden},
+            {"triangles",stockStats_.triangles},{"full_detail_triangles",stockStats_.fullTriangles},{"transparent_surfaces",stockStats_.transparentSurfaces}}},
         {"scene_collection",{{"objects",frameCollection_.objects},{"views",frameCollection_.views},
             {"requests",frameCollection_.requests},{"selection_builds",frameCollection_.selectionBuilds},
             {"selection_reuses",frameCollection_.selectionReuses},{"parallel_batches",frameCollection_.parallelBatches}}},
@@ -765,7 +782,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     const std::optional<engine::scene::LandscapeTerrain>* landscapeDraft,
     const std::vector<engine::scene::MeshPaintStamp>* paintDraft,bool livePaint) {
     engine::render::RenderPhaseScope viewPhase(renderer,"field-view");
-    framePreparation_={};frameCollection_={};playerSurfaceTriangles_=0;
+    framePreparation_={};frameCollection_={};playerSurfaceTriangles_=0;stockStats_={};
     const auto settingsRevision=cyberpunk::settings::graphicsPreferences().revision();
     if(graphicsRevision_!=settingsRevision) {invalidateMotionHistory();graphicsRevision_=settingsRevision;}
     const auto& activeCamera=reviewCamera?*reviewCamera:s.cameraPose();
@@ -1114,11 +1131,12 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         // Both sides of the thin glass are visible through the case.
         constexpr float sodaOpacity=.58f;
         auto bottleParts=[&](std::string_view id,const StationImport& bottle) -> const BottleLayers& {
-            const auto found=bottleLayers_.find(id);
+            const auto& key=bottle.asset->sourceIdentity;
+            const auto found=bottleLayers_.find(key);
             if(found!=bottleLayers_.end()) return found->second;
             const bool remedy=isStandRemedy(id);
             BottleLayers parts{bottleLayer(bottle,false,remedy),bottleLayer(bottle,true,remedy)};
-            return bottleLayers_.emplace(id,std::move(parts)).first->second;
+            return bottleLayers_.emplace(key,std::move(parts)).first->second;
         };
         std::vector<ClearSurface> glass;
         auto addGlass=[&](const StationImport& model,const PreparedStationProp& prop,float opacity=1.f) {
@@ -1171,8 +1189,35 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             }
             // All placements of a static asset sample the same immutable bind pose.
             std::unordered_map<const GltfSceneAsset*,GltfScenePose> bindPoses;
-            std::map<std::string_view,std::vector<glm::mat4>> drinks;
+            const bool playStock=!actorDraft && !reviewCamera && !boundaryDraft;
+            struct CaseGroup { std::vector<glm::mat4> placements; float pixels=0; };
+            std::map<std::pair<std::string_view,std::string_view>,CaseGroup> drinks;
             std::size_t drinkBytes=0;
+            std::set<std::uint64_t> nextSmall;
+            auto selectStock=[&](std::uint64_t motion,const StationImport& full,const StationImport* small,
+                                 float pixels,std::size_t count) {
+                const bool reduced=small && useSmallStock(pixels,smallStock_.contains(motion));
+                if(reduced) nextSmall.insert(motion);
+                (reduced?stockStats_.reduced:stockStats_.full)+=count;
+                stockStats_.fullTriangles+=count*(full.asset->stats.indexCount/3);
+                stockStats_.triangles+=count*((reduced?small:&full)->asset->stats.indexCount/3);
+                return reduced;
+            };
+            std::optional<glm::mat4> panel;
+            if(playStock && showRoom) {
+                const auto island=std::ranges::find(authoredActors,"actor/stand-market-island",&StationActor::id);
+                if(island!=authoredActors.end() && island->enabled && isStationStaticGeometry(*island)) {
+                    const auto& mesh=*std::get<engine::scene::ActorComponents>(island->settings).mesh;
+                    const auto* model=stationImport(mesh.asset);
+                    // Only this cooked revision has the verified continuous backing.
+                    if(model && model->asset->sourceIdentity==marketPanelRevision) {
+                        panel=glm::inverse(glm::translate(glm::mat4(1),island->position)*
+                            glm::mat4_cast(engine::scene::staticMeshRotation(mesh,0.f))*
+                            glm::scale(glm::mat4(1),glm::vec3(mesh.scale))*
+                            glm::translate(glm::mat4(1),-stationImportOrigin(*model)));
+                    }
+                }
+            }
             if(!s.indoors()) for(const auto& actor:authoredActors) {
                 const auto* components=std::get_if<engine::scene::ActorComponents>(&actor.settings);
                 if(!actor.enabled||!components||!components->mesh) continue;
@@ -1201,19 +1246,34 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 // visible items for the primary view. Probe captures use the shell.
                 if(actor.insideStand && imported && !prepared.instanceAsset.empty() &&
                    glm::length(imported->maximum-imported->minimum)*mesh.scale<=.5f) {
-                    // Include the whole case before culling. A camera turn must
-                    // never rebuild stock. Drafts use the individual actors.
-                    constexpr std::size_t budget=40ull*1024*1024;
-                    const auto bytes=standalone->stats.retainedGeometryBytes;
-                    if(!actorDraft && !reviewCamera && !boundaryDraft && mesh.tint==glm::vec3(1) &&
-                       bytes<=budget-drinkBytes && (mesh.asset.ends_with("/stand-fresh-water.phlo") ||
-                       mesh.asset.ends_with("/stand-lemonade.phlo") || mesh.asset.ends_with(sodaPath))) {
-                        drinks[mesh.asset].push_back(placement);
+                    const auto lod=stockLods_.find(mesh.asset);
+                    const auto* small=playStock && lod!=stockLods_.end()?&lod->second:nullptr;
+                    const bool visible=stationDetailVisible(*imported,vp*placement) &&
+                        (!windowOnly || stationDetailVisible(*imported,windowClip*placement));
+                    // Keep complete case membership stable. Cull and select a single
+                    // level for the group using its largest visible bottle.
+                    const auto bytes=standalone->stats.retainedGeometryBytes+
+                        (small?small->asset->stats.retainedGeometryBytes:0);
+                    if(playStock && mesh.tint==glm::vec3(1) && bytes<=freezerGeometryBudget-drinkBytes && isFreezerDrink(mesh.asset)) {
+                        auto& group=drinks[{mesh.asset,actor.attachedTo}];
+                        group.placements.push_back(placement);
+                        if(visible) group.pixels=std::max(group.pixels,stockPixels(*imported,sunProjection*placement,width,height));
                         drinkBytes+=bytes;
                         continue;
                     }
-                    if(!stationDetailVisible(*imported,vp*placement) ||
-                       (windowOnly && !stationDetailVisible(*imported,windowClip*placement))) continue;
+                    if(!visible) continue;
+                    if(isStandStock(mesh.asset)) {
+                        if(panel && actor.attachedTo=="actor/stand-market-island" &&
+                           behindMarketPanel(glm::vec3(*panel*glm::vec4(eye,1)),*imported,*panel*placement)) {
+                            ++stockStats_.hidden;
+                            continue;
+                        }
+                        if(selectStock(prepared.motion,*imported,small,
+                            stockPixels(*imported,sunProjection*placement,width,height),1)) {
+                            imported=small;
+                            prepared.imported=small;
+                        }
+                    }
                     prepared.smallDetail=true;
                 }
                 std::copy_n(glm::value_ptr(placement),16,prepared.placement.begin());
@@ -1276,21 +1336,27 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 }
                 preparedProps.push_back(std::move(prepared));
             }
-            for(auto& [id,placements]:drinks) {
-                auto [it,added]=freezerStock_.try_emplace(std::string(id));
-                auto& stock=it->second;
-                if(added || stock.placements!=placements) {
-                    const auto& drink=*stationImport(id);
+            for(auto& [key,group]:drinks) {
+                if(group.pixels<=0.f) continue;
+                const auto [id,caseId]=key;
+                const auto& full=*stationImport(id);
+                const auto lod=stockLods_.find(id);
+                const auto* small=lod!=stockLods_.end()?&lod->second:nullptr;
+                auto& levels=freezerStock_[FreezerKey(id,caseId)];
+                const auto motion=motionObject(std::string(id)+"#"+std::string(caseId));
+                const bool reduced=selectStock(motion,full,small,group.pixels,group.placements.size());
+                auto& stock=levels[reduced];
+                if(stock.placements!=group.placements) {
+                    const auto& drink=reduced?*small:full;
                     if(id.ends_with(sodaPath)) {
                         const auto& parts=bottleParts(id,drink);
-                        stock.combined=prepareFreezerStock(parts.body,placements);
-                        stock.transparent=prepareFreezerStock(parts.glass,placements);
-                    } else stock.combined=prepareFreezerStock(drink,placements);
-                    stock.placements=std::move(placements);
+                        stock.combined=prepareFreezerStock(parts.body,group.placements);
+                        stock.transparent=prepareFreezerStock(parts.glass,group.placements);
+                    } else stock.combined=prepareFreezerStock(drink,group.placements);
+                    stock.placements=std::move(group.placements);
                 }
                 const auto& batch=stock.combined;
-                if(!stationDetailVisible(batch,vp) || (windowOnly && !stationDetailVisible(batch,windowClip))) continue;
-                PreparedStationProp prepared{.motion=motionObject(it->first),.imported=&batch,.smallDetail=true};
+                PreparedStationProp prepared{.motion=motion,.imported=&batch,.smallDetail=true};
                 prepared.placement=options.instanceTransform;
                 if(stock.transparent.asset) addGlass(stock.transparent,prepared,sodaOpacity);
                 GltfScenePose pose;
@@ -1298,6 +1364,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 require(family.collect(batch.asset,pose,prepared.placement,prepared.collected,&error),error);
                 preparedProps.push_back(prepared);
             }
+            if(playStock) smallStock_=std::move(nextSmall);
             // Group consecutive imported decorations for rendering only. Preserve
             // actor IDs, the saved scene order and all other submission boundaries.
             for (auto first=preparedProps.begin();first!=preparedProps.end();) {
@@ -1763,14 +1830,16 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             cyberpunk::environment::applyStandGlassLighting(surface.environment);
             surface.environment.surfaceWeatherEnabled=false;
             render::WorldViewSubmission submission(renderer);
+            std::unordered_map<const GltfSceneAsset*,GltfScenePose> glassPoses;
+            stockStats_.transparentSurfaces=glass.size();
             for(const auto& pane:glass) {
                 surface.instanceTransform=pane.placement;
                 surface.tint=pane.tint;
-                GltfScenePose pose;
+                auto [pose,added]=glassPoses.try_emplace(pane.model->asset.get());
                 GltfSceneDrawStats stats;
                 std::string error;
-                require(sampleGltfScenePose(pane.model->asset,0,kBindPoseClip,pose,&error),error);
-                require(drawGltfSceneAsset(renderer,*pane.model->asset,pose,surface,stats,&error),error);
+                if(added) require(sampleGltfScenePose(pane.model->asset,0,kBindPoseClip,pose->second,&error),error);
+                require(drawGltfSceneAsset(renderer,*pane.model->asset,pose->second,surface,stats,&error),error);
             }
         }
         if(!s.indoors()&&(paintDraft||stationLayout)) {

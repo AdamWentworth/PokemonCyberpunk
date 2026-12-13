@@ -3,6 +3,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include "editor/StationLayoutEditor.h"
 #include "game/field/presentation/StationStaticMeshes.h"
+#include "game/field/presentation/StationStock.h"
 #include "engine/collision/CollisionWorld.h"
 #include "engine/render/IWorldLocalShadow.h"
 #include "engine/render/gltf/GltfSceneRenderer.h"
@@ -276,6 +277,62 @@ void verifyAttachments(const std::filesystem::path& path,cyberpunk::field::Stati
     }
 }
 
+void verifyStockSelection() {
+    using namespace cyberpunk::field::presentation;
+    const StationImport item{.minimum={-.05f,-.05f,-.05f},.maximum={.05f,.05f,.05f}};
+    const glm::mat4 identity(1);
+    CHECK(std::abs(stockPixels(item,identity,1000,600)-50.f)<.001f);
+    CHECK(useSmallStock(stockPixels(item,identity,1000,600),false));
+    CHECK(!useSmallStock(stockPixels(item,identity,2000,1200),true));
+    CHECK(!useSmallStock(58,false) && useSmallStock(58,true));
+    CHECK(!useSmallStock(stockPixels(item,glm::perspective(1.f,1.f,.01f,10.f),1000,600),true));
+    for(float side:{-1.f,1.f}) {
+        const glm::vec3 eye{0,1,side*3};
+        CHECK(behindMarketPanel(eye,item,glm::translate(identity,glm::vec3(0,1,-side*.3f))));
+        CHECK(!behindMarketPanel(eye,item,glm::translate(identity,glm::vec3(0,1,side*.3f))));
+        CHECK(!behindMarketPanel(eye,item,glm::translate(identity,glm::vec3(0,1.55f,-side*.3f))));
+        CHECK(!behindMarketPanel(eye,item,glm::translate(identity,glm::vec3(1.57f,1,-side*.3f))));
+        CHECK(!behindMarketPanel(eye,item,glm::translate(identity,glm::vec3(0,1,0))));
+    }
+}
+
+void verifyStockLods(const cyberpunk::field::StationLayout& layout,const std::filesystem::path& root) {
+    using namespace cyberpunk::field::presentation;
+    std::map<std::string,std::size_t> counts;
+    for(const auto& actor:layout.actors) {
+        if(isStandStock(actor.preset)) ++counts[actor.preset];
+    }
+    CHECK(counts.size()==10);
+    if(!std::filesystem::exists(root/"content/phlosion/Imported/publication-outskirt-interior-v1.json")) return;
+    const auto island=std::ranges::find(layout.actors,"actor/stand-market-island",&cyberpunk::field::StationActor::id);
+    StationImport panel;
+    CHECK(island!=layout.actors.end() && loadStationImport(root,island->preset,panel,nullptr));
+    CHECK(panel.asset->sourceIdentity==marketPanelRevision);
+    std::size_t placements=0,fullTriangles=0,reducedTriangles=0,drinkBytes=0;
+    for(const auto& [path,count]:counts) {
+        StationImport full,small;
+        std::string error;
+        if(!loadStationImport(root,path,full,&error) || !loadStockLod(full,small,&error)) throw std::runtime_error(error);
+        CHECK(small.asset && full.asset->sourceIdentity!=small.asset->sourceIdentity);
+        CHECK(full.asset->primitives.size()==small.asset->primitives.size());
+        CHECK(small.asset->stats.indexCount*2<full.asset->stats.indexCount);
+        for(const auto& part:small.asset->primitives) {
+            CHECK(!part.indices.empty() && !part.vertices.empty());
+            for(const auto& v:part.vertices)
+                CHECK(std::abs(glm::length(glm::vec3(v.nx,v.ny,v.nz))-1.f)<.001f);
+        }
+        placements+=count;
+        fullTriangles+=count*full.asset->stats.indexCount/3;
+        reducedTriangles+=count*small.asset->stats.indexCount/3;
+        if(isFreezerDrink(path))
+            drinkBytes+=count*(full.asset->stats.retainedGeometryBytes+small.asset->stats.retainedGeometryBytes);
+        StationImport missing;
+        CHECK(loadStockLod(small,missing,&error) && !missing.asset);
+    }
+    CHECK(placements==426 && fullTriangles==715368 && reducedTriangles<300000);
+    CHECK(drinkBytes<=freezerGeometryBudget);
+}
+
 void verifyMarketStock(const cyberpunk::field::StationLayout& layout,const std::filesystem::path& root) {
     using namespace cyberpunk::field::presentation;
     std::map<std::string,int> counts;
@@ -544,7 +601,10 @@ int main(int argc,char** argv) try {
     auto layout=StationLayout::load(argv[1]);
     CHECK(StationLayout::parse(layout.json())==layout);
     verifyStandRoom(layout);
-    verifyMarketStock(layout,std::filesystem::absolute(argv[1]).parent_path().parent_path().parent_path());
+    const auto root=std::filesystem::absolute(argv[1]).parent_path().parent_path().parent_path();
+    verifyStockSelection();
+    verifyStockLods(layout,root);
+    verifyMarketStock(layout,root);
     verifyAttachments(std::filesystem::temp_directory_path()/"cyberpunk-stand-links-test.json",layout);
     layout.actors.clear();
     layout.props.clear();

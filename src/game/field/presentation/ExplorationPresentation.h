@@ -23,6 +23,7 @@
 #include "engine/render/LandscapePalette.h"
 
 #include <map>
+#include <set>
 
 namespace cyberpunk::battle::presentation { class BattlePresentation; }
 
@@ -167,12 +168,19 @@ private:
     std::optional<engine::scene::LandscapeTerrain> landscapeSnapshot_;
     const StationImport* stationImport(std::string_view id) const;
     StationImports stationImports_;
+    StationImports stockLods_;
+    std::set<std::uint64_t> smallStock_;
+    struct StockStats {
+        std::size_t full=0, reduced=0, hidden=0, triangles=0, fullTriangles=0, transparentSurfaces=0;
+    } stockStats_;
     struct FreezerStock {
         std::vector<glm::mat4> placements;
         StationImport combined;
         StationImport transparent;
     };
-    std::map<std::string,FreezerStock,std::less<>> freezerStock_;
+    // Product and case. Both levels are immutable across camera changes.
+    using FreezerKey=std::pair<std::string,std::string>;
+    std::map<FreezerKey,std::array<FreezerStock,2>> freezerStock_;
     struct BottleLayers { StationImport body, glass; };
     std::map<std::string,BottleLayers,std::less<>> bottleLayers_;
     std::filesystem::path projectRoot_, landscapeLibraryRoot_;
