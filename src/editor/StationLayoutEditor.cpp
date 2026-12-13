@@ -1222,7 +1222,7 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
         o.boundsMaximum={p.x+radius,y+radius*1.4f,p.y+radius};
     }
     if(arena) {
-        const auto half=field::stationBattleGuideHalfSize;
+        const auto half=draft_.battleGuideHalfSize();
         o.boundsMinimum={p.x-half.x,0,p.y-half.y};
         o.boundsMaximum={p.x+half.x,1,p.y+half.y};
     }
@@ -1374,7 +1374,7 @@ void StationLayoutEditor::drawGuides(IRenderBackend& renderer,const glm::mat4& v
             draft_.boundary[(i+1)%draft_.boundary.size()].position,{1,.65f,.12f});
         line(draft_.fieldCenter-glm::vec2(1.5f,0),draft_.fieldCenter+glm::vec2(1.5f,0),{.1f,.85f,1});
         line(draft_.fieldCenter-glm::vec2(0,1.5f),draft_.fieldCenter+glm::vec2(0,1.5f),{.1f,.85f,1});
-        const auto half=field::stationBattleGuideHalfSize;
+        const auto half=draft_.battleGuideHalfSize();
         const glm::vec2 corners[]={{-half.x,-half.y},{half.x,-half.y},{half.x,half.y},{-half.x,half.y}};
         for(int i=0;i<4;++i) line(draft_.arena+corners[i],draft_.arena+corners[(i+1)%4],{.9f,.3f,.8f});
         for(int i=0;i<64;i+=2) {

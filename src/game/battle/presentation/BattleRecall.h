@@ -25,7 +25,7 @@ public:
         const battle::FaintPresentation&,const engine::camera::BattleCameraPose&,
         const float* viewProjection,int width,int height) const;
     void audioAt(int tick, engine::audio::AudioMixer&) const;
-    void render(IRenderBackend&, double tick, glm::vec3 position,
+    void render(IRenderBackend&, double tick, const glm::mat4& placement,
         const engine::camera::BattleCameraPose&, const float* viewProjection,
         int width, int height) const;
 private:

@@ -4,6 +4,7 @@
 #include "engine/scene/LandscapeTerrain.h"
 #include "engine/scene/MeshSurfacePaint.h"
 #include "game/field/WorldMapTravel.h"
+#include "game/battle/BattlePlacement.h"
 #include <cstddef>
 #include <filesystem>
 #include <map>
@@ -124,7 +125,6 @@ bool isStationCameraTarget(const StationActor& actor);
 StationCameraView stationCameraView(const StationActor&,std::span<const StationActor> targets,float seconds=0);
 const StationWeather* stationWeather(std::span<const StationActor>);
 
-inline constexpr glm::vec2 stationBattleGuideHalfSize{8,4};
 
 struct StationPlayerStart {
     glm::vec2 offset{};
@@ -149,7 +149,10 @@ struct StationLayout {
     StationPlayerStart playerStart;
     std::map<std::string,float,std::less<>> wesOverrides, willieOverrides;
     bool operator==(const StationLayout&) const = default;
-    glm::vec3 arenaOffset() const { return {arena.x,0,arena.y}; }
+    battle::BattlePlacement battlePlacement() const { return {{arena.x,0,arena.y}, !authoredOnly}; }
+    glm::vec2 battleGuideHalfSize() const {
+        return battlePlacement().playerAtNorth ? glm::vec2(4,8) : glm::vec2(8,4);
+    }
     glm::vec3 defaultPlayerSpawn() const { return {fieldCenter.x+1,.9f,fieldCenter.y}; }
     glm::vec3 playerSpawn() const { return defaultPlayerSpawn()+glm::vec3(playerStart.offset.x,0,playerStart.offset.y); }
     glm::vec3 willieSpawn() const { return {fieldCenter.x-1.25f,.9f,fieldCenter.y}; }

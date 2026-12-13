@@ -44,11 +44,11 @@ void BattleRecall::faintAudioAt(std::size_t slot,int tick,const battle::FaintPre
     }
 }
 
-void BattleRecall::render(IRenderBackend& renderer, double tick, glm::vec3 position,
+void BattleRecall::render(IRenderBackend& renderer, double tick, const glm::mat4& placement,
     const engine::camera::BattleCameraPose& camera, const float* vp, int width, int height) const {
     if (tick < 0 || tick >= durationTicks) return;
     effect_.render(renderer, static_cast<std::int64_t>(std::llround(tick * 1000.0 / 60.0)),
-        glm::translate(glm::mat4(1), position), camera.right, camera.up, vp, width, height);
+        placement, camera.right, camera.up, vp, width, height);
 }
 void BattleRecall::renderFaint(IRenderBackend& renderer,double tick,const glm::mat4& attachment,
     const battle::FaintPresentation& plan,const engine::camera::BattleCameraPose& camera,

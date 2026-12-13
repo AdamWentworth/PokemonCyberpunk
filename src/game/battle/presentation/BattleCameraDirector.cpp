@@ -307,16 +307,16 @@ std::string BattleCameraDirector::motionShot() const {
     return key;
 }
 
-void BattleCameraDirector::writeState(nlohmann::json& result) const {
+void BattleCameraDirector::writeState(nlohmann::json& result, BattlePlacement placement) const {
     result["camera_subject"] = cameraSubject_;
     result["camera_group"] = nlohmann::json::array();
     if (!cameraGroupSubjects_.empty()) {
-        result["camera_group_mean"] = vec(cameraGroupMean_);
-        result["camera_group_focus"] = vec(cameraGroupFocus_);
+        result["camera_group_mean"] = vec(placement.point(cameraGroupMean_));
+        result["camera_group_focus"] = vec(placement.point(cameraGroupFocus_));
     }
     for (std::size_t i = 0; i < cameraGroupSubjects_.size(); ++i)
         result["camera_group"].push_back({{"slot", cameraGroupSubjects_[i]},
-            {"center", vec(cameraGroupTargets_[i].position)}, {"radius", cameraGroupTargets_[i].radius}});
+            {"center", vec(placement.point(cameraGroupTargets_[i].position))}, {"radius", cameraGroupTargets_[i].radius}});
     result["camera_motion"] = cameraMotion_;
     result["camera_idle_frames"] =
         static_cast<int>(std::lround(cameraIdleTimer_.elapsedSeconds /
@@ -355,9 +355,9 @@ void BattleCameraDirector::writeState(nlohmann::json& result) const {
                  {"start_frame", phase->shot.fovKeys[1].startFrame},
                  {"end_frame", phase->shot.fovKeys[1].endFrame}}})},
             {"follow", {
-                {"current", vec(phase->follow.current)},
-                {"start", vec(phase->follow.start)},
-                {"end", vec(phase->follow.end)},
+                {"current", vec(placement.direction(phase->follow.current))},
+                {"start", vec(placement.direction(phase->follow.start))},
+                {"end", vec(placement.direction(phase->follow.end))},
                 {"elapsed_seconds", phase->follow.elapsedSeconds},
                 {"duration_seconds", phase->follow.durationSeconds}}}});
     }

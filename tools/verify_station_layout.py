@@ -2,6 +2,7 @@
 from project_renderers import APIS, REFERENCE_API
 from collections import Counter
 import json
+import math
 import sys
 from pathlib import Path
 from verify_outskirt_encounter import compare, pixels
@@ -81,9 +82,12 @@ for group in ('field', 'battle', 'exit', 'east'):
         assert state['mode'] == ('battle' if group == 'battle' else 'overworld'), path
         if group == 'battle':
             assert not field['world_map']['active'] and field['world_map']['visits'] == 0, path
-            for actor, source in zip(state['battle']['actors'], cast):
-                desired = [source['position'][0] + layout['arena_center'][0], source['position'][1],
-                           source['position'][2] + layout['arena_center'][1]]
+            for actor, source in zip(state['battle']['actors'], cast, strict=True):
+                assert actor['slot'] == source['slot'], path
+                x, y, z = source['position']
+                desired = [layout['arena_center'][0] - z, y, layout['arena_center'][1] + x]
+                yaw = math.radians(source['yaw_degrees'] - 90)
+                assert abs(math.remainder(actor['yaw_radians'] - yaw, math.tau)) < 1e-5, (path, actor['slot'])
                 assert max(abs(a-b) for a,b in zip(actor['position'], desired)) < 1e-5, (path, actor['slot'])
         if group == 'field':
             assert abs(field['player'][0] - (layout['field_center'][0]+1)) < .01, path

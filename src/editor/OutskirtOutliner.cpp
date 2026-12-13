@@ -37,7 +37,7 @@ std::string sceneLabel(std::string label) {
     return label;
 }
 
-void appendBattle(std::vector<Row>& rows, const nlohmann::json& cast, glm::vec3 arena) {
+void appendBattle(std::vector<Row>& rows, const nlohmann::json& cast, battle::BattlePlacement placement) {
     rows.push_back({"outskirt/battle-manager","Battle Manager","Runs the Willie encounter and its Battle preview.",
                     "Battle Controller","Battle",{}});
     struct Slot { const char* id; const char* label; const char* folder; };
@@ -60,18 +60,18 @@ void appendBattle(std::vector<Row>& rows, const nlohmann::json& cast, glm::vec3 
             const auto value = actor->find(field);
             return value != actor->end() && value->is_number() ? value->get<float>() : fallback;
         };
+        const float yaw=authored("yaw_degrees",0.f)+placement.yawDegrees();
         rows.push_back({"outskirt/battle-cast/"+id,name,
             "Frame the cast start in Scene. Open the Battle Game preview to see the actor.",
             "Battle Character",slot.folder,{},Row::Character::None,nullptr,nullptr,"Battle Cast",{
-                measured("facing","Starting yaw (degrees)",authored("yaw_degrees",0.f)),
+                measured("facing","Starting yaw (degrees)",yaw),
                 measured("scale","Model scale",authored("scale",1.f))}});
         const auto position = actor->find("position");
         if (position == actor->end() || !position->is_array() || position->size() != 3 ||
             !std::ranges::all_of(*position,[](const auto& value){ return value.is_number(); })) continue;
         const auto at = position->get<std::array<float,3>>();
-        const glm::vec3 center = glm::make_vec3(at.data())+arena;
+        const glm::vec3 center = placement.point(glm::make_vec3(at.data()));
         if (!(std::isfinite(center.x)&&std::isfinite(center.y)&&std::isfinite(center.z))) continue;
-        const auto yaw=authored("yaw_degrees",0.f);
         const auto scale=authored("scale",1.f);
         rows.back().placement=Placement{center,{.48f,.75f,.48f},yaw,false,scale};
         rows.push_back({"outskirt/battle-anchor/"+id,slot.label,
@@ -177,10 +177,10 @@ std::vector<OutskirtOutlinerRow> outskirtOutlinerRows(
         {"outskirt/weather-audio","Weather Audio","Wind and rain audio follow the local weather and shelter state.",
          "Ambient Sound","Weather",{}}
     };
-    if (hasBattle) appendBattle(rows,cast,scene.layout ? scene.layout->arenaOffset() : glm::vec3{});
+    if (hasBattle) appendBattle(rows,cast,scene.layout ? scene.layout->battlePlacement() : battle::BattlePlacement{});
     if (scene.layout) {
-        const auto arena = scene.layout->arenaOffset();
-        const auto half = field::stationBattleGuideHalfSize;
+        const auto arena = scene.layout->battlePlacement().center;
+        const auto half = scene.layout->battleGuideHalfSize();
         struct Edge { const char* direction; glm::vec3 center, halfSize; };
         const Edge edges[]{
             {"North",{0,.28f,-half.y},{half.x,.12f,.12f}},

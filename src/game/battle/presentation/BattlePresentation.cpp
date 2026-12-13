@@ -83,7 +83,8 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
     captureWithoutOverlay_ = inputs.automation.value_or("0") == "1" &&
         inputs.captureWithoutOverlay.value_or("0") == "1";
     if(inputs.layout) {
-        arenaOffset_=inputs.layout->arenaOffset();
+        // The four legacy stand-ins use fixed world positions without a cast scene.
+        if (inputs.castScene) placement_ = inputs.layout->battlePlacement();
         boundary_=std::make_unique<cyberpunk::field::presentation::StationBoundary>(*inputs.layout);
         stationActors_=inputs.layout->actors;
     }
@@ -148,7 +149,7 @@ BattlePresentation::BattlePresentation(const BattleConstructionInputs& inputs, b
         {
             BattlePerformance sequenceTrace("load-arrival-sequence");
             arrival_ = std::make_unique<BattleArrival>(
-                fs::path(*inputs.castScene).parent_path() / "outskirt_battle_opening.json", *library, arenaOffset_);
+                fs::path(*inputs.castScene).parent_path() / "outskirt_battle_opening.json", *library, placement_);
         }
         {
             BattlePerformance bindingsTrace("prepare-arrival-bindings");
@@ -410,10 +411,22 @@ BattleAnimationClock BattlePresentation::animationClock(const BattleRulesView& r
             .presentationRemainderSeconds = remainder, .rulesEnabled = usesRules()};
 }
 
+// The director samples the original choreography in battle coordinates.
+// Convert once at the camera boundary, including the basis used by audio and VFX.
+camera::BattleCameraPose BattlePresentation::placeCamera(camera::BattleCameraPose pose) const {
+    pose.position = placement_.point(pose.position);
+    pose.lookTarget = placement_.point(pose.lookTarget);
+    pose.forward = placement_.direction(pose.forward);
+    pose.right = placement_.direction(pose.right);
+    pose.up = placement_.direction(pose.up);
+    pose.shakeOffset = placement_.direction(pose.shakeOffset);
+    pose.yawRadians += glm::radians(placement_.yawDegrees());
+    return pose;
+}
+
 BattleCameraScene BattlePresentation::cameraScene(const BattleRulesView& rules) const {
     BattleCameraScene scene;
     scene.authored = assets_->authoredCast();
-    scene.origin = arenaOffset_;
     for (std::size_t i = 0; i < scene.actors.size(); ++i) {
         auto& target = scene.actors[i];
         if (!assets_->authoredCast()) {
@@ -421,13 +434,13 @@ BattleCameraScene BattlePresentation::cameraScene(const BattleRulesView& rules) 
             continue;
         }
         const auto& actor = assets_->actors()[i];
-        target.position = actor.position;
+        target.position = placement_.localPoint(actor.position);
         target.focusHeight = actor.focusHeight;
-        target.yawRadians = actor.yawRadians;
+        target.yawRadians = actor.yawRadians - glm::radians(placement_.yawDegrees());
         target.cameraSourceHeightMax = actor.cameraSourceHeightMax;
         target.cameraSourceSpan = actor.cameraSourceSpan;
         target.cameraTargetOffsetAuthored = actor.cameraTargetOffsetAuthored;
-        target.cameraTargetOffset = actor.cameraTargetOffset;
+        target.cameraTargetOffset = placement_.localDirection(actor.cameraTargetOffset);
         target.cameraSourceFovKeys = actor.cameraSourceFovKeys;
         target.cameraModelId = actor.cameraModelId;
         target.cameraClassifier = actor.cameraClassifier;
@@ -438,8 +451,10 @@ BattleCameraScene BattlePresentation::cameraScene(const BattleRulesView& rules) 
         target.cameraTemplates = &actor.cameraTemplates;
     }
     scene.animatedPart = [this, &rules](int index, int tick, double remainder) {
-        return animation_->sampleAnimatedPart(index, rules, animationClock(rules, tick, tick, remainder),
+        auto part = animation_->sampleAnimatedPart(index, rules, animationClock(rules, tick, tick, remainder),
             arrival_.get(), arriving(), plugins_.model());
+        if (part) *part = placement_.localPoint(*part);
+        return part;
     };
     scene.attackCut = [this](std::size_t index, const battle::MovePresentation& cue, int requested) {
         return animation_->attackCameraCut(index, cue, requested);
@@ -461,7 +476,7 @@ void BattlePresentation::frameCamera(int tick, float aspect, double remainder) {
                 reaction.actionIndex != rules.actionIndex ||
                 rules.document["party"][i]["hp"].get<int>() != 0) continue;
             const auto& actor = assets_->actors()[i];
-            targets.push_back({actor.position + glm::vec3(0,actor.focusHeight*.5f,0),
+            targets.push_back({placement_.localPoint(actor.position) + glm::vec3(0,actor.focusHeight*.5f,0),
                                std::max(1.4f,actor.focusHeight)});
         }
         if (!targets.empty()) {
@@ -475,6 +490,7 @@ void BattlePresentation::frameCamera(int tick, float aspect, double remainder) {
             knockoutCamera_ = true;
         }
     }
+    cameraPose_ = placeCamera(cameraPose_);
 }
 
 int BattlePresentation::advanceArrival(int hostTick) {
@@ -644,8 +660,10 @@ void BattlePresentation::dispatchMovePresentation(const BattleRulesView& actionF
                         arrival_.get(), arriving(), plugins_.model());
                 },
                 [this, &actionFrame, width, height](int effectPhase, glm::vec3 position) {
-                    return cameraDirector_.effectPose(actionFrame, effectPhase, position,
-                        static_cast<float>(width) / height);
+                    auto pose = cameraDirector_.effectPose(actionFrame, effectPhase,
+                        placement_.localPoint(position), static_cast<float>(width) / height);
+                    if (pose) *pose = placeCamera(*pose);
+                    return pose;
                 }};
             const auto binding = bindMoveEffect(scene, presentation, phase, slot);
             require(vfxPlugin_.spawnMove(presentation.id.data(), phase,
@@ -814,7 +832,7 @@ void BattlePresentation::prewarm(IRenderBackend& renderer) {
     {
         BattlePerformance openingTrace("prepare-battle-opening-draw");
         const auto previousCamera = cameraPose_;
-        cameraPose_ = arrival_ ? arrival_->camera(0, 16.0f / 9.0f) : battleFloorCameraPose(0, 16.0f / 9.0f, arenaOffset_);
+        cameraPose_ = arrival_ ? arrival_->camera(0, 16.0f / 9.0f) : placeCamera(battleFloorCameraPose(0, 16.0f / 9.0f, {}));
         drawScene(renderer, 0, 0, 640, 360, 0, true);
         cameraPose_ = previousCamera;
     }
@@ -837,7 +855,7 @@ bool BattlePresentation::prewarmView(IRenderBackend& renderer,int width,int heig
     cyberpunk::environment::configureOutskirtPost(renderer,rain_->profile(),environment_);
     diffuse_.clear(renderer);
     cameraPose_=arrival_?arrival_->camera(0,static_cast<float>(width)/height):
-        battleFloorCameraPose(0,static_cast<float>(width)/height,arenaOffset_);
+        placeCamera(battleFloorCameraPose(0,static_cast<float>(width)/height,{}));
     // Exercise the real connected view before the first playable field frame.
     // No arrival/rules/audio clocks or camera decisions advance here.
     drawScene(renderer,0,0,width,height,0);
@@ -1565,8 +1583,11 @@ void BattlePresentation::drawScene(IRenderBackend& renderer,int hostTick,int tic
         if(!ordinary && plan && recallTick>=0)
             recall_->renderFaint(renderer,recallTick,animation_->faintAttachment(i,plugins_.model()),
                 *plan,cameraPose_,glm::value_ptr(viewProjection),width,height);
-        else recall_->render(renderer,recallTick,assets_->actors()[i].position,
-            cameraPose_,glm::value_ptr(viewProjection),width,height);
+        else {
+            const auto anchor = placement_.localPoint(assets_->actors()[i].position);
+            recall_->render(renderer,recallTick,placement_.transform(anchor),
+                cameraPose_,glm::value_ptr(viewProjection),width,height);
+        }
     }
     menus_.drawWorld(renderer, width, height);
     if(motionCapture) {
@@ -1815,7 +1836,7 @@ nlohmann::json BattlePresentation::state(int tick, std::array<int, 4> viewport) 
         const auto& activeRules = result["rules"];
         result["phase"] = "interactive";
         result["camera_mode"] = freeCamera_.active() ? "free" : knockoutCamera_ ? "knockout" : cameraDirector_.phase();
-        cameraDirector_.writeState(result);
+        cameraDirector_.writeState(result, placement_);
         result["move_effects"] = nlohmann::json::object();
         result["utility_effects"]=nlohmann::json::object();
         result["utility_audio_pending"]=nlohmann::json::object();

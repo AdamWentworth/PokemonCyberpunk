@@ -142,6 +142,7 @@ private:
         int battleTick, double remainder = 0.0) const;
     void frameCamera(int tick, float aspect, double extraSeconds = 0.0);
     BattleCameraScene cameraScene(const BattleRulesView& rules) const;
+    engine::camera::BattleCameraPose placeCamera(engine::camera::BattleCameraPose pose) const;
     void dispatch(cyberpunk::battle::BattleCue cue);
     int advanceArrival(int hostTick);
     void applyCameraNavigation(int tick, int width, int height, bool cameraProbeAllowed);
@@ -184,7 +185,7 @@ private:
     BattleVfxPlugin vfxPlugin_;
     BattleAudio audio_;
     int rulesTick_ = 0;
-    glm::vec3 arenaOffset_{0};
+    BattlePlacement placement_;
     std::unique_ptr<cyberpunk::field::presentation::StationBoundary> boundary_;
     std::vector<field::StationActor> stationActors_;
     std::unique_ptr<BattleArrival> arrival_;

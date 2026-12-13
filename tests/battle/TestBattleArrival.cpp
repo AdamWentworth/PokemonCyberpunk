@@ -102,6 +102,8 @@ int main(int argc,char** argv) {
         const auto pose=arrival.camera(arrival.flightTick(0)+51,16.f/9);
         check(glm::length(pose.position-glm::vec3(-1.1480194f,.8995311f,-.5114346f))<1e-5f,"Umbreon emergence camera differs from live RAM");
         check(std::abs(pose.verticalFovDegrees-43.1517677f)<1e-5f,"Measured emergence FOV changed");
+        const cyberpunk::battle::BattlePlacement placement{{2,0,-1},true};
+        cyberpunk::battle::presentation::BattleArrival station(argv[1],argv[2],placement);
         Recorder renderer;
         for(std::size_t slot=0;slot<4;++slot) {
             const int launch=arrival.flightTick(slot);
@@ -111,6 +113,16 @@ int main(int argc,char** argv) {
             const auto quiet=arrival.sampleEffects(launch-.5,camera,vp,360);
             check(quiet.empty(),"Throw shot requested particle depth before emergence");
             const auto effects=arrival.sampleEffects(launch+60.5,camera,vp,360);
+            const auto rotated=station.camera(launch+60.5,16.f/9);
+            check(glm::length(rotated.position-placement.point(camera.position))<1e-5f &&
+                  glm::length(rotated.lookTarget-placement.point(camera.lookTarget))<1e-5f &&
+                  glm::length(rotated.right-placement.direction(camera.right))<1e-5f,
+                  "Station send-out camera lost the arena transform");
+            const auto rotatedVp=glm::perspective(glm::radians(rotated.verticalFovDegrees),rotated.aspectRatio,
+                rotated.nearPlane,rotated.farPlane)*glm::lookAt(rotated.position,rotated.lookTarget,rotated.up);
+            const auto placed=station.sampleEffects(launch+60.5,rotated,rotatedVp,360);
+            check(placed.player.size()==effects.player.size() && placed.enemy.size()==effects.enemy.size(),
+                  "Rotated camera and send-out effects disagree");
             const auto away=glm::translate(glm::mat4(1),glm::vec3(100,0,0));
             check(arrival.sampleEffects(launch+60.5,camera,away,360).empty(),
                 "Offscreen emergence requested a character depth reset");

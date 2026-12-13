@@ -229,6 +229,20 @@ int main(int argc,char** argv) try {
     layout.props.clear();
     CHECK(layout.arena==glm::vec2(0,0));CHECK(layout.exits().size()==layout.boundary.size());
     CHECK(layout.playerSpawn()==glm::vec3(1,.9f,-2));
+    // Unreal's player side faces the open ground, with the pumps at its back.
+    const auto battle=layout.battlePlacement();
+    CHECK(battle.point({-5.6875f,0,0})==glm::vec3(0,0,-5.6875f));
+    CHECK(battle.point({5.6875f,0,0})==glm::vec3(0,0,5.6875f));
+    CHECK(battle.point({-3.5f,0,-2.625f})==glm::vec3(2.625f,0,-3.5f));
+    CHECK(battle.direction({1,0,0})==glm::vec3(0,0,1));
+    CHECK(battle.yawDegrees()==-90 && layout.battleGuideHalfSize()==glm::vec2(4,8));
+    auto movedArena=layout;
+    movedArena.arena={1,2};
+    const auto translatedBattle=movedArena.battlePlacement();
+    CHECK(translatedBattle.localPoint({3.625f,.5f,-1.5f})==glm::vec3(-3.5f,.5f,-2.625f));
+    CHECK(translatedBattle.transform({-3.5f,0,0})*glm::vec4(0,.5f,-2.625f,1)==glm::vec4(3.625f,.5f,-1.5f,1));
+    movedArena.authoredOnly=true;
+    CHECK(movedArena.battlePlacement().point({-3,1,4})==glm::vec3(-2,1,6));
     CHECK(!layout.json().contains("player_start"));
     auto authoredStart=layout;
     authoredStart.playerStart={glm::vec2(1,0),90};

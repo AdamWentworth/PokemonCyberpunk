@@ -153,10 +153,11 @@ BattleAssets::BattleAssets(const BattleConstructionInputs& inputs,
             }
             actor.displayName = authored.at("display_name").get<std::string>();
             const auto position = authored.at("position").get<std::array<float, 3>>();
-            actor.position = glm::vec3(position[0], position[1], position[2]) + (inputs.layout?inputs.layout->arenaOffset():glm::vec3(0));
+            const auto placement = inputs.layout ? inputs.layout->battlePlacement() : BattlePlacement{};
+            actor.position = placement.point({position[0], position[1], position[2]});
             const auto offset = authored.value("model_offset", std::array<float, 3>{0.0f, 0.0f, 0.0f});
             actor.modelOffset = {offset[0], offset[1], offset[2]};
-            actor.yawRadians = glm::radians(authored.at("yaw_degrees").get<float>());
+            actor.yawRadians = glm::radians(authored.at("yaw_degrees").get<float>() + placement.yawDegrees());
             if(inputs.layout) if(const auto* marker=field::stationMarker(inputs.layout->actors,"battle",static_cast<float>(index))) {
                 actor.position=marker->position;
                 actor.yawRadians=glm::radians(std::get<engine::scene::ActorComponents>(marker->settings).marker->yaw);
@@ -209,9 +210,8 @@ BattleAssets::BattleAssets(const BattleConstructionInputs& inputs,
                 target != authored.end()) {
                 require(target->is_array() && target->size() == 3,
                         "Invalid battle camera target offset");
-                actor.cameraTargetOffset = {(*target)[0].get<float>(),
-                                            (*target)[1].get<float>(),
-                                            (*target)[2].get<float>()};
+                actor.cameraTargetOffset = placement.direction({(*target)[0].get<float>(),
+                    (*target)[1].get<float>(), (*target)[2].get<float>()});
                 actor.cameraTargetOffsetAuthored = true;
             }
             actor.idleAnimation = authored.at("idle_animation").get<std::string>();

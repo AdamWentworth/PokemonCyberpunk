@@ -6,6 +6,7 @@
 #include "engine/vfx/portable/PortableAudio.h"
 #include "engine/vfx/portable/PortableScreen.h"
 #include "game/battle/presentation/BattlePokeBall.h"
+#include "game/battle/BattlePlacement.h"
 #include <nlohmann/json.hpp>
 #include <array>
 #include <filesystem>
@@ -15,7 +16,8 @@ namespace cyberpunk::battle::presentation {
 // Encounter choreography belongs to the game; packages supply the ball effects.
 class BattleArrival {
 public:
-    BattleArrival(const std::filesystem::path& evidence, const std::filesystem::path& library,glm::vec3 origin=glm::vec3(0));
+    BattleArrival(const std::filesystem::path& evidence, const std::filesystem::path& library,
+                  BattlePlacement placement = {});
     void prewarm(IRenderBackend& renderer) const;
     bool needsSnapshot() const { return !screen_->seeded(); }
     void seed(IRenderBackend& renderer) { screen_->seed(renderer); }
@@ -46,7 +48,7 @@ public:
     const nlohmann::json& transitionClock() const { return transition_; }
 
 private:
-    glm::vec3 origin_{0};
+    BattlePlacement placement_;
     std::vector<std::array<float,7>> camera_;
     std::vector<int> cameraCuts_;
     std::array<int,4> flight_{};

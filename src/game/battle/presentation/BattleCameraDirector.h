@@ -5,6 +5,7 @@
 #include "game/battle/presentation/BattleWazaCamera.h"
 #include "game/battle/presentation/PairedCameraFollow.h"
 #include "game/battle/MovePresentation.h"
+#include "game/battle/BattlePlacement.h"
 #include "engine/camera/BattleCamera.h"
 #include <array>
 #include <cstdint>
@@ -62,7 +63,7 @@ public:
     bool active(const BattleRulesView& rules, bool authored) const;
     std::optional<engine::camera::BattleCameraPose> effectPose(const BattleRulesView& rules,
         int phase, glm::vec3 origin, float aspect) const;
-    void writeState(nlohmann::json& result) const;
+    void writeState(nlohmann::json& result, BattlePlacement placement = {}) const;
 
 private:
     void loadConfiguration(const nlohmann::json& sequences, const nlohmann::json& measuredCamera);
