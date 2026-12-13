@@ -333,8 +333,13 @@ void verifyStandRoom(const cyberpunk::field::StationLayout& layout) {
     CHECK(std::ranges::none_of(lighting.rectLights,[](const auto& light){return light.range>0;}));
     cyberpunk::environment::applyStationLights(lighting,layout.actors,glm::vec3(13,1,-4));
     CHECK(std::ranges::count_if(lighting.rectLights,[](const auto& light){
-        return light.response==render::WorldRectLightResponse::FiniteLine;
-    })==7);
+        return light.response==render::WorldRectLightResponse::FiniteLine && (light.participation&render::WorldLightShadows);
+    })==3);
+    CHECK(std::ranges::count_if(lighting.rectLights,[](const auto& light){
+        const auto span=std::abs(light.halfU[2]);
+        return light.response==render::WorldRectLightResponse::Ltc && span>2.7f && light.range>span &&
+               light.participation==(render::WorldLightAll & ~(render::WorldLightShadows|render::WorldLightSpecular));
+    })==4);
     CHECK(std::ranges::all_of(lighting.rectLights,[](const auto& light){
         return light.range>0 && render::validWorldRectLight(light);
     }));
@@ -377,7 +382,7 @@ void verifyStandRoom(const cyberpunk::field::StationLayout& layout) {
         };
         CHECK(glm::length(flux(test)-flux(byBar))>.001f);
         if(std::holds_alternative<StationAreaLight>(actor.settings)&&
-           std::get<StationAreaLight>(actor.settings).range<1.f) {
+           std::get<StationAreaLight>(actor.settings).height<=.05f) {
             CHECK(std::ranges::all_of(test.rectLights,[](const auto& l){return l.range>0;}));
         }
     }

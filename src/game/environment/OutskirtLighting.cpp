@@ -212,10 +212,10 @@ namespace {
 using engine::render::WorldRectLight;
 using engine::render::WorldRectLightResponse;
 
-// Adjacent case strips share one finite line. Integrate radiance over
+// Adjacent strips share one source. Integrate radiance over
 // the emitting area, including the non-emitting gaps between doors.
 bool extendStrip(WorldRectLight& row,const WorldRectLight& next) {
-    if(row.response!=WorldRectLightResponse::FiniteLine || row.range!=next.range ||
+    if(row.response!=next.response || row.participation!=next.participation || row.range!=next.range ||
        row.halfV!=next.halfV) return false;
     const auto u=glm::make_vec3(row.halfU.data()),v=glm::make_vec3(next.halfU.data());
     const float a=glm::length(u),b=glm::length(v);
@@ -257,7 +257,8 @@ void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::spa
     for(const auto& actor:actors) {
         if(actor.insideStand!=roomFocus.has_value()) continue;
         const auto* settings=std::get_if<field::StationAreaLight>(&actor.settings);
-        const bool strip=roomFocus && settings && settings->height<=.05f && settings->range<1.f;
+        const bool cabinet=roomFocus && settings && actor.id.starts_with("actor/stand-display-freezer-");
+        const bool strip=cabinet || (roomFocus && settings && settings->height<=.05f && settings->range<1.f);
         // A switched-off segment still defines the length and gaps of its row.
         if(!actor.enabled && !strip) continue;
         const auto* components=std::get_if<engine::scene::ActorComponents>(&actor.settings);
@@ -311,7 +312,10 @@ void applyStationLights(engine::render::WorldEnvironmentLighting& world,std::spa
             continue;
         }
         if(strip) {
-            light.response=WorldRectLightResponse::FiniteLine;
+            // A shared shelf spans three cases. Its center shadow would cross
+            // the dividers and a single specular lobe would mirror the gaps.
+            if(cabinet) light.participation&=~(engine::render::WorldLightShadows|engine::render::WorldLightSpecular);
+            else light.response=WorldRectLightResponse::FiniteLine;
             bool merged=false;
             for(auto& row:room) {
                 if(!extendStrip(row,light)) continue;

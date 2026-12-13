@@ -70,12 +70,15 @@ booth vinyl. The backbar uses three braced bays with strips set behind
 the bottles.
 See the [package notes](ENVIRONMENT_ASSETS.md#stand-materials).
 
-All 46 lights remain editable. The five broad lights stay separate. The
-24 freezer strips and nine bar uplights form four and three continuous
-lines respectively. All eight spotlights originate inside or just in front of
-their fixtures. A shared line blends the colors of its segments. Moving a strip
-out of alignment can create an extra light. If edits exceed the available
-slots, the renderer prioritizes nearby sources by distance and range.
+All 46 lights remain editable. Five overhead lights stay separate.
+The 24 freezer strips form four continuous area lights, one per shelf
+height across the three cases. These provide diffuse light. A shadow
+or a reflection from a single shared source would span the dividers.
+The nine bar uplights form three lines. Each row blends the colors of
+its segments. Moving a strip out of alignment can create an extra light.
+If edits exceed the available slots, the renderer prioritizes nearby
+sources by distance and range. The eight spotlights originate inside
+or just in front of their fixtures.
 
 Phlosion uses its own lighting design. Amber pendants light the counter,
 three bands backlight the bottles, cyan strips illuminate the display
@@ -83,13 +86,14 @@ cases and a coral wall lamp marks the freezer corner. When looking in
 from outside, the exterior fixtures keep their slots. The remaining rectangular lights
 illuminate the shelves and aisles. The complete set activates indoors.
 
-The front panes, freezer glass, smudges and clear six-pack wraps draw
-back to front against opaque depth. The storefront and case glass pick
-up more tint at grazing angles. Neither refracts the scene or casts an
-opaque shadow. The room remains visible with both doors shut. Bottle
-glass and floor wear still use opaque or cutout surfaces. Small products
-use simplified meshes. Per-strip shadows and indirect lighting differ
-from Unreal.
+The front panes, freezer glass, smudges, clear six-pack wraps and
+Soda Pop glass and liquid draw against opaque depth. The storefront
+and case glass pick up more tint at grazing angles. The bottle uses
+a fixed tint and opacity for each layer. These surfaces do not refract
+the scene or cast opaque shadows. Each Soda Pop remains one selectable
+item. The bottles behind the bar and the floor wear still use opaque or
+cutout surfaces. Small products use simplified meshes. Indirect lighting
+differs from Unreal.
 The exterior sky, weather and signs use the Phlosion station profile.
 
 ## Colosseum reference

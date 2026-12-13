@@ -170,8 +170,10 @@ private:
     struct FreezerStock {
         std::vector<glm::mat4> placements;
         StationImport combined;
+        StationImport transparent;
     };
     std::map<std::string,FreezerStock,std::less<>> freezerStock_;
+    StationImport sodaBody_, sodaGlass_;
     std::filesystem::path projectRoot_, landscapeLibraryRoot_;
     mutable std::map<std::string,render::LandscapePalette,std::less<>> landscapePalettes_;
     std::uint64_t landscapeGeometryGroup_ = 0;

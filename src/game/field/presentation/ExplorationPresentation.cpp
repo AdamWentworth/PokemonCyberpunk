@@ -52,10 +52,36 @@ public:
     }
     bool exists(const std::string& path) const override { return files.contains(path); }
 };
+constexpr std::string_view sodaPath="/stand-soda-pop.phlo";
 void require(bool ok, const std::string& error) { if (!ok) throw std::runtime_error(error); }
 
+// Keep a single selectable bottle and pivot. Forge marks only the glass,
+// liquid and bubbles as masked. Draw those parts blended after opaque depth.
+StationImport sodaLayer(const StationImport& bottle,bool transparent) {
+    auto asset=std::make_shared<GltfSceneAsset>(*bottle.asset);
+    asset->sourceIdentity+=transparent?"/glass":"/body";
+    asset->generation=render::gltf::scene::detail::nextGltfSceneAssetGeneration();
+    std::erase_if(asset->primitives,[&](const auto& part) {
+        const bool clear=asset->materials.at(part.materialIndex).alphaMode==1u;
+        return clear!=transparent;
+    });
+    require(!asset->primitives.empty(),"Missing Soda Pop material layer");
+    auto& stats=asset->stats;
+    stats.primitiveCount=asset->primitives.size();
+    stats.vertexCount=stats.indexCount=0;
+    for(const auto& part:asset->primitives) {
+        stats.vertexCount+=part.vertices.size();
+        stats.indexCount+=part.indices.size();
+    }
+    stats.retainedGeometryBytes=stats.vertexCount*sizeof(WorldMeshVertex)+stats.indexCount*sizeof(std::uint32_t);
+    stats.retainedAssetBytes=stats.retainedTextureBytes+stats.retainedGeometryBytes;
+    std::string error;
+    require(render::gltf::scene::detail::publishGltfSceneDrawPlan(*asset,&error),error);
+    return {std::move(asset),bottle.minimum,bottle.maximum};
+}
+
 // The three beverage imports account for over 300 placements in the display
-// cases. In Play keep one immutable mesh per drink, retaining its materials.
+// cases. In Play batch each product by pass, retaining its materials.
 // Forge static imports have a single identity node and a positive uniform scale.
 StationImport prepareFreezerStock(const StationImport& drink,std::span<const glm::mat4> placements) {
     auto asset=std::make_shared<GltfSceneAsset>(*drink.asset);
@@ -521,6 +547,7 @@ bool ExplorationPresentation::refreshStaticImport(std::string_view id, std::stri
     if (found == stationImports_.end()) return true;
     if(!loadStationImport(projectRoot_, id, found->second, error)) return false;
     freezerStock_.erase(found->first);
+    if(id.ends_with(sodaPath)) { sodaBody_={}; sodaGlass_={}; }
     return true;
 }
 
@@ -1055,7 +1082,19 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             std::array<float,4> tint;
             float depth;
         };
+        // Both sides of the thin glass are visible through the case.
+        constexpr float sodaOpacity=.45f;
+        auto prepareSoda=[&](const StationImport& drink) {
+            if(sodaBody_.asset) return;
+            sodaGlass_=sodaLayer(drink,true);
+            sodaBody_=sodaLayer(drink,false);
+        };
         std::vector<ClearSurface> glass;
+        auto addGlass=[&](const StationImport& model,const PreparedStationProp& prop,float opacity=1.f) {
+            const auto center=glm::vec3(glm::make_mat4(prop.placement.data())*glm::vec4((model.minimum+model.maximum)*.5f,1));
+            glass.push_back({&model,prop.placement,prop.tint,glm::dot(center-eye,activeCamera.forward)});
+            glass.back().tint[3]*=opacity;
+        };
         std::vector<PreparedStationProp> preparedProps;
         std::unordered_map<std::string_view,glm::vec3> fixtureGlow;
         if(showRoom && !s.indoors()) for(const auto& light:authoredActors) {
@@ -1146,7 +1185,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     const auto bytes=standalone->stats.retainedGeometryBytes;
                     if(!actorDraft && !reviewCamera && !boundaryDraft && mesh.tint==glm::vec3(1) &&
                        bytes<=budget-drinkBytes && (mesh.asset.ends_with("/stand-fresh-water.phlo") ||
-                       mesh.asset.ends_with("/stand-lemonade.phlo") || mesh.asset.ends_with("/stand-soda-pop.phlo"))) {
+                       mesh.asset.ends_with("/stand-lemonade.phlo") || mesh.asset.ends_with(sodaPath))) {
                         drinks[mesh.asset].push_back(placement);
                         drinkBytes+=bytes;
                         continue;
@@ -1169,13 +1208,18 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                         const float edge=std::pow(std::max(0.f,1.f-facing),4.f);
                         // The frost and fingerprints carry their own opacity maps.
                         if(window) prepared.tint[3]=.13f+.38f*edge;
-                        else if(fridge) prepared.tint[3]=.66f+.3f*edge;
-                        else prepared.tint[3]=film?.19f:.7f;
-                        glass.push_back({imported,prepared.placement,prepared.tint,glm::dot(center-eye,activeCamera.forward)});
+                        else if(fridge) prepared.tint[3]=.51f+.43f*edge;
+                        else prepared.tint[3]=film?.16f:.2f;
+                        addGlass(*imported,prepared);
                         continue;
                     }
                 }
                 if(imported && actor.insideStand) {
+                    if(mesh.asset.ends_with(sodaPath)) {
+                        prepareSoda(*imported);
+                        addGlass(sodaGlass_,prepared,sodaOpacity);
+                        prepared.imported=&sodaBody_;
+                    }
                     const auto glow=fixtureGlow.find(actor.id);
                     prepared.pendant=mesh.asset.find("/stand-bar-pendant")!=std::string::npos;
                     // Keep the housing dark. The lens or bulb is the last slot.
@@ -1198,9 +1242,10 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     }
                 }
                 if (standalone) {
-                    auto [entry,added]=bindPoses.try_emplace(standalone.get());
-                    if(added) require(sampleGltfScenePose(standalone,0,kBindPoseClip,entry->second,&error),error);
-                    require(family.collect(standalone,entry->second,prepared.placement,prepared.collected,&error),error);
+                    const auto& visible=prepared.imported?prepared.imported->asset:standalone;
+                    auto [entry,added]=bindPoses.try_emplace(visible.get());
+                    if(added) require(sampleGltfScenePose(visible,0,kBindPoseClip,entry->second,&error),error);
+                    require(family.collect(visible,entry->second,prepared.placement,prepared.collected,&error),error);
                 } else {
                     require(family.collect(outskirt_,outskirtPose_,prepared.placement,prepared.collected,&error),error);
                 }
@@ -1210,13 +1255,19 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 auto [it,added]=freezerStock_.try_emplace(std::string(id));
                 auto& stock=it->second;
                 if(added || stock.placements!=placements) {
-                    stock.combined=prepareFreezerStock(*stationImport(id),placements);
+                    const auto& drink=*stationImport(id);
+                    if(id.ends_with(sodaPath)) {
+                        prepareSoda(drink);
+                        stock.combined=prepareFreezerStock(sodaBody_,placements);
+                        stock.transparent=prepareFreezerStock(sodaGlass_,placements);
+                    } else stock.combined=prepareFreezerStock(drink,placements);
                     stock.placements=std::move(placements);
                 }
                 const auto& batch=stock.combined;
                 if(!stationDetailVisible(batch,vp) || (windowOnly && !stationDetailVisible(batch,windowClip))) continue;
                 PreparedStationProp prepared{.motion=motionObject(it->first),.imported=&batch,.smallDetail=true};
                 prepared.placement=options.instanceTransform;
+                if(stock.transparent.asset) addGlass(stock.transparent,prepared,sodaOpacity);
                 GltfScenePose pose;
                 require(sampleGltfScenePose(batch.asset,0,kBindPoseClip,pose,&error),error);
                 require(family.collect(batch.asset,pose,prepared.placement,prepared.collected,&error),error);
