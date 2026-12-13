@@ -54,6 +54,58 @@ public:
 };
 void require(bool ok, const std::string& error) { if (!ok) throw std::runtime_error(error); }
 
+// The three beverage imports account for over 300 placements in the display
+// cases. In Play keep one immutable mesh per drink, retaining its materials.
+// Forge static imports have a single identity node and a positive uniform scale.
+StationImport prepareFreezerStock(const StationImport& drink,std::span<const glm::mat4> placements) {
+    auto asset=std::make_shared<GltfSceneAsset>(*drink.asset);
+    render::WorldShadowContent hash;
+    for(const auto& transform:placements) hash.bytes(glm::value_ptr(transform),16*sizeof(float));
+    const auto suffix="/freezer/"+std::to_string(hash.value);
+    asset->sourceIdentity+=suffix;
+    asset->generation=render::gltf::scene::detail::nextGltfSceneAssetGeneration();
+    glm::vec3 low(std::numeric_limits<float>::max()),high(-low);
+    for(auto& part:asset->primitives) {
+        auto vertices=std::move(part.vertices);
+        auto indices=std::move(part.indices);
+        part.vertices.clear();
+        part.indices.clear();
+        part.vertices.reserve(vertices.size()*placements.size());
+        part.indices.reserve(indices.size()*placements.size());
+        glm::vec3 minimum(std::numeric_limits<float>::max()),maximum(-minimum);
+        for(const auto& transform:placements) {
+            const auto offset=static_cast<std::uint32_t>(part.vertices.size());
+            const auto rotation=glm::mat3(transform)/glm::length(glm::vec3(transform[0]));
+            for(auto v:vertices) {
+                const auto p=glm::vec3(transform*glm::vec4(v.x,v.y,v.z,1));
+                const auto n=rotation*glm::vec3(v.nx,v.ny,v.nz);
+                const auto t=rotation*glm::vec3(v.tx,v.ty,v.tz);
+                v.x=p.x;v.y=p.y;v.z=p.z;
+                v.nx=n.x;v.ny=n.y;v.nz=n.z;
+                v.tx=t.x;v.ty=t.y;v.tz=t.z;
+                minimum=glm::min(minimum,p);
+                maximum=glm::max(maximum,p);
+                part.vertices.push_back(v);
+            }
+            for(auto i:indices) part.indices.push_back(offset+i);
+        }
+        part.boundsMin={minimum.x,minimum.y,minimum.z};
+        part.boundsMax={maximum.x,maximum.y,maximum.z};
+        part.triangleCount=part.indices.size()/3;
+        part.geometryKey+=suffix;
+        low=glm::min(low,minimum);
+        high=glm::max(high,maximum);
+    }
+    auto& stats=asset->stats;
+    stats.vertexCount*=placements.size();
+    stats.indexCount*=placements.size();
+    stats.retainedGeometryBytes*=placements.size();
+    stats.retainedAssetBytes=stats.retainedTextureBytes+stats.retainedGeometryBytes;
+    std::string error;
+    require(render::gltf::scene::detail::publishGltfSceneDrawPlan(*asset,&error),error);
+    return {std::move(asset),low,high};
+}
+
 struct FieldCharacter {
     std::optional<std::string> model, lod, cloth, hair;
 };
@@ -467,7 +519,9 @@ const StationImport* ExplorationPresentation::stationImport(std::string_view id)
 bool ExplorationPresentation::refreshStaticImport(std::string_view id, std::string* error) {
     const auto found = stationImports_.find(id);
     if (found == stationImports_.end()) return true;
-    return loadStationImport(projectRoot_, id, found->second, error);
+    if(!loadStationImport(projectRoot_, id, found->second, error)) return false;
+    freezerStock_.erase(found->first);
+    return true;
 }
 
 const render::LandscapePalette& ExplorationPresentation::landscapePalette(std::string_view id) const {
@@ -1045,6 +1099,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             }
             // All placements of a static asset sample the same immutable bind pose.
             std::unordered_map<const GltfSceneAsset*,GltfScenePose> bindPoses;
+            std::map<std::string_view,std::vector<glm::mat4>> drinks;
+            std::size_t drinkBytes=0;
             if(!s.indoors()) for(const auto& actor:authoredActors) {
                 const auto* components=std::get_if<engine::scene::ActorComponents>(&actor.settings);
                 if(!actor.enabled||!components||!components->mesh) continue;
@@ -1073,6 +1129,17 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 // visible items for the primary view. Probe captures use the shell.
                 if(actor.insideStand && imported && !prepared.instanceAsset.empty() &&
                    glm::length(imported->maximum-imported->minimum)*mesh.scale<=.5f) {
+                    // Include the whole case before culling. A camera turn must
+                    // never rebuild stock. Drafts use the individual actors.
+                    constexpr std::size_t budget=40ull*1024*1024;
+                    const auto bytes=standalone->stats.retainedGeometryBytes;
+                    if(!actorDraft && !reviewCamera && !boundaryDraft && mesh.tint==glm::vec3(1) &&
+                       bytes<=budget-drinkBytes && (mesh.asset.ends_with("/stand-fresh-water.phlo") ||
+                       mesh.asset.ends_with("/stand-lemonade.phlo") || mesh.asset.ends_with("/stand-soda-pop.phlo"))) {
+                        drinks[mesh.asset].push_back(placement);
+                        drinkBytes+=bytes;
+                        continue;
+                    }
                     if(!stationDetailVisible(*imported,vp*placement) ||
                        (windowOnly && !stationDetailVisible(*imported,windowClip*placement))) continue;
                     prepared.smallDetail=true;
@@ -1108,6 +1175,22 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     require(family.collect(outskirt_,outskirtPose_,prepared.placement,prepared.collected,&error),error);
                 }
                 preparedProps.push_back(std::move(prepared));
+            }
+            for(auto& [id,placements]:drinks) {
+                auto [it,added]=freezerStock_.try_emplace(std::string(id));
+                auto& stock=it->second;
+                if(added || stock.placements!=placements) {
+                    stock.combined=prepareFreezerStock(*stationImport(id),placements);
+                    stock.placements=std::move(placements);
+                }
+                const auto& batch=stock.combined;
+                if(!stationDetailVisible(batch,vp) || (windowOnly && !stationDetailVisible(batch,windowClip))) continue;
+                PreparedStationProp prepared{.motion=motionObject(it->first),.imported=&batch,.smallDetail=true};
+                prepared.placement=options.instanceTransform;
+                GltfScenePose pose;
+                require(sampleGltfScenePose(batch.asset,0,kBindPoseClip,pose,&error),error);
+                require(family.collect(batch.asset,pose,prepared.placement,prepared.collected,&error),error);
+                preparedProps.push_back(prepared);
             }
             // Group consecutive imported decorations for rendering only. Preserve
             // actor IDs, the saved scene order and all other submission boundaries.

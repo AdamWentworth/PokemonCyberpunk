@@ -167,6 +167,11 @@ private:
     std::optional<engine::scene::LandscapeTerrain> landscapeSnapshot_;
     const StationImport* stationImport(std::string_view id) const;
     StationImports stationImports_;
+    struct FreezerStock {
+        std::vector<glm::mat4> placements;
+        StationImport combined;
+    };
+    std::map<std::string,FreezerStock,std::less<>> freezerStock_;
     std::filesystem::path projectRoot_, landscapeLibraryRoot_;
     mutable std::map<std::string,render::LandscapePalette,std::less<>> landscapePalettes_;
     std::uint64_t landscapeGeometryGroup_ = 0;
