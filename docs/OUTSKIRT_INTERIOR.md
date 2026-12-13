@@ -45,8 +45,15 @@ scenery. There is no purchase flow.
   items share the shadows of their shelves and cases. To find a light,
   search for its name or expand its fixture. Try **Bar pendant 1** or
   **Display freezer 1**. Select the light itself to change its output.
-  The strip and pendant lenses follow their attached area and spot lights.
-  The three bulb lights provide a separate warm ceiling glow.
+  Each bar pendant has two downward cones inside its bulb. One lights
+  the counter and the other covers the area near the shade. Both affect
+  the bulb and its warm inner reflector. Switch both off to darken it.
+  The entrance pendant uses one cone. The combined shade and bulb
+  meshes do not cast shadows so they cannot block their own lights.
+- Expand a display freezer to select its glass separately. Moving the
+  cabinet keeps the panes, light strips and stock with it. The glass
+  and shrink wrap are decorative. The case doors stay closed. The
+  cabinet handles collision.
 - **Outskirt Stand (Rebuild)** remains a separate authoring fixture. The original
   room and its opening sequence are in **Outskirt Stand (Colosseum reference)**.
 
@@ -57,28 +64,32 @@ The trim keeps its own UVs. The ceiling grid and structural ceiling have
 separate materials. The perimeter shows the painted stripe and worn teal
 panels, including behind the bar and the route sign. The stockroom has
 three worn wall surfaces. The entry mat has its own normal map. The floor
-wear uses the stock atlas. Counters, seating, tables, cases and bottles use the available
-surface detail maps. See the [package notes](ENVIRONMENT_ASSETS.md#stand-materials).
+wear uses the stock atlas. Counters, seating, tables, cases and bottles
+use the available surface detail maps. The window stools use the red
+booth vinyl. The backbar uses three braced bays with strips set behind
+the bottles.
+See the [package notes](ENVIRONMENT_ASSETS.md#stand-materials).
 
 All 46 lights remain editable. The five broad lights stay separate. The
 24 freezer strips and nine bar uplights form four and three continuous
-lines respectively. The three bulbs and five spotlights use eight local
-sources. A shared line blends the colors of its segments. Moving a strip
+lines respectively. All eight spotlights originate inside or just in front of
+their fixtures. A shared line blends the colors of its segments. Moving a strip
 out of alignment can create an extra light. If edits exceed the available
 slots, the renderer prioritizes nearby sources by distance and range.
 
 Phlosion uses its own lighting design. Amber pendants light the counter,
 three bands backlight the bottles, cyan strips illuminate the display
-cases and a coral light marks the entrance. When looking in from outside,
-the exterior fixtures keep their slots. The remaining rectangular lights
+cases and a coral wall lamp marks the freezer corner. When looking in
+from outside, the exterior fixtures keep their slots. The remaining rectangular lights
 illuminate the shelves and aisles. The complete set activates indoors.
 
-The front panes use depth-tested transparency with a stronger tint at
-grazing angles. They do not refract the scene or cast opaque shadows.
-The room remains visible through the glass when both doors are shut.
-The frosted cases, bottle glass, fine smudges and floor wear still use
-opaque or cutout surfaces. Small products use simplified meshes and
-finishes. Per-strip shadows and Unreal's indirect lighting differ.
+The front panes, freezer glass, smudges and clear six-pack wraps draw
+back to front against opaque depth. The storefront and case glass pick
+up more tint at grazing angles. Neither refracts the scene or casts an
+opaque shadow. The room remains visible with both doors shut. Bottle
+glass and floor wear still use opaque or cutout surfaces. Small products
+use simplified meshes. Per-strip shadows and indirect lighting differ
+from Unreal.
 The exterior sky, weather and signs use the Phlosion station profile.
 
 ## Colosseum reference

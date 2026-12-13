@@ -289,12 +289,32 @@ void verifyStandRoom(const cyberpunk::field::StationLayout& layout) {
     }
     CHECK(find("actor/stand-market-island").insideStand);
     CHECK(find("actor/stand-market-antidote-1").attachedTo=="actor/stand-market-island");
-    CHECK(find("actor/stand-bar-pendant-light-1").attachedTo=="actor/stand-bar-pendant-1");
     CHECK(find("actor/stand-finished-walls").meshCollision);
     const auto& pane=find("actor/stand-storefront-panes");
     CHECK(pane.insideStand && pane.attachedTo=="actor/stand-storefront-glazing");
     CHECK(pane.preset.ends_with("/stand-window-glass.phlo"));
     CHECK(!std::get<scene::ActorComponents>(pane.settings).mesh->solid);
+    auto checkPendant=[&](const StationActor& source,std::string_view pendant) {
+        const auto& component=std::get<scene::ActorComponents>(source.settings);
+        CHECK(source.attachedTo==pendant && component.pointLight && component.pointLight->cone);
+        const auto& cone=*component.pointLight->cone;
+        CHECK(cone.pitch+.5f*cone.outerAngle<0);
+        // Both pendant sizes have the same bulb relative to the lower rim.
+        const auto offset=source.position-find(pendant).position;
+        CHECK(std::abs(offset.x)<.001f && std::abs(offset.z)<.001f);
+        CHECK(offset.y>.025f && offset.y<.101f);
+    };
+    checkPendant(find("actor/stand-entrance-booth-pendant-light"),"actor/stand-entrance-booth-pendant");
+    for(int i=1;i<=3;++i) {
+        const auto freezer="actor/stand-display-freezer-"+std::to_string(i);
+        const auto& door=find(freezer+"-glazing");
+        CHECK(door.insideStand && door.attachedTo==freezer);
+        CHECK(door.preset.ends_with("/stand-freezer-glazing.phlo"));
+        CHECK(!std::get<scene::ActorComponents>(door.settings).mesh->solid);
+        const auto pendant="actor/stand-bar-pendant-"+std::to_string(i);
+        checkPendant(find(pendant+"-bulb-light"),pendant);
+        checkPendant(find("actor/stand-bar-pendant-light-"+std::to_string(i)),pendant);
+    }
     presentation::StationImport item{.minimum={-.1f,0,-.1f},.maximum={.1f,.2f,.1f}};
     const auto throughWindow=presentation::stationWindowClip({6,1.76f,-1.04f});
     CHECK(presentation::stationDetailVisible(item,glm::translate(throughWindow,glm::vec3(14,1.5f,-1))));

@@ -1041,14 +1041,21 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             std::string_view instanceAsset;
             const StationImport* imported=nullptr;
             bool smallDetail=false;
+            bool pendant=false;
             const StationAssemblyPart* asset=nullptr;
             std::array<float,16> placement{};
             std::array<float,4> tint{1,1,1,1};
             int material=-1;
-            std::array<std::array<float,3>,2> emission{};
+            std::array<std::array<float,3>,3> emission{};
             std::size_t emissionCount=0;
         };
-        std::vector<PreparedStationProp> glass;
+        struct ClearSurface {
+            const StationImport* model;
+            std::array<float,16> placement;
+            std::array<float,4> tint;
+            float depth;
+        };
+        std::vector<ClearSurface> glass;
         std::vector<PreparedStationProp> preparedProps;
         std::unordered_map<std::string_view,glm::vec3> fixtureGlow;
         if(showRoom && !s.indoors()) for(const auto& light:authoredActors) {
@@ -1058,7 +1065,11 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 fixtureGlow[light.attachedTo]=light.enabled?area->color*(area->intensity*scale):glm::vec3(0);
             } else if(const auto* c=std::get_if<engine::scene::ActorComponents>(&light.settings);
                       c && c->pointLight && c->pointLight->cone) {
-                fixtureGlow[light.attachedTo]=light.enabled?c->pointLight->color*(c->pointLight->intensity*.28f):glm::vec3(0);
+                // The short-range bulb and its pool can share one pendant.
+                // Neither source should mask edits to the other.
+                auto& glow=fixtureGlow.try_emplace(light.attachedTo,glm::vec3(0)).first->second;
+                const float scale=light.id.ends_with("-bulb-light")?14.f:.23f;
+                if(light.enabled) glow+=c->pointLight->color*(c->pointLight->intensity*scale);
             }
         }
         preparedProps.reserve(authoredActors.size());
@@ -1145,22 +1156,41 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     prepared.smallDetail=true;
                 }
                 std::copy_n(glm::value_ptr(placement),16,prepared.placement.begin());
-                if(imported && mesh.asset.ends_with("/stand-window-glass.phlo")) {
-                    if(stationDetailVisible(*imported,vp*placement)) glass.push_back(prepared);
-                    continue;
+                if(imported) {
+                    const bool window=mesh.asset.ends_with("/stand-window-glass.phlo");
+                    const bool fridge=mesh.asset.ends_with("/stand-freezer-glazing.phlo");
+                    const bool film=mesh.asset.ends_with("-six-pack-wrap.phlo");
+                    const bool smudge=mesh.asset.ends_with("/stand-glass-smudges.phlo");
+                    if(window || fridge || film || smudge) {
+                        if(!stationDetailVisible(*imported,vp*placement)) continue;
+                        const auto center=glm::vec3(placement*glm::vec4((imported->minimum+imported->maximum)*.5f,1));
+                        const auto normal=glm::normalize(glm::vec3(placement[fridge?2:0]));
+                        const float facing=std::abs(glm::dot(eye-center,normal))/std::max(.001f,glm::distance(eye,center));
+                        const float edge=std::pow(std::max(0.f,1.f-facing),4.f);
+                        // The frost and fingerprints carry their own opacity maps.
+                        if(window) prepared.tint[3]=.13f+.38f*edge;
+                        else if(fridge) prepared.tint[3]=.66f+.3f*edge;
+                        else prepared.tint[3]=film?.19f:.7f;
+                        glass.push_back({imported,prepared.placement,prepared.tint,glm::dot(center-eye,activeCamera.forward)});
+                        continue;
+                    }
                 }
                 if(imported && actor.insideStand) {
                     const auto glow=fixtureGlow.find(actor.id);
-                    // Only the lens emits. Keep the housing material unchanged.
+                    prepared.pendant=mesh.asset.find("/stand-bar-pendant")!=std::string::npos;
+                    // Keep the housing dark. The lens or bulb is the last slot.
                     if(glow!=fixtureGlow.end() &&
-                       (mesh.asset.find("/stand-cooler-light-strip-")!=std::string::npos ||
-                        mesh.asset.find("/stand-bar-pendant")!=std::string::npos ||
+                       (prepared.pendant || mesh.asset.find("/stand-cooler-light-strip-")!=std::string::npos ||
                         mesh.asset.ends_with("/stand-freezer-corner-lamp.phlo"))) {
                         prepared.emissionCount=standalone->materials.size();
                         require(prepared.emissionCount>0 && prepared.emissionCount<=prepared.emission.size(),
                             "Unexpected lamp material layout");
                         const auto rgb=glow->second;
                         prepared.emission[prepared.emissionCount-1]={rgb.x,rgb.y,rgb.z};
+                        if(prepared.pendant && prepared.emissionCount==3) {
+                            // The inner brass reflector catches some of the bulb light.
+                            prepared.emission[1]={rgb.x*.046f,rgb.y*.037f,rgb.z*.024f};
+                        }
                     } else if(mesh.asset.ends_with("/counter1m.phlo") || mesh.asset.ends_with("/counter2m.phlo")) {
                         // Warm the emissive rail without tinting the painted counter.
                         prepared.emissionCount=1;
@@ -1301,9 +1331,10 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             const auto clip=shadowPass ? options.cullingViewProjection :
                 std::optional(options.viewProjectionMatrix);
             for(const auto& prop:preparedProps) {
-                if(prop.smallDetail) {
-                    if(shadowPass) continue;
-                } else if(clip && prop.imported &&
+                // Pendant lights sit inside their bulb mesh. The combined fixture
+                // must not occlude its own cone when assigned a shadow map.
+                if(shadowPass && (prop.smallDetail || prop.pendant)) continue;
+                if(!prop.smallDetail && clip && prop.imported &&
                     !stationDetailVisible(*prop.imported,glm::make_mat4(clip->data())*glm::make_mat4(prop.placement.data()))) continue;
                 auto propOptions=options;
                 if(prop.imported) {
@@ -1644,29 +1675,26 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
               drawGeometry(false,nullptr,nullptr,render::WorldShadowCasters::All,false,nullptr,
                   motionCapture && !nativeMotion?&motionHistory_:nullptr); }
         }
-        // Composite against the finished opaque scene. Panes never enter the
-        // depth prepass, shadow maps, or reflection captures.
-        for(const auto& pane:glass) {
-            const auto& model=*pane.imported;
-            const auto transform=glm::make_mat4(pane.placement.data());
-            const auto center=glm::vec3(transform*glm::vec4((model.minimum+model.maximum)*.5f,1));
-            const auto normal=glm::normalize(glm::vec3(transform[0]));
-            const float facing=std::abs(glm::dot(eye-center,normal))/std::max(.001f,glm::distance(eye,center));
-            auto window=baseOptions;
-            window.resourceScope=importScope();
-            window.materialMode=2;
-            window.translucent=true;
-            window.environment=lastEnvironment_;
-            window.environment.surfaceWeatherEnabled=false;
-            window.instanceTransform=pane.placement;
-            window.tint=pane.tint;
-            window.tint[3]=.13f+.38f*std::pow(1.f-facing,4.f);
-            GltfScenePose pose;
-            GltfSceneDrawStats stats;
-            std::string error;
-            require(sampleGltfScenePose(model.asset,0,kBindPoseClip,pose,&error),error);
+        // A view from the road can cross the storefront, a fridge door, then
+        // a wrapper. Composite back to front against opaque depth, after shadows.
+        if(!glass.empty()) {
+            std::ranges::stable_sort(glass,std::greater{},&ClearSurface::depth);
+            auto surface=baseOptions;
+            surface.resourceScope=importScope();
+            surface.materialMode=2;
+            surface.translucent=true;
+            surface.environment=lastEnvironment_;
+            surface.environment.surfaceWeatherEnabled=false;
             render::WorldViewSubmission submission(renderer);
-            require(drawGltfSceneAsset(renderer,*model.asset,pose,window,stats,&error),error);
+            for(const auto& pane:glass) {
+                surface.instanceTransform=pane.placement;
+                surface.tint=pane.tint;
+                GltfScenePose pose;
+                GltfSceneDrawStats stats;
+                std::string error;
+                require(sampleGltfScenePose(pane.model->asset,0,kBindPoseClip,pose,&error),error);
+                require(drawGltfSceneAsset(renderer,*pane.model->asset,pose,surface,stats,&error),error);
+            }
         }
         if(!s.indoors()&&(paintDraft||stationLayout)) {
             const auto& paint=paintDraft?*paintDraft:stationLayout->meshPaint;
