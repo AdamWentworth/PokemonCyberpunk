@@ -13,11 +13,12 @@ from project_renderers import APIS
 from review_wes_detail import ENGINE, PROJECT, digest, read, write
 
 CASES = ("props-0", "props-12", "props-24", "props-48", "crowd-4", "crowd-12", "crowd-24")
+STAGGERED = ("staggered-4", "staggered-12", "staggered-24")
 FRAMES = 181
 
 
 def variant(layout, case):
-    if case not in CASES:
+    if case not in CASES + STAGGERED:
         raise ValueError(f"Unknown station workload {case}")
     result = copy.deepcopy(layout)
     actors = result["scene_actors"]
@@ -25,9 +26,14 @@ def variant(layout, case):
         raise ValueError("Start from the main station without a benchmark or an alternate player start")
     result["player_start"] = dict(offset=[5.25, 6.05], yaw_degrees=0)
     group, count = case.split("-")
+    staggered = case in STAGGERED
+    if staggered:
+        group = "crowd"  # Keep the same actor IDs, geometry and motion histories.
     crowd = group == "crowd"
     if crowd:
         sources = [a for a in actors if a["preset"].startswith("resident/")]
+        if any(a.get("idle_offset_seconds", 0) != 0 for a in sources):
+            raise ValueError("Use the original residents without idle offsets for the synchronized control")
         columns, start, step = (2.94, 5.16, 3.69, 4.41), 12.38, .78
     else:
         sources = [a for a in actors if a["id"] == "actor/stand-chair-1"]
@@ -41,6 +47,8 @@ def variant(layout, case):
         actor["position"] = [round(start + row * step + .05 * (column % 2), 3),
                              actor["position"][1], columns[column]]
         if crowd:
+            if staggered:
+                actor["idle_offset_seconds"] = (i + 1) / 16
             actor["settings"]["properties"]["facing"] = -90.0
         else:
             actor["settings"]["properties"]["collision"] = False
@@ -52,7 +60,7 @@ def check_walk(data, api, case):
     actors = data["exploration"]["actor_runtime"]
     x, y, z = data["exploration"]["player"]
     extras = sum(k.startswith("actor/stress-crowd-") for k in actors["placed"])
-    expected = int(case.split("-")[1]) if case.startswith("crowd-") else 0
+    expected = int(case.split("-")[1]) if not case.startswith("props-") else 0
     if (data["api"] != api or data["host"] != "runtime" or data["mode"] != "overworld" or
             (data["width"], data["height"], data["render_frame"]) != (1920, 1080, FRAMES - 1) or
             data["asset_loading"]["failures"] or data["environment"]["rain_intensity"] != 0 or
@@ -60,6 +68,22 @@ def check_walk(data, api, case):
             actors["follow_zone"] != "actor/stand-entrance-camera" or
             not actors["placed"]["actor/stand-front-door"]["hinge_degrees"] >= 85):
         raise ValueError(f"Unexpected scene, walk or population in {api} {case}")
+
+
+def check_offsets(state, case):
+    if case not in STAGGERED:
+        return
+    population = int(case.split("-")[1])
+    residents = state["animation"]["interior_residents"]
+    seconds = {a["id"]: a["sample_seconds"] for a in residents}
+    reference = [t for key, t in seconds.items() if not key.startswith("actor/stress-")]
+    if (len(seconds) != len(residents) or len(reference) != 4 or len(seconds) != 4 + population or
+            len(set(reference)) != 1 or not math.isfinite(reference[0])):
+        raise ValueError(f"Unexpected animated population for {case}")
+    for i in range(population):
+        actual = seconds.get(f"actor/stress-crowd-{i}", -1)
+        if not math.isclose(actual, reference[0] + (i + 1) / 16, rel_tol=0, abs_tol=1e-5):
+            raise ValueError(f"Wrong animation time for {case} resident {i}")
 
 
 def station_environment(bindings):
@@ -96,6 +120,7 @@ def checked_log(folder):
 def measure(folder, api, case, profiler):
     state = read(folder / "report.json")
     check_walk(state, api, case)
+    check_offsets(state, case)
     log = checked_log(folder)
     packets = re.findall(r"\[WorldRecording\].*?packets=(\d+)", log)
     summary = folder / "summary.json"
@@ -118,14 +143,16 @@ def measure(folder, api, case, profiler):
                 actor_draw_cpu=phases["view-geometry/actors"]["cpu_ms"])
 
 
-def check_population(runs, api, require_shared=False):
+def check_population(runs, api, require_shared=False, cases=CASES):
     # Static chairs do not appear in the runtime's interactive actor list.
     baseline = runs[f"{api}-props-0"]
-    for case in CASES:
+    for case in cases:
         row = runs[f"{api}-{case}"]
-        if require_shared and (baseline["pose_samples"] <= 0 or row["pose_samples"] != baseline["pose_samples"]):
-            raise ValueError(f"Unexpected pose sample count in {api} {case}. "
-                             f"Expected {baseline['pose_samples']}, got {row['pose_samples']}")
+        if require_shared:
+            poses = baseline["pose_samples"] + (int(case.split("-")[1]) if case in STAGGERED else 0)
+            if baseline["pose_samples"] <= 0 or row["pose_samples"] != poses:
+                raise ValueError(f"Unexpected pose sample count in {api} {case}. "
+                                 f"Expected {poses}, got {row['pose_samples']}")
         expected = baseline["objects"] + int(case.split("-")[1])
         if row["device"] != baseline["device"] or row["objects"] != expected:
             raise ValueError(f"Unexpected device or object count in {api} {case}. "
@@ -142,6 +169,8 @@ def main():
     parser.add_argument("--api", choices=APIS, help="default runs all enrolled renderers")
     parser.add_argument("--require-shared-poses", action="store_true",
                         help="verify that duplicating synchronized residents adds no pose samples")
+    parser.add_argument("--include-staggered", action="store_true",
+                        help="repeat each crowd with different idle offsets for the added residents")
     args = parser.parse_args()
     bindings = read(args.bindings)
     if bindings["PHLOSION_OUTSKIRT_LOCATION"] != "station":
@@ -152,7 +181,8 @@ def main():
     inputs = {p: digest(p) for p in (layout, source, args.bindings, args.runtime,
                                       args.engine / "tools/render/summarize_frame_profile.py")}
     base = read(layout)
-    fixtures = {case: variant(base, case) for case in CASES}
+    cases = CASES + STAGGERED if args.include_staggered else CASES
+    fixtures = {case: variant(base, case) for case in cases}
     runtime = args.runtime.resolve(strict=True)
     profiler = (args.engine / "tools/render/summarize_frame_profile.py").resolve(strict=True)
     out = args.output.resolve()
@@ -166,7 +196,7 @@ def main():
     env["PHLOSION_BACKEND_SCREENSHOT_FRAME"] = str(FRAMES - 1)
     runs = {}
     for index, api in enumerate((args.api,) if args.api else APIS):
-        for case in CASES if index % 2 == 0 else reversed(CASES):
+        for case in cases if index % 2 == 0 else reversed(cases):
             folder = out / f"{api}-{case}"
             folder.mkdir()
             write(folder / "layout.json", fixtures[case])
@@ -176,7 +206,7 @@ def main():
             runs[folder.name] = row
             print(folder.name, "CPU / GPU p50 ms", round(row["cpu"]["median"], 2),
                   round(row["gpu"]["median"], 2), "packets", row["packets"], flush=True)
-        check_population(runs, api, args.require_shared_poses)
+        check_population(runs, api, args.require_shared_poses, cases)
     if any(digest(path) != checksum for path, checksum in inputs.items()):
         raise ValueError("Benchmark inputs changed during the run")
     write(out / "density.json", dict(runtime_sha256=inputs[args.runtime], layout_sha256=inputs[layout],

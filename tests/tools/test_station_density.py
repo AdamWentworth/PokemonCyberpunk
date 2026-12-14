@@ -36,6 +36,39 @@ class StationDensity(unittest.TestCase):
                         self.assertFalse(row["settings"]["properties"]["collision"])
                 self.assertEqual(base, sample())
 
+    def test_staggered_timing_only_changes_the_added_idle_offsets(self):
+        base = sample()
+        for case in density.STAGGERED:
+            count = int(case.split("-")[1])
+            scene = density.variant(base, case)
+            frames = [dict(id=r["id"], sample_seconds=3 + r.get("idle_offset_seconds", 0))
+                      for r in scene["scene_actors"][1:]]
+            report = dict(animation=dict(interior_residents=frames))
+            density.check_offsets(report, case)
+            frames[-1]["sample_seconds"] = frames[-2]["sample_seconds"]
+            with self.assertRaisesRegex(ValueError, "animation time"):
+                density.check_offsets(report, case)
+            for i, actor in enumerate(scene["scene_actors"][5:]):
+                self.assertEqual(actor.pop("idle_offset_seconds"), (i + 1) / 16)
+            self.assertEqual(scene, density.variant(base, f"crowd-{count}"))
+        self.assertEqual(base, sample())
+        base["scene_actors"][2]["idle_offset_seconds"] = .2
+        with self.assertRaisesRegex(ValueError, "synchronized control"):
+            density.variant(base, "crowd-4")
+
+    def test_staggered_repeats_need_their_own_pose_samples(self):
+        api = density.APIS[0]
+        cases = density.CASES + density.STAGGERED
+        runs = {}
+        for case in cases:
+            count = int(case.split("-")[1])
+            extra = count if case in density.STAGGERED else 0
+            runs[f"{api}-{case}"] = dict(device="gpu", objects=12 + count, pose_samples=6 + extra)
+        density.check_population(runs, api, require_shared=True, cases=cases)
+        runs[f"{api}-staggered-24"]["pose_samples"] = 6
+        with self.assertRaisesRegex(ValueError, "pose sample count.*staggered-24"):
+            density.check_population(runs, api, require_shared=True, cases=cases)
+
     def test_invalid_source_requires_review(self):
         base = sample()
         with self.assertRaises(ValueError):
