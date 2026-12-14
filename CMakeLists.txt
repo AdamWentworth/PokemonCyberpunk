@@ -248,6 +248,21 @@ if(BUILD_TESTING)
     find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
     add_executable(CyberpunkStationLayoutTests tests/field/TestStationLayout.cpp src/editor/StationLayoutEditor.cpp)
     target_link_libraries(CyberpunkStationLayoutTests PRIVATE cyberpunk_game)
+    # The timing test reads the real roster but only checks that the model paths resolve.
+    set(_resident_project "${CMAKE_CURRENT_SOURCE_DIR}")
+    if(NOT CYBERPUNK_ENABLE_PRIVATE_TESTS OR
+       (NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/content/phlosion/Imported/residents" AND
+        NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/content/phlosion/Imported/publication-outskirt-interior-v1.json"))
+        set(_resident_project "${CMAKE_CURRENT_BINARY_DIR}/station-resident-fixture")
+        set(_resident_models "${_resident_project}/content/phlosion/Imported/residents")
+        configure_file(config/scenes/outskirt_stand_residents.json
+            "${_resident_project}/config/scenes/outskirt_stand_residents.json" COPYONLY)
+        file(MAKE_DIRECTORY "${_resident_models}")
+        foreach(_model IN ITEMS Bartender BoothVisitorMan BoothVisitorWoman CounterPatron)
+            file(TOUCH "${_resident_models}/${_model}.glb")
+        endforeach()
+    endif()
+    target_compile_definitions(CyberpunkStationLayoutTests PRIVATE CYBERPUNK_TEST_RESIDENT_PROJECT="${_resident_project}")
     add_test(NAME CyberpunkStationLayout COMMAND CyberpunkStationLayoutTests "${CMAKE_CURRENT_SOURCE_DIR}/config/scenes/outskirt_station_layout.json")
     add_executable(CyberpunkOutdoorProfileTests tests/environment/TestOutdoorProfile.cpp)
     target_link_libraries(CyberpunkOutdoorProfileTests PRIVATE cyberpunk_game)

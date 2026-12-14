@@ -1281,7 +1281,8 @@ int main(int argc,char** argv) try {
     verifyMarketStock(layout,root);
     verifyCompactEdit(argv[1]);
     verifyMeshTints(std::filesystem::temp_directory_path()/"cyberpunk-stand-tints-test.json",layout);
-    verifyResidentTiming(std::filesystem::temp_directory_path()/"cyberpunk-resident-timing-test.json",layout,root);
+    verifyResidentTiming(std::filesystem::temp_directory_path()/"cyberpunk-resident-timing-test.json",
+                         layout,CYBERPUNK_TEST_RESIDENT_PROJECT);
     verifySharedProperties(std::filesystem::temp_directory_path()/"cyberpunk-shared-properties-test.json",layout);
     verifyFixtureLights(std::filesystem::temp_directory_path()/"cyberpunk-stand-lights-test.json",layout);
     verifyAttachments(std::filesystem::temp_directory_path()/"cyberpunk-stand-links-test.json",layout);
