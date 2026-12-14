@@ -93,6 +93,8 @@ async def verify_market(client, request, directory: Path, layout: Path) -> dict:
     assert box <= await fields(parent)
     wall = await fields("actor/stand-finished-walls")
     assert "collision" in wall and box.isdisjoint(wall)
+    resident = await fields("actor/stand-bartender")
+    assert {"facing", "idle-offset"} <= resident and "idle-offset" not in wall
     original = await inspect([parent, *row])
     assert original[parent]["name"] == actors[parent]["name"]
     destination = list(original[parent]["translation"])
@@ -146,6 +148,7 @@ async def verify_market(client, request, directory: Path, layout: Path) -> dict:
     assert set(changes) <= {parent, *children}
     return {"parent": parent, "attached": len(children), "translation_x": shift, "row": row,
             "other_rows_preserved": True, "stationary_anchor_checked": True, "collision_fields_checked": True,
+            "resident_timing_checked": True,
             "gaps": gaps, "stale_dependent_rejected": True, "reverse_restored_transforms": True}
 
 

@@ -1319,6 +1319,10 @@ public:
             }
             if(c->trigger) {text("Trigger","trigger-action","Action",c->trigger->action);text("Trigger","trigger-target","Target actor",c->trigger->target);}
             if(c->emitter) {text("Emitter","sound-asset","Sound asset",c->emitter->sound);text("Emitter","effect-asset","Effect asset",c->emitter->effect);}
+            if(item->preset.starts_with("resident/")) {
+                componentInspector_.push_back({"Animation",cyberpunk::editor::residentIdleOffset(item->idleOffsetSeconds)});
+                text("Animation","resident-preset","Resident preset",item->preset);
+            }
             if(c->marker) text("Marker","marker-role","Role",c->marker->role);
             if(c->character) text("Character","character-model","Model",c->character->model);
             return {componentInspector_.data(),componentInspector_.size()};

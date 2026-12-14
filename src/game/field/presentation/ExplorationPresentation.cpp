@@ -1082,32 +1082,36 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 if (s.indoors() || (showRoom && s.encounterScene() && s.encounterScene()->standResidents)) {
                     const auto& residents = s.interior()->definition().residents;
                     const float seconds = s.ticks()*cyberpunk::field::fixedDelta;
-                    std::map<std::pair<std::shared_ptr<const GltfSceneAsset>,int>,std::size_t> samples;
+                    std::map<std::tuple<std::shared_ptr<const GltfSceneAsset>,int,float>,std::size_t> samples;
                     for (std::size_t i=0; i<residents.size(); ++i) {
                         const auto& actor = residents[i];
                         auto position = actor.position;
+                        float offset = 0;
                         float yaw = actor.yaw;
-                        if (!s.indoors() && actorDraft) {
-                            const auto residentPlacement = std::ranges::find(authoredActors,actor.id,&StationActor::id);
-                            if (residentPlacement == authoredActors.end() || !residentPlacement->enabled) continue;
+                        if (!s.indoors()) {
+                            const auto* residentPlacement = actor.stationPlacement(authoredActors);
+                            if (!residentPlacement || !residentPlacement->enabled) continue;
+                            offset = residentPlacement->idleOffsetSeconds;
                             position = residentPlacement->position;
                             const auto* c = std::get_if<engine::scene::ActorComponents>(&residentPlacement->settings);
                             if (c && c->marker) yaw = glm::radians(c->marker->yaw);
                         }
                         const auto transform = glm::translate(glm::mat4(1),position) *
                             glm::rotate(glm::mat4(1),yaw,glm::vec3(0,1,0)) * glm::scale(glm::mat4(1),glm::vec3(actor.scale));
-                        // Residents in this loop evaluate a clip at the same simulation time.
-                        // Share only the unplaced pose. Placement, culling and history stay per actor.
-                        const auto [sample, first]=samples.try_emplace(std::pair{residents_[i],actor.clip},preparedActors.size());
+                        // Only equal animation times can share an unplaced pose.
+                        // Placement, culling and motion history stay per actor.
+                        const float sampleTime = seconds + offset;
+                        const auto [sample, first]=samples.try_emplace(
+                            std::tuple{residents_[i],actor.clip,sampleTime},preparedActors.size());
                         GltfScenePose actorPose;
                         if(first) {
-                            require(sampleGltfScenePose(residents_[i],seconds,actor.clip,actorPose,&error),error);
+                            require(sampleGltfScenePose(residents_[i],sampleTime,actor.clip,actorPose,&error),error);
                             ++framePreparation_[1];
                         }
                         preparedActors.push_back({residents_[i],std::move(actorPose),transform,"resident/"+actor.id});
                         preparedActors.back().residentSample=sample->second;
                         residentFrame_.push_back({{"id",actor.id},{"clip",actor.clip},{"animation",actor.animation},
-                            {"sample_seconds",seconds},{"position",{position.x,position.y,position.z}}});
+                            {"sample_seconds",sampleTime},{"position",{position.x,position.y,position.z}}});
                     }
                 }
             }

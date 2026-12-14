@@ -22,6 +22,11 @@ namespace cyberpunk::editor {
 inline constexpr char landscapeId[]="outskirt/authored-landscape";
 inline constexpr char playerStartId[]="outskirt/player-start";
 
+inline engine::editor::EditorProjectCommandField residentIdleOffset(float seconds) {
+    return {.id="idle-offset",.displayName="Idle offset (s)",.kind=engine::editor::EditorProjectCommandFieldKind::Float,
+        .defaultFloat=seconds,.minimumFloat=0,.maximumFloat=60,.stepFloat=.05f};
+}
+
 struct ForecourtDressing {
     glm::vec2 center{4,-5}, size{35,38};
     unsigned count=12, seed=2026;

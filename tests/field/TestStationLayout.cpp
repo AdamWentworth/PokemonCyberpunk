@@ -13,6 +13,7 @@
 #include "engine/render/gltf/PrimitiveSceneAssets.h"
 #include "engine/render/gltf/LandscapeSceneAsset.h"
 #include "engine/render/WorldLayeredSampling.h"
+#include "game/field/OutskirtInterior.h"
 #include "game/field/ExplorationScene.h"
 #include "game/environment/OutskirtLighting.h"
 #include "game/environment/WorldEnvironment.h"
@@ -240,6 +241,54 @@ void verifyRepeatedMeshes(const std::filesystem::path& path) {
     CHECK(StationLayout::load(path).actors.size()==101);
     CHECK(editor.stageHistory(false,&error)&&editor.commit(&error)&&StationLayout::load(path)==saved);
     CHECK(editor.stageHistory(true,&error)&&editor.commit(&error)&&StationLayout::load(path).actors.size()==101);
+}
+
+void verifyResidentTiming(const std::filesystem::path& path,const cyberpunk::field::StationLayout& layout,
+                          const std::filesystem::path& project) {
+    using namespace cyberpunk::field;
+    constexpr auto id="actor/stand-bartender";
+    constexpr auto key="idle-offset";
+    { std::ofstream file(path);file<<layout.json().dump(); }
+    cyberpunk::editor::StationLayoutEditor editor;
+    editor.bind(path.string());
+    std::string error;
+    CHECK(!editor.stageActorField("actor/stand-front-door",{.id=key,.floatValue=.5f},&error));
+    CHECK(!editor.stageActorField(id,{.id=key,.floatValue=-1},&error));
+    CHECK(!editor.stageActorField(id,{.id=key,.floatValue=61},&error));
+    CHECK(editor.stageActorField(id,{.id=key,.floatValue=.375f},&error));
+    CHECK(editor.canReuseActorState(layout.actors));
+    CHECK(editor.commit(&error));
+    const auto saved=StationLayout::load(path);
+    auto expected=layout;
+    auto it=std::ranges::find(expected.actors,id,&StationActor::id);
+    CHECK(it!=expected.actors.end());
+    it->idleOffsetSeconds=.375f;
+    CHECK(saved==expected);
+    const auto room=loadStandResidents(layout.actors,project);
+    CHECK(room&&room->residents.size()==4);
+    auto reordered=saved.actors;
+    std::ranges::reverse(reordered);
+    for(const auto& actor:room->residents) {
+        const auto* placement=actor.stationPlacement(saved.actors);
+        const auto* moved=actor.stationPlacement(reordered);
+        CHECK(placement&&moved&&*placement==*moved);
+        CHECK(placement->id==actor.id&&placement->idleOffsetSeconds==(actor.id==id?.375f:0.f));
+        CHECK(!actor.stationPlacement({}));
+    }
+    CHECK(editor.stageActorField(id,{.id="facing",.floatValue=90},&error));
+    CHECK(!editor.canReuseActorState(saved.actors));
+    editor.cancel();
+    CHECK(editor.stageHistory(false,&error)&&editor.commit(&error)&&StationLayout::load(path)==layout);
+    CHECK(editor.stageHistory(true,&error)&&editor.commit(&error)&&StationLayout::load(path)==saved);
+    CHECK(editor.stageActorField(id,{.id=key,.floatValue=0},&error)&&editor.commit(&error));
+    CHECK(StationLayout::load(path)==layout);
+    for(const auto& value:{nlohmann::json(true),nlohmann::json(-1),nlohmann::json(60.5)}) {
+        auto doc=layout.json();
+        doc["scene_actors"][it-expected.actors.begin()]["idle_offset_seconds"]=value;
+        bool rejected=false;
+        try { (void)StationLayout::parse(doc); } catch(const std::exception&) { rejected=true; }
+        CHECK(rejected);
+    }
 }
 
 void verifySharedProperties(const std::filesystem::path& path,const cyberpunk::field::StationLayout& layout) {
@@ -1232,6 +1281,7 @@ int main(int argc,char** argv) try {
     verifyMarketStock(layout,root);
     verifyCompactEdit(argv[1]);
     verifyMeshTints(std::filesystem::temp_directory_path()/"cyberpunk-stand-tints-test.json",layout);
+    verifyResidentTiming(std::filesystem::temp_directory_path()/"cyberpunk-resident-timing-test.json",layout,root);
     verifySharedProperties(std::filesystem::temp_directory_path()/"cyberpunk-shared-properties-test.json",layout);
     verifyFixtureLights(std::filesystem::temp_directory_path()/"cyberpunk-stand-lights-test.json",layout);
     verifyAttachments(std::filesystem::temp_directory_path()/"cyberpunk-stand-links-test.json",layout);

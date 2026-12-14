@@ -23,6 +23,8 @@ struct InteriorResident {
     int clip = 0, messageId = 0;
     std::vector<std::string> pages;
     std::array<std::vector<std::string>, 2> answers;
+    std::size_t stationIndex = 0;
+    const StationActor* stationPlacement(std::span<const StationActor> actors) const;
 };
 struct OutskirtInteriorDefinition {
     std::string environment;

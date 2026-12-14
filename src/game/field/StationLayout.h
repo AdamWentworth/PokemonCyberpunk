@@ -112,6 +112,7 @@ struct StationActor {
     std::string sharedTint{};
     std::map<std::uint32_t,StationSlotTint> slotTints{};
     std::map<std::uint32_t,StationMaterialOverride> materialOverrides{};
+    float idleOffsetSeconds=0;
     std::string compactRow(const StationActor* original=nullptr,std::string_view source={}) const;
     bool operator==(const StationActor&) const = default;
 };

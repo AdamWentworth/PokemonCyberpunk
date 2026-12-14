@@ -150,6 +150,10 @@ StationActor readActor(const nlohmann::json& value) {
     actor.insideStand=value.value("inside_stand",false);
     actor.meshCollision=value.value("mesh_collision",false);
     actor.attachedTo=value.value("attached_to","");
+    if(const auto offset=value.find("idle_offset_seconds");offset!=value.end()) {
+        require(id.starts_with("resident/")&&offset->is_number(),"Expected a numeric resident idle offset");
+        actor.idleOffsetSeconds=offset->get<float>();
+    }
     actor.sharedTint=value.value("shared_tint","");
     const auto slotIndex=[](const nlohmann::json& index) {
         require(index.is_number_integer()&&index.get<std::uint64_t>()<=static_cast<std::uint64_t>(std::numeric_limits<int>::max()),
@@ -217,6 +221,7 @@ nlohmann::json writeActor(const StationActor& actor) {
     nlohmann::json result={{"id",actor.id},{"name",actor.name},{"folder",actor.folder},{"preset",actor.preset},
         {"position",coordinates(actor.position)},{"enabled",actor.enabled},{"settings",std::move(settings)}};
     if(actor.insideStand) result["inside_stand"]=true;
+    if(actor.idleOffsetSeconds!=0) result["idle_offset_seconds"]=actor.idleOffsetSeconds;
     if(actor.meshCollision) result["mesh_collision"]=true;
     if(!actor.attachedTo.empty()) result["attached_to"]=actor.attachedTo;
     if(!actor.sharedTint.empty()) result["shared_tint"]=actor.sharedTint;
@@ -431,6 +436,11 @@ void StationLayout::validate() const {
                 require(index<=static_cast<std::uint32_t>(std::numeric_limits<int>::max())&&inRange(tint.color,0,1),"Invalid material slot tint");
                 registerTint(tint.sharedTint,tint.color);
             }
+        }
+        if(actor.idleOffsetSeconds!=0) {
+            const auto* parts=std::get_if<ActorComponents>(&actor.settings);
+            require(actor.preset.starts_with("resident/")&&parts&&parts->marker&&inRange(actor.idleOffsetSeconds,0,60),
+                "Resident idle offset must be between 0 and 60 seconds");
         }
         if(actor.meshCollision) {
             const auto* c=std::get_if<ActorComponents>(&actor.settings);

@@ -104,11 +104,19 @@ std::shared_ptr<const OutskirtInteriorDefinition> loadOutskirtInterior(
     require(result->residents.size() == 5, "expected the five retail residents");
     return result;
 }
+const StationActor* InteriorResident::stationPlacement(std::span<const StationActor> actors) const {
+    // Static edits can insert or remove rows without reloading the cast.
+    if (stationIndex < actors.size() && actors[stationIndex].id == id) return &actors[stationIndex];
+    const auto found = std::ranges::find(actors, id, &StationActor::id);
+    return found == actors.end() ? nullptr : &*found;
+}
+
 std::shared_ptr<const OutskirtInteriorDefinition> loadStandResidents(
     std::span<const StationActor> actors, const std::filesystem::path& project) {
     std::shared_ptr<OutskirtInteriorDefinition> result;
     json roster;
-    for (const auto& placement : actors) {
+    for (std::size_t index = 0; index < actors.size(); ++index) {
+        const auto& placement = actors[index];
         if (!placement.enabled || !placement.preset.starts_with("resident/")) continue;
         if (!result) {
             result = std::make_shared<OutskirtInteriorDefinition>();
@@ -122,6 +130,7 @@ std::shared_ptr<const OutskirtInteriorDefinition> loadStandResidents(
         InteriorResident actor;
         actor.id = placement.id;
         actor.position = placement.position;
+        actor.stationIndex = index;
         actor.yaw = glm::radians(components->marker->yaw);
         actor.model = assetPath(project / "content/phlosion/Imported/residents", source.at("model"));
         actor.scale = number(source,"scale");

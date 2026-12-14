@@ -360,12 +360,13 @@ static std::unordered_set<std::string_view> stationImports(std::span<const field
     return assets;
 }
 
-// Rendering reads mesh appearance and standalone lights from the current layout.
+// Rendering reads mesh appearance, idle offsets and standalone lights from the current layout.
 // Keep the simulation and colliders only if every other actor input is unchanged.
 bool StationLayoutEditor::canReuseActorState(std::span<const field::StationActor> current,MaterialSources* changes) const {
     if(!std::ranges::equal(current,draft_.actors,[](const field::StationActor& before,const field::StationActor& after) {
         if(before==after) return true;
         auto expected=before;
+        if(before.preset.starts_with("resident/")) expected.idleOffsetSeconds=after.idleOffsetSeconds;
         expected.attachedTo=after.attachedTo; // Link edits preserve every world transform.
         if(expected==after) return true;
         if(std::holds_alternative<field::StationAreaLight>(before.settings) &&
@@ -900,6 +901,7 @@ std::vector<engine::editor::EditorProjectCommandField> StationLayoutEditor::acto
             number("extra-fov","Additional Field of View",zone->extraFov,-20,30,.5f),
             number("downward-tilt","Downward Tilt",zone->downwardTilt,-30,45,.5f),
             number("priority","Priority",zone->priority,0,100,1)};
+        if(item->preset.starts_with("resident/")) fields.push_back(residentIdleOffset(item->idleOffsetSeconds));
         engine::scene::actorProperties(*c,[&](auto,auto key,auto label,float v,float low,float high,float step){
             if(item->meshCollision&&std::string_view(key).starts_with("collision-half-")) return;
             fields.push_back(number(key,label,v,low,high,step));
@@ -934,6 +936,7 @@ void assignActorField(field::StationActor& target,const engine::editor::EditorPr
     } else if(auto* components=std::get_if<ActorComponents>(&target.settings)) {
         if(!target.sharedTint.empty()&&key.starts_with("tint-"))
             throw std::runtime_error("Use Material Tint to change the shared color or make this mesh independent.");
+        if(key=="idle-offset") target.idleOffsetSeconds=number;
         if(auto& zone=target.followZone) {
             if(key=="distance") zone->distance=number;
             if(key=="pivot-height") zone->pivotHeight=number;
