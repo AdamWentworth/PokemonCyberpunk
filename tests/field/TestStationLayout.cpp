@@ -227,6 +227,63 @@ void verifyRepeatedMeshes(const std::filesystem::path& path) {
     CHECK(editor.stageHistory(true,&error)&&editor.commit(&error)&&StationLayout::load(path).actors.size()==101);
 }
 
+void verifyFixtureLights(const std::filesystem::path& path,const cyberpunk::field::StationLayout& layout) {
+    using engine::editor::SceneFixtureLightEdit;
+    using cyberpunk::field::StationLayout;
+    { std::ofstream file(path);file<<layout.json().dump(); }
+    cyberpunk::editor::StationLayoutEditor editor;
+    editor.bind(path.string());
+    const auto catalog=editor.fixtureLights();
+    CHECK(catalog.size()==46);
+    std::string error;
+    std::vector<SceneFixtureLightEdit> changes;
+    for(const auto& light:catalog) {
+        CHECK(!light.owners.empty()&&light.enabled);
+        const bool cabinet=light.owners.back().id=="actor/stand-display-freezer-1";
+        if(!cabinet&&light.id!="actor/stand-bar-pendant-light-1") continue;
+        CHECK(cabinet ? light.owners.size()==2&&light.type=="Rect" : light.type=="Spot");
+        auto value=light.values;
+        value.intensity*=.5f;
+        value.range*=1.25f;
+        changes.push_back({light,value});
+    }
+    CHECK(changes.size()==9);
+    const auto reject=[&](auto invalid) {
+        CHECK(!editor.stageFixtureLights(invalid,&error)&&!error.empty()&&!editor.hasDraft());
+        CHECK(StationLayout::load(path)==layout);
+    };
+    auto bad=changes;bad.back().after.range=100;reject(bad);
+    bad=changes;bad.back().after.color[1]=-1;reject(bad);
+    bad=changes;bad.back().after.intensity=std::numeric_limits<float>::quiet_NaN();reject(bad);
+    bad=changes;bad.back().before.owners.pop_back();reject(bad);
+    bad=changes;bad.back().before.values.intensity+=.25f;reject(bad);
+    bad=changes;bad.push_back(changes.front());reject(bad);
+    CHECK(editor.stageFixtureLights(changes,&error)&&editor.hasDraft());
+    CHECK(StationLayout::load(path)==layout);
+    CHECK(editor.canReuseActorState(layout.actors));
+    std::size_t adjusted=0;
+    for(std::size_t i=0;i<layout.actors.size();++i) {
+        const auto& before=layout.actors[i];
+        const auto& after=editor.draft().actors[i];
+        if(before==after) continue;
+        const auto emitted=cyberpunk::environment::standLampEmission(before);
+        CHECK(emitted&&cyberpunk::environment::standLampEmission(after)==*emitted*.5f);
+        CHECK(before.attachedTo==after.attachedTo&&before.position==after.position);
+        ++adjusted;
+    }
+    CHECK(adjusted==9);
+    editor.cancel();
+    CHECK(editor.draft()==layout&&!editor.canUndo());
+    changes.front().after.color={.1f,.2f,.3f};
+    CHECK(editor.stageFixtureLights(changes,&error)&&editor.commit(&error));
+    const auto saved=editor.draft();
+    CHECK(saved!=layout&&StationLayout::load(path)==saved);
+    CHECK(!editor.stageFixtureLights(changes,&error)&&editor.draft()==saved);
+    CHECK(editor.stageHistory(false,&error)&&editor.commit(&error)&&StationLayout::load(path)==layout);
+    CHECK(!editor.canUndo()&&editor.stageHistory(true,&error)&&editor.commit(&error)&&StationLayout::load(path)==saved);
+    std::filesystem::remove(path);
+}
+
 void verifyAttachments(const std::filesystem::path& path,cyberpunk::field::StationLayout layout) {
     using namespace cyberpunk::field;
     using engine::editor::EditorProjectLayoutEdit;
@@ -953,6 +1010,7 @@ int main(int argc,char** argv) try {
     verifyMarketStock(layout,root);
     verifyCompactEdit(argv[1]);
     verifyMeshTints(std::filesystem::temp_directory_path()/"cyberpunk-stand-tints-test.json",layout);
+    verifyFixtureLights(std::filesystem::temp_directory_path()/"cyberpunk-stand-lights-test.json",layout);
     verifyAttachments(std::filesystem::temp_directory_path()/"cyberpunk-stand-links-test.json",layout);
     layout.actors.clear();
     layout.props.clear();

@@ -1353,6 +1353,58 @@ bool StationLayoutEditor::stageDuplicate(const char* id,std::string* created,std
         if(created) *created=std::move(p.id);
     });
 }
+std::vector<engine::editor::SceneFixtureLight> StationLayoutEditor::fixtureLights() const {
+    using namespace engine::editor;
+    std::unordered_map<std::string_view,const field::StationActor*> actors;
+    for(const auto& actor:draft_.actors) actors.emplace(actor.id,&actor);
+    std::vector<SceneFixtureLight> result;
+    for(const auto& actor:draft_.actors) {
+        const auto describe=[&](const auto& light,const char* type) {
+            SceneFixtureLight item{actor.id,actor.name,type,actor.enabled,
+                {light.intensity,light.range,{light.color.r,light.color.g,light.color.b}},{}};
+            // A lamp may attach to a lens that is itself attached to the cabinet.
+            for(auto* owner=&actor;!owner->attachedTo.empty();) {
+                owner=actors.at(owner->attachedTo);
+                item.owners.push_back({owner->id,owner->name});
+            }
+            result.push_back(std::move(item));
+        };
+        if(const auto* area=std::get_if<field::StationAreaLight>(&actor.settings)) describe(*area,"Rect");
+        if(const auto* c=std::get_if<ActorComponents>(&actor.settings);c&&c->pointLight)
+            describe(*c->pointLight,c->pointLight->cone?"Spot":"Point");
+    }
+    return result;
+}
+
+bool StationLayoutEditor::stageFixtureLights(std::span<const engine::editor::SceneFixtureLightEdit> edits,
+                                            std::string* error) {
+    return attempt(error,[&] {
+        requireCleanDraft();
+        if(edits.empty()) throw std::runtime_error("Choose at least one light.");
+        const auto lights=fixtureLights();
+        auto candidate=saved_;
+        std::unordered_set<std::string_view> seen;
+        for(const auto& edit:edits) {
+            if(!seen.emplace(edit.before.id).second || std::ranges::find(lights,edit.before)==lights.end())
+                throw std::runtime_error("Light selection or fixture changed. Reopen Fixture Lights.");
+            const auto& value=edit.after;
+            if(!(value.intensity>=0 && value.intensity<=200 && value.range>=.5f && value.range<=60 &&
+                 std::ranges::all_of(value.color,[](float c){return c>=0 && c<=1;})))
+                throw std::runtime_error(edit.before.name+" needs intensity 0–200, range 0.5–60 m and RGB 0–1.");
+            auto& settings=findActor(candidate,edit.before.id)->settings;
+            const auto set=[&](auto& light) {
+                light.intensity=value.intensity;
+                light.range=value.range;
+                light.color={value.color[0],value.color[1],value.color[2]};
+            };
+            if(auto* area=std::get_if<field::StationAreaLight>(&settings)) set(*area);
+            else set(*std::get<ActorComponents>(settings).pointLight);
+        }
+        candidate.validate();
+        draft_=std::move(candidate);
+    });
+}
+
 bool StationLayoutEditor::inspectAttachments(engine::editor::SceneAttachmentIds ids,
         engine::editor::SceneAttachmentSelection* out,std::string* error) const {
     const auto invalid=[&] {

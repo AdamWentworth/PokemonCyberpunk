@@ -3,6 +3,7 @@
 #include <functional>
 #include "game/field/StationLayout.h"
 #include "engine/editor/EditorAssetPlacement.h"
+#include "engine/editor/EditorFixtureLights.h"
 #include "engine/editor/EditorFoliage.h"
 #include "engine/editor/EditorMeshTint.h"
 #include "engine/editor/EditorModeling.h"
@@ -93,6 +94,8 @@ public:
     bool stageDuplicate(const char*,std::string*,std::string*);
     std::uint32_t repeatLimit(const char* const* ids,std::size_t count) const;
     bool stageRepeat(const engine::editor::EditorSceneRepeat&,std::vector<std::string>* created,std::string* error);
+    std::vector<engine::editor::SceneFixtureLight> fixtureLights() const;
+    bool stageFixtureLights(std::span<const engine::editor::SceneFixtureLightEdit>,std::string*);
     bool inspectAttachments(engine::editor::SceneAttachmentIds,engine::editor::SceneAttachmentSelection*,std::string*) const;
     bool stageAttachments(engine::editor::SceneAttachmentIds,const engine::editor::SceneAttachmentSelection&,
                           const char* parent,std::string*);

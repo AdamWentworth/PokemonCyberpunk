@@ -970,6 +970,19 @@ public:
         }
         return layoutEditor_.stageRemove(std::span(ids,count),error)&&saveLayoutDraft(error);
     }
+    bool inspectFixtureLights(std::vector<engine::editor::SceneFixtureLight>* lights) const {
+        if(!canPlaceStationProp()||comparison_) return false;
+        if(lights) *lights=layoutEditor_.fixtureLights();
+        return true;
+    }
+    bool changeFixtureLights(std::span<const engine::editor::SceneFixtureLightEdit> edits,bool save,std::string* error) {
+        if(!canPlaceStationProp()||comparison_) return false;
+        if(!save && edits.empty()) {
+            layoutEditor_.cancel();
+            return true;
+        }
+        return layoutEditor_.stageFixtureLights(edits,error)&&(!save||saveLayoutDraft(error));
+    }
     bool inspectAttachments(engine::editor::SceneAttachmentIds ids,engine::editor::SceneAttachmentSelection* out,
                             std::string* error) const {
         return canPlaceStationProp()&&!comparison_&&layoutEditor_.inspectAttachments(ids,out,error);
@@ -3475,6 +3488,20 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneProjectionTools*
         [](const IEditorProjectRuntime* runtime){return static_cast<const Runtime*>(runtime)->sceneProjection();},
         [](IEditorProjectRuntime* runtime,EditorSceneProjection projection){
             return static_cast<Runtime*>(runtime)->setSceneProjection(projection);
+        }};
+    return &tools;
+}
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorFixtureLightTools* phlosionEditorFixtureLightToolsV1() {
+    using namespace engine::editor;
+    static const EditorFixtureLightTools tools{
+        [](const IEditorProjectRuntime* r,std::vector<SceneFixtureLight>* out){
+            return static_cast<const Runtime*>(r)->inspectFixtureLights(out);
+        },
+        [](IEditorProjectRuntime* r,std::span<const SceneFixtureLightEdit> edits,std::string* error){
+            return static_cast<Runtime*>(r)->changeFixtureLights(edits,false,error);
+        },
+        [](IEditorProjectRuntime* r,std::span<const SceneFixtureLightEdit> edits,std::string* error){
+            return static_cast<Runtime*>(r)->changeFixtureLights(edits,true,error);
         }};
     return &tools;
 }
