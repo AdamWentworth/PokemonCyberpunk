@@ -1199,6 +1199,7 @@ public:
             using engine::editor::EditorSceneInspectorField;
             componentInspector_.clear();
             engine::scene::actorProperties(*c,[&](auto group,auto key,auto label,float v,float low,float high,float step){
+                if(item->meshCollision&&std::string_view(key).starts_with("collision-half-")) return;
                 componentInspector_.push_back({group,{.id=key,.displayName=label,.kind=FieldKind::Float,
                     .defaultFloat=v,.minimumFloat=low,.maximumFloat=high,.stepFloat=step}});
             },[&](auto group,auto key,auto label,bool v){

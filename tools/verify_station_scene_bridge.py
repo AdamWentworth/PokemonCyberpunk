@@ -85,6 +85,14 @@ async def verify_market(client, request, directory: Path, layout: Path) -> dict:
         assert result.is_error and any(diagnostic in getattr(item, "text", "") for item in result.content), result.content
         assert layout.read_bytes() == before
 
+    async def fields(actor):
+        details = (await request("inspect_actor_details", {"object_id": actor})).structured_content
+        return {item["id"] for item in details["fields"]}
+
+    box = {"collision-half-width", "collision-half-height", "collision-half-depth"}
+    assert box <= await fields(parent)
+    wall = await fields("actor/stand-finished-walls")
+    assert "collision" in wall and box.isdisjoint(wall)
     original = await inspect([parent, *row])
     assert original[parent]["name"] == actors[parent]["name"]
     destination = list(original[parent]["translation"])
@@ -137,7 +145,7 @@ async def verify_market(client, request, directory: Path, layout: Path) -> dict:
     changes = [json.loads(before.rstrip(b","))["id"] for before, after in zip(lines, current) if before != after]
     assert set(changes) <= {parent, *children}
     return {"parent": parent, "attached": len(children), "translation_x": shift, "row": row,
-            "other_rows_preserved": True, "stationary_anchor_checked": True,
+            "other_rows_preserved": True, "stationary_anchor_checked": True, "collision_fields_checked": True,
             "gaps": gaps, "stale_dependent_rejected": True, "reverse_restored_transforms": True}
 
 
