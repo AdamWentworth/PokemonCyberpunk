@@ -75,7 +75,7 @@ the engine or to another game.
 
 The source campaign, extraction instructions, exact hashes and observed versus
 adapted behavior are in
-[research FIELD_MENUS.md](../../../Research/Pokemon/PokemonGCAssetResearch/docs/colosseum/FIELD_MENUS.md).
+research FIELD_MENUS.md (external `PokemonGCAssetResearch/docs/colosseum/FIELD_MENUS.md`).
 The root, item pockets, initial party, P-star-DA card and email table use original
 art and recovered layout records. Summary groups 0x53/0x54/0x57/0x58 restore
 the frames, fonts, page colors, type/Contest badges and icons from retail.
