@@ -1490,7 +1490,7 @@ public:
         if(std::ranges::all_of(slot->assignments,[&](const auto& value){return value==edit.assignment;}))
             return fail("The selection already uses that material.");
         if(!layoutEditor_.stageMeshMaterial(ids,edit.slot,binding,error)) return false;
-        return ready.empty()?saveLayoutDraft(error):saveWithImport(std::move(ready),error);
+        return saveLayoutDraft(error,std::move(ready));
     }
     bool inspectMeshSlots(engine::editor::MeshTintTargets ids,engine::editor::MeshTintSurfaces* out) const {
         using namespace engine::editor;
@@ -1526,9 +1526,7 @@ public:
             if(active) {
                 using namespace cyberpunk::field::presentation;
                 const auto* assigned=presentation_->stationImport(active->source);
-                if(assigned && stationMaterialEditable(path,*source,entry.index) &&
-                   stationMaterialEditable(active->source,*assigned,active->sourceSlot) &&
-                   (!active->baseColorOnly || stationMaterialHasColorMap(*assigned,active->sourceSlot))) {
+                if(stationMaterialActive(path,*source,entry.index,*active,assigned)) {
                     entry.label+=std::format(" - {} [{}]",std::filesystem::path(active->source).stem().string(),active->sourceSlot);
                     if(stationMaterialHasColorMap(*assigned,active->sourceSlot)) {
                         MeshSlotTint thumbnail;
@@ -1538,7 +1536,7 @@ public:
                     } else if(material.baseColor.empty()) previewMaterial(model,entry);
                     continue;
                 }
-                entry.label+=" - assignment unavailable";
+                entry.label+=" - inactive assignment, imported surface";
             }
             previewMaterial(model,entry);
         }
@@ -2787,18 +2785,6 @@ private:
         std::ranges::sort(actorPrefabs_,{},&SavedActorPrefab::id);
     }
 
-    bool saveWithImport(cyberpunk::field::presentation::ExplorationPresentation::StationImports&& ready,
-                        std::string* error) {
-        const auto& asset=ready.begin()->first;
-        const auto* scene=session_?session_->encounterScene():nullptr;
-        if (presentation_ && scene && scene->layout && layoutEditor_.savesTo(scene->layoutPath) &&
-            layoutEditor_.onlyActorsChanged() && layoutEditor_.canReuseStaticMeshes(scene->layout->actors,asset)) {
-            if (!saveStaticGeometryDraft(error)) return false;
-            presentation_->adoptStaticImports(std::move(ready));
-        } else if (!saveLayoutDraft(error)) return false;
-        return true;
-    }
-
     bool placeStationImport(const char* id, glm::vec3 at, std::string* created, std::string* error) {
         const std::string_view asset=id;
         cyberpunk::field::presentation::ExplorationPresentation::StationImports ready;
@@ -2811,7 +2797,12 @@ private:
         const cyberpunk::field::StationActorPreset preset{id, name.c_str(), "Actors/Placed Meshes", at, std::move(components)};
         std::string placed;
         if (!layoutEditor_.stageActor(preset, std::nullopt, &placed, error)) return false;
-        if (!saveWithImport(std::move(ready),error)) return false;
+        const auto* scene=session_?session_->encounterScene():nullptr;
+        if (presentation_ && scene && scene->layout && layoutEditor_.savesTo(scene->layoutPath) &&
+            layoutEditor_.onlyActorsChanged() && layoutEditor_.canReuseStaticMeshes(scene->layout->actors,asset)) {
+            if (!saveStaticGeometryDraft(error)) return false;
+            presentation_->adoptStaticImports(std::move(ready));
+        } else if (!saveLayoutDraft(error)) return false;
         if (created) *created = std::move(placed);
         return true;
     }
@@ -2855,7 +2846,8 @@ private:
         return true;
     }
 
-    bool saveLayoutDraft(std::string* error) {
+    using StationImports=cyberpunk::field::presentation::ExplorationPresentation::StationImports;
+    bool saveLayoutDraft(std::string* error,StationImports prepared={}) {
         if(!layoutEditor_.hasDraft()) { if(error) error->clear();return true; }
         const auto* current=session_?session_->encounterScene():nullptr;
         if(layoutEditor_.onlyMeshPaintChanged()&&current&&current->layout&&layoutEditor_.savesTo(current->layoutPath))
@@ -2870,7 +2862,22 @@ private:
         if(layoutEditor_.onlyActorsChanged()&&current&&current->layout&&layoutEditor_.savesTo(current->layoutPath)) {
             const auto& before=current->layout->actors;
             const auto& after=layoutEditor_.draft().actors;
-            if(layoutEditor_.canReuseActorState(before)) return saveActorDraft(*current->layout,error);
+            cyberpunk::editor::StationLayoutEditor::MaterialSources sources;
+            if(presentation_&&layoutEditor_.canReuseActorState(before,&sources)) {
+                // Assignment may have already verified the new source. Undo
+                // and redo instead read its current publication from disk.
+                for(const auto& id:sources.added) {
+                    if(!prepared.contains(id)&&!cyberpunk::field::presentation::loadStationImport(
+                        projectRoot_,id,prepared[id],error)) {
+                        layoutEditor_.cancel();
+                        return false;
+                    }
+                }
+                if(!saveActorDraft(*current->layout,error)) return false;
+                presentation_->adoptStaticImports(std::move(prepared));
+                presentation_->retireMaterialSources(sources.removed);
+                return true;
+            }
             if(layoutEditor_.canReuseStaticMeshes(before)) return saveStaticGeometryDraft(error);
             if(!hasComponents(before)&&!hasComponents(after)) return saveActorDraft(*current->layout,error);
         }

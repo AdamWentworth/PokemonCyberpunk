@@ -106,6 +106,7 @@ public:
     using StationImports = std::map<std::string, StationImport, std::less<>>;
     // Transfer already loaded entries only after the scene commit succeeds.
     // Existing entries keep their current revision until explicit reimport.
+    void retireMaterialSources(const std::vector<std::string>& ids);
     void adoptStaticImports(StationImports&& ready) { stationImports_.merge(ready); }
     render::LandscapeSurfaceSource landscapeSurface(std::string_view id) const;
     const render::LandscapePalette& landscapePalette(std::string_view id) const;
@@ -206,6 +207,7 @@ private:
     render::WorldResourceScopeId paintScope_=0;
     std::uint64_t boundaryRevision_ = 0;
     void updateBoundaryPreview(const StationLayout*);
+    void releaseImportScope();
     void releaseBoundaryPreviewScope();
     bool outskirtMode_ = false;
     bool authoredOnly_ = false;

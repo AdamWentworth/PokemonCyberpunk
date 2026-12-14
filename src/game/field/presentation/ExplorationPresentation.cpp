@@ -585,6 +585,22 @@ const StationImport* ExplorationPresentation::stationImport(std::string_view id)
     return found == stationImports_.end() ? nullptr : &found->second;
 }
 
+void ExplorationPresentation::releaseImportScope() {
+    if(importsScope_ && !scopes_->requestWorldResourceScopeRelease(importsScope_)) std::terminate();
+    importsScope_=0;
+}
+
+void ExplorationPresentation::retireMaterialSources(const std::vector<std::string>& ids) {
+    if(ids.empty()) return;
+    // These imports had no geometry placements. The common room scope can
+    // still own their previous material maps until in-flight frames finish.
+    for(const auto& id:ids) {
+        stationImports_.erase(id);
+        stockLods_.erase(id);
+    }
+    releaseImportScope();
+}
+
 bool ExplorationPresentation::refreshStaticImport(std::string_view id, std::string* error) {
     const auto found = stationImports_.find(id);
     if (found == stationImports_.end()) return true;
@@ -596,6 +612,7 @@ bool ExplorationPresentation::refreshStaticImport(std::string_view id, std::stri
         bottleLayers_.erase(prior->second.asset->sourceIdentity);
         stockLods_.erase(prior);
     }
+    releaseImportScope();
     found->second=std::move(full);
     if(small.asset) stockLods_.emplace(id,std::move(small));
     return true;
@@ -669,8 +686,7 @@ void ExplorationPresentation::release() {
     releaseBoundaryPreviewScope();
     releaseLandscape();
     releasePaint();
-    if(importsScope_ && !scopes_->requestWorldResourceScopeRelease(importsScope_)) std::terminate();
-    importsScope_=0;
+    releaseImportScope();
     if (scopes_ && scope_) { if (!scopes_->requestWorldResourceScopeRelease(scope_)) std::terminate(); scope_=0; scopes_=nullptr; }
     interiorPrepared_ = false;
     motionHistory_.clear();motionActors_.clear();motionFrame_=0;motionViews_={};

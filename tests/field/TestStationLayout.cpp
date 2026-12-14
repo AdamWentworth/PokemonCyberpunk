@@ -441,12 +441,17 @@ void verifyMeshTints(const std::filesystem::path& path,const cyberpunk::field::S
     const auto beforeImport=editor.draft();
     CHECK(editor.stageMeshMaterial(pair,0,published,&error));
     CHECK(!editor.canReuseActorState(beforeImport.actors)&&!editor.canReuseStaticMeshes(beforeImport.actors));
+    cyberpunk::editor::StationLayoutEditor::MaterialSources delta;
+    CHECK(editor.canReuseActorState(beforeImport.actors,&delta)&&delta.removed.empty()&&
+          delta.added==std::vector<std::string>{published.source});
     CHECK(editor.canReuseStaticMeshes(beforeImport.actors,published.source)&&editor.commit(&error));
     const auto withImport=StationLayout::load(path);
     CHECK(withImport==editor.draft()&&withImport.actors.size()==beforeImport.actors.size());
     CHECK(editor.stageMeshMaterial(first,0,std::nullopt,&error)&&editor.canReuseActorState(withImport.actors));
     editor.cancel();
-    CHECK(editor.stageHistory(false,&error)&&!editor.canReuseStaticMeshes(withImport.actors)&&editor.commit(&error));
+    CHECK(editor.stageHistory(false,&error)&&!editor.canReuseStaticMeshes(withImport.actors));
+    CHECK(editor.canReuseActorState(withImport.actors,&delta)&&delta.added.empty()&&
+          delta.removed==std::vector<std::string>{published.source}&&editor.commit(&error));
     CHECK(StationLayout::load(path)==beforeImport);
     CHECK(editor.stageMeshMaterial(pair,0,material,&error)&&editor.canReuseActorState(saved.actors)&&editor.commit(&error));
     CHECK(editor.actor(pair[1])->materialOverrides.at(0)==material&&editor.actor(third[0])->materialOverrides.empty());

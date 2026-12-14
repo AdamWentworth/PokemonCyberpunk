@@ -61,7 +61,10 @@ public:
     bool hasDraft() const { return available() && draft_!=saved_; }
     bool onlyPropsChanged() const;
     bool onlyActorsChanged() const;
-    bool canReuseActorState(std::span<const field::StationActor> current) const;
+    struct MaterialSources {
+        std::vector<std::string> added,removed;
+    };
+    bool canReuseActorState(std::span<const field::StationActor> current,MaterialSources* changes=nullptr) const;
     bool canReuseStaticMeshes(std::span<const field::StationActor> current, std::string_view preparedImport={}) const;
     bool onlyLandscapeChanged() const;
     bool onlyMeshPaintChanged() const;

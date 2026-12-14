@@ -360,9 +360,8 @@ static std::unordered_set<std::string_view> stationImports(std::span<const field
 
 // Rendering reads mesh appearance and standalone lights from the current layout.
 // Keep the simulation and colliders only if every other actor input is unchanged.
-bool StationLayoutEditor::canReuseActorState(std::span<const field::StationActor> current) const {
-    return stationImports(current)==stationImports(draft_.actors) &&
-        std::ranges::equal(current,draft_.actors,[](const field::StationActor& before,const field::StationActor& after) {
+bool StationLayoutEditor::canReuseActorState(std::span<const field::StationActor> current,MaterialSources* changes) const {
+    if(!std::ranges::equal(current,draft_.actors,[](const field::StationActor& before,const field::StationActor& after) {
         if(before==after) return true;
         auto expected=before;
         expected.attachedTo=after.attachedTo; // Link edits preserve every world transform.
@@ -386,7 +385,15 @@ bool StationLayoutEditor::canReuseActorState(std::span<const field::StationActor
             } else return false;
         }
         return expected==after;
-    });
+    })) return false;
+    // All mesh IDs match. Only an assignment can add or remove a dependency.
+    const auto before=stationImports(current);
+    const auto after=stationImports(draft_.actors);
+    if(!changes) return before==after;
+    *changes={};
+    for(const auto id:after) if(!before.contains(id)) changes->added.emplace_back(id);
+    for(const auto id:before) if(!after.contains(id)) changes->removed.emplace_back(id);
+    return true;
 }
 bool StationLayoutEditor::canReuseStaticMeshes(std::span<const field::StationActor> current, std::string_view preparedImport) const {
     const auto dynamic=[](const auto& actor) { return !field::isStationStaticGeometry(actor); };
