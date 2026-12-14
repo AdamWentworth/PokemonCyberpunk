@@ -244,6 +244,41 @@ void verifyAttachments(const std::filesystem::path& path,cyberpunk::field::Stati
             .rotationDegrees={mesh.pitch,mesh.yaw,mesh.roll},.scale={1,1,1}};
     };
     std::string error;
+    {
+        using engine::editor::SceneAttachmentSelection;
+        const char* island="actor/stand-market-island";
+        const char* linked[]{strip,lamp};
+        const char* duplicate[]{strip,strip};
+        const char* missing[]{strip,"actor/absent"};
+        const char* other[]{"actor/stand-market-super-potion-1","actor/stand-market-super-potion-2"};
+        SceneAttachmentSelection state;
+        CHECK(!editor.inspectAttachments({},nullptr,&error));
+        CHECK(!editor.inspectAttachments(duplicate,&state,&error));
+        CHECK(!editor.inspectAttachments(missing,&state,&error));
+        CHECK(editor.inspectAttachments(linked,nullptr,&error)&&editor.inspectAttachments(linked,&state,&error));
+        CHECK(state.roots.size()==1&&state.roots[0].id==strip&&state.roots[0].parent==bar);
+        CHECK(state.descendants.size()==1&&state.descendants[0].id==lamp);
+        for(const auto* invalid:{strip,lamp,bar,"actor/stand-bar-pendant-light-1","actor/absent"})
+            CHECK(!editor.stageAttachments(linked,state,invalid,&error)&&!editor.hasDraft());
+        CHECK(!editor.stageAttachments(other,state,island,&error)&&!editor.hasDraft());
+        auto stale=state;
+        stale.descendants.clear();
+        CHECK(!editor.stageAttachments(linked,stale,island,&error)&&!editor.hasDraft());
+        CHECK(editor.stageAttachments(linked,state,island,&error)&&editor.canReuseActorState(layout.actors));
+        auto expected=layout;
+        for(auto& item:expected.actors) if(item.id==strip) item.attachedTo=island;
+        CHECK(editor.draft()==expected&&editor.commit(&error)&&StationLayout::load(path)==expected);
+        CHECK(!editor.stageAttachments(linked,state,"",&error)&&!editor.hasDraft());
+        CHECK(editor.inspectAttachments(linked,&state,&error));
+        CHECK(editor.stageAttachments(linked,state,"",&error)&&editor.commit(&error));
+        CHECK(editor.actor(strip)->attachedTo.empty()&&editor.actor(lamp)->attachedTo==strip);
+        CHECK(editor.stageHistory(false,&error)&&editor.commit(&error)&&editor.draft()==expected);
+        CHECK(editor.stageHistory(false,&error)&&editor.commit(&error)&&editor.draft()==layout);
+        CHECK(editor.inspectAttachments(other,&state,&error)&&state.roots.size()==2);
+        CHECK(editor.stageAttachments(other,state,bar,&error)&&editor.commit(&error));
+        CHECK(editor.actor(other[0])->attachedTo==bar&&editor.actor(other[1])->attachedTo==bar);
+        CHECK(editor.stageHistory(false,&error)&&editor.commit(&error)&&editor.draft()==layout);
+    }
     for(const char* id : {lamp,"actor/stand-bar-pendant-light-1"}) {
         CHECK(editor.stageActorField(id,{.id="intensity",.floatValue=24},&error));
         CHECK(editor.canReuseActorState(layout.actors));

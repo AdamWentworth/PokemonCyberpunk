@@ -11,6 +11,7 @@
 #include <ranges>
 #include <stdexcept>
 #include <string_view>
+#include <utility>
 #include <unordered_set>
 #include <unordered_map>
 namespace cyberpunk::editor {
@@ -364,6 +365,8 @@ bool StationLayoutEditor::canReuseActorState(std::span<const field::StationActor
         std::ranges::equal(current,draft_.actors,[](const field::StationActor& before,const field::StationActor& after) {
         if(before==after) return true;
         auto expected=before;
+        expected.attachedTo=after.attachedTo; // Link edits preserve every world transform.
+        if(expected==after) return true;
         if(std::holds_alternative<field::StationAreaLight>(before.settings) &&
            std::holds_alternative<field::StationAreaLight>(after.settings)) {
             expected.position=after.position;
@@ -1343,6 +1346,56 @@ bool StationLayoutEditor::stageDuplicate(const char* id,std::string* created,std
         if(created) *created=std::move(p.id);
     });
 }
+bool StationLayoutEditor::inspectAttachments(engine::editor::SceneAttachmentIds ids,
+        engine::editor::SceneAttachmentSelection* out,std::string* error) const {
+    const auto invalid=[&] {
+        if(error) *error="Select one or more placed actors to edit their attachments.";
+        return false;
+    };
+    if(!available()||ids.empty()||ids.size()>draft_.actors.size()) return invalid();
+    std::unordered_set<std::string_view> selected;
+    for(const char* id:ids) if(!id||!selected.emplace(id).second) return invalid();
+    const auto matches=std::ranges::count_if(draft_.actors,[&](const auto& item){
+        return selected.contains(item.id)&&!std::holds_alternative<field::StationWeather>(item.settings);
+    });
+    if(!std::cmp_equal(matches,ids.size())) return invalid();
+    if(!out) return true;
+
+    // Walk the validated parent chains once per actor. Parents outside the
+    // selection stay eligible, children of any selected root cannot be targets.
+    std::unordered_map<std::string_view,std::string_view> parents;
+    for(const auto& item:draft_.actors) parents.emplace(item.id,item.attachedTo);
+    engine::editor::SceneAttachmentSelection result;
+    for(const auto& item:draft_.actors) {
+        auto parent=std::string_view(item.attachedTo);
+        while(!parent.empty()&&!selected.contains(parent)) parent=parents.at(parent);
+        const auto row=[&]{return engine::editor::SceneAttachmentObject{item.id,item.name,item.attachedTo};};
+        if(!parent.empty()) result.descendants.push_back(row());
+        else if(selected.contains(item.id)) result.roots.push_back(row());
+        else if(field::isStationStaticGeometry(item)) result.candidates.push_back(row());
+    }
+    *out=std::move(result);
+    return true;
+}
+
+bool StationLayoutEditor::stageAttachments(engine::editor::SceneAttachmentIds ids,
+        const engine::editor::SceneAttachmentSelection& expected,const char* parent,std::string* error) {
+    engine::editor::SceneAttachmentSelection current;
+    if(!inspectAttachments(ids,&current,error)) return false;
+    return attempt(error,[&] {
+        requireCleanDraft();
+        if(current!=expected) throw std::runtime_error("The hierarchy changed. Reopen Edit Attachments.");
+        if(!parent||(*parent&&std::ranges::find(current.candidates,parent,&engine::editor::SceneAttachmentObject::id)
+                            ==current.candidates.end()))
+            throw std::runtime_error("Choose a static mesh outside the selected branches.");
+        auto candidate=saved_;
+        for(const auto& root:current.roots) findActor(candidate,root.id)->attachedTo=parent;
+        if(candidate==saved_) throw std::runtime_error("The selected objects already have those links.");
+        candidate.validate();
+        draft_=std::move(candidate);
+    });
+}
+
 bool StationLayoutEditor::stageFolderMove(const engine::editor::EditorProjectLayoutObjectCommand& command,std::string* error) {
     return attempt(error,[&] {
         requireCleanDraft();

@@ -971,6 +971,15 @@ public:
         }
         return layoutEditor_.stageRemove(std::span(ids,count),error)&&saveLayoutDraft(error);
     }
+    bool inspectAttachments(engine::editor::SceneAttachmentIds ids,engine::editor::SceneAttachmentSelection* out,
+                            std::string* error) const {
+        return canPlaceStationProp()&&!comparison_&&layoutEditor_.inspectAttachments(ids,out,error);
+    }
+    bool applyAttachments(engine::editor::SceneAttachmentIds ids,const engine::editor::SceneAttachmentSelection& expected,
+                          const char* parent,std::string* error) {
+        return canPlaceStationProp()&&!comparison_&&layoutEditor_.stageAttachments(ids,expected,parent,error)&&
+               saveLayoutDraft(error);
+    }
     bool reparentLayoutObject(const engine::editor::EditorProjectLayoutObjectCommand& command,std::string* error) override {
         return layoutEditor_.stageFolderMove(command,error)&&saveLayoutDraft(error);
     }
@@ -3460,6 +3469,18 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneProjectionTools*
         [](const IEditorProjectRuntime* runtime){return static_cast<const Runtime*>(runtime)->sceneProjection();},
         [](IEditorProjectRuntime* runtime,EditorSceneProjection projection){
             return static_cast<Runtime*>(runtime)->setSceneProjection(projection);
+        }};
+    return &tools;
+}
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneAttachmentTools* phlosionEditorSceneAttachmentToolsV1() {
+    using namespace engine::editor;
+    static const EditorSceneAttachmentTools tools{
+        [](const IEditorProjectRuntime* r,SceneAttachmentIds ids,SceneAttachmentSelection* out,std::string* error){
+            return static_cast<const Runtime*>(r)->inspectAttachments(ids,out,error);
+        },
+        [](IEditorProjectRuntime* r,SceneAttachmentIds ids,const SceneAttachmentSelection& state,
+           const char* parent,std::string* error){
+            return static_cast<Runtime*>(r)->applyAttachments(ids,state,parent,error);
         }};
     return &tools;
 }
