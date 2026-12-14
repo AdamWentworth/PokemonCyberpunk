@@ -68,7 +68,8 @@ public:
         glm::mat4 placement;
         std::string target, source;
     };
-    std::optional<MeshSurfacePick> pickMeshSurface(std::span<const StationActor>,glm::vec3 from,glm::vec3 to) const;
+    std::optional<MeshSurfacePick> pickMeshSurface(std::span<const StationActor>,glm::vec3 from,glm::vec3 to,
+        std::string_view ignore={}) const;
     void prewarmAtmosphere(IRenderBackend& renderer);
     nlohmann::json environmentState() const;
     nlohmann::json rainState() const { return rain_?rain_->state():nlohmann::json(); }

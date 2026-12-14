@@ -816,6 +816,42 @@ public:
         *out={coordinates(bounds->first),coordinates(bounds->second)};
         return true;
     }
+    bool resolveSurfaceSnap(std::span<const char* const> ids,std::array<float,3>* positions,std::string* error) const {
+        using namespace cyberpunk::field;
+        using namespace cyberpunk::field::presentation;
+        const auto reject=[&](std::string why) {
+            if(error) *error=std::move(why);
+            return false;
+        };
+        if(!presentation_||!canPlaceStationProp()||comparison_||ids.empty()) return false;
+        const auto& layout=layoutEditor_.draft();
+        for(const char* id:ids) {
+            const auto* actor=id?layoutEditor_.actor(id):nullptr;
+            if(!actor||!actor->enabled||!isStationStaticGeometry(*actor)||isStationBlockoutActor(*actor))
+                return reject("Select enabled static imports to snap to a surface.");
+        }
+        if(!positions) return true;
+        const std::set<std::string_view> moving(ids.begin(),ids.end());
+        for(const auto& actor:layout.actors) {
+            if(!actor.attachedTo.empty()&&moving.contains(actor.attachedTo))
+                return reject("Select individual props. "+actor.name+" follows one of the selected objects.");
+        }
+        for(std::size_t i=0;i<ids.size();++i) {
+            const auto& actor=*layoutEditor_.actor(ids[i]);
+            engine::editor::SceneMeshBounds box;
+            if(!measureSceneMesh(ids[i],&box)) return reject("Cannot measure "+actor.name+".");
+            const auto from=stationSnapStart(glm::make_vec3(box.minimum.data()),glm::make_vec3(box.maximum.data()));
+            const glm::vec3 to{from.x,-151.f,from.z};
+            if(to.y>=from.y) return reject(actor.name+" is below the station bounds.");
+            const auto picked=presentation_->pickMeshSurface(layout.actors,from,to,actor.id);
+            const auto terrain=layout.landscape?layout.landscape->hit(from,to):std::nullopt;
+            const auto at=stationSnapPosition(actor.position,box.minimum[1],from,picked?&picked->hit:nullptr,
+                picked&&moving.contains(picked->target),terrain);
+            if(!at) return reject("No stable surface below "+actor.name+". Keep its support out of the selection.");
+            positions[i]=coordinates(*at);
+        }
+        return true;
+    }
     bool applyLayoutTransforms(std::span<const engine::editor::EditorProjectLayoutEdit> edits,std::string* error) {
         return layoutEditor_.stageBatch(edits,error)&&saveLayoutDraft(error);
     }
@@ -3271,6 +3307,10 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorProjectPluginContract
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSdlGameInputExtension* phlosionEditorSdlGameInput(){return &extension;}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneViewExtension* phlosionEditorSceneView(){return &sceneView;}
 
+PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionResolveEditorSurfaceSnapV1(const engine::editor::IEditorProjectRuntime* runtime,
+    const char* const* ids,std::size_t count,std::array<float,3>* positions,std::string* error) {
+    return runtime&&ids&&static_cast<const Runtime*>(runtime)->resolveSurfaceSnap({ids,count},positions,error);
+}
 PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionMeasureEditorSceneMeshV1(const engine::editor::IEditorProjectRuntime* runtime,
     const char* id,engine::editor::SceneMeshBounds* bounds) {
     return runtime && static_cast<const Runtime*>(runtime)->measureSceneMesh(id,bounds);

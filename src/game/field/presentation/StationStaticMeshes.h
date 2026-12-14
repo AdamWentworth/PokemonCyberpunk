@@ -72,6 +72,21 @@ inline std::optional<glm::vec3> stationMeshLanding(glm::vec3 from,
     return std::nullopt;
 }
 
+// Cast from just above the lowest point to keep an already resting prop
+// on its shelf. Resolve only the height so tilted pivots retain their offset.
+inline glm::vec3 stationSnapStart(glm::vec3 low,glm::vec3 high) {
+    return {(low.x+high.x)*.5f,low.y+.001f,(low.z+high.z)*.5f};
+}
+inline std::optional<glm::vec3> stationSnapPosition(glm::vec3 pivot,float bottom,glm::vec3 from,
+    const engine::render::gltf::scene::PaintSurfaceHit* mesh,bool movingSupport,std::optional<glm::vec3> terrain) {
+    if (mesh && movingSupport && (!terrain || mesh->position.y>=terrain->y)) return std::nullopt;
+    const auto at=stationMeshLanding(from,mesh,terrain);
+    if (!at) return std::nullopt;
+    const float drop=bottom-at->y;
+    if (drop>.00005f) pivot.y-=drop;
+    return pivot;
+}
+
 inline glm::vec3 stationImportOrigin(const StationImport& model, bool hinged = false) {
     const glm::vec3 center = (model.maximum + model.minimum) * .5f;
     return {hinged ? model.minimum.x : center.x, model.minimum.y, center.z};

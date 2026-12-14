@@ -70,7 +70,7 @@ render::gltf::scene::PaintMeshView ExplorationPresentation::paintTarget(std::str
 }
 
 std::optional<ExplorationPresentation::MeshSurfacePick> ExplorationPresentation::pickMeshSurface(
-    std::span<const StationActor> actors,glm::vec3 from,glm::vec3 to) const {
+    std::span<const StationActor> actors,glm::vec3 from,glm::vec3 to,std::string_view ignore) const {
     using namespace render::gltf::scene;
     const PaintMeshView environment{outskirt_.get(),outskirtPose_.global,glm::mat4(1),atmosphereBackdropNodes_};
     const auto base=authoredOnly_||!outskirt_?std::nullopt:pickPaintSurface(environment,from,to);
@@ -85,6 +85,7 @@ std::optional<ExplorationPresentation::MeshSurfacePick> ExplorationPresentation:
         }
     }
     for(const auto& actor:actors) {
+        if(actor.id==ignore) continue;
         const auto* mesh=paintableMesh(actor);
         if(!mesh) continue;
         const auto view=paintTarget(actor.id,mesh->asset,{&actor,1});
