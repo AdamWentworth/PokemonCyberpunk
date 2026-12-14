@@ -208,6 +208,29 @@ void policy() {
     cyberpunk::field::ExplorationSession configured("walk",true,settings);configured.reset();
     CHECK(configured.settings().desiredDistance==9&&configured.settings().initialPitchRadians==.3f);
     CHECK(configured.cameraPose().desiredDistance==9&&configured.cameraPose().pitchRadians==.3f);
+    {
+        std::string why;
+        const auto initial=configured.player().center;
+        const auto down=[&](float x,float z) {return configured.walkthroughStart({x,4,z},{x,-1,z},&why);};
+        CHECK(!down(18,18)&&!why.empty()); // outside the floor
+        CHECK(!down(-8,-3)&&!why.empty()); // steep
+        CHECK(!down(0,-.8f)&&!why.empty()); // floor is visible but the wall blocks the capsule
+        CHECK(!down(-1,3)&&!why.empty()); // occupied
+        CHECK(!configured.walkthroughStart({0,1,1},{0,1,-2},&why));
+        CHECK(down(-5,-3)&&down(3,3)); // usable ramp and a non-blocking sensor
+        const auto farClip=configured.walkthroughStart({1,2.172f,4.738f},{1,-779.421f,-620.537f},&why);
+        CHECK(farClip&&glm::distance(farClip->center,glm::vec3(1,.906f,3))<.01f);
+        const auto start=configured.walkthroughStart({-2,3,3},{2,-1,3},&why);
+        CHECK(start&&why.empty()&&configured.player().center==initial);
+        auto stale=*start;
+        stale.center.y+=.1f;
+        CHECK(!configured.startWalkthroughAt(stale,&why)&&configured.player().center==initial);
+        CHECK(configured.startWalkthroughAt(*start,&why)&&why.empty());
+        CHECK(glm::distance(configured.player().center,glm::vec3(1,.906f,3))<.01f);
+        CHECK(configured.cameraPose().forward.x>.9f);
+        configured.reset();
+        CHECK(glm::distance(configured.player().center,initial)<.001f);
+    }
     cyberpunk::field::ExplorationSession freePlay("walk",false);freePlay.begin(c);
     SDL_Event move{};move.type=SDL_KEYDOWN;move.key.windowID=42;move.key.keysym.sym=SDLK_d;freePlay.event(c,move);
     for(int tick=0;tick<900;++tick){freePlay.begin(c);freePlay.end(c);freePlay.tick();}

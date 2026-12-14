@@ -127,6 +127,69 @@ ExplorationSession::ExplorationSession(std::string name, bool automation,
         }
     }
 }
+std::optional<ExplorationSession::WalkthroughStart> ExplorationSession::walkthroughStart(
+    glm::vec3 origin,glm::vec3 end,std::string* error) const {
+    const auto blocked=[&](const char* message) {
+        if(error) *error=message;
+        return std::nullopt;
+    };
+    if(indoors()) return blocked("Return to the main station first.");
+    const auto player=encounterScene_?encounterScene_->player.controller:collision::CharacterSettings{};
+    const collision::QueryFilter filter{player.layerMask,collision::SensorPolicy::Exclude,player.ignore};
+    const auto delta=end-origin;
+    std::optional<collision::Hit> hit;
+    const auto slope=std::cos(glm::radians(player.maxSlopeDegrees));
+    // A point ray can pass through a shared edge in the ground mesh.
+    // Pick with a 2 mm radius, then test the full character below.
+    if(delta.y>=0||!world_.sweepCapsule({origin,.002f,0},delta,hit,filter)||
+       !hit||hit->initialOverlap||hit->normal.y<slope)
+        return blocked("Choose a walkable floor or ground surface.");
+    // Check the entire player volume above the visible contact. A clear
+    // ray by itself can still leave a shoulder inside a wall or fridge.
+    const float lift=player.radius*.5f;
+    const glm::vec3 up(0,1,0);
+    const collision::Capsule shape{hit->point+up*(player.radius+player.cylinderHalfHeight+lift),
+                                   player.radius,player.cylinderHalfHeight};
+    const auto down=-up*(lift+.05f);
+    std::optional<collision::Hit> floor;
+    if(!world_.sweepCapsule(shape,down,floor,filter)||!floor||floor->initialOverlap||floor->normal.y<slope)
+        return blocked("The player needs more room. Choose a spot away from obstacles.");
+    const auto center=shape.center+down*floor->fraction+up*.006f;
+    const auto npc=encounterScene_?encounterScene_->willie.controller:collision::CharacterSettings{};
+    auto distance=center-npcState_.center;
+    distance.y=std::max(0.f,std::abs(distance.y)-player.cylinderHalfHeight-npc.cylinderHalfHeight);
+    if(glm::length(distance)<player.radius+npc.radius)
+        return blocked("Another character is standing here.");
+    if(error) error->clear();
+    const auto flat=glm::vec2(delta.x,delta.z);
+    const float yaw=glm::length(flat)>.001f?std::atan2(-delta.x,-delta.z):rig_.settings().initialYawRadians;
+    return WalkthroughStart{center,yaw};
+}
+
+bool ExplorationSession::startWalkthroughAt(WalkthroughStart start,std::string* error) {
+    const auto settings=encounterScene_?encounterScene_->player.controller:collision::CharacterSettings{};
+    const auto below=start.center-glm::vec3(0,settings.radius+settings.cylinderHalfHeight+.3f,0);
+    const auto check=walkthroughStart(start.center,below,error);
+    if(!check) return false;
+    if(!std::isfinite(start.yaw)||glm::distance(check->center,start.center)>.01f) {
+        if(error) *error="The floor changed. Choose the starting point again.";
+        return false;
+    }
+    if(!world_.teleportCharacter(playerId_,check->center,error)||
+       !world_.characterState(playerId_,playerState_,error)) return false;
+    if(!rig_.reset(playerState_.center,aspect_,pose_,&world_,error)) return false;
+    camera::ExplorationCameraFrame view{playerState_.center,aspect_};
+    view.lookDeltaRadians.x=start.yaw-pose_.yawRadians;
+    if(!rig_.step(view,pose_,&world_,error)) return false;
+    playerFacing_=std::atan2(-std::sin(start.yaw),-std::cos(start.yaw));
+    requestedMotionAmount_=0;
+    appliedMove_={};
+    appliedRun_=false;
+    suspendInput();
+    record("walkthrough-start");
+    return true;
+}
+
 bool ExplorationSession::playerSpawnHasGround() const {
     if(!encounterScene_) return false;
     const auto& scene=*encounterScene_;

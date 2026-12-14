@@ -849,6 +849,29 @@ public:
         out.edges=collisionPreview_.inspect(*item,yaw,source);
         return !out.edges.empty();
     }
+    bool queryStart(const engine::editor::EditorSceneAssetDrop& pixel,engine::editor::SceneGameStart& request) const {
+        if(activeScene_!="fixture/scene"||!session_||!canPlaceStationProp()||comparison_) return false;
+        const auto ray=layoutEditor_.viewportSegment(pixel);
+        if(!ray) return false;
+        request.label="Walk From Here";
+        request.scenario=walkthroughId;
+        const auto start=session_->walkthroughStart(ray->first,ray->second,&request.blockedReason);
+        if(start) {
+            request.position={start->center.x,start->center.y,start->center.z};
+            request.yawRadians=start->yaw;
+        }
+        return true;
+    }
+    bool placeStart(const engine::editor::SceneGameStart& request,std::string* error) {
+        if(!walkthrough_||request.scenario!=walkthroughId||activeScene_!="fixture/scene"||
+           !request.blockedReason.empty()||!session_||!presentation_) {
+            if(error) *error="Choose a clear starting point in the main station.";
+            return false;
+        }
+        if(!session_->startWalkthroughAt({glm::make_vec3(request.position.data()),request.yawRadians},error)) return false;
+        presentation_->invalidateMotionHistory();
+        return true;
+    }
     bool pickScene(const engine::editor::EditorSceneAssetDrop& pixel,const char* marker,
                    std::vector<engine::editor::ScenePick>& choices) const {
         if(!presentation_||!canPlaceStationProp()||comparison_||!session_) return false;
@@ -3554,6 +3577,19 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneViewExtension* p
 PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionInspectSceneCollisionV1(const engine::editor::IEditorProjectRuntime* runtime,
     const char* id,engine::editor::CollisionPreview* out) {
     return runtime&&out&&static_cast<const Runtime*>(runtime)->inspectCollision(id,*out);
+}
+
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::SceneGameStartTools* phlosionSceneGameStartToolsV1() {
+    using namespace engine::editor;
+    static const SceneGameStartTools tools{
+        [](const IEditorProjectRuntime* runtime,const EditorSceneAssetDrop& pixel,SceneGameStart& start) {
+            return static_cast<const Runtime*>(runtime)->queryStart(pixel,start);
+        },
+        [](IEditorProjectRuntime* runtime,const SceneGameStart& start,std::string* error) {
+            return static_cast<Runtime*>(runtime)->placeStart(start,error);
+        }
+    };
+    return &tools;
 }
 
 PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionPickEditorSceneV1(const engine::editor::IEditorProjectRuntime* runtime,

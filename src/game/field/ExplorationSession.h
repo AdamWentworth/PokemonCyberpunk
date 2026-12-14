@@ -43,6 +43,9 @@ public:
     const camera::ExplorationCameraSettings& settings() const { return rig_.settings(); }
     const OutskirtEncounterScene* encounterScene() const { return encounterScene_ ? &*encounterScene_ : nullptr; }
     void setStationProps(std::vector<StationLayoutPoint> posts) noexcept;
+    struct WalkthroughStart { glm::vec3 center; float yaw; };
+    std::optional<WalkthroughStart> walkthroughStart(glm::vec3 origin, glm::vec3 end, std::string* error) const;
+    bool startWalkthroughAt(WalkthroughStart start, std::string* error);
     bool playerSpawnHasGround() const;
     bool prepareLandscape(const std::optional<engine::scene::LandscapeTerrain>&, collision::ColliderId&, std::string*);
     void discardLandscape(collision::ColliderId);
