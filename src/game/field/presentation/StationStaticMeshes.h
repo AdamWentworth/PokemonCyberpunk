@@ -170,6 +170,24 @@ inline bool stationDetailVisible(const StationImport& model, const glm::mat4& cl
     return true;
 }
 
+inline bool insideStandRoom(glm::vec3 point) {
+    return point.x>9.778f && point.x<17.85f && std::abs(point.z)<7.05f &&
+        point.y>.15f && point.y<3.1f;
+}
+
+// A perspective Scene cutaway can put the visible near plane inside while
+// the camera is still behind the wall. Use its center for room visibility
+// and lighting only. The real eye still drives shading and picking.
+inline glm::vec3 stationReviewPoint(glm::vec3 eye,const glm::mat4& vp) {
+    if(insideStandRoom(eye)) return eye;
+    const auto nearCenter=glm::inverse(vp)*glm::vec4(0,0,-1,1);
+    if(nearCenter.w>1.e-6f) {
+        const auto point=glm::vec3(nearCenter)/nearCenter.w;
+        if(insideStandRoom(point)) return point;
+    }
+    return eye;
+}
+
 // Sight lines through the storefront form a second frustum. Its depth is
 // distance along +X, with the aperture in the YZ plane. No far clip.
 inline glm::mat4 stationWindowClip(glm::vec3 eye) {

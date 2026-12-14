@@ -1050,6 +1050,18 @@ void verifyStandRoom(const cyberpunk::field::StationLayout& layout) {
         CHECK(rail.insideStand && std::holds_alternative<StationAreaLight>(rail.settings));
     }
     presentation::StationImport item{.minimum={-.1f,0,-.1f},.maximum={.1f,.2f,.1f}};
+    {
+        const glm::vec3 eye{13.82f,2.05f,8.22f},target{10.34f,1.44f,3.94f};
+        const auto view=glm::lookAt(eye,target,{0,1,0});
+        const auto normal=glm::perspective(glm::radians(60.f),1.7f,.1f,200.f)*view;
+        const auto cut=glm::perspective(glm::radians(60.f),1.7f,3.96f,200.f)*view;
+        const auto sample=presentation::stationReviewPoint(eye,cut);
+        CHECK(presentation::stationReviewPoint(eye,normal)==eye);
+        CHECK(presentation::insideStandRoom(sample));
+        CHECK(std::abs(glm::distance(eye,sample)-3.96f)<.001f);
+        CHECK(presentation::stationReviewPoint(target,cut)==target);
+        CHECK(presentation::stationReviewPoint(eye,glm::mat4(0))==eye);
+    }
     const auto throughWindow=presentation::stationWindowClip({6,1.76f,-1.04f});
     CHECK(presentation::stationDetailVisible(item,glm::translate(throughWindow,glm::vec3(14,1.5f,-1))));
     CHECK(!presentation::stationDetailVisible(item,glm::translate(throughWindow,glm::vec3(11,.3f,-1))));

@@ -867,7 +867,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     auto vp=reviewMatrix?glm::make_mat4(reviewMatrix):viewProjection(activeCamera,width,height);
     const auto eye=activeCamera.position;
     const float outsideDistance=std::max(9.778f-eye.x,eye.x-17.85f);
-    const bool inStand=outsideDistance<0 && std::abs(eye.z)<7.05f && eye.y>.15f && eye.y<3.1f;
+    const auto roomEye=reviewMatrix && actorDraft?stationReviewPoint(eye,vp):eye;
+    const bool inStand=insideStandRoom(roomEye);
     const bool storefrontVisible=!authoredOnly_ && !s.indoors() && eye.x<9.8f &&
         stationDetailVisible(StationImport{.minimum={9.6f,.89f,-4.68f},.maximum={10.04f,2.63f,2.6f}},vp);
     const bool doorOpen=s.placedActors().hingeAngle("actor/stand-front-door")!=0 ||
@@ -885,7 +886,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     if(interiorLights || (doorway && streetGain<1.f)) street=lastEnvironment_;
     if(!s.indoors()) {
         cyberpunk::environment::applyStationLights(lastEnvironment_,authoredActors,
-            interiorLights?std::optional(eye+activeCamera.forward*2.f):std::nullopt);
+            interiorLights?std::optional(roomEye+activeCamera.forward*2.f):std::nullopt);
         if(doorway && street) {
             // Through the doorway keep the same indoor bounce on both sides
             // while the direct spill from the forecourt fades at the jamb.
@@ -899,7 +900,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     }
     if(rain_) lastEnvironment_=rain_->presentationEnvironment(lastEnvironment_,environment.mistEnabled);
     if(!s.indoors()) {
-        lastEnvironment_.exposure*=std::exp2(stationExposureAt(authoredActors,eye));
+        lastEnvironment_.exposure*=std::exp2(stationExposureAt(authoredActors,roomEye));
         if(std::ranges::any_of(authoredActors,[](const StationActor& actor) {
             const auto* c=std::get_if<engine::scene::ActorComponents>(&actor.settings);
             return actor.enabled&&c&&c->fog&&c->fog->density>0;
