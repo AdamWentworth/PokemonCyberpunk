@@ -892,7 +892,17 @@ void verifyCollisionPreview(const cyberpunk::field::StationLayout& layout,const 
     const auto moved=overlay.inspect(wall,0,&walls);
     CHECK(moved.size()==edges.size());
     CHECK(std::abs(moved.front().a.x-edges.front().a.x-1)<.00001f);
+    for(int i=0;i<3;++i) {
+        CHECK(overlay.inspect(island,0).size()==ramp.size());
+        const auto repeated=overlay.inspect(wall,0,&walls);
+        CHECK(repeated.size()==moved.size()&&repeated.front().a==moved.front().a);
+    }
+    // Replacing either cached outline leaves subsequent selections correct.
+    mesh.asset="primitive/cube";
+    CHECK(overlay.inspect(island,0).size()==12);
+    mesh.asset="primitive/ramp";
     CHECK(overlay.inspect(island,0).size()==ramp.size());
+    CHECK(overlay.inspect(wall,0,&walls).size()==edges.size());
 }
 
 void verifyStationPicks(const cyberpunk::field::StationLayout& layout,const std::filesystem::path& root) {

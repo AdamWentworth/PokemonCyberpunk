@@ -16,13 +16,20 @@ class StationCollisionPreview {
     using Kind=engine::editor::CollisionEdgeKind;
     using Edge=engine::editor::CollisionEdge;
     using Asset=engine::render::gltf::scene::GltfSceneAsset;
-    std::weak_ptr<const Asset> previous_;
-    std::vector<Edge> creases_;
+    struct Outline {
+        std::weak_ptr<const Asset> asset;
+        std::vector<Edge> creases;
+    };
+    std::array<Outline,2> outlines_;
 
-    // Keep only the most recently inspected mesh. Join split UV vertices
-    // by position and leave out flat internal edges between triangles.
-    void prepare(const std::shared_ptr<const Asset>& asset) {
-        if(previous_.lock()==asset) return;
+    // A placement conflict shows both meshes every frame. Keep the pair
+    // in local space without extending either imported asset's lifetime.
+    const std::vector<Edge>& prepare(const std::shared_ptr<const Asset>& asset) {
+        auto& [current,previous]=outlines_;
+        if(current.asset.lock()==asset) return current.creases;
+        std::swap(current,previous);
+        if(current.asset.lock()==asset) return current.creases;
+        // Join split UV vertices by position and omit flat triangle edges.
         using Point=std::array<float,3>;
         struct Face {glm::vec3 normal;bool flat=false;};
         std::map<std::pair<Point,Point>,Face> edges;
@@ -45,12 +52,13 @@ class StationCollisionPreview {
                 }
             }
         }
-        creases_.clear();
+        current.creases.clear();
         for(const auto& [edge,face]:edges) if(!face.flat) {
             const auto& [a,b]=edge;
-            creases_.push_back({{a[0],a[1],a[2]},{b[0],b[1],b[2]}});
+            current.creases.push_back({{a[0],a[1],a[2]},{b[0],b[1],b[2]}});
         }
-        previous_=asset;
+        current.asset=asset;
+        return current.creases;
     }
 
 public:
@@ -103,11 +111,11 @@ public:
             const auto primitive=engine::render::gltf::scene::primitiveSceneAsset(mesh.asset);
             if(actor.meshCollision||primitive) {
                 if(!primitive&&(!imported||!imported->asset)) return out;
-                prepare(primitive?primitive:imported->asset);
+                const auto& creases=prepare(primitive?primitive:imported->asset);
                 const auto origin=primitive?glm::vec3{}:field::presentation::stationImportOrigin(*imported);
                 const auto scale=primitive?engine::scene::primitiveMeshDimensions(mesh):glm::vec3(mesh.scale);
                 auto world=[&](glm::vec3 p) { return actor.position+rotation*((p-origin)*scale); };
-                for(const auto& edge:creases_) out.push_back({world(edge.a),world(edge.b)});
+                for(const auto& edge:creases) out.push_back({world(edge.a),world(edge.b)});
             } else {
                 const auto half=mesh.half*mesh.scale;
                 box(field::stationBoxCenter(actor.position,rotation,half,c->hinge.has_value()),half,rotation,Kind::Solid);
