@@ -168,13 +168,21 @@ class StationPacing(unittest.TestCase):
         def summary(data, warmup, samples):
             return {k: dict(samples=sum(f.get(k) is not None for f in data["frames"][warmup:]))
                     for k in pace.METRICS}
-        rows = [dict.fromkeys(pace.METRICS, 1.) | dict(frame=n, spans=[]) for n in range(1, pace.FRAMES + 1)]
+        rows = [dict.fromkeys(pace.METRICS, 1.) | dict(frame=n, begin_wait_ms=0., spans=[])
+                for n in range(1, pace.FRAMES + 1)]
         profile = dict(api="vulkan", frames=rows)
         self.assertEqual(len(pace.checked_frames(profile, "vulkan", summary)), pace.FRAMES - pace.WARMUP)
         rows[-1]["spans"] = [{}]
         with self.assertRaisesRegex(ValueError, "totals only"):
             pace.checked_frames(profile, "vulkan", summary)
         rows[-1]["spans"] = []
+        for key, bad in (("cpu_frame_ms", 1.5), ("begin_wait_ms", .1), ("present_ms", float("nan")),
+                         ("begin_wait_ms", None)):
+            original = rows[-1][key]
+            rows[-1][key] = bad
+            with self.assertRaisesRegex(ValueError, "Inconsistent host timing"):
+                pace.checked_frames(profile, "vulkan", summary)
+            rows[-1][key] = original
         rows[-1]["cpu_interval_ms"] = None
         with self.assertRaisesRegex(ValueError, "adjacent intervals"):
             pace.checked_frames(profile, "vulkan", summary)
@@ -183,11 +191,29 @@ class StationPacing(unittest.TestCase):
             pace.checked_frames(profile, "vulkan", summary)
 
     def test_counts_are_strict_and_do_not_round_the_threshold(self):
-        rows = [dict.fromkeys(pace.METRICS, 1.) | dict(cpu_interval_ms=t) for t in (25., 30., 1000 / 30, 33.34)]
+        rows = [dict.fromkeys(pace.METRICS, 1.) | dict(cpu_interval_ms=t, begin_wait_ms=0., frame=i)
+                for i, t in enumerate((25., 30., 1000 / 30, 33.34), 1)]
         result = pace.measure(rows, lambda _: {})
         self.assertEqual(result["samples"], 4)
         self.assertEqual(result["cpu_interval_ms"], dict(over_25_ms=3, over_30_ms=2, over_30fps_budget=1))
         self.assertEqual(result["gpu_interval_ms"]["over_30_ms"], 0)
+        for name, stats in result["host_intervals"].items():
+            self.assertEqual(stats["over"]["samples"], result["cpu_interval_ms"][name])
+
+    def test_host_segments_keep_process_boundaries_and_exclude_nested_waits(self):
+        rows = [dict(frame=i, cpu_interval_ms=t, cpu_frame_ms=t - 1, begin_wait_ms=4.,
+                     present_ms=2., fence_wait_ms=3., gpu_ms=17.)
+                for i, t in ((31, 31.), (32, 33.), (31, 32.), (32, 30.), (33, 31.))]
+        result = pace.host_intervals(rows, 30)
+        self.assertEqual(result["longest_over"], 2)
+        self.assertEqual(result["at_or_below"]["samples"], 1)
+        slow = result["over"]
+        self.assertEqual(slow["samples"], 4)
+        self.assertEqual(slow["mean_host_ms"], dict(between_frames=1., begin=4., other_in_frame=24.75, present=2.))
+        self.assertEqual(sum(slow["mean_host_ms"].values()), slow["mean_interval_ms"])
+        self.assertEqual(slow["mean_gpu_ms"], 17.)
+        self.assertEqual(pace.host_intervals(rows, 33)["over"], dict(samples=0))
+        self.assertEqual(pace.host_intervals(rows, 25)["at_or_below"], dict(samples=0))
 
 
 if __name__ == "__main__":

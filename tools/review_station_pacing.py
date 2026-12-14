@@ -45,14 +45,54 @@ def checked_frames(profile, api, summarize):
     if any(f["spans"] for f in rows) or any(stats.get(field, {}).get("samples") != FRAMES - WARMUP
                                            for field in ("cpu_interval_ms", "gpu_interval_ms", "fence_wait_ms")):
         raise ValueError("Expected totals only with complete adjacent intervals and fence waits")
+    for row in rows[WARMUP:]:
+        frame, begin, present = (row.get(k) for k in ("cpu_frame_ms", "begin_wait_ms", "present_ms"))
+        if (not all(type(t) in (float, int) and math.isfinite(t) and t >= 0 for t in (frame, begin, present)) or
+                frame > row["cpu_interval_ms"] + 1e-5 or begin + present > frame + 1e-5):
+            raise ValueError(f"Inconsistent host timing at frame {row['frame']}")
     return rows[WARMUP:]
+
+
+def host_intervals(rows, cutoff):
+    """Partition elapsed host time without adding nested waits or overlapping GPU work."""
+    groups = {"at_or_below": [], "over": []}
+    longest = streak = 0
+    previous = None
+    for row in rows:
+        slow = row["cpu_interval_ms"] > cutoff
+        groups["over" if slow else "at_or_below"].append(row)
+        if previous is None or row["frame"] != previous + 1:
+            streak = 0  # New process in a pooled sample.
+        streak = streak + 1 if slow else 0
+        longest = max(longest, streak)
+        previous = row["frame"]
+
+    def summary(batch):
+        if not batch:
+            return dict(samples=0)
+
+        def mean(key):
+            return math.fsum(row[key] for row in batch) / len(batch)
+
+        interval = mean("cpu_interval_ms")
+        frame = mean("cpu_frame_ms")
+        begin = mean("begin_wait_ms")
+        present = mean("present_ms")
+        return dict(samples=len(batch), mean_interval_ms=interval, mean_gpu_ms=mean("gpu_ms"),
+                    mean_host_ms=dict(between_frames=interval - frame, begin=begin,
+                                      other_in_frame=frame - begin - present, present=present))
+
+    return dict(threshold_ms=cutoff, longest_over=longest,
+                at_or_below=summary(groups["at_or_below"]), over=summary(groups["over"]))
 
 
 def measure(rows, distribution):
     result = {field: distribution([f[field] for f in rows]) for field in METRICS}
     result["samples"] = len(rows)
+    limits = {"over_25_ms": 25, "over_30_ms": 30, "over_30fps_budget": 1000 / 30}
+    result["host_intervals"] = {name: host_intervals(rows, ms) for name, ms in limits.items()}
     for key in ("cpu_interval_ms", "gpu_interval_ms"):
-        for name, ms in (("over_25_ms", 25), ("over_30_ms", 30), ("over_30fps_budget", 1000 / 30)):
+        for name, ms in limits.items():
             result[key][name] = sum(f[key] > ms for f in rows)
     return result
 
