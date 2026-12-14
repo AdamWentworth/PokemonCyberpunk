@@ -1,4 +1,4 @@
-"""Verify a guarded Qt scene arrangement on a disposable Outskirt station layout."""
+"""Verify guarded scene edits on a disposable Outskirt station layout."""
 
 import argparse
 import asyncio
@@ -48,6 +48,8 @@ def prepare_copy(source: Path, original: bytes, directory: Path) -> tuple[Path, 
     encounter_file = directory / "encounter.json"
     write_json(encounter_file, encounter)
     station["encounter"] = str(encounter_file)
+    station["layout_override"] = str(layout)
+    environment["PHLOSION_OUTSKIRT_ENCOUNTER_JSON"] = str(encounter_file)
     catalog = directory / "locations.json"
     write_json(catalog, locations)
     environment.update(PHLOSION_EDITOR_LOCATIONS_JSON=str(catalog), PHLOSION_WORLD_ENVIRONMENT="noon",
@@ -56,6 +58,87 @@ def prepare_copy(source: Path, original: bytes, directory: Path) -> tuple[Path, 
     bindings = directory / "environment.json"
     write_json(bindings, environment)
     return layout, bindings
+
+
+async def verify_market(client, request, directory: Path, layout: Path) -> dict:
+    """Run guarded mesh and parent commands without opening a window or a renderer."""
+    parent = "actor/stand-market-island"
+    row = [f"actor/stand-market-super-potion-{i}" for i in range(1, 8)]
+    initial = read_json(layout)
+    actors = {a["id"]: a for a in initial["scene_actors"]}
+    children = {key for key, item in actors.items() if item.get("attached_to") == parent}
+    assert children.issuperset(row)
+    lines = layout.read_bytes().splitlines()
+    assert len(lines) > len(actors)
+    shift = 0.0625
+
+    async def inspect(ids):
+        result = await request("inspect_scene", {"object_ids": ids, "measure_meshes": True})
+        return {item["id"]: item for item in result.structured_content["layout_objects"]}
+
+    async def apply(plan):
+        return (await request("apply_transforms", {"plan": plan})).structured_content
+
+    async def reject(plan, diagnostic):
+        before = layout.read_bytes()
+        result = await client.call_tool("apply_transforms", {"plan": plan})
+        assert result.is_error and any(diagnostic in getattr(item, "text", "") for item in result.content), result.content
+        assert layout.read_bytes() == before
+
+    original = await inspect([parent, *row])
+    assert original[parent]["name"] == actors[parent]["name"]
+    destination = list(original[parent]["translation"])
+    destination[0] += shift
+    move = (await request("prepare_transforms", {"edits": [
+        {"object_id": parent, "update": {"translation": destination}}
+    ]})).structured_content
+    assert set(move["expected_dependents"]) == children
+    anchor = original[row[0]]
+    conflict = {"edits": [
+        {"object_id": parent, "update": {"translation": destination}},
+        {"object_id": row[0], "update": {"translation": anchor["translation"]}}
+    ]}
+    blocked = await client.call_tool("prepare_transforms", conflict)
+    assert blocked.is_error and any("differently than requested" in getattr(item, "text", "")
+                                    for item in blocked.content), blocked.content
+    write_json(directory / "move-island.json", move)
+    gap = 0.035
+    spacing = (await request("prepare_arrangement", {
+        "object_ids": row, "axis": "z", "mode": "fixed_gap", "gap": gap
+    })).structured_content
+    assert not spacing["expected_dependents"]
+    write_json(directory / "space-row.json", spacing)
+    assert read_json(layout) == initial
+    arranged = await apply(spacing)
+    assert set(arranged["objects"]) == set(row)
+    measured = await inspect(row)
+    boxes = [measured[key]["mesh_bounds"] for key in row]
+    gaps = [right["minimum"][2] - left["maximum"][2] for left, right in zip(boxes, boxes[1:])]
+    assert all(math.isclose(value, gap, abs_tol=0.00001) for value in gaps), gaps
+    assert boxes[0] == original[row[0]]["mesh_bounds"]
+    await reject(move, "dependent objects")
+    await apply(arranged["reverse"])
+    restored = await inspect(row)
+    assert all(restored[key]["translation"] == original[key]["translation"] for key in row)
+
+    moved = await apply(move)
+    assert set(moved["objects"]) == {parent, *children}
+    assert set(moved["reverse"]["expected_dependents"]) == children
+    for key, before in move["expected_dependents"].items():
+        after = moved["objects"][key]
+        assert math.isclose(after["translation"][0] - before["translation"][0], shift, abs_tol=1.e-5)
+        assert after["translation"][1:] == before["translation"][1:]
+    write_json(directory / "move-back.json", moved["reverse"])
+    back = await apply(moved["reverse"])
+    assert all(back["objects"][key] == state for key, state in move["expected_dependents"].items())
+    assert back["objects"][parent]["translation"] == original[parent]["translation"]
+    current = layout.read_bytes().splitlines()
+    assert len(current) == len(lines)
+    changes = [json.loads(before.rstrip(b","))["id"] for before, after in zip(lines, current) if before != after]
+    assert set(changes) <= {parent, *children}
+    return {"parent": parent, "attached": len(children), "translation_x": shift, "row": row,
+            "other_rows_preserved": True, "stationary_anchor_checked": True,
+            "gaps": gaps, "stale_dependent_rejected": True, "reverse_restored_transforms": True}
 
 
 async def verify(args) -> None:
@@ -68,15 +151,17 @@ async def verify(args) -> None:
     tool = args.engine_binaries.resolve() / f"PhlosionSceneEdit{suffix}"
     qt_editor = args.engine_binaries.resolve() / f"qt-editor/PhlosionQtEditor{suffix}"
     server = args.engine_source.resolve() / "tools/scene_mcp/server.py"
-    for path in (tool, qt_editor, server):
+    for path in (tool, server) if args.plans_only else (tool, qt_editor, server):
         if not path.is_file():
             raise ValueError(f"Missing scene bridge input {path}")
     environment_names = ("PATH", "DISPLAY", "XAUTHORITY", "XDG_RUNTIME_DIR", "QT_QPA_PLATFORM",
                          "SDL_VIDEODRIVER", "LD_LIBRARY_PATH", "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "LP_NUM_THREADS")
     host_environment = {name: os.environ[name] for name in environment_names if name in os.environ}
-    command = ["-B", str(server), "--tool", str(tool), "--qt-editor", str(qt_editor),
+    command = ["-B", str(server), "--tool", str(tool),
                "--project", str(PROJECT / "phlosion.project.json"), "--scene", "fixture/scene",
                "--environment-file", str(bindings), "--allow-write", "--timeout", str(args.timeout)]
+    if not args.plans_only:
+        command.extend(["--qt-editor", str(qt_editor)])
     parameters = StdioServerParameters(command=sys.executable, args=command, env=host_environment)
 
     try:
@@ -85,6 +170,13 @@ async def verify(args) -> None:
                 result = await client.call_tool(name, arguments)
                 assert not result.is_error, result.content
                 return result
+
+            if args.plans_only:
+                report = await verify_market(client, request, directory, layout)
+                report["source_sha256"] = hashlib.sha256(original).hexdigest()
+                write_json(directory / "report.json", report)
+                print(f"Verified mesh gaps and {report['attached']} attached objects. See {directory}")
+                return
 
             async def capture(name, file, arguments=None):
                 response = await request(name, {"renderer": args.renderer, **(arguments or {})})
@@ -152,7 +244,9 @@ if __name__ == "__main__":
                         help="Directory containing PhlosionSceneEdit and qt-editor")
     parser.add_argument("--environment", type=Path, required=True, help="Prepared Cyberpunk environment JSON")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--renderer", choices=("d3d12", "vulkan"), required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--renderer", choices=("d3d12", "vulkan"), help="Compare the Qt boundary arrangement captures.")
+    mode.add_argument("--plans-only", action="store_true", help="Check market shelf plans with the terminal tool only.")
     parser.add_argument("--timeout", type=float, default=120)
     options = parser.parse_args()
     if not 0 < options.timeout <= 900:
