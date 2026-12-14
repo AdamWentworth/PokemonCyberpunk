@@ -46,6 +46,20 @@ class StationDensity(unittest.TestCase):
         with self.assertRaises(ValueError):
             density.variant(base, "props-48")
 
+    def test_population_checks_each_workload_against_the_same_device_and_room(self):
+        api = density.APIS[0]
+        runs = {f"{api}-{case}": dict(device="gpu", objects=12 + int(case.split("-")[1]))
+                for case in reversed(density.CASES)}
+        density.check_population(runs, api)
+        chairs = runs[f"{api}-props-48"]
+        chairs["objects"] -= 1
+        with self.assertRaisesRegex(ValueError, "props-48"):
+            density.check_population(runs, api)
+        chairs["objects"] += 1
+        runs[f"{api}-crowd-4"]["device"] = "another"
+        with self.assertRaisesRegex(ValueError, "crowd-4"):
+            density.check_population(runs, api)
+
     def test_report_rejects_changed_path_or_missing_residents(self):
         api = density.APIS[0]
         placed = {"actor/stand-front-door": dict(hinge_degrees=96)}

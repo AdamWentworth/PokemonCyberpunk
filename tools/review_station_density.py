@@ -76,9 +76,26 @@ def measure(folder, api, case, profiler):
     timings = read(summary)
     if timings["api"] != api or timings["last_frame"] != FRAMES:
         raise ValueError(f"Unexpected profile in {folder}")
+    collection = state["environment"]["scene_collection"]
+    phases = timings["phases"]
     return dict(device=state["gpu"], packets=int(packets[-1]) if packets else None,
+                objects=collection["objects"], requests=collection["requests"],
                 cpu=timings["cpu_frame_ms"], gpu=timings["gpu_ms"],
-                actor_cpu=timings["phases"]["field-view/actor-prepare"]["cpu_ms"])
+                actor_cpu=phases["field-view/actor-prepare"]["cpu_ms"],
+                view_plan_cpu=phases["field-view/view-plan"]["cpu_ms"],
+                actor_draw_cpu=phases["view-geometry/actors"]["cpu_ms"])
+
+
+def check_population(runs, api):
+    # Static chairs do not appear in the runtime's interactive actor list.
+    baseline = runs[f"{api}-props-0"]
+    for case in CASES:
+        row = runs[f"{api}-{case}"]
+        expected = baseline["objects"] + int(case.split("-")[1])
+        if row["device"] != baseline["device"] or row["objects"] != expected:
+            raise ValueError(f"Unexpected device or object count in {api} {case}. "
+                             f"Expected {baseline['device']} and {expected} objects, "
+                             f"got {row['device']} and {row['objects']}")
 
 
 def main():
@@ -136,6 +153,7 @@ def main():
             runs[folder.name] = row
             print(folder.name, "CPU / GPU p50 ms", round(row["cpu"]["median"], 2),
                   round(row["gpu"]["median"], 2), "packets", row["packets"], flush=True)
+        check_population(runs, api)
     if any(digest(path) != checksum for path, checksum in inputs.items()):
         raise ValueError("Benchmark inputs changed during the run")
     write(out / "density.json", dict(runtime_sha256=inputs[args.runtime], layout_sha256=inputs[layout],
