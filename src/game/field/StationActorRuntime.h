@@ -20,6 +20,7 @@ class StationActorRuntime {
 public:
     void bind(std::span<const StationActor> actors,engine::collision::CollisionWorld& world,
         std::string_view controlledPawn={});
+    void refreshHinges(std::span<const StationActor> actors) noexcept;
     void reset(engine::collision::CollisionWorld& world);
     static bool prepareBlockout(std::span<const StationActor>,engine::collision::CollisionWorld&,
         std::vector<engine::collision::ColliderId>& prepared,std::string* error);

@@ -175,6 +175,19 @@ void StationActorRuntime::replaceBlockout(collision::CollisionWorld& world,std::
     blockoutColliders_=std::move(colliders);
 }
 
+void StationActorRuntime::refreshHinges(std::span<const StationActor> actors) noexcept {
+    // The editor can tune a hinge without rebuilding its panel or sensor.
+    // Leave live trigger, collision and audio state for the normal Play reset.
+    for(auto& item:instances_) {
+        auto& hinge=std::get<scene::ActorComponents>(item.actor.settings).hinge;
+        if(!hinge) continue;
+        const auto source=std::ranges::find(actors,item.actor.id,&StationActor::id);
+        if(source==actors.end()) continue;
+        const auto* components=std::get_if<scene::ActorComponents>(&source->settings);
+        if(components&&components->hinge) *hinge=*components->hinge;
+    }
+}
+
 void StationActorRuntime::reset(collision::CollisionWorld& world) {
     output_.stopAll();
     notifications_.clear();

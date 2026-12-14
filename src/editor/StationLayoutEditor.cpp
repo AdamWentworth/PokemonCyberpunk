@@ -377,6 +377,7 @@ bool StationLayoutEditor::canReuseActorState(std::span<const field::StationActor
             const auto* next=std::get_if<ActorComponents>(&after.settings);
             if(!parts||!next) return false;
             if(parts->mesh&&next->mesh) {
+                if(parts->hinge&&next->hinge) parts->hinge=next->hinge;
                 parts->mesh->tint=next->mesh->tint;
                 expected.sharedTint=after.sharedTint;
                 expected.materialOverrides=after.materialOverrides;
@@ -399,7 +400,30 @@ bool StationLayoutEditor::canReuseActorState(std::span<const field::StationActor
 }
 bool StationLayoutEditor::canReuseStaticMeshes(std::span<const field::StationActor> current, std::string_view preparedImport) const {
     const auto dynamic=[](const auto& actor) { return !field::isStationStaticGeometry(actor); };
-    if(!std::ranges::equal(current|std::views::filter(dynamic),draft_.actors|std::views::filter(dynamic))) return false;
+    const auto unchangedOrMovedLight=[](const field::StationActor& before,const field::StationActor& after) {
+        if(before==after) return true;
+        if(before.attachedTo.empty()) return false;
+        // Lights follow the fixture in world space. They have no collider
+        // or trigger state to recreate when we rebuild the static solids.
+        auto moved=before;
+        moved.position=after.position;
+        if(auto* light=std::get_if<field::StationAreaLight>(&moved.settings)) {
+            const auto* next=std::get_if<field::StationAreaLight>(&after.settings);
+            if(!next) return false;
+            light->rotation=next->rotation;
+        } else {
+            auto* parts=std::get_if<ActorComponents>(&moved.settings);
+            const auto* next=std::get_if<ActorComponents>(&after.settings);
+            if(!parts||!parts->pointLight||*parts!=ActorComponents{.pointLight=parts->pointLight}||
+               !next||!next->pointLight) return false;
+            auto& cone=parts->pointLight->cone;
+            const auto& aim=next->pointLight->cone;
+            if(cone&&aim) { cone->yaw=aim->yaw;cone->pitch=aim->pitch; }
+        }
+        return moved==after;
+    };
+    if(!std::ranges::equal(current|std::views::filter(dynamic),draft_.actors|std::views::filter(dynamic),
+                           unchangedOrMovedLight)) return false;
     // Count disabled meshes too. The first placement can bring its own
     // validated model. Last removal still needs the old GPU scope retired.
     auto available=stationImports(current);

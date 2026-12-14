@@ -166,6 +166,7 @@ void ExplorationSession::setStationProps(std::vector<StationLayoutPoint> posts) 
 }
 void ExplorationSession::setStationActors(std::vector<StationActor> actors) noexcept {
     assert(encounterScene_&&encounterScene_->layout);
+    placedActors_.refreshHinges(actors);
     encounterScene_->layout->actors=std::move(actors);
 }
 

@@ -140,6 +140,19 @@ void verifyActorRuntime() {
     CHECK(!step()&&runtime.state()["placed"]["actor/sphere"]["enter"]==0);
     CHECK(world.teleportCharacter(player,{12,1,0},&error));
     CHECK(!step()&&runtime.state()["placed"]["actor/sphere"]["enter"]==1);
+
+    std::vector<StationActor> edited(std::begin(actors),std::end(actors));
+    std::get<scene::ActorComponents>(edited[3].settings).hinge->automatic=false;
+    std::get<scene::ActorComponents>(edited[4].settings).hinge->swing=-40;
+    runtime.refreshHinges(edited);
+    runtime.reset(world);
+    CHECK(world.teleportCharacter(player,{0,1,0},&error));
+    for(int tick=0;tick<45;++tick) CHECK(!step());
+    CHECK(runtime.hingeAngle("actor/door-a")==0&&runtime.hingeAngle("actor/door-b")==-40);
+    runtime.refreshHinges(actors);
+    runtime.reset(world);
+    for(int tick=0;tick<45;++tick) CHECK(!step());
+    CHECK(runtime.hingeAngle("actor/door-a")>89&&runtime.hingeAngle("actor/door-b")<-64);
 }
 
 template<class F> void rejects(F f) { bool rejected=false;try {f();} catch(const std::exception&) {rejected=true;} CHECK(rejected); }
@@ -253,6 +266,7 @@ void verifySharedProperties(const std::filesystem::path& path,const cyberpunk::f
     bad=doors;bad.back().actor="actor/missing";reject(bad);
     bad=doors;bad.pop_back();reject(bad);
     CHECK(editor.stageSharedProperties("mesh-yaw",doors,linked,&error)&&linked.empty());
+    CHECK(!editor.canReuseActorState(layout.actors)&&!editor.canReuseStaticMeshes(layout.actors));
     const auto yaw=[&](const char* id){return std::get<ActorComponents>(editor.actor(id)->settings).mesh->yaw;};
     CHECK(yaw(front)==-88.f&&yaw(rear)==92.f&&StationLayout::load(path)==layout);
     CHECK(!editor.stageSharedProperties("mesh-yaw",doors,linked,&error)&&yaw(front)==-88.f);
@@ -260,6 +274,7 @@ void verifySharedProperties(const std::filesystem::path& path,const cyberpunk::f
     CHECK(!editor.canUndo()&&editor.draft()==layout);
     const std::vector<SharedPropertyChange> autoOpen{{front,true,false},{rear,true,false}};
     CHECK(editor.stageSharedProperties("automatic",autoOpen,linked,&error)&&linked.empty());
+    CHECK(editor.canReuseActorState(layout.actors));
     CHECK(editor.commit(&error)&&editor.canUndo());
     for(auto id:{front,rear}) CHECK(!std::get<ActorComponents>(editor.actor(id)->settings).hinge->automatic);
     const auto saved=editor.draft();
@@ -269,6 +284,7 @@ void verifySharedProperties(const std::filesystem::path& path,const cyberpunk::f
     const std::vector<SharedPropertyChange> fridges{
         {"actor/stand-display-freezer-1",90.f,91.f},{"actor/stand-display-freezer-2",90.f,89.f}};
     CHECK(editor.stageSharedProperties("mesh-yaw",fridges,linked,&error)&&linked.size()==264);
+    CHECK(editor.canReuseStaticMeshes(saved.actors)&&!editor.canReuseActorState(saved.actors));
     for(std::size_t i=0;i<saved.actors.size();++i) {
         const auto& before=saved.actors[i];
         const bool explicitEdit=std::ranges::find(fridges,before.id,&SharedPropertyChange::actor)!=fridges.end();
