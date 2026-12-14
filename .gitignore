@@ -11,5 +11,7 @@
 /content/phlosion/*
 !/content/phlosion/.gitkeep
 /content/autochess
+# Local Asset Browser renders from prepared game content.
+/content/thumbnails/
 /config/render/world_materials.json
 __pycache__/
