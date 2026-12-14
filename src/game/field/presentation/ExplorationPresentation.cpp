@@ -320,7 +320,7 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
         if(!encounter->layout->boxes().empty()) boundary_=std::make_unique<StationBoundary>(*encounter->layout);
         initialStationProps_=encounter->layout->props;
     }
-    if (outskirtMode_ || calibration_) atmosphere_=std::make_unique<render::AtmosphereSky>();
+    if (!outskirtMode_ && calibration_) atmosphere_=std::make_unique<render::AtmosphereSky>();
     if (outskirtMode_) {
         const auto environment = encounter ? std::optional<std::string>(encounter->environmentPath) : engine::env::get("PHLOSION_OUTSKIRT_ENVIRONMENT_GLB");
         const auto player = fieldCharacter(encounter && encounter->layout);
@@ -330,45 +330,45 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
         std::string error;
         const auto* profile = encounter ? (encounter->outdoorProfile ? &*encounter->outdoorProfile : nullptr) : cyberpunk::environment::configuredOutdoorProfile();
         const auto characterOptions = player.lod ? loadCharacterLodProfile(*player.lod) : GltfSceneLoadOptions{};
-        std::vector<engine::assets::ResourceRequest> preparation;
-        if(auto* bank=engine::assets::currentResourceBank()) {
-            preparation.push_back(requestGltfSceneAsset(*bank,*environment,
-                cyberpunk::environment::outdoorSceneLoadOptions(*environment,profile)));
-            preparation.push_back(requestGltfSceneAsset(*bank, *character, characterOptions));
+        auto* bank = engine::assets::currentResourceBank();
+        engine::assets::ResourceRequest outdoor, playerModel;
+        if(bank) playerModel=requestGltfSceneAsset(*bank,*character,characterOptions);
+        atmosphere_=std::make_unique<render::AtmosphereSky>();
+        const auto outdoorOptions = cyberpunk::environment::outdoorSceneLoadOptions(*environment, profile);
+        std::unordered_map<std::string,engine::assets::ResourceRequest> cast;
+        if(bank) {
+            // Keep the exact requests for this load. Asking the bank for
+            // the same key again would reread and verify every dependency.
+            outdoor=requestGltfSceneAsset(*bank,*environment,outdoorOptions);
             if(encounter) {
-                preparation.push_back(requestGltfSceneAsset(*bank,encounter->willieModel));
-                if(encounter->interior)
-                    preparation.push_back(requestGltfSceneAsset(*bank,encounter->interior->environment));
-                if(const auto* room=encounter->residentScene()) {
-                    for(const auto& actor:room->residents)
-                        preparation.push_back(requestGltfSceneAsset(*bank,actor.model));
-                }
-                if(encounter->story)for(const auto& actor:encounter->story->actors)
-                    preparation.push_back(requestGltfSceneAsset(*bank,actor.model));
+                const auto enqueue=[&](const std::string& path) {
+                    if(!cast.contains(path)) cast.emplace(path,requestGltfSceneAsset(*bank,path));
+                };
+                enqueue(encounter->willieModel);
+                if(encounter->interior) enqueue(encounter->interior->environment);
+                if(const auto* room=encounter->residentScene())
+                    for(const auto& actor:room->residents) enqueue(actor.model);
+                if(encounter->story) for(const auto& actor:encounter->story->actors) enqueue(actor.model);
             }
         }
-        require(loadGltfSceneAsset(*environment, outskirt_, &error, cyberpunk::environment::outdoorSceneLoadOptions(*environment,profile)), error);
+        const auto loadCast=[&](const std::string& path) {
+            if(bank) return cast.at(path).get<GltfSceneAsset>();
+            std::shared_ptr<const GltfSceneAsset> asset;
+            require(loadGltfSceneAsset(path,asset,&error),error);
+            return asset;
+        };
+        if(bank) outskirt_=outdoor.get<GltfSceneAsset>();
+        else require(loadGltfSceneAsset(*environment,outskirt_,&error,outdoorOptions),error);
         if(encounter&&encounter->layout) {
             stationAssembly_=findStationAssembly(*outskirt_);
-            const auto ensureImport=[&](const std::string& id) {
-                auto [entry, added] = stationImports_.try_emplace(id);
-                if (added) {
-                    require(loadStationImport(projectRoot_, id, entry->second, &error), error);
-                    if(isStandStock(id)) {
-                        StationImport small;
-                        require(loadStockLod(entry->second,small,&error),error);
-                        if(small.asset) stockLods_.emplace(id,std::move(small));
-                    }
-                }
-            };
             for(const auto& actor:encounter->layout->actors) {
                 const auto* c=std::get_if<engine::scene::ActorComponents>(&actor.settings);
                 if(c&&c->mesh) {
                     const auto& id = c->mesh->asset;
                     if (isStationImport(id)) {
                         require(c->mesh->material.empty(), "Imported meshes use their cooked materials.");
-                        ensureImport(id);
-                        for(const auto& [_,binding]:actor.materialOverrides) ensureImport(binding.source);
+                        stationImports_.try_emplace(id);
+                        for(const auto& [_,binding]:actor.materialOverrides) stationImports_.try_emplace(binding.source);
                     } else {
                         require(stationAssetPart(id) || primitiveSceneAsset(id), "Missing actor mesh: " + id);
                         if (!engine::scene::isPrimitiveMesh(*c->mesh)) (void)resolveStationMaterial(*outskirt_,c->mesh->material);
@@ -394,20 +394,37 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
                 }
             }
         }
-        atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*outskirt_);
-        if(!authoredOnly_) {
-            {
-                cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-rain");
-                rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(
-                    *outskirt_,atmosphereBackdropNodes_,profile,rainStyle,std::move(existingRainCover));
+        const auto prepareOutdoors=[&] {
+            atmosphereBackdropNodes_ = cyberpunk::environment::outskirtAtmosphereBackdropNodes(*outskirt_);
+            if(!authoredOnly_) {
+                {
+                    cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-rain");
+                    rain_=std::make_unique<cyberpunk::environment::OutdoorRain>(
+                        *outskirt_,atmosphereBackdropNodes_,profile,rainStyle,std::move(existingRainCover));
+                }
+                fixtures_.bind(*outskirt_,rain_->profile());
+                wind_.bind(*outskirt_);
+                { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-diffuse"); diffuse_.bind(*outskirt_,rain_->profile()); }
+                { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-foliage"); foliage_=std::make_unique<cyberpunk::environment::OutdoorFoliage>(outskirt_->sourcePath,profile?profile->id:""); }
+                { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-wet-surfaces"); surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,outskirt_->sourceIdentity); }
+                { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-weather-audio"); acoustics_=std::make_unique<cyberpunk::environment::WeatherAcoustics>(*rain_,false); }
             }
-            fixtures_.bind(*outskirt_,rain_->profile());
-            wind_.bind(*outskirt_);
-            { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-diffuse"); diffuse_.bind(*outskirt_,rain_->profile()); }
-            { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-foliage"); foliage_=std::make_unique<cyberpunk::environment::OutdoorFoliage>(outskirt_->sourcePath,profile?profile->id:""); }
-            { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-wet-surfaces"); surfaces_=std::make_unique<cyberpunk::environment::OutdoorSurfaces>(*rain_,outskirt_->sourceIdentity); }
-            { cyberpunk::battle::presentation::BattlePerformance startupPhaseTrace("load-field-weather-audio"); acoustics_=std::make_unique<cyberpunk::environment::WeatherAcoustics>(*rain_,false); }
-        }
+        };
+        // Decode each published fixture once while the owner prepares
+        // weather and lighting. The worker only writes the two import maps.
+        const auto loadImports=[&] {
+            std::string problem;
+            for(auto& [id,entry]:stationImports_) {
+                require(loadStationImport(projectRoot_,id,entry,&problem),problem);
+                if(isStandStock(id)) {
+                    StationImport small;
+                    require(loadStockLod(entry,small,&problem),problem);
+                    if(small.asset) stockLods_.emplace(id,std::move(small));
+                }
+            }
+        };
+        if(stationImports_.empty()) prepareOutdoors();
+        else collectionScheduler_.collectIndependent(prepareOutdoors,loadImports);
         // Keep the fixed jambs and lintels. Only the field's moving actors
         // replace the baked leaves. The battle still sees closed doors.
         if(encounter && encounter->layout) {
@@ -425,21 +442,20 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
             std::ranges::sort(atmosphereBackdropNodes_);
         }
         require(sampleGltfScenePose(outskirt_, 0, kBindPoseClip, outskirtPose_, &error), error);
-        if (!loadGltfSceneAsset(*character, wes_, &error, characterOptions))
-            throw std::runtime_error(error);
+        if(bank) wes_=playerModel.get<GltfSceneAsset>();
+        else require(loadGltfSceneAsset(*character,wes_,&error,characterOptions),error);
         if (player.cloth && !player.cloth->empty())
             wesCloth_ = std::make_unique<OutskirtCloth>(*wes_, *player.cloth);
         if (player.hair && !player.hair->empty())
             wesHairWind_ = std::make_unique<OutskirtHairWind>(*wes_, *player.hair);
         if (encounter) {
             if (encounter->interior) {
-                require(loadGltfSceneAsset(encounter->interior->environment,interiorAsset_,&error),error);
+                interiorAsset_=loadCast(encounter->interior->environment);
                 require(sampleGltfScenePose(interiorAsset_,0,kBindPoseClip,interiorPose_,&error),error);
             }
             if (const auto* room = encounter->residentScene()) {
                 for (const auto& actor : room->residents) {
-                    std::shared_ptr<const GltfSceneAsset> asset;
-                    require(loadGltfSceneAsset(actor.model,asset,&error),error);
+                    auto asset=loadCast(actor.model);
                     require(actor.clip < static_cast<int>(asset->animations.size()) &&
                             asset->animations[actor.clip].name == actor.animation &&
                             asset->animations[actor.clip].durationSec > 0,
@@ -447,7 +463,7 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
                     residents_.push_back(std::move(asset));
                 }
             }
-            require(loadGltfSceneAsset(encounter->willieModel, willie_, &error), error);
+            willie_=loadCast(encounter->willieModel);
             for (std::size_t i = 0; i < willie_->animations.size(); ++i)
                 if (willie_->animations[i].name == encounter->willieIdleAnimation)
                     willieIdleClip_ = static_cast<int>(i);
@@ -456,7 +472,7 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
             if (encounter->story) {
                 for (const auto& actor : encounter->story->actors) {
                     auto& asset = storyAssets_[actor.id];
-                    require(loadGltfSceneAsset(actor.model, asset, &error), error);
+                    asset=loadCast(actor.model);
                     for (const auto& step : encounter->story->steps)
                         for (const auto& track : step.actors) if (track.actor == actor.id)
                             for (const auto& key : track.keys)
