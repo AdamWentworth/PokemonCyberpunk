@@ -79,20 +79,22 @@ std::vector<std::string> compactRows(std::string_view source,const nlohmann::jso
 std::string layoutText(const field::StationLayout& value,const field::StationLayout& initial,
                        const std::string& original,const std::vector<std::string>& rows) {
     if(value==initial) return original;
-    auto document=value.json();
-    if(rows.empty()||rows.size()!=initial.actors.size()||value.actors.empty()) return document.dump(2)+"\n";
+    if(rows.empty()||rows.size()!=initial.actors.size()||value.actors.empty()) return value.json().dump(2)+"\n";
     std::unordered_map<std::string_view,std::size_t> indices;
     for(std::size_t i=0;i<initial.actors.size();++i) indices.emplace(initial.actors[i].id,i);
-    const auto actors=std::move(document.at("scene_actors"));
-    document.erase("scene_actors");
-    auto text=document.dump(2);
+    auto text=value.jsonWithoutActors().dump(2);
     text.resize(text.size()-2); // Replace the final newline and closing brace.
     text+=",\n  \"scene_actors\": [\n";
     for(std::size_t i=0;i<value.actors.size();++i) {
         const auto& actor=value.actors[i];
         const auto found=indices.find(actor.id);
-        if(found!=indices.end()&&actor==initial.actors[found->second]) text+=rows[found->second];
-        else text+="    "+actors.at(i).dump();
+        if(found==indices.end()) text+="    "+actor.compactRow();
+        else {
+            const auto& before=initial.actors[found->second];
+            const auto& source=rows[found->second];
+            if(actor==before) text+=source;
+            else text+="    "+actor.compactRow(&before,source);
+        }
         text+=i+1==value.actors.size()?"\n":",\n";
     }
     text+="  ]\n}\n";

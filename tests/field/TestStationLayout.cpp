@@ -401,6 +401,36 @@ void verifyCompactEdit(const std::filesystem::path& source) {
     const auto original=bytes();
     cyberpunk::editor::StationLayoutEditor editor;
     editor.bind(path.string());
+    // A single intensity edit must leave the other authored fields on
+    // that very row intact, including color precision and field order.
+    const char* light="actor/stand-display-freezer-1-door-a-cabinet-light";
+    std::string lightError;
+    CHECK(editor.stageActorField(light,{.id="intensity",.floatValue=8.22f},&lightError)&&editor.commit(&lightError));
+    const auto dimmed=bytes();
+    CHECK(StationLayout::load(path)==editor.draft());
+    if(const auto at=original.find(R"({"id":"actor/stand-display-freezer-1-door-a-cabinet-light")");at!=std::string::npos) {
+        auto expected=original;
+        const auto value=expected.find(R"("intensity":)",at);
+        CHECK(value<expected.find('\n',at));
+        const auto from=value+std::string_view(R"("intensity":)").size();
+        expected.replace(from,expected.find_first_of(",}",from)-from,"8.22");
+        CHECK(dimmed==expected);
+    }
+    CHECK(editor.stageHistory(false,&lightError)&&editor.commit(&lightError)&&bytes()==original);
+    CHECK(editor.stageHistory(true,&lightError)&&editor.commit(&lightError)&&bytes()==dimmed);
+    CHECK(editor.stageHistory(false,&lightError)&&editor.commit(&lightError)&&bytes()==original);
+    const char* bottle="actor/stand-market-super-potion-1";
+    CHECK(editor.stageActorField(bottle,{.id="mesh-roll",.floatValue=-3.125f},&lightError)&&editor.commit(&lightError));
+    CHECK(StationLayout::load(path)==editor.draft());
+    if(original.find(R"({"id":"actor/stand-market-super-potion-1")")!=std::string::npos) {
+        auto data=nlohmann::json::parse(original);
+        auto& actors=data["scene_actors"];
+        auto it=std::find_if(actors.begin(),actors.end(),[&](const auto& a){return a.at("id")==bottle;});
+        CHECK(it!=actors.end());
+        (*it)["settings"]["properties"]["mesh-roll"]=-3.125;
+        CHECK(nlohmann::json::parse(bytes())==data);
+    }
+    CHECK(editor.stageHistory(false,&lightError)&&editor.commit(&lightError)&&bytes()==original);
     const char* first[]{"actor/stand-market-super-potion-1"};
     const StationMaterialOverride material{editor.actor("actor/stand-market-potion-1")->preset,0,false};
     std::string error;

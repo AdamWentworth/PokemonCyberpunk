@@ -4,6 +4,7 @@
 #include "game/field/CharacterPrefab.h"
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <fstream>
 #include <limits>
@@ -239,6 +240,29 @@ nlohmann::json writeActor(const StationActor& actor) {
     if(std::holds_alternative<ActorComponents>(actor.settings)) result["format"]="components-v1";
     return result;
 }
+// Preserve authored precision and omitted defaults inside a changed row.
+// Compare canonical values so a missing default stays absent unless edited.
+void patchActorValue(nlohmann::ordered_json& row,const nlohmann::json& before,const nlohmann::json& after) {
+    if(before==after) return;
+    if(before.is_object()&&after.is_object()&&row.is_object()) {
+        for(const auto& [key,old]:before.items()) if(!after.contains(key)) row.erase(key);
+        for(const auto& [key,value]:after.items()) {
+            const auto it=before.find(key);
+            if(it==before.end()) row[key]=value;
+            else if(*it!=value) patchActorValue(row[key],*it,value);
+        }
+    } else if(before.is_array()&&after.is_array()&&row.is_array()&&
+              before.size()==after.size()&&row.size()==before.size()) {
+        for(std::size_t i=0;i<after.size();++i) patchActorValue(row[i],before[i],after[i]);
+    } else if(after.is_number_float()) {
+        // Scene properties use float. Write the shortest decimal that
+        // recovers it instead of the digits of a promoted double.
+        char buffer[64];
+        const auto [end,ec]=std::to_chars(buffer,buffer+sizeof(buffer),after.get<float>());
+        row=ec==std::errc{}?nlohmann::ordered_json::parse(buffer,end):nlohmann::ordered_json(after);
+    } else row=after;
+}
+
 void readPoints(const nlohmann::json& values,std::vector<StationLayoutPoint>& points,std::optional<StationPropKind> propKind={}) {
     require(values.is_array(),"Station layout points must be an array");
     for(const auto& value:values) {
@@ -521,7 +545,32 @@ bool stationDressingGroundClear(glm::vec2 point,float clearance) {
         return glm::distance(point,glm::clamp(point,low,high))<=clearance;
     });
 }
+std::string StationActor::compactRow(const StationActor* original,std::string_view source) const {
+    const auto encoded=writeActor(*this);
+    if(original&&original->id==id&&original->preset==preset) {
+        try {
+            auto row=nlohmann::ordered_json::parse(source);
+            patchActorValue(row,writeActor(*original),encoded);
+            auto text=row.dump();
+            if(readActor(nlohmann::json::parse(text))==*this) return text;
+        } catch(const nlohmann::json::exception&) {
+            // A legacy row can have a different structure from today's writer.
+        } catch(const std::runtime_error&) {
+            // Use the complete representation if the patched actor is invalid.
+        }
+    }
+    return encoded.dump();
+}
+
 nlohmann::json StationLayout::json() const {
+    auto result=jsonWithoutActors();
+    if(!actors.empty()) {
+        result["scene_actors"]=nlohmann::json::array();
+        for(const auto& actor:actors) result["scene_actors"].push_back(writeActor(actor));
+    }
+    return result;
+}
+nlohmann::json StationLayout::jsonWithoutActors() const {
     nlohmann::json result={{"schema","cyberpunk-station-layout-v1"}};
     if(authoredOnly) {
         result["authored_only"]=true;
@@ -543,10 +592,6 @@ nlohmann::json StationLayout::json() const {
     }
     if(!markers.empty()) result["marker_posts"]=writePoints(markers);
     if(!publishedProps.empty()) result["placed_props"]=writePoints(publishedProps);
-    if(!actors.empty()) {
-        result["scene_actors"]=nlohmann::json::array();
-        for(const auto& actor:actors) result["scene_actors"].push_back(writeActor(actor));
-    }
     if(!meshPaint.empty()) {
         result["mesh_paint"]=nlohmann::json::array();
         for(const auto& paint:meshPaint) result["mesh_paint"].push_back(writePaintStamp(paint));

@@ -112,6 +112,7 @@ struct StationActor {
     std::string sharedTint{};
     std::map<std::uint32_t,StationSlotTint> slotTints{};
     std::map<std::uint32_t,StationMaterialOverride> materialOverrides{};
+    std::string compactRow(const StationActor* original=nullptr,std::string_view source={}) const;
     bool operator==(const StationActor&) const = default;
 };
 inline bool isStationImport(std::string_view id) {
@@ -183,6 +184,7 @@ struct StationLayout {
     bool contains(glm::vec2 point, float clearance=0) const;
     float propHeight(const StationLayoutPoint&) const;
     void validate() const;
+    nlohmann::json jsonWithoutActors() const;
     nlohmann::json json() const;
     std::vector<WorldMapTravel::ExitEdge> exits() const;
     std::vector<StationBoundaryBox> boxes() const;
