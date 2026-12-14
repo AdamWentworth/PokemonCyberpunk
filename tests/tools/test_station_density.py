@@ -61,6 +61,20 @@ class StationDensity(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "crowd-4"):
             density.check_population(runs, api)
 
+    def test_synchronized_residents_do_not_resample_the_same_pose(self):
+        api = density.APIS[0]
+        runs = {f"{api}-{case}": dict(device="gpu", objects=12 + int(case.split("-")[1]), pose_samples=6)
+                for case in density.CASES}
+        density.check_population(runs, api, require_shared=True)
+        runs[f"{api}-crowd-24"]["pose_samples"] += 24
+        density.check_population(runs, api)
+        with self.assertRaisesRegex(ValueError, "pose sample count.*crowd-24"):
+            density.check_population(runs, api, require_shared=True)
+        for row in runs.values():
+            row["pose_samples"] = 0
+        with self.assertRaisesRegex(ValueError, "pose sample count"):
+            density.check_population(runs, api, require_shared=True)
+
     def test_report_rejects_changed_path_or_missing_residents(self):
         api = density.APIS[0]
         placed = {"actor/stand-front-door": dict(hinge_degrees=96)}

@@ -118,11 +118,14 @@ def measure(folder, api, case, profiler):
                 actor_draw_cpu=phases["view-geometry/actors"]["cpu_ms"])
 
 
-def check_population(runs, api):
+def check_population(runs, api, require_shared=False):
     # Static chairs do not appear in the runtime's interactive actor list.
     baseline = runs[f"{api}-props-0"]
     for case in CASES:
         row = runs[f"{api}-{case}"]
+        if require_shared and (baseline["pose_samples"] <= 0 or row["pose_samples"] != baseline["pose_samples"]):
+            raise ValueError(f"Unexpected pose sample count in {api} {case}. "
+                             f"Expected {baseline['pose_samples']}, got {row['pose_samples']}")
         expected = baseline["objects"] + int(case.split("-")[1])
         if row["device"] != baseline["device"] or row["objects"] != expected:
             raise ValueError(f"Unexpected device or object count in {api} {case}. "
@@ -137,6 +140,8 @@ def main():
     parser.add_argument("--runtime", type=Path, default=PROJECT / "build/RelWithDebInfo/CyberpunkRuntime.exe")
     parser.add_argument("--engine", type=Path, default=ENGINE)
     parser.add_argument("--api", choices=APIS, help="default runs all enrolled renderers")
+    parser.add_argument("--require-shared-poses", action="store_true",
+                        help="verify that duplicating synchronized residents adds no pose samples")
     args = parser.parse_args()
     bindings = read(args.bindings)
     if bindings["PHLOSION_OUTSKIRT_LOCATION"] != "station":
@@ -171,7 +176,7 @@ def main():
             runs[folder.name] = row
             print(folder.name, "CPU / GPU p50 ms", round(row["cpu"]["median"], 2),
                   round(row["gpu"]["median"], 2), "packets", row["packets"], flush=True)
-        check_population(runs, api)
+        check_population(runs, api, args.require_shared_poses)
     if any(digest(path) != checksum for path, checksum in inputs.items()):
         raise ValueError("Benchmark inputs changed during the run")
     write(out / "density.json", dict(runtime_sha256=inputs[args.runtime], layout_sha256=inputs[layout],

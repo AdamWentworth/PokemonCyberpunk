@@ -996,6 +996,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             std::string identity;
             bool player=false,npc=false;
             std::size_t collected=0;
+            std::optional<std::size_t> residentSample;
         };
         std::vector<PreparedActor> preparedActors;
         {
@@ -1063,12 +1064,10 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 preparedActors.push_back({wes_,std::move(pose),placement,"wes",true,false});
                 if (s.indoors() || (showRoom && s.encounterScene() && s.encounterScene()->standResidents)) {
                     const auto& residents = s.interior()->definition().residents;
+                    const float seconds = s.ticks()*cyberpunk::field::fixedDelta;
+                    std::map<std::pair<std::shared_ptr<const GltfSceneAsset>,int>,std::size_t> samples;
                     for (std::size_t i=0; i<residents.size(); ++i) {
                         const auto& actor = residents[i];
-                        GltfScenePose actorPose;
-                        const float seconds = s.ticks()*cyberpunk::field::fixedDelta;
-                        require(sampleGltfScenePose(residents_[i],seconds,actor.clip,actorPose,&error),error);
-                        ++framePreparation_[1];
                         auto position = actor.position;
                         float yaw = actor.yaw;
                         if (!s.indoors() && actorDraft) {
@@ -1080,7 +1079,16 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                         }
                         const auto transform = glm::translate(glm::mat4(1),position) *
                             glm::rotate(glm::mat4(1),yaw,glm::vec3(0,1,0)) * glm::scale(glm::mat4(1),glm::vec3(actor.scale));
+                        // Residents in this loop evaluate a clip at the same simulation time.
+                        // Share only the unplaced pose. Placement, culling and history stay per actor.
+                        const auto [sample, first]=samples.try_emplace(std::pair{residents_[i],actor.clip},preparedActors.size());
+                        GltfScenePose actorPose;
+                        if(first) {
+                            require(sampleGltfScenePose(residents_[i],seconds,actor.clip,actorPose,&error),error);
+                            ++framePreparation_[1];
+                        }
                         preparedActors.push_back({residents_[i],std::move(actorPose),transform,"resident/"+actor.id});
+                        preparedActors.back().residentSample=sample->second;
                         residentFrame_.push_back({{"id",actor.id},{"clip",actor.clip},{"animation",actor.animation},
                             {"sample_seconds",seconds},{"position",{position.x,position.y,position.z}}});
                     }
@@ -1220,7 +1228,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             for(auto& actor:preparedActors) {
                 std::array<float,16> placement;
                 std::copy_n(glm::value_ptr(actor.placement),16,placement.begin());
-                require(family.collect(actor.asset,actor.pose,placement,actor.collected,&error),error);
+                const auto& pose=actor.residentSample ? preparedActors[*actor.residentSample].pose : actor.pose;
+                require(family.collect(actor.asset,pose,placement,actor.collected,&error),error);
             }
             if(!s.indoors()&&stationLayout) {
                 for(const auto& prop:stationLayout->props) {
@@ -1568,7 +1577,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 propOptions.instanceTransform=prop.placement;
             }
             auto actorOptions=options;
-        actorOptions.temporalMaterial=render::WorldTemporalMaterial::Character;
+            actorOptions.temporalMaterial=render::WorldTemporalMaterial::Character;
             actorOptions.cullSkinnedShadow=shadowPass && shadowMatrix;
             if(!actorOptions.cullSkinnedShadow)actorOptions.cullingViewProjection.reset();
             actorOptions.excludedNodes={};actorOptions.emissiveFactors={};
@@ -1585,7 +1594,10 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 actorOptions.skinnedLodLevels = actor.player ? playerLodLevels : std::span<const std::uint8_t>{};
                 if (actor.player) playerRequest = requests.size();
                 std::copy_n(glm::value_ptr(actor.placement),16,actorOptions.instanceTransform.begin());
-                requests.emplace_back(actor.collected,actorOptions);
+                auto& request=requests.emplace_back(actor.collected,actorOptions);
+                if(actor.residentSample && !shadowPass && !reflection && !localFace && !screenSource && !probeCapture) {
+                    request.options.cullToViewWithMotion();
+                }
             }
         }
         std::size_t id;
