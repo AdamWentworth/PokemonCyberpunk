@@ -133,8 +133,10 @@ either end of the stand's exposure volume.
 The front panes, freezer glass, smudges, clear six-pack wraps, remedy
 glass and Soda Pop glass and liquid draw against opaque depth. The
 storefront and case glass pick up more tint at grazing angles. Bottle
-layers have a fixed tint and opacity. These surfaces do not refract the
-scene or cast opaque shadows. Each bottle remains one selectable item.
+opacity stays fixed. [Material Tint](EDITOR_SCENE_MODEL.md#change-a-mesh-color)
+can multiply the RGB of one bottle surface or the entire placement.
+These surfaces do not refract the scene or cast opaque shadows. Each
+bottle remains one selectable item.
 The bottles behind the bar and the floor wear still use opaque or
 cutout surfaces. Small products use simplified meshes. Indirect lighting
 differs from Unreal.
