@@ -1472,6 +1472,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             }
             return importsScope_;
         };
+        std::vector<GltfSceneViewRequest> requests;
+        requests.reserve(preparedProps.size()+preparedActors.size()+2);
         auto planGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr,
                                 render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr, render::WorldMotionHistory* motion=nullptr,bool probeCapture=false) {
         (void)motion;
@@ -1499,8 +1501,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             cyberpunk::environment::outskirtFixturePreviewEnabled(rain_ ? rain_->profile() : nullptr),reflection!=nullptr || screenSource || localFace);
         if(probeCapture){options.emissiveFactors=fixtures_.probeEmission();options.probeEmissionChannels=fixtures_.probeChannels();}
         const bool hasStatic=casters!=render::WorldShadowCasters::Dynamic;
-        std::vector<GltfSceneViewRequest> requests;
-        requests.reserve(preparedProps.size()+preparedActors.size()+2);
+        requests.clear();
         std::optional<std::size_t> playerRequest;
         if (hasStatic && !authoredOnly_) {
             auto fieldOptions = options;
@@ -1531,7 +1532,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 if(shadowPass && (prop.smallDetail || prop.pendant)) continue;
                 if(!prop.smallDetail && clip && prop.imported &&
                     !stationDetailVisible(*prop.imported,glm::make_mat4(clip->data())*glm::make_mat4(prop.placement.data()))) continue;
-                auto propOptions=options;
+                auto& propOptions=requests.emplace_back(prop.collected,options,!prop.instanceAsset.empty()).options;
                 if(prop.imported) {
                     // The authored room streams in separately from the exterior and weather.
                     propOptions.resourceScope=importScope();
@@ -1548,7 +1549,6 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 propOptions.tint=prop.tint;
                 propOptions.opaqueMaterialOverride=prop.material;
                 propOptions.instanceTransform=prop.placement;
-                requests.push_back({prop.collected,propOptions,!prop.instanceAsset.empty()});
             }
             auto actorOptions=options;
         actorOptions.temporalMaterial=render::WorldTemporalMaterial::Character;
@@ -1568,7 +1568,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 actorOptions.skinnedLodLevels = actor.player ? playerLodLevels : std::span<const std::uint8_t>{};
                 if (actor.player) playerRequest = requests.size();
                 std::copy_n(glm::value_ptr(actor.placement),16,actorOptions.instanceTransform.begin());
-                requests.push_back({actor.collected,actorOptions});
+                requests.emplace_back(actor.collected,actorOptions);
             }
         }
         std::size_t id;
