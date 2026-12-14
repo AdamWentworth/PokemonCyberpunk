@@ -100,6 +100,7 @@ def station_environment(bindings):
 
 def run_view(environment, runtime, api, replay, folder, frames):
     env = dict(environment, PHLOSION_EXPLORATION_API=api,
+               PHLOSION_BACKEND_SCREENSHOT_FRAME=str(frames - 1),
                PHLOSION_OUTSKIRT_ENCOUNTER_JSON=str(folder / "encounter.json"),
                PHLOSION_RENDER_PROFILE_PATH=str(folder / "profile.json"),
                CYBERPUNK_GRAPHICS_SETTINGS_PATH=str(folder / "settings.json"))

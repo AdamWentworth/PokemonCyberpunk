@@ -1,5 +1,7 @@
 import sys
 import unittest
+import tempfile
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
@@ -16,6 +18,18 @@ def sample():
 
 
 class StationDensity(unittest.TestCase):
+    def test_handshake_uses_the_requested_run_length(self):
+        key = "PHLOSION_BACKEND_SCREENSHOT_FRAME"
+        with tempfile.TemporaryDirectory() as tmp, patch("subprocess.run") as launch:
+            folder = Path(tmp)
+            for frames in (density.FRAMES, pace.FRAMES):
+                env = density.station_environment({key: "160", "PHLOSION_BACKEND_SCREENSHOT_PATH": "ignored"})
+                density.run_view(env, "runtime", density.APIS[0], "idle.json", folder, frames)
+                sent = launch.call_args.kwargs["env"]
+                self.assertEqual(sent[key], str(frames - 1))
+                self.assertNotIn("PHLOSION_BACKEND_SCREENSHOT_PATH", sent)
+                self.assertIn(f"--frames={frames}", launch.call_args.args[0])
+
     def test_variants_preserve_source_and_keep_the_lane_clear(self):
         base = sample()
         for case in density.CASES:
