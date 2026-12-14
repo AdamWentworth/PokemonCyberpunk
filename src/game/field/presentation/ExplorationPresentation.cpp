@@ -1596,39 +1596,67 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     planned.options.emissiveFactors={};
     plannedGeometry.push_back(std::move(planned));
     };
-        auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr, const render::WorldPlanarReflectionView* reflection = nullptr,
-                                render::WorldShadowCasters casters = render::WorldShadowCasters::All, bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr, render::WorldMotionHistory* motion=nullptr,bool probeCapture=false) {
+    auto drawGeometry = [&](bool shadowPass, const float* shadowMatrix = nullptr,
+                            const render::WorldPlanarReflectionView* reflection = nullptr,
+                            render::WorldShadowCasters casters = render::WorldShadowCasters::All,
+                            bool screenSource=false, const render::WorldLocalReflectionFace* localFace=nullptr,
+                            render::WorldMotionHistory* motion=nullptr, bool probeCapture=false) {
         engine::render::WorldViewSubmission submission(renderer);
-    const auto key=geometryKey(shadowPass,shadowMatrix,reflection,casters,screenSource,localFace,probeCapture);
-    const auto found=std::find_if(plannedGeometry.begin(),plannedGeometry.end(),[&](const auto& p){return p.key==key;});
-    require(found!=plannedGeometry.end(),"Unplanned scene geometry view");
-    auto options=found->options;options.emissiveFactors=found->emission;options.motionHistory=motion;
-    const bool hasStatic=casters!=render::WorldShadowCasters::Dynamic;
-    const auto collectedView=family.plannedView(found->view);
-    GltfSceneDrawStats stats;std::string error;
-        { engine::render::RenderCpuPhaseScope phase(renderer,"static-geometry");
-            if(hasStatic&&!authoredOnly_)require(collectedView.drawWithMotion(renderer,0,motion,stats,&error),error);
+        const auto key=geometryKey(shadowPass,shadowMatrix,reflection,casters,screenSource,localFace,probeCapture);
+        const auto found=std::find_if(plannedGeometry.begin(),plannedGeometry.end(),[&](const auto& p){return p.key==key;});
+        require(found!=plannedGeometry.end(),"Unplanned scene geometry view");
+        auto options=found->options;
+        options.emissiveFactors=found->emission;
+        options.motionHistory=motion;
+        const bool drawStatic=casters!=render::WorldShadowCasters::Dynamic && !authoredOnly_;
+        const auto collectedView=family.plannedView(found->view);
+        GltfSceneDrawStats stats;
+        std::string error;
+        const auto drawEnvironment=[&] {
+            if(!drawStatic) return;
+            engine::render::RenderCpuPhaseScope phase(renderer,"static-geometry");
+            require(collectedView.drawWithMotion(renderer,0,motion,stats,&error),error);
+        };
+
+        // Write foreground depth first in the primary opaque pass. Keep the
+        // shell ahead of props outside, where reordering changes the doorway trim.
+        const bool playerFirst=motion && temporalScene && found->playerRequest && !authoredOnly_ && !s.indoors();
+        const bool roomLast=playerFirst && interiorLights;
+        if(playerFirst) {
+            engine::render::RenderCpuPhaseScope phase(renderer,"actors");
+            require(collectedView.drawWithMotion(renderer,*found->playerRequest,motion,stats,&error),error);
+            playerSurfaceTriangles_=stats.triangles;
+            ++framePreparation_[2];
         }
-        if(casters==render::WorldShadowCasters::Static && !localFace)return;
+        if(!roomLast) drawEnvironment();
+        if(casters==render::WorldShadowCasters::Static && !localFace) return;
         options.cullingViewProjection.reset();
-    { engine::render::RenderCpuPhaseScope phase(renderer,"foliage");
-        if (!s.indoors()&&foliage_) foliage_->draw(renderer,scope_,lastEnvironment_,glm::make_vec3(options.cameraPosition.data()),glm::make_vec3(options.cameraForward.data()),shadowMatrix ? shadowMatrix : options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,shadowPass,motion);
-    }
-    if(casters==render::WorldShadowCasters::Static)return;
+        {
+            engine::render::RenderCpuPhaseScope phase(renderer,"foliage");
+            if(!s.indoors()&&foliage_) foliage_->draw(renderer,scope_,lastEnvironment_,
+                glm::make_vec3(options.cameraPosition.data()),glm::make_vec3(options.cameraForward.data()),
+                shadowMatrix?shadowMatrix:options.viewProjectionMatrix.data(),options.surfaceWidth,options.surfaceHeight,
+                shadowPass,motion);
+        }
+        if(casters==render::WorldShadowCasters::Static) return;
         if(!s.indoors() && visibleBoundary) {
-            if(motion)options.motionObject=motionObject("boundary");
+            if(motion) options.motionObject=motionObject("boundary");
             if(previewBoundary_) options.resourceScope=previewBoundaryScope_;
             visibleBoundary->draw(renderer,options);
         }
-        engine::render::RenderCpuPhaseScope actorPhase(renderer,"actors");
-        for(std::size_t i=hasStatic&&!authoredOnly_?1:0;i<collectedView.size();) {
-            const auto first=i;
-            require(collectedView.drawNextWithMotion(renderer,i,motion,stats,&error),error);
-            if (motion && found->playerRequest == first)
-                playerSurfaceTriangles_ = stats.triangles;
-            framePreparation_[2]+=static_cast<unsigned>(i-first);
+        {
+            engine::render::RenderCpuPhaseScope phase(renderer,"actors");
+            for(std::size_t i=drawStatic?1:0;i<collectedView.size();) {
+                // Only props opt into rigid runs. The player is always a separate request.
+                if(playerFirst && i==*found->playerRequest) { ++i;continue; }
+                const auto first=i;
+                require(collectedView.drawNextWithMotion(renderer,i,motion,stats,&error),error);
+                if(motion && found->playerRequest==first) playerSurfaceTriangles_=stats.triangles;
+                framePreparation_[2]+=static_cast<unsigned>(i-first);
+            }
         }
-        };
+        if(roomLast) drawEnvironment();
+    };
     const auto rainMapJobs=!s.indoors() && rain_
         ?rain_->planRainMaps(lastEnvironment_,baseOptions.cameraPosition,cyberpunk::environment::outskirtProbeRevision(scope_,sceneRevision)):std::vector<render::WorldRainMap::Job>{};
     render::WorldRectShadowPlan localShadowPlan;
