@@ -308,6 +308,7 @@ bool StationLayoutEditor::canReuseActorState(std::span<const field::StationActor
             if(parts->mesh&&next->mesh) {
                 parts->mesh->tint=next->mesh->tint;
                 expected.sharedTint=after.sharedTint;
+                expected.slotTints=after.slotTints;
             } else if(parts->pointLight&&next->pointLight&&*parts==ActorComponents{.pointLight=parts->pointLight}) {
                 parts->pointLight=next->pointLight;
                 expected.position=after.position;
@@ -902,40 +903,52 @@ bool StationLayoutEditor::stageActorPrefab(std::string_view prefab,std::span<con
         draft_=std::move(candidate);
     });
 }
-bool StationLayoutEditor::inspectMeshTint(engine::editor::MeshTintTargets ids,engine::editor::MeshTintSelection& result) const {
+bool StationLayoutEditor::inspectMeshTint(engine::editor::MeshTintTargets ids,engine::editor::MeshTintSelection& result,
+                                          std::optional<std::uint32_t> slot) const {
     if(!available()||ids.empty()) return false;
     std::unordered_set<std::string_view> selected;
     for(const auto* id:ids) if(!id||!*id||!selected.insert(id).second) return false;
     engine::editor::MeshTintSelection state;
     std::unordered_map<std::string_view,std::size_t> groups;
+    const auto addChoice=[&](const std::string& name,glm::vec3 value) {
+        if(name.empty()) return;
+        const auto [it,added]=groups.emplace(name,state.choices.size());
+        if(added) state.choices.push_back({name,{value.r,value.g,value.b}});
+        ++state.choices[it->second].users;
+    };
     std::string_view asset;
     bool first=true;
     for(const auto& actor:draft_.actors) {
         const auto* parts=std::get_if<ActorComponents>(&actor.settings);
         if(!parts||!parts->mesh) continue;
         const auto& mesh=*parts->mesh;
-        const engine::editor::MeshTintColor color{mesh.tint.r,mesh.tint.g,mesh.tint.b};
-        if(!actor.sharedTint.empty()) {
-            const auto [it,added]=groups.emplace(actor.sharedTint,state.choices.size());
-            if(added) state.choices.push_back({actor.sharedTint,color});
-            ++state.choices[it->second].users;
-        }
+        addChoice(actor.sharedTint,mesh.tint);
+        for(const auto& [_,entry]:actor.slotTints) addChoice(entry.sharedTint,entry.color);
         if(!selected.erase(actor.id)) continue;
+        auto value=mesh.tint;
+        auto name=std::string_view(actor.sharedTint);
+        if(slot) {
+            const auto found=actor.slotTints.find(*slot);
+            const auto local=found!=actor.slotTints.end();
+            value=local?found->second.color:glm::vec3(1);
+            name=local?std::string_view(found->second.sharedTint):std::string_view{};
+        }
+        const engine::editor::MeshTintColor color{value.r,value.g,value.b};
         if(first) {
             asset=mesh.asset;
             state.color=color;
-            state.sharedName=actor.sharedTint;
+            state.sharedName=name;
             first=false;
         } else {
             if(asset!=mesh.asset) asset={};
             state.mixedColor|=state.color!=color;
-            state.mixedSource|=state.sharedName!=actor.sharedTint;
+            state.mixedSource|=state.sharedName!=name;
         }
     }
-    if(!selected.empty()) return false;
+    if(!selected.empty()||(slot&&!field::isStationImport(asset))) return false;
     if(state.mixedSource) state.sharedName.clear();
     std::ranges::sort(state.choices,{},&engine::editor::SharedMeshTint::name);
-    if(!asset.empty()) for(const auto& actor:draft_.actors) {
+    if(!slot&&!asset.empty()) for(const auto& actor:draft_.actors) {
         const auto* parts=std::get_if<ActorComponents>(&actor.settings);
         if(parts&&parts->mesh&&parts->mesh->asset==asset) state.sameMeshIds.push_back(actor.id);
     }
@@ -944,12 +957,12 @@ bool StationLayoutEditor::inspectMeshTint(engine::editor::MeshTintTargets ids,en
 }
 
 bool StationLayoutEditor::stageMeshTint(engine::editor::MeshTintTargets ids,const engine::editor::MeshTintEdit& edit,
-                                        std::string* error) {
+                                        std::string* error,std::optional<std::uint32_t> slot) {
     using engine::editor::MeshTintOperation;
     return attempt(error,[&] {
         requireCleanDraft();
         engine::editor::MeshTintSelection selection;
-        if(!inspectMeshTint(ids,selection)) throw std::runtime_error("Select placed meshes only.");
+        if(!inspectMeshTint(ids,selection,slot)) throw std::runtime_error("Select placed meshes only.");
         auto color=edit.color;
         std::string name;
         const auto group=std::ranges::find(selection.choices,edit.name,&engine::editor::SharedMeshTint::name);
@@ -975,11 +988,24 @@ bool StationLayoutEditor::stageMeshTint(engine::editor::MeshTintTargets ids,cons
         }
         std::unordered_set<std::string_view> selected(ids.begin(),ids.end());
         auto candidate=saved_;
+        const glm::vec3 value{color[0],color[1],color[2]};
         for(auto& actor:candidate.actors) {
-            if(edit.operation==MeshTintOperation::EditShared ? actor.sharedTint!=name : !selected.contains(actor.id)) continue;
-            actor.sharedTint=name;
-            if(edit.operation!=MeshTintOperation::Unlink)
-                std::get<ActorComponents>(actor.settings).mesh->tint={color[0],color[1],color[2]};
+            if(edit.operation==MeshTintOperation::EditShared) {
+                if(actor.sharedTint==name) std::get<ActorComponents>(actor.settings).mesh->tint=value;
+                for(auto& [_,entry]:actor.slotTints) if(entry.sharedTint==name) entry.color=value;
+                continue;
+            }
+            if(!selected.contains(actor.id)) continue;
+            if(slot) {
+                auto& entry=actor.slotTints[*slot];
+                entry.sharedTint=name;
+                if(edit.operation!=MeshTintOperation::Unlink) entry.color=value;
+                if(entry==field::StationSlotTint{}) actor.slotTints.erase(*slot);
+            } else {
+                actor.sharedTint=name;
+                if(edit.operation!=MeshTintOperation::Unlink)
+                    std::get<ActorComponents>(actor.settings).mesh->tint=value;
+            }
         }
         candidate.validate();
         draft_=std::move(candidate);
@@ -1002,7 +1028,10 @@ bool StationLayoutEditor::stageActorLink(std::string_view actorId,std::string_vi
         }
         auto* c=std::get_if<ActorComponents>(&item->settings);
         if(!c) throw std::runtime_error("Select a component actor");
-        if(key=="mesh"&&c->mesh) c->mesh->asset=value;
+        if(key=="mesh"&&c->mesh) {
+            if(c->mesh->asset!=value) item->slotTints.clear();
+            c->mesh->asset=value;
+        }
         else if(key=="material"&&c->mesh) c->mesh->material=value;
         else if(key=="action"&&c->trigger) {
             if(c->trigger->action!=value) c->trigger->target.clear();

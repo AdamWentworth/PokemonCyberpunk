@@ -9,6 +9,7 @@
 #include "game/field/ExplorationSession.h"
 #include "game/field/OutskirtLocomotion.h"
 #include "game/field/presentation/StationBoundary.h"
+#include "game/field/presentation/StationStock.h"
 #include "game/field/presentation/StationStaticMeshes.h"
 #include "engine/render/AnimationStateMachine.h"
 #include "engine/render/AtmosphereSky.h"
@@ -175,6 +176,7 @@ private:
     } stockStats_;
     struct FreezerStock {
         std::vector<glm::mat4> placements;
+        FreezerTints tints;
         StationImport combined;
         StationImport transparent;
     };

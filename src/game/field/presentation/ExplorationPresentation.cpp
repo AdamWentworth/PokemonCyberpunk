@@ -100,10 +100,19 @@ StationImport bottleLayer(const StationImport& bottle,bool transparent,bool reme
 // The three beverage imports account for over 300 placements in the display
 // cases. In Play batch each product by pass, retaining its materials.
 // Forge static imports have a single identity node and a positive uniform scale.
-StationImport prepareFreezerStock(const StationImport& drink,std::span<const glm::mat4> placements) {
+StationImport prepareFreezerStock(const StationImport& drink,std::span<const glm::mat4> placements,
+                                  const FreezerTints& tints) {
     auto asset=std::make_shared<GltfSceneAsset>(*drink.asset);
     render::WorldShadowContent hash;
     for(const auto& transform:placements) hash.bytes(glm::value_ptr(transform),16*sizeof(float));
+    if(!tints.empty()) {
+        hash.add(placements.size());
+        for(const auto& [key,color]:tints) {
+            hash.add(key.first);
+            hash.add(key.second);
+            hash.bytes(glm::value_ptr(color),3*sizeof(float));
+        }
+    }
     const auto suffix="/freezer/"+std::to_string(hash.value);
     asset->sourceIdentity+=suffix;
     asset->generation=render::gltf::scene::detail::nextGltfSceneAssetGeneration();
@@ -116,7 +125,10 @@ StationImport prepareFreezerStock(const StationImport& drink,std::span<const glm
         part.vertices.reserve(vertices.size()*placements.size());
         part.indices.reserve(indices.size()*placements.size());
         glm::vec3 minimum(std::numeric_limits<float>::max()),maximum(-minimum);
-        for(const auto& transform:placements) {
+        for(std::size_t i=0;i<placements.size();++i) {
+            const auto& transform=placements[i];
+            const auto tint=tints.find({i,static_cast<std::uint32_t>(part.materialIndex)});
+            const auto rgb=tint==tints.end()?glm::vec3(1):tint->second;
             const auto offset=static_cast<std::uint32_t>(part.vertices.size());
             const auto rotation=glm::mat3(transform)/glm::length(glm::vec3(transform[0]));
             for(auto v:vertices) {
@@ -126,11 +138,14 @@ StationImport prepareFreezerStock(const StationImport& drink,std::span<const glm
                 v.x=p.x;v.y=p.y;v.z=p.z;
                 v.nx=n.x;v.ny=n.y;v.nz=n.z;
                 v.tx=t.x;v.ty=t.y;v.tz=t.z;
+                // Match the per-slot base color multiply without splitting the
+                // case into separate submissions. Alpha stays with the material.
+                v.r*=rgb.r;v.g*=rgb.g;v.b*=rgb.b;
                 minimum=glm::min(minimum,p);
                 maximum=glm::max(maximum,p);
                 part.vertices.push_back(v);
             }
-            for(auto i:indices) part.indices.push_back(offset+i);
+            for(auto index:indices) part.indices.push_back(offset+index);
         }
         part.boundsMin={minimum.x,minimum.y,minimum.z};
         part.boundsMax={maximum.x,maximum.y,maximum.z};
@@ -1108,6 +1123,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         GltfSceneViewFamily family(&collectionScheduler_);
         std::size_t collectedField=0;
         std::optional<std::size_t> collectedLandscape;
+        // Own the factor arrays until both the opaque requests and sorted glass
+        // have been submitted. Only placements with slot overrides allocate.
+        std::vector<std::vector<std::array<float,4>>> materialColors;
         struct PreparedStationProp {
             std::size_t collected=0;
             std::uint64_t motion=0;
@@ -1120,6 +1138,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             std::array<float,4> tint{1,1,1,1};
             int material=-1;
             std::array<std::array<float,3>,3> emission{};
+            std::span<const std::array<float,4>> colors{};
             std::size_t emissionCount=0;
         };
         struct ClearSurface {
@@ -1127,6 +1146,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             std::array<float,16> placement;
             std::array<float,4> tint;
             float depth;
+            std::span<const std::array<float,4>> colors;
         };
         // Both sides of the thin glass are visible through the case.
         constexpr float sodaOpacity=.58f;
@@ -1141,7 +1161,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
         std::vector<ClearSurface> glass;
         auto addGlass=[&](const StationImport& model,const PreparedStationProp& prop,float opacity=1.f) {
             const auto center=glm::vec3(glm::make_mat4(prop.placement.data())*glm::vec4((model.minimum+model.maximum)*.5f,1));
-            glass.push_back({&model,prop.placement,prop.tint,glm::dot(center-eye,activeCamera.forward)});
+            glass.push_back({&model,prop.placement,prop.tint,glm::dot(center-eye,activeCamera.forward),prop.colors});
             glass.back().tint[3]*=opacity;
         };
         std::vector<PreparedStationProp> preparedProps;
@@ -1190,7 +1210,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             // All placements of a static asset sample the same immutable bind pose.
             std::unordered_map<const GltfSceneAsset*,GltfScenePose> bindPoses;
             const bool playStock=!actorDraft && !reviewCamera && !boundaryDraft;
-            struct CaseGroup { std::vector<glm::mat4> placements; float pixels=0; };
+            struct CaseGroup { std::vector<glm::mat4> placements; FreezerTints tints; float pixels=0; };
             std::map<std::pair<std::string_view,std::string_view>,CaseGroup> drinks;
             std::size_t drinkBytes=0;
             std::set<std::uint64_t> nextSmall;
@@ -1254,8 +1274,9 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     // level for the group using its largest visible bottle.
                     const auto bytes=standalone->stats.retainedGeometryBytes+
                         (small?small->asset->stats.retainedGeometryBytes:0);
-                    if(playStock && mesh.tint==glm::vec3(1) && bytes<=freezerGeometryBudget-drinkBytes && isFreezerDrink(mesh.asset)) {
+                    if(playStock && bytes<=freezerGeometryBudget-drinkBytes && isFreezerDrink(mesh.asset)) {
                         auto& group=drinks[{mesh.asset,actor.attachedTo}];
+                        collectFreezerTints(group.tints,group.placements.size(),*imported,mesh.tint,actor);
                         group.placements.push_back(placement);
                         if(visible) group.pixels=std::max(group.pixels,stockPixels(*imported,sunProjection*placement,width,height));
                         drinkBytes+=bytes;
@@ -1278,6 +1299,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 }
                 std::copy_n(glm::value_ptr(placement),16,prepared.placement.begin());
                 if(imported) {
+                    if(!actor.slotTints.empty())
+                        prepared.colors=materialColors.emplace_back(stationMaterialColors(*imported,actor));
                     const bool window=mesh.asset.ends_with("/stand-window-glass.phlo");
                     const bool fridge=mesh.asset.ends_with("/stand-freezer-glazing.phlo");
                     const bool film=mesh.asset.ends_with("-six-pack-wrap.phlo");
@@ -1346,13 +1369,14 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 const auto motion=motionObject(std::string(id)+"#"+std::string(caseId));
                 const bool reduced=selectStock(motion,full,small,group.pixels,group.placements.size());
                 auto& stock=levels[reduced];
-                if(stock.placements!=group.placements) {
+                if(stock.placements!=group.placements||stock.tints!=group.tints) {
                     const auto& drink=reduced?*small:full;
                     if(id.ends_with(sodaPath)) {
                         const auto& parts=bottleParts(id,drink);
-                        stock.combined=prepareFreezerStock(parts.body,group.placements);
-                        stock.transparent=prepareFreezerStock(parts.glass,group.placements);
-                    } else stock.combined=prepareFreezerStock(drink,group.placements);
+                        stock.combined=prepareFreezerStock(parts.body,group.placements,group.tints);
+                        stock.transparent=prepareFreezerStock(parts.glass,group.placements,group.tints);
+                    } else stock.combined=prepareFreezerStock(drink,group.placements,group.tints);
+                    stock.tints=std::move(group.tints);
                     stock.placements=std::move(group.placements);
                 }
                 const auto& batch=stock.combined;
@@ -1488,7 +1512,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 else {
                     propOptions.excludedNodes={};
                     propOptions.emissiveFactors=std::span(prop.emission).first(prop.emissionCount);
-                    propOptions.baseColorFactors={};
+                    propOptions.baseColorFactors=prop.colors;
                     propOptions.probeEmissionChannels={};
                 }
                 propOptions.motionObject=prop.motion;
@@ -1834,6 +1858,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             stockStats_.transparentSurfaces=glass.size();
             for(const auto& pane:glass) {
                 surface.instanceTransform=pane.placement;
+                surface.baseColorFactors=pane.colors;
                 surface.tint=pane.tint;
                 auto [pose,added]=glassPoses.try_emplace(pane.model->asset.get());
                 GltfSceneDrawStats stats;

@@ -6,6 +6,7 @@
 #include <array>
 #include <cmath>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
 #include <string_view>
 #include <unordered_set>
@@ -149,6 +150,16 @@ StationActor readActor(const nlohmann::json& value) {
     actor.meshCollision=value.value("mesh_collision",false);
     actor.attachedTo=value.value("attached_to","");
     actor.sharedTint=value.value("shared_tint","");
+    if(const auto entries=value.find("material_tints");entries!=value.end()) {
+        require(entries->is_array(),"Expected a list of material tints");
+        for(const auto& entry:*entries) {
+            const auto& index=entry.at("slot");
+            require(index.is_number_integer()&&index.get<std::uint64_t>()<=static_cast<std::uint64_t>(std::numeric_limits<int>::max()),
+                "Expected a nonnegative material slot index");
+            const StationSlotTint tint{vector3(entry.at("tint")),entry.value("shared_tint","")};
+            require(actor.slotTints.emplace(index.get<std::uint32_t>(),tint).second,"Duplicate material slot");
+        }
+    }
     if(const auto zone=value.find("follow_zone");zone!=value.end()) {
         actor.followZone=StationFollowZone{zone->at("distance"),zone->at("pivot_height"),zone->at("eye_height"),
             zone->at("extra_fov"),zone->at("downward_tilt"),zone->at("priority")};
@@ -193,6 +204,11 @@ nlohmann::json writeActor(const StationActor& actor) {
     if(actor.meshCollision) result["mesh_collision"]=true;
     if(!actor.attachedTo.empty()) result["attached_to"]=actor.attachedTo;
     if(!actor.sharedTint.empty()) result["shared_tint"]=actor.sharedTint;
+    for(const auto& [index,tint]:actor.slotTints) {
+        nlohmann::json entry={{"slot",index},{"tint",coordinates(tint.color)}};
+        if(!tint.sharedTint.empty()) entry["shared_tint"]=tint.sharedTint;
+        result["material_tints"].push_back(std::move(entry));
+    }
     if(const auto& zone=actor.followZone) result["follow_zone"]={{"distance",zone->distance},
         {"pivot_height",zone->pivotHeight},{"eye_height",zone->eyeHeight},{"extra_fov",zone->extraFov},
         {"downward_tilt",zone->downwardTilt},{"priority",zone->priority}};
@@ -326,6 +342,14 @@ void StationLayout::validate() const {
     }
     // Each mesh retains its resolved tint so rendering and export need no palette lookup.
     std::unordered_map<std::string_view,glm::vec3> sharedTints;
+    const auto registerTint=[&](const std::string& name,glm::vec3 color) {
+        if(name.empty()) return;
+        require(name.size()<=64 && name.front()!=' ' && name.back()!=' ' &&
+                std::ranges::none_of(name,[](unsigned char c){return c<32||c==127;}),
+                "Use a short tint name without control characters or surrounding spaces");
+        const auto [it,added]=sharedTints.emplace(name,color);
+        require(added||it->second==color,"Shared tint colors disagree");
+    };
     unsigned lights=0,weatherActors=0;
     std::size_t pointLights=0, directionalLights=0, skyLights=0, playerPawns=0;
     for(const auto& actor:actors) {
@@ -335,15 +359,15 @@ void StationLayout::validate() const {
         require(!actor.name.empty()&&actor.name.size()<=100&&validFolder(actor.folder),
             "Use a valid actor name and folder");
         require(inRange(actor.position,-150,150),"Keep scene actors within 150 metres");
-        if(!actor.sharedTint.empty()) {
+        if(!actor.sharedTint.empty()||!actor.slotTints.empty()) {
             const auto* parts=std::get_if<ActorComponents>(&actor.settings);
-            require(parts&&parts->mesh,"Only meshes can use shared tints");
-            const auto& name=actor.sharedTint;
-            require(name.size()<=64 && name.front()!=' ' && name.back()!=' ' &&
-                    std::ranges::none_of(name,[](unsigned char c){return c<32||c==127;}),
-                    "Use a short tint name without control characters or surrounding spaces");
-            const auto [it,added]=sharedTints.emplace(name,parts->mesh->tint);
-            require(added||it->second==parts->mesh->tint,"Shared tint colors disagree");
+            require(parts&&parts->mesh,"Only meshes can use material tints");
+            registerTint(actor.sharedTint,parts->mesh->tint);
+            require(actor.slotTints.empty()||isStationImport(parts->mesh->asset),"Only imports have material slots");
+            for(const auto& [index,tint]:actor.slotTints) {
+                require(index<=static_cast<std::uint32_t>(std::numeric_limits<int>::max())&&inRange(tint.color,0,1),"Invalid material slot tint");
+                registerTint(tint.sharedTint,tint.color);
+            }
         }
         if(actor.meshCollision) {
             const auto* c=std::get_if<ActorComponents>(&actor.settings);

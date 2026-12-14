@@ -9,6 +9,7 @@
 #include "editor/RainComparisonControls.h"
 #include "editor/StationLayoutEditor.h"
 #include "editor/WesDetailsReference.h"
+#include <glm/gtc/color_space.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include "game/field/presentation/ExplorationPresentation.h"
 #include "game/field/LandscapeSurfaceLibrary.h"
@@ -1035,17 +1036,17 @@ public:
                     };
                     number("source-triangles","Source triangles",model.stats.indexCount/3);
                     number("source-slots","Material slots",model.materials.size());
-                    std::vector<std::size_t> triangles(model.materials.size());
-                    for(const auto& part:model.primitives)
-                        if(part.materialIndex>=0 && static_cast<std::size_t>(part.materialIndex)<triangles.size())
-                            triangles[part.materialIndex]+=part.indices.size()/3;
+                    const auto triangles=slotTriangles(model);
                     materialSlots_.clear();
                     materialSlots_.reserve(model.materials.size());
                     for(std::size_t i=0;i<model.materials.size();++i) {
                         const auto& slot=model.materials[i];
                         const auto index=std::to_string(i);
-                        const auto& row=materialSlots_.emplace_back("source-slot-"+index,"Slot "+index,
-                            (slot.name.empty()?"Unnamed":slot.name)+" ("+std::to_string(triangles[i])+" triangles)");
+                        auto label=(slot.name.empty()?"Unnamed":slot.name)+" ("+std::to_string(triangles[i])+" triangles)";
+                        const auto tint=item->slotTints.find(static_cast<std::uint32_t>(i));
+                        if(tint!=item->slotTints.end()) label+=tint->second.sharedTint.empty()
+                            ?" - local tint":" - "+tint->second.sharedTint;
+                        const auto& row=materialSlots_.emplace_back("source-slot-"+index,"Slot "+index,std::move(label));
                         text("Source materials",row.id.c_str(),row.label.c_str(),row.value);
                     }
                 } else if(!cyberpunk::field::isStationImport(c->mesh->asset)&&!engine::scene::isPrimitiveMesh(*c->mesh)) {
@@ -1154,6 +1155,84 @@ public:
 
     bool inspectMeshTint(engine::editor::MeshTintTargets ids,engine::editor::MeshTintSelection* out) const {
         return out&&canPlaceStationProp()&&!comparison_&&layoutEditor_.inspectMeshTint(ids,*out);
+    }
+    static std::vector<std::size_t> slotTriangles(const render::gltf::scene::GltfSceneAsset& model) {
+        std::vector<std::size_t> triangles(model.materials.size());
+        for(const auto& part:model.primitives)
+            if(part.materialIndex>=0 && static_cast<std::size_t>(part.materialIndex)<triangles.size())
+                triangles[part.materialIndex]+=part.indices.size()/3;
+        return triangles;
+    }
+    static void previewMaterial(const render::gltf::scene::GltfSceneAsset& model,engine::editor::MeshSlotTint& entry) {
+        constexpr auto side=engine::editor::MeshSlotTint::previewSize;
+        const auto& material=model.materials[entry.index];
+        const auto& map=material.baseColor;
+        if(!map.empty()) {
+            entry.preview.resize(side*side*3);
+            for(std::size_t y=0;y<side;++y) for(std::size_t x=0;x<side;++x) {
+                const auto u=(2*x+1)*map.width/(2*side),v=(2*y+1)*map.height/(2*side);
+                std::copy_n(map.rgba.data()+(v*map.width+u)*4,3,entry.preview.data()+(y*side+x)*3);
+            }
+            return;
+        }
+        // Forge bakes base color into vertices. Sample even large parts at
+        // bounded cost and display the untinted linear average in sRGB.
+        glm::vec3 total(0);
+        std::size_t count=0;
+        for(const auto& part:model.primitives) {
+            if(part.materialIndex!=static_cast<int>(entry.index)) continue;
+            const auto step=(part.vertices.size()+255)/256;
+            for(std::size_t i=0;i<part.vertices.size();i+=step) {
+                const auto& vertex=part.vertices[i];
+                total+=glm::vec3(vertex.r,vertex.g,vertex.b);
+                ++count;
+            }
+        }
+        if(!count) return;
+        const auto rgb=glm::convertLinearToSRGB(glm::clamp(total/static_cast<float>(count),0.f,1.f));
+        const auto sample=glm::u8vec3(rgb*255.f+.5f);
+        entry.label+=" - vertex color";
+        entry.preview.resize(side*side*3);
+        for(std::size_t i=0;i<side*side;++i) {
+            entry.preview[3*i]=sample.r;
+            entry.preview[3*i+1]=sample.g;
+            entry.preview[3*i+2]=sample.b;
+        }
+    }
+    bool inspectMeshSlots(engine::editor::MeshTintTargets ids,engine::editor::MeshTintSurfaces* out) const {
+        using namespace engine::editor;
+        MeshTintSelection whole;
+        if(!out||!presentation_||!inspectMeshTint(ids,&whole)||whole.sameMeshIds.empty()) return false;
+        const auto* actor=layoutEditor_.actor(ids.front());
+        const auto& path=std::get<engine::scene::ActorComponents>(actor->settings).mesh->asset;
+        const auto* source=presentation_->stationImport(path);
+        if(!source||!source->asset) return false;
+        const auto& model=*source->asset;
+        MeshTintSurfaces result;
+        result.asset=path;
+        result.revision=model.sourceIdentity;
+        result.targets.assign(ids.begin(),ids.end());
+        const auto triangles=slotTriangles(model);
+        result.materials.reserve(model.materials.size());
+        for(std::size_t i=0;i<model.materials.size();++i) {
+            const auto& material=model.materials[i];
+            auto& entry=result.materials.emplace_back();
+            entry.index=static_cast<std::uint32_t>(i);
+            if(!layoutEditor_.inspectMeshTint(ids,entry.state,entry.index)) return false;
+            entry.label=material.name+"  ("+std::to_string(triangles[i])+" triangles)";
+            previewMaterial(model,entry);
+        }
+        *out=std::move(result);
+        return true;
+    }
+    bool setMeshSlotTint(engine::editor::MeshTintTargets ids,const engine::editor::MeshTintSurfaces& expected,
+                         std::uint32_t slot,const engine::editor::MeshTintEdit& edit,std::string* error) {
+        engine::editor::MeshTintSurfaces current;
+        if(!inspectMeshSlots(ids,&current)||current!=expected||slot>=current.materials.size()) {
+            if(error) *error="The mesh, selection or material slots changed. Reopen Material Tint.";
+            return false;
+        }
+        return layoutEditor_.stageMeshTint(ids,edit,error,slot)&&saveLayoutDraft(error);
     }
     bool setMeshTint(engine::editor::MeshTintTargets ids,const engine::editor::MeshTintEdit& edit,std::string* error) {
         if(!canPlaceStationProp()||comparison_) {
@@ -3051,6 +3130,18 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneProjectionTools*
         [](const IEditorProjectRuntime* runtime){return static_cast<const Runtime*>(runtime)->sceneProjection();},
         [](IEditorProjectRuntime* runtime,EditorSceneProjection projection){
             return static_cast<Runtime*>(runtime)->setSceneProjection(projection);
+        }};
+    return &tools;
+}
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorMeshSlotTintTools* phlosionEditorMeshSlotTintToolsV1() {
+    using namespace engine::editor;
+    static const EditorMeshSlotTintTools tools{
+        [](const IEditorProjectRuntime* r,MeshTintTargets ids,MeshTintSurfaces* out){
+            return static_cast<const Runtime*>(r)->inspectMeshSlots(ids,out);
+        },
+        [](IEditorProjectRuntime* r,MeshTintTargets ids,const MeshTintSurfaces& expected,
+           std::uint32_t slot,const MeshTintEdit& edit,std::string* error){
+            return static_cast<Runtime*>(r)->setMeshSlotTint(ids,expected,slot,edit,error);
         }};
     return &tools;
 }

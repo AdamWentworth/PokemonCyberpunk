@@ -3,9 +3,24 @@
 #include "game/field/presentation/StationStaticMeshes.h"
 #include "engine/render/gltf/GltfSceneAsset.h"
 #include <algorithm>
+#include <map>
 #include <limits>
 
 namespace cyberpunk::field::presentation {
+
+// A case can contain individually colored placements. Retain only effective
+// linear multipliers, keyed by placement and authored material number.
+using FreezerTints=std::map<std::pair<std::size_t,std::uint32_t>,glm::vec3>;
+inline void collectFreezerTints(FreezerTints& result,std::size_t placement,const StationImport& model,
+                                glm::vec3 whole,const StationActor& actor) {
+    if(whole==glm::vec3(1)&&actor.slotTints.empty()) return;
+    for(std::uint32_t i=0;i<model.asset->materials.size();++i) {
+        const auto slot=actor.slotTints.find(i);
+        auto color=whole;
+        if(slot!=actor.slotTints.end()) color*=slot->second.color;
+        if(color!=glm::vec3(1)) result.emplace(std::pair{placement,i},color);
+    }
+}
 
 inline constexpr std::size_t freezerGeometryBudget=60ull*1024*1024;
 inline constexpr std::string_view marketPanelRevision="forge/static/13640527160378593186";

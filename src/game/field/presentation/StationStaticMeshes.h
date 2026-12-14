@@ -1,15 +1,35 @@
 #pragma once
 
 #include "engine/render/gltf/CookedStaticScene.h"
+#include "engine/render/gltf/GltfSceneAsset.h"
 #include "engine/render/gltf/GltfSurfacePaint.h"
 #include "game/field/StationLayout.h"
 
+#include <array>
 #include <filesystem>
 #include <string_view>
+#include <vector>
 
 namespace cyberpunk::field::presentation {
 
 using StationImport = engine::render::gltf::scene::CookedStaticScene;
+
+// The cooked material index survives LOD selection and the bottle glass split.
+// Leave missing indices dormant so a reimport never colors a different slot.
+inline std::vector<std::array<float,4>> stationMaterialColors(const StationImport& model,const StationActor& actor) {
+    std::vector<std::array<float,4>> colors;
+    if(actor.slotTints.empty()) return colors;
+    colors.reserve(model.asset->materials.size());
+    for(const auto& slot:model.asset->materials) colors.push_back(slot.baseColorFactor);
+    for(const auto& [index,tint]:actor.slotTints) {
+        if(index>=colors.size()) continue;
+        auto& color=colors[index];
+        color[0]*=tint.color.r;
+        color[1]*=tint.color.g;
+        color[2]*=tint.color.b;
+    }
+    return colors;
+}
 
 // These five imports reserve the masked slot for the clear reservoir.
 inline bool isStandRemedy(std::string_view asset) {

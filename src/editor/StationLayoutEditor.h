@@ -42,8 +42,10 @@ public:
     std::vector<engine::editor::EditorProjectCommandField> actorFields(std::string_view) const;
     bool stageActorPrefab(std::string_view prefab,std::span<const field::StationActor> defaults,
         std::optional<glm::vec2> position,std::string* created,std::string* error);
-    bool inspectMeshTint(engine::editor::MeshTintTargets,engine::editor::MeshTintSelection&) const;
-    bool stageMeshTint(engine::editor::MeshTintTargets,const engine::editor::MeshTintEdit&,std::string* error);
+    bool inspectMeshTint(engine::editor::MeshTintTargets,engine::editor::MeshTintSelection&,
+                         std::optional<std::uint32_t> slot=std::nullopt) const;
+    bool stageMeshTint(engine::editor::MeshTintTargets,const engine::editor::MeshTintEdit&,std::string* error,
+                       std::optional<std::uint32_t> slot=std::nullopt);
     bool stageActorLink(std::string_view actor,std::string_view key,std::string_view value,std::string* error);
     bool stageActorField(std::string_view,const engine::editor::EditorProjectCommandValue&,std::string*);
     bool stageActorName(const engine::editor::EditorProjectLayoutObjectCommand&,std::string*);

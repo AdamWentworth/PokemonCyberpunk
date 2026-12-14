@@ -343,11 +343,80 @@ void verifyMeshTints(const std::filesystem::path& path,const cyberpunk::field::S
     CHECK(editor.draft()==saved);
     CHECK(editor.inspectMeshTint(pair,selection)&&!selection.mixedSource&&selection.mixedColor);
     CHECK(editor.inspectMeshTint(third,selection)&&selection.color==pink&&selection.choices[0].users==1);
+    const char* different[]{first[0],"actor/stand-market-potion-1"};
+    CHECK(!editor.inspectMeshTint(different,selection,0));
+    CHECK(!editor.stageMeshTint(different,{Op::SetLocal,pink},&error,0)&&!editor.hasDraft());
+    CHECK(!editor.stageMeshTint(first,{Op::SetLocal,{-1,0,1}},&error,0)&&!editor.hasDraft());
+    CHECK(editor.stageMeshTint(pair,{Op::Assign,{},create.name},&error,0));
+    CHECK(editor.canReuseActorState(saved.actors)&&editor.commit(&error));
+    CHECK(editor.inspectMeshTint(pair,selection,0)&&selection.color==pink&&selection.choices[0].users==3);
+    CHECK(editor.inspectMeshTint(first,selection,1)&&selection.color==MeshTintColor({1,1,1}));
+    CHECK(editor.inspectMeshTint(first,selection)&&selection.color==teal&&selection.sharedName.empty());
+    CHECK(editor.stageMeshTint(first,{Op::EditShared,teal,create.name},&error,0)&&editor.commit(&error));
+    CHECK(editor.inspectMeshTint(third,selection)&&selection.color==teal);
+    CHECK(editor.stageMeshTint(first,{Op::SetLocal,pink},&error,0)&&editor.commit(&error));
+    CHECK(editor.inspectMeshTint(pair,selection,0)&&selection.mixedColor&&selection.mixedSource);
+    const auto customized=editor.draft();
+    CHECK(StationLayout::load(path)==customized);
+    CHECK(editor.stageActorLink(first[0],"mesh",editor.actor(different[1])->preset,&error));
+    CHECK(editor.actor(first[0])->slotTints.empty()&&editor.commit(&error));
+    CHECK(editor.stageHistory(false,&error)&&editor.commit(&error)&&editor.draft()==customized);
+    CHECK(editor.stageMeshTint(pair,{Op::Unlink},&error,0)&&editor.commit(&error));
+    CHECK(editor.inspectMeshTint(pair,selection,0)&&selection.mixedColor&&!selection.mixedSource);
+    CHECK(editor.stageMeshTint(pair,{Op::SetLocal,{1,1,1}},&error,0)&&editor.commit(&error));
+    CHECK(editor.actor(first[0])->slotTints.empty()&&editor.actor(pair[1])->slotTints.empty());
+    CHECK(editor.stageHistory(false,&error)&&editor.commit(&error));
+    CHECK(editor.actor(first[0])->slotTints.at(0).color==glm::vec3(pink[0],pink[1],pink[2]));
+    CHECK(editor.stageHistory(true,&error)&&editor.commit(&error));
+    const auto reset=editor.draft();
+    editor.bind(path.string());
+    CHECK(editor.draft()==reset);
     CHECK(editor.stageMeshTint(third,{Op::Unlink},&error));
     { std::ofstream file(path,std::ios::app);file<<" "; }
-    CHECK(!editor.commit(&error)&&!editor.hasDraft()&&editor.draft()==saved);
-    CHECK(StationLayout::load(path)==saved);
+    CHECK(!editor.commit(&error)&&!editor.hasDraft()&&editor.draft()==reset);
+    CHECK(StationLayout::load(path)==reset);
     std::filesystem::remove(path);
+}
+
+void verifySlotColors(const cyberpunk::field::StationLayout& layout) {
+    using namespace cyberpunk::field;
+    using namespace cyberpunk::field::presentation;
+    auto asset=std::make_shared<engine::render::gltf::scene::GltfSceneAsset>();
+    asset->materials.resize(2);
+    asset->materials[0].baseColorFactor={.8f,.4f,.6f,.3f};
+    asset->materials[1].baseColorFactor={.5f,.7f,.2f,.9f};
+    StationActor actor;
+    StationImport model{.asset=asset};
+    CHECK(stationMaterialColors(model,actor).empty());
+    actor.slotTints[0].color={.5f,1,0};
+    actor.slotTints[3].color={0,0,0};
+    auto colors=stationMaterialColors(model,actor);
+    CHECK(colors.size()==2&&colors[0]==(std::array<float,4>{.4f,.4f,0,.3f}));
+    CHECK(colors[1]==asset->materials[1].baseColorFactor&&asset->materials[0].baseColorFactor[0]==.8f);
+    FreezerTints tints;
+    collectFreezerTints(tints,0,model,glm::vec3(1),{});
+    CHECK(tints.empty());
+    collectFreezerTints(tints,1,model,glm::vec3(1),actor);
+    CHECK(tints.size()==1&&tints.at({1,0})==glm::vec3(.5f,1,0));
+    collectFreezerTints(tints,2,model,glm::vec3(.5f),actor);
+    CHECK(tints.size()==3&&tints.at({2,0})==glm::vec3(.25f,.5f,0)&&tints.at({2,1})==glm::vec3(.5f));
+    auto invalid=layout.json();
+    auto& actors=invalid.at("scene_actors");
+    auto& data=*std::ranges::find_if(actors,[](const auto& item){return item.at("id")=="actor/stand-market-potion-1";});
+    const auto reject=[&](nlohmann::json entries) {
+        data["material_tints"]=std::move(entries);
+        bool failed=false;
+        try { (void)StationLayout::parse(invalid); } catch(const std::exception&) {failed=true;}
+        CHECK(failed);
+    };
+    nlohmann::json value={{"slot",0},{"tint",{.1,.2,.3}}};
+    reject({value,value});
+    for(auto n:{-1.,.5,4294967296.}) {value["slot"]=n;reject({value});}
+    value["slot"]=-1;
+    reject({value});
+    value["slot"]=0;
+    value["tint"]={1.5,0,1};
+    reject({value});
 }
 
 void verifyStockSelection() {
@@ -676,6 +745,7 @@ int main(int argc,char** argv) try {
     verifyStandRoom(layout);
     const auto root=std::filesystem::absolute(argv[1]).parent_path().parent_path().parent_path();
     verifyStockSelection();
+    verifySlotColors(layout);
     verifyStockLods(layout,root);
     verifyMarketStock(layout,root);
     verifyMeshTints(std::filesystem::temp_directory_path()/"cyberpunk-stand-tints-test.json",layout);

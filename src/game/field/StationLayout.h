@@ -6,6 +6,7 @@
 #include "game/field/WorldMapTravel.h"
 #include "game/battle/BattlePlacement.h"
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -87,6 +88,11 @@ struct StationFollowZone {
     float distance, pivotHeight, eyeHeight, extraFov, downwardTilt, priority;
     bool operator==(const StationFollowZone&) const = default;
 };
+struct StationSlotTint {
+    glm::vec3 color{1};
+    std::string sharedTint{};
+    bool operator==(const StationSlotTint&) const = default;
+};
 struct StationActor {
     std::string id, name, folder, preset;
     glm::vec3 position{};
@@ -97,6 +103,7 @@ struct StationActor {
     std::optional<StationFollowZone> followZone{};
     std::string attachedTo{};
     std::string sharedTint{};
+    std::map<std::uint32_t,StationSlotTint> slotTints{};
     bool operator==(const StationActor&) const = default;
 };
 inline bool isStationImport(std::string_view id) {
