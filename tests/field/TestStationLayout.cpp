@@ -602,6 +602,39 @@ void verifyStockSelection() {
     }
 }
 
+void verifyMarketContact(const cyberpunk::field::StationActor& item,
+        const cyberpunk::field::presentation::StationImport& model,
+        const engine::render::gltf::scene::PaintMeshView& panel) {
+    using namespace cyberpunk::editor;
+    using namespace cyberpunk::field::presentation;
+    const auto& mesh=*std::get<engine::scene::ActorComponents>(item.settings).mesh;
+    std::array<glm::vec3,8> rim{};
+    const auto bounds=stationMeshExtents(model,mesh,item.position,&rim);
+    CHECK(bounds);
+    const auto [low,high]=*bounds;
+    const auto from=stationCastStart(mesh,item.position,low,high);
+    const auto pick=[&](glm::vec3 p){return pickPaintSurface(panel,p,{p.x,-151.f,p.z});};
+    const auto hit=pick(from);
+    CHECK(hit&&hit->normal.y>=.98f);
+    const auto normal=stationSupportNormal(&*hit,std::nullopt);
+    const auto bottom=stationContactHeight(model,mesh,item.position,low.y,from,normal);
+    CHECK(std::abs(bottom-hit->position.y)<=stationContactSlop);
+    CHECK(stationSnapPosition(item.position,bottom,from,&*hit,false,std::nullopt)==item.position);
+    const glm::vec3 lift{0,.05f,0};
+    const auto raised=pick(from+lift);
+    CHECK(raised);
+    const auto snapped=stationSnapPosition(item.position+lift,bottom+lift.y,from+lift,&*raised,false,std::nullopt);
+    CHECK(snapped&&glm::distance(item.position,*snapped)<=stationContactSlop);
+    engine::editor::ScenePlacementCheck result;
+    checkStationRim(rim,hit->position,bottom,[&](glm::vec3 edge)->std::optional<float> {
+        if(const auto h=pick(edge)) return h->position.y;
+        return std::nullopt;
+    },result,normal);
+    CHECK(result.gap==0.f&&result.samples>=8&&result.supported==result.samples);
+    CHECK(!stationClearanceBox(model,mesh,item.position).crosses(panel));
+    CHECK(stationClearanceBox(model,mesh,item.position-glm::vec3(0,.015f,0)).crosses(panel));
+}
+
 void verifyStockLods(const cyberpunk::field::StationLayout& layout,const std::filesystem::path& root) {
     using namespace cyberpunk::field::presentation;
     std::map<std::string,std::size_t> counts;
@@ -614,6 +647,12 @@ void verifyStockLods(const cyberpunk::field::StationLayout& layout,const std::fi
     StationImport panel;
     CHECK(island!=layout.actors.end() && loadStationImport(root,island->preset,panel,nullptr));
     CHECK(panel.asset->sourceIdentity==marketPanelRevision);
+    const auto& mesh=*std::get<engine::scene::ActorComponents>(island->settings).mesh;
+    const auto placement=glm::translate(glm::mat4(1),island->position)*
+        glm::mat4_cast(engine::scene::staticMeshRotation(mesh))*glm::scale(glm::mat4(1),glm::vec3(mesh.scale))*
+        glm::translate(glm::mat4(1),-stationImportOrigin(panel));
+    const std::array<glm::mat4,1> unit{glm::mat4(1)};
+    const engine::render::gltf::scene::PaintMeshView shelf{panel.asset.get(),unit,placement,{}};
     std::size_t placements=0,fullTriangles=0,reducedTriangles=0,drinkBytes=0;
     for(const auto& [path,count]:counts) {
         StationImport full,small;
@@ -627,6 +666,8 @@ void verifyStockLods(const cyberpunk::field::StationLayout& layout,const std::fi
             for(const auto& v:part.vertices)
                 CHECK(std::abs(glm::length(glm::vec3(v.nx,v.ny,v.nz))-1.f)<.001f);
         }
+        for(const auto& actor:layout.actors)
+            if(actor.attachedTo==island->id && actor.preset==path) verifyMarketContact(actor,full,shelf);
         placements+=count;
         fullTriangles+=count*full.asset->stats.indexCount/3;
         reducedTriangles+=count*small.asset->stats.indexCount/3;

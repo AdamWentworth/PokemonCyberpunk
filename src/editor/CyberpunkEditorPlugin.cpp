@@ -819,6 +819,7 @@ public:
     }
     bool resolveSurfaceSnap(std::span<const char* const> ids,std::array<float,3>* positions,std::string* error) const {
         using namespace cyberpunk::field;
+        using namespace cyberpunk::editor;
         using namespace cyberpunk::field::presentation;
         const auto reject=[&](std::string why) {
             if(error) *error=std::move(why);
@@ -839,15 +840,19 @@ public:
         }
         for(std::size_t i=0;i<ids.size();++i) {
             const auto& actor=*layoutEditor_.actor(ids[i]);
-            engine::editor::SceneMeshBounds box;
-            if(!measureSceneMesh(ids[i],&box)) return reject("Cannot measure "+actor.name+".");
-            const auto from=stationSnapStart(glm::make_vec3(box.minimum.data()),glm::make_vec3(box.maximum.data()));
+            const auto& mesh=*std::get<engine::scene::ActorComponents>(actor.settings).mesh;
+            const auto* source=presentation_->stationImport(mesh.asset);
+            const auto bounds=source?stationMeshExtents(*source,mesh,actor.position):std::nullopt;
+            if(!bounds) return reject("Cannot measure "+actor.name+".");
+            const auto from=stationCastStart(mesh,actor.position,bounds->first,bounds->second);
             const glm::vec3 to{from.x,-151.f,from.z};
             if(to.y>=from.y) return reject(actor.name+" is below the station bounds.");
             const auto picked=presentation_->pickMeshSurface(layout.actors,from,to,actor.id);
             const auto terrain=layout.landscape?layout.landscape->hit(from,to):std::nullopt;
-            const auto at=stationSnapPosition(actor.position,box.minimum[1],from,picked?&picked->hit:nullptr,
-                picked&&moving.contains(picked->target),terrain);
+            const auto* hit=picked?&picked->hit:nullptr;
+            const auto bottom=stationContactHeight(*source,mesh,actor.position,bounds->first.y,from,
+                                                   stationSupportNormal(hit,terrain));
+            const auto at=stationSnapPosition(actor.position,bottom,from,hit,picked&&moving.contains(picked->target),terrain);
             if(!at) return reject("No stable surface below "+actor.name+". Keep its support out of the selection.");
             positions[i]=coordinates(*at);
         }
@@ -856,6 +861,7 @@ public:
     bool checkPlacement(std::span<const char* const> ids,engine::editor::ScenePlacementCheck* results,
                         std::string* error) const {
         using namespace cyberpunk::field;
+        using namespace cyberpunk::editor;
         using namespace cyberpunk::field::presentation;
         using namespace engine::render::gltf::scene;
         if(!results || !resolveSurfaceSnap(ids,nullptr,error)) return false;
@@ -883,7 +889,7 @@ public:
                 return false;
             }
             const auto [low,high]=*bounds;
-            const auto from=stationSnapStart(low,high);
+            const auto from=stationCastStart(mesh,actor.position,low,high);
             const glm::vec3 to{from.x,-151.f,from.z};
             const auto picked=presentation_->pickMeshSurface(layout.actors,from,to,actor.id);
             const auto terrain=layout.landscape?layout.landscape->hit(from,to):std::nullopt;
@@ -900,7 +906,9 @@ public:
                     result.supportName=parent?parent->name:picked->target;
                     support=presentation_->paintTarget(picked->target,picked->source,layout.actors);
                 }
-                cyberpunk::editor::checkStationRim(rim,*at,low.y,[&](glm::vec3 edge)->std::optional<float> {
+                const auto normal=stationSupportNormal(picked?&picked->hit:nullptr,terrain);
+                const auto bottom=stationContactHeight(*source,mesh,actor.position,low.y,from,normal);
+                checkStationRim(rim,*at,bottom,[&](glm::vec3 edge)->std::optional<float> {
                     const glm::vec3 end{edge.x,-151.f,edge.z};
                     if(ground) {
                         if(const auto h=layout.landscape->hit(edge,end)) return h->y;
@@ -908,16 +916,15 @@ public:
                         return h->position.y;
                     }
                     return std::nullopt;
-                },result);
+                },result,normal);
             }
-            // Shrink so resting contact is not reported as a penetration.
-            const auto inset=glm::min(glm::vec3(cyberpunk::editor::placementSlop),(high-low)*.1f);
+            const auto box=stationClearanceBox(*source,mesh,actor.position);
             for(const auto& [other,view]:nearby) {
                 if(other->id==actor.id) continue;
                 if(!view.asset) {
                     if(cyberpunk::editor::stationDoorCrosses(*other,low,high))
                         result.conflicts.push_back({other->id,other->name,"Door swing"});
-                } else if(meshSurfaceIntersectsBox(view,low+inset,high-inset)) {
+                } else if(box.crosses(view)) {
                     result.conflicts.push_back({other->id,other->name,"Surface"});
                 }
             }

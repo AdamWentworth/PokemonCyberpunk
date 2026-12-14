@@ -88,6 +88,8 @@ inline std::optional<glm::vec3> stationMeshLanding(glm::vec3 from,
     return std::nullopt;
 }
 
+inline constexpr float stationContactSlop=.002f;
+
 // Cast from just above the lowest point to keep an already resting prop
 // on its shelf. Resolve only the height so tilted pivots retain their offset.
 inline glm::vec3 stationSnapStart(glm::vec3 low,glm::vec3 high) {
@@ -99,7 +101,7 @@ inline std::optional<glm::vec3> stationSnapPosition(glm::vec3 pivot,float bottom
     const auto at=stationMeshLanding(from,mesh,terrain);
     if (!at) return std::nullopt;
     const float drop=bottom-at->y;
-    if (drop>.00005f) pivot.y-=drop;
+    if (drop>stationContactSlop) pivot.y-=drop;
     return pivot;
 }
 
@@ -117,25 +119,27 @@ inline std::optional<std::pair<glm::vec3,glm::vec3>> stationMeshExtents(
     const auto axes=glm::mat3_cast(engine::scene::staticMeshRotation(mesh))*mesh.scale;
     const auto pivot=stationImportOrigin(model);
     glm::vec3 low{},high{};
-    bool any=false;
+    bool any=false,base=false;
     for(const auto& part:model.asset->primitives) {
         for(const auto index:part.indices) {
             if(index>=part.vertices.size()) return std::nullopt;
             const auto& vertex=part.vertices[index];
             const auto p=position+axes*(glm::vec3(vertex.x,vertex.y,vertex.z)-pivot);
-            if(rim) {
-                // Use actual silhouette points, not empty corners of a rotated box.
+            // Measure the foot separately. A shoulder or nozzle can be much
+            // wider than the part of the object that rests on the surface.
+            if(rim && (vertex.y-model.minimum.y)*mesh.scale<=stationContactSlop) {
                 constexpr std::array<glm::vec3,8> directions{{
                     {1,0,0},{1,0,1},{0,0,1},{-1,0,1},{-1,0,0},{-1,0,-1},{0,0,-1},{1,0,-1}}};
                 for(std::size_t i=0;i<directions.size();++i)
-                    if(!any || glm::dot(p-(*rim)[i],directions[i])>0) (*rim)[i]=p;
+                    if(!base || glm::dot(p-(*rim)[i],directions[i])>0) (*rim)[i]=p;
+                base=true;
             }
             low=any?glm::min(low,p):p;
             high=any?glm::max(high,p):p;
             any=true;
         }
     }
-    if(!any) return std::nullopt;
+    if(!any||(rim&&!base)) return std::nullopt;
     return std::pair{low,high};
 }
 

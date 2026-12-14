@@ -3,29 +3,93 @@
 #include "engine/editor/EditorSceneTransforms.h"
 #include "game/field/presentation/StationStaticMeshes.h"
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace cyberpunk::editor {
 
-inline constexpr float placementSlop=.002f;
+using field::presentation::stationContactSlop;
+
+// A tilted shelf can pass above the lowest world-space corner at the ray
+// center. Shallow tilts keep a usable bottom-center pivot above that shelf.
+inline glm::vec3 stationCastStart(const engine::scene::StaticMesh& mesh,glm::vec3 pivot,glm::vec3 low,glm::vec3 high) {
+    const auto up=engine::scene::staticMeshRotation(mesh)*glm::vec3(0,1,0);
+    if(up.y>=.98f && (std::abs(up.x)>.00001f||std::abs(up.z)>.00001f))
+        return pivot+glm::vec3(0,.001f,0);
+    return field::presentation::stationSnapStart(low,high);
+}
+
+inline glm::vec3 stationSupportNormal(const engine::render::gltf::scene::PaintSurfaceHit* hit,
+                                      std::optional<glm::vec3> terrain) {
+    if(hit&&hit->normal.y>=.98f&&(!terrain||terrain->y<=hit->position.y)) return hit->normal;
+    return {0,1,0};
+}
+
+// Lowest projected vertex, expressed as a height at the center ray. Sliding
+// vertically by the gap brings the lowest contact to the support plane.
+inline float stationContactHeight(const field::presentation::StationImport& model,
+        const engine::scene::StaticMesh& mesh,glm::vec3 pivot,float low,glm::vec3 from,glm::vec3 normal) {
+    if(normal.x==0&&normal.z==0) return low;
+    const auto axes=glm::mat3_cast(engine::scene::staticMeshRotation(mesh))*mesh.scale;
+    const auto local=glm::transpose(axes)*normal;
+    const auto origin=field::presentation::stationImportOrigin(model);
+    float projection=std::numeric_limits<float>::max();
+    for(const auto& part:model.asset->primitives) {
+        for(const auto index:part.indices) {
+            const auto& v=part.vertices[index];
+            projection=std::min(projection,glm::dot(local,glm::vec3(v.x,v.y,v.z)-origin));
+        }
+    }
+    return from.y+(projection+glm::dot(pivot-from,normal))/normal.y;
+}
+
+// Clip obstacles in the item's local axes. A world-aligned box around
+// a tilted bottle would cut through the very shelf it rests on.
+struct StationClearanceBox {
+    glm::mat4 fromWorld;
+    glm::vec3 low,high;
+    engine::render::gltf::scene::PaintMeshView item;
+    bool crosses(engine::render::gltf::scene::PaintMeshView view) const {
+        view.placement=fromWorld*view.placement;
+        if(view.asset==item.asset) {
+            bool same=true;
+            for(int i=0;i<4;++i) same&=glm::length(view.placement[i]-item.placement[i])<.00001f;
+            if(same) return true;
+        }
+        return meshSurfaceIntersectsBox(view,low,high)&&meshSurfacesCross(item,view);
+    }
+};
+
+inline StationClearanceBox stationClearanceBox(const field::presentation::StationImport& model,
+        const engine::scene::StaticMesh& mesh,glm::vec3 pivot) {
+    const auto inverse=glm::transpose(glm::mat4_cast(engine::scene::staticMeshRotation(mesh)));
+    const auto origin=field::presentation::stationImportOrigin(model);
+    const auto inset=glm::min(glm::vec3(stationContactSlop),(model.maximum-model.minimum)*mesh.scale*.1f);
+    static constexpr std::array<glm::mat4,1> unit{glm::mat4(1)};
+    const auto local=glm::scale(glm::mat4(1),glm::vec3(mesh.scale))*glm::translate(glm::mat4(1),-origin);
+    return {inverse*glm::translate(glm::mat4(1),-pivot),(model.minimum-origin)*mesh.scale+inset,
+            (model.maximum-origin)*mesh.scale-inset,{model.asset.get(),unit,local,{}}};
+}
 
 // Test the measured silhouette and the spans between its extremes against
 // the same support as the center. Other shelves below a lip do not count.
 template<class Sample>
 void checkStationRim(const std::array<glm::vec3,8>& rim,glm::vec3 center,float bottom,
-                     Sample sample,engine::editor::ScenePlacementCheck& result) {
+                     Sample sample,engine::editor::ScenePlacementCheck& result,glm::vec3 normal={0,1,0}) {
     const float gap=bottom-center.y;
-    result.gap=std::abs(gap)<=placementSlop?0.f:gap;
+    result.gap=std::abs(gap)<=stationContactSlop?0.f:gap;
     auto check=[&](glm::vec3 edge) {
         // Pull the query in by at most a fraction of a millimeter to
         // include a flush shelf edge despite triangle roundoff.
         edge.y=center.y;
         const auto delta=center-edge;
         edge+=delta*std::min(.01f,.00025f/std::max(.00025f,glm::length(delta)));
-        const auto hit=sample(edge+glm::vec3(0,placementSlop,0));
+        edge.y-=glm::dot(edge-center,normal)/normal.y;
+        const auto hit=sample(edge+glm::vec3(0,stationContactSlop,0));
         ++result.samples;
-        if(hit && std::abs(*hit-center.y)<=placementSlop) ++result.supported;
+        if(hit && std::abs(*hit-edge.y)<=stationContactSlop) ++result.supported;
     };
     for(std::size_t i=0;i<rim.size();++i) {
         const auto a=rim[i],b=rim[(i+1)%rim.size()];
