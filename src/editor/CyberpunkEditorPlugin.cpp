@@ -10,6 +10,7 @@
 #include "editor/StationPlacement.h"
 #include "editor/StationLayoutEditor.h"
 #include "editor/WesDetailsReference.h"
+#include <tuple>
 #include <glm/gtc/color_space.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 #include "game/field/presentation/ExplorationPresentation.h"
@@ -817,85 +818,86 @@ public:
         *out={coordinates(bounds->first),coordinates(bounds->second)};
         return true;
     }
-    bool resolveSurfaceSnap(std::span<const char* const> ids,std::array<float,3>* positions,std::string* error) const {
+    bool inspectPlacement(std::span<const char* const> ids,std::array<float,3>* positions,
+                          engine::editor::ScenePlacementCheck* results,std::string* error) const {
         using namespace cyberpunk::field;
         using namespace cyberpunk::editor;
         using namespace cyberpunk::field::presentation;
+        using namespace engine::render::gltf::scene;
         const auto reject=[&](std::string why) {
             if(error) *error=std::move(why);
             return false;
         };
         if(!presentation_||!canPlaceStationProp()||comparison_||ids.empty()) return false;
         const auto& layout=layoutEditor_.draft();
+        struct Item {
+            const StationActor* actor;
+            const StationImport* source;
+            glm::vec3 low,high;
+            std::array<glm::vec3,8> rim{};
+        };
+        std::vector<Item> items;
+        std::vector<ExplorationPresentation::SurfaceRay> rays;
+        if(positions||results) {
+            items.reserve(ids.size());
+            rays.reserve(ids.size());
+        }
         for(const char* id:ids) {
             const auto* actor=id?layoutEditor_.actor(id):nullptr;
             if(!actor||!actor->enabled||!isStationStaticGeometry(*actor)||isStationBlockoutActor(*actor))
                 return reject("Select enabled static imports to snap to a surface.");
-        }
-        if(!positions) return true;
-        const std::set<std::string_view> moving(ids.begin(),ids.end());
-        for(const auto& actor:layout.actors) {
-            if(!actor.attachedTo.empty()&&moving.contains(actor.attachedTo))
-                return reject("Select individual props. "+actor.name+" follows one of the selected objects.");
-        }
-        for(std::size_t i=0;i<ids.size();++i) {
-            const auto& actor=*layoutEditor_.actor(ids[i]);
-            const auto& mesh=*std::get<engine::scene::ActorComponents>(actor.settings).mesh;
+            if(!positions&&!results) continue;
+            const auto& mesh=*std::get<engine::scene::ActorComponents>(actor->settings).mesh;
             const auto* source=presentation_->stationImport(mesh.asset);
-            const auto bounds=source?stationMeshExtents(*source,mesh,actor.position):std::nullopt;
-            if(!bounds) return reject("Cannot measure "+actor.name+".");
-            const auto from=stationCastStart(mesh,actor.position,bounds->first,bounds->second);
-            const glm::vec3 to{from.x,-151.f,from.z};
-            if(to.y>=from.y) return reject(actor.name+" is below the station bounds.");
-            const auto picked=presentation_->pickMeshSurface(layout.actors,from,to,actor.id);
-            const auto terrain=layout.landscape?layout.landscape->hit(from,to):std::nullopt;
-            const auto* hit=picked?&picked->hit:nullptr;
-            const auto bottom=stationContactHeight(*source,mesh,actor.position,bounds->first.y,from,
-                                                   stationSupportNormal(hit,terrain));
-            const auto at=stationSnapPosition(actor.position,bottom,from,hit,picked&&moving.contains(picked->target),terrain);
-            if(!at) return reject("No stable surface below "+actor.name+". Keep its support out of the selection.");
-            positions[i]=coordinates(*at);
+            auto& item=items.emplace_back();
+            item.actor=actor;
+            item.source=source;
+            const auto bounds=source?stationMeshExtents(*source,mesh,actor->position,results?&item.rim:nullptr):std::nullopt;
+            if(!bounds) return reject("Cannot measure "+actor->name+".");
+            std::tie(item.low,item.high)=*bounds;
+            const auto from=stationCastStart(mesh,actor->position,item.low,item.high);
+            if(-151.f>=from.y) return reject(actor->name+" is below the station bounds.");
+            rays.push_back({from,{from.x,-151.f,from.z},actor->id});
         }
-        return true;
-    }
-    bool checkPlacement(std::span<const char* const> ids,engine::editor::ScenePlacementCheck* results,
-                        std::string* error) const {
-        using namespace cyberpunk::field;
-        using namespace cyberpunk::editor;
-        using namespace cyberpunk::field::presentation;
-        using namespace engine::render::gltf::scene;
-        if(!results || !resolveSurfaceSnap(ids,nullptr,error)) return false;
-        const auto& layout=layoutEditor_.draft();
+        if(items.empty()) return true;
+        const std::set<std::string_view> moving(ids.begin(),ids.end());
         struct Obstacle { const StationActor* actor; PaintMeshView view; };
         std::vector<Obstacle> nearby;
         for(const auto& other:layout.actors) {
+            if(positions&&!other.attachedTo.empty()&&moving.contains(other.attachedTo))
+                return reject("Select individual props. "+other.name+" follows one of the selected objects.");
+            if(!results) continue;
             const auto* parts=std::get_if<engine::scene::ActorComponents>(&other.settings);
-            if(!other.enabled || !parts || !parts->mesh) continue;
+            if(!other.enabled||!parts||!parts->mesh) continue;
             if(parts->hinge) nearby.push_back({&other,{}});
             else if(auto view=presentation_->paintTarget(other.id,parts->mesh->asset,{&other,1});view.asset)
                 nearby.push_back({&other,view});
         }
-        for(std::size_t i=0;i<ids.size();++i) {
-            const auto& actor=*layoutEditor_.actor(ids[i]);
+        presentation_->pickMeshSurfaces(layout.actors,rays);
+        for(std::size_t i=0;i<items.size();++i) {
+            const auto& actor=*items[i].actor;
+            const auto& mesh=*std::get<engine::scene::ActorComponents>(actor.settings).mesh;
+            const auto& source=*items[i].source;
+            const auto& low=items[i].low;
+            const auto& high=items[i].high;
+            const auto& rim=items[i].rim;
+            const auto& from=rays[i].from;
+            const auto& picked=rays[i].picked;
+            const auto* hit=picked?&picked->hit:nullptr;
+            const auto terrain=layout.landscape?layout.landscape->hit(from,rays[i].to):std::nullopt;
+            const auto normal=stationSupportNormal(hit,terrain);
+            const auto bottom=stationContactHeight(source,mesh,actor.position,low.y,from,normal);
+            if(positions) {
+                const auto at=stationSnapPosition(actor.position,bottom,from,hit,picked&&moving.contains(picked->target),terrain);
+                if(!at) return reject("No stable surface below "+actor.name+". Keep its support out of the selection.");
+                positions[i]=coordinates(*at);
+            }
+            if(!results) continue;
             auto& result=results[i];
             result={};
             result.name=actor.name;
-            const auto& mesh=*std::get<engine::scene::ActorComponents>(actor.settings).mesh;
-            const auto* source=presentation_->stationImport(mesh.asset);
-            std::array<glm::vec3,8> rim{};
-            const auto bounds=source?stationMeshExtents(*source,mesh,actor.position,&rim):std::nullopt;
-            if(!bounds) {
-                if(error) *error="Cannot measure "+actor.name+".";
-                return false;
-            }
-            const auto [low,high]=*bounds;
-            const auto from=stationCastStart(mesh,actor.position,low,high);
-            const glm::vec3 to{from.x,-151.f,from.z};
-            const auto picked=presentation_->pickMeshSurface(layout.actors,from,to,actor.id);
-            const auto terrain=layout.landscape?layout.landscape->hit(from,to):std::nullopt;
-            const auto at=stationMeshLanding(from,picked?&picked->hit:nullptr,terrain);
-            if(at) {
-                const bool ground=terrain && (!picked || terrain->y>picked->hit.position.y);
+            if(const auto at=stationMeshLanding(from,hit,terrain)) {
+                const bool ground=terrain&&(!picked||terrain->y>picked->hit.position.y);
                 PaintMeshView support;
                 if(ground) {
                     result.supportId=cyberpunk::editor::landscapeId;
@@ -906,19 +908,9 @@ public:
                     result.supportName=parent?parent->name:picked->target;
                     support=presentation_->paintTarget(picked->target,picked->source,layout.actors);
                 }
-                const auto normal=stationSupportNormal(picked?&picked->hit:nullptr,terrain);
-                const auto bottom=stationContactHeight(*source,mesh,actor.position,low.y,from,normal);
-                checkStationRim(rim,*at,bottom,[&](glm::vec3 edge)->std::optional<float> {
-                    const glm::vec3 end{edge.x,-151.f,edge.z};
-                    if(ground) {
-                        if(const auto h=layout.landscape->hit(edge,end)) return h->y;
-                    } else if(const auto h=pickPaintSurface(support,edge,end); h && h->normal.y>=.98f) {
-                        return h->position.y;
-                    }
-                    return std::nullopt;
-                },result,normal);
+                checkStationRim(rim,*at,bottom,support,result,normal,ground?&*layout.landscape:nullptr);
             }
-            const auto box=stationClearanceBox(*source,mesh,actor.position);
+            const auto box=stationClearanceBox(source,mesh,actor.position);
             for(const auto& [other,view]:nearby) {
                 if(other->id==actor.id) continue;
                 if(!view.asset) {
@@ -3453,11 +3445,11 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneViewExtension* p
 
 PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionCheckEditorScenePlacementV1(const engine::editor::IEditorProjectRuntime* runtime,
     const char* const* ids,std::size_t count,engine::editor::ScenePlacementCheck* out,std::string* error) {
-    return runtime&&ids&&static_cast<const Runtime*>(runtime)->checkPlacement({ids,count},out,error);
+    return runtime&&ids&&out&&static_cast<const Runtime*>(runtime)->inspectPlacement({ids,count},nullptr,out,error);
 }
 PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionResolveEditorSurfaceSnapV1(const engine::editor::IEditorProjectRuntime* runtime,
     const char* const* ids,std::size_t count,std::array<float,3>* positions,std::string* error) {
-    return runtime&&ids&&static_cast<const Runtime*>(runtime)->resolveSurfaceSnap({ids,count},positions,error);
+    return runtime&&ids&&static_cast<const Runtime*>(runtime)->inspectPlacement({ids,count},positions,nullptr,error);
 }
 PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionMeasureEditorSceneMeshV1(const engine::editor::IEditorProjectRuntime* runtime,
     const char* id,engine::editor::SceneMeshBounds* bounds) {

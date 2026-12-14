@@ -71,30 +71,47 @@ render::gltf::scene::PaintMeshView ExplorationPresentation::paintTarget(std::str
 
 std::optional<ExplorationPresentation::MeshSurfacePick> ExplorationPresentation::pickMeshSurface(
     std::span<const StationActor> actors,glm::vec3 from,glm::vec3 to,std::string_view ignore) const {
+    SurfaceRay ray{from,to,ignore};
+    pickMeshSurfaces(actors,{&ray,1});
+    return std::move(ray.picked);
+}
+
+void ExplorationPresentation::pickMeshSurfaces(std::span<const StationActor> actors,std::span<SurfaceRay> rays) const {
     using namespace render::gltf::scene;
-    const PaintMeshView environment{outskirt_.get(),outskirtPose_.global,glm::mat4(1),atmosphereBackdropNodes_};
-    const auto base=authoredOnly_||!outskirt_?std::nullopt:pickPaintSurface(environment,from,to);
-    auto distance=base?base->fraction:1.f;
-    std::optional<MeshSurfacePick> picked;
-    if(base) {
-        for(const auto asset:preparedPaintSurfaces) {
-            const auto* part=stationAssetPart(asset);
-            if(!part||std::ranges::binary_search(part->excludedNodes,base->nodeIndex)) continue;
-            picked=MeshSurfacePick{*base,glm::mat4(1),part->id,part->assetId};
-            break;
+    if(rays.empty()) return;
+    std::vector<PaintSurfaceRay> tests;
+    tests.reserve(rays.size());
+    for(auto& ray:rays) {
+        ray.picked.reset();
+        tests.push_back({ray.from,ray.to});
+    }
+    // Even a part that cannot receive paint can hide a farther surface.
+    std::vector<float> distances(rays.size(),1.f);
+    if(!authoredOnly_&&outskirt_) {
+        pickPaintSurfaces({outskirt_.get(),outskirtPose_.global,glm::mat4(1),atmosphereBackdropNodes_},tests);
+        for(std::size_t i=0;i<tests.size();++i) if(const auto& base=tests[i].hit) {
+            distances[i]=base->fraction;
+            for(const auto asset:preparedPaintSurfaces) {
+                const auto* part=stationAssetPart(asset);
+                if(!part||std::ranges::binary_search(part->excludedNodes,base->nodeIndex)) continue;
+                rays[i].picked=MeshSurfacePick{*base,glm::mat4(1),part->id,part->assetId};
+                break;
+            }
         }
     }
     for(const auto& actor:actors) {
-        if(actor.id==ignore) continue;
         const auto* mesh=paintableMesh(actor);
         if(!mesh) continue;
         const auto view=paintTarget(actor.id,mesh->asset,{&actor,1});
-        const auto hit=pickPaintSurface(view,from,to);
-        if(!hit||hit->fraction>=distance) continue;
-        distance=hit->fraction;
-        picked=MeshSurfacePick{*hit,view.placement,actor.id,mesh->asset};
+        if(!view.asset) continue;
+        pickPaintSurfaces(view,tests);
+        for(std::size_t i=0;i<tests.size();++i) {
+            const auto& hit=tests[i].hit;
+            if(!hit||hit->fraction>=distances[i]||actor.id==rays[i].ignore) continue;
+            distances[i]=hit->fraction;
+            rays[i].picked=MeshSurfacePick{*hit,view.placement,actor.id,mesh->asset};
+        }
     }
-    return picked;
 }
 
 void ExplorationPresentation::releasePaint() {

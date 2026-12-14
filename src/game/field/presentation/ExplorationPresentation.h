@@ -70,6 +70,12 @@ public:
     };
     render::gltf::scene::PaintMeshView paintTarget(std::string_view target,std::string_view asset,
         std::span<const StationActor>) const;
+    struct SurfaceRay {
+        glm::vec3 from,to;
+        std::string_view ignore;
+        std::optional<MeshSurfacePick> picked{};
+    };
+    void pickMeshSurfaces(std::span<const StationActor>,std::span<SurfaceRay>) const;
     std::optional<MeshSurfacePick> pickMeshSurface(std::span<const StationActor>,glm::vec3 from,glm::vec3 to,
         std::string_view ignore={}) const;
     void prewarmAtmosphere(IRenderBackend& renderer);

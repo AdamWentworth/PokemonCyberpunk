@@ -626,10 +626,7 @@ void verifyMarketContact(const cyberpunk::field::StationActor& item,
     const auto snapped=stationSnapPosition(item.position+lift,bottom+lift.y,from+lift,&*raised,false,std::nullopt);
     CHECK(snapped&&glm::distance(item.position,*snapped)<=stationContactSlop);
     engine::editor::ScenePlacementCheck result;
-    checkStationRim(rim,hit->position,bottom,[&](glm::vec3 edge)->std::optional<float> {
-        if(const auto h=pick(edge)) return h->position.y;
-        return std::nullopt;
-    },result,normal);
+    checkStationRim(rim,hit->position,bottom,panel,result,normal);
     CHECK(result.gap==0.f&&result.samples>=8&&result.supported==result.samples);
     CHECK(!stationClearanceBox(model,mesh,item.position).crosses(panel));
     CHECK(stationClearanceBox(model,mesh,item.position-glm::vec3(0,.015f,0)).crosses(panel));
@@ -1949,10 +1946,12 @@ int main(int argc,char** argv) try {
             const auto top=pickPaintSurface(roadSurface,center,{x,-1,-26});
             CHECK(top);
             engine::editor::ScenePlacementCheck placement;
-            cyberpunk::editor::checkStationRim(rim,top->position,box->first.y,[&](glm::vec3 edge) {
-                const auto hit=pickPaintSurface(roadSurface,edge,{edge.x,-1,edge.z});
-                return std::optional<float>{hit?hit->position.y:-.5f}; // a lower shelf
-            },placement);
+            cyberpunk::editor::checkStationRim(rim,top->position,box->first.y,roadSurface,placement);
+            auto lower=roadSurface;
+            lower.placement[3].y-=.5f;
+            engine::editor::ScenePlacementCheck below;
+            cyberpunk::editor::checkStationRim(rim,top->position,box->first.y,lower,below);
+            CHECK(below.samples==placement.samples&&!below.supported);
             return placement;
         };
         const auto seated=review(4,.2f);

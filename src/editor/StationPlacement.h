@@ -75,9 +75,11 @@ inline StationClearanceBox stationClearanceBox(const field::presentation::Statio
 
 // Test the measured silhouette and the spans between its extremes against
 // the same support as the center. Other shelves below a lip do not count.
-template<class Sample>
-void checkStationRim(const std::array<glm::vec3,8>& rim,glm::vec3 center,float bottom,
-                     Sample sample,engine::editor::ScenePlacementCheck& result,glm::vec3 normal={0,1,0}) {
+inline void checkStationRim(const std::array<glm::vec3,8>& rim,glm::vec3 center,float bottom,
+        const engine::render::gltf::scene::PaintMeshView& view,engine::editor::ScenePlacementCheck& result,
+        glm::vec3 normal={0,1,0},const engine::scene::LandscapeTerrain* terrain=nullptr) {
+    std::array<engine::render::gltf::scene::PaintSurfaceRay,16> storage;
+    result.samples=result.supported=0;
     const float gap=bottom-center.y;
     result.gap=std::abs(gap)<=stationContactSlop?0.f:gap;
     auto check=[&](glm::vec3 edge) {
@@ -87,9 +89,7 @@ void checkStationRim(const std::array<glm::vec3,8>& rim,glm::vec3 center,float b
         const auto delta=center-edge;
         edge+=delta*std::min(.01f,.00025f/std::max(.00025f,glm::length(delta)));
         edge.y-=glm::dot(edge-center,normal)/normal.y;
-        const auto hit=sample(edge+glm::vec3(0,stationContactSlop,0));
-        ++result.samples;
-        if(hit && std::abs(*hit-edge.y)<=stationContactSlop) ++result.supported;
+        storage[result.samples++]={edge+glm::vec3(0,stationContactSlop,0),{edge.x,-151.f,edge.z}};
     };
     for(std::size_t i=0;i<rim.size();++i) {
         const auto a=rim[i],b=rim[(i+1)%rim.size()];
@@ -97,6 +97,14 @@ void checkStationRim(const std::array<glm::vec3,8>& rim,glm::vec3 center,float b
         if(glm::dot(span,span)<1e-10f) continue;
         check(a);
         check((a+b)*.5f);
+    }
+    const auto rays=std::span(storage).first(result.samples);
+    if(!terrain) pickPaintSurfaces(view,rays);
+    for(const auto& ray:rays) {
+        std::optional<glm::vec3> hit;
+        if(terrain) hit=terrain->hit(ray.start,ray.end);
+        else if(ray.hit&&ray.hit->normal.y>=.98f) hit=ray.hit->position;
+        if(hit && std::abs(hit->y-(ray.start.y-stationContactSlop))<=stationContactSlop) ++result.supported;
     }
 }
 
