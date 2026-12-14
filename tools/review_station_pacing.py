@@ -4,6 +4,7 @@ import argparse
 import math
 import platform
 import sys
+import time
 from pathlib import Path
 
 from project_renderers import APIS
@@ -65,10 +66,14 @@ def main():
     parser.add_argument("--api", choices=APIS)
     parser.add_argument("--view", choices=VIEWS)
     parser.add_argument("--rounds", type=int, default=2, help="runs per view, renderer and build, alternating order")
+    parser.add_argument("--cooldown-seconds", type=int, default=0,
+                        help="idle before each run, including the first (default 0)")
     parser.add_argument("--engine", type=Path, default=ENGINE)
     args = parser.parse_args()
     if args.rounds < 1:
         parser.error("Use at least one round")
+    if args.cooldown_seconds < 0:
+        parser.error("Cooldown must be zero or positive")
     bindings = read(args.bindings)
     if bindings["PHLOSION_OUTSKIRT_LOCATION"] != "station":
         parser.error("Export the Outskirt Station environment")
@@ -106,6 +111,9 @@ def main():
                       settings=dict(marker="player", properties=dict(facing=0)))
         write(folder / "layout.json", dict(scene, scene_actors=[*scene["scene_actors"], marker]))
         write(folder / "encounter.json", dict(encounter, layout="layout.json"))
+        if args.cooldown_seconds:
+            print(folder.name, "cooling for", args.cooldown_seconds, "seconds", flush=True)
+            time.sleep(args.cooldown_seconds)
         run_view(env, builds[build], api, replay, folder, FRAMES)
         checked_log(folder)
         active = workload(read(folder / "report.json"), api, view)
@@ -120,6 +128,7 @@ def main():
         raise ValueError("Benchmark inputs changed during the run")
     write(out / "pacing.json", dict(
         host=platform.node(), layout_sha256=inputs[layout], warmup=WARMUP, frames=FRAMES,
+        cooldown_seconds=args.cooldown_seconds,
         runtime_sha256={k: inputs[v] for k, v in builds.items()}, workloads=workloads, runs=runs,
         groups={k: measure(rows, distribution) for k, rows in groups.items()}))
 
