@@ -9,6 +9,16 @@ import export_outskirt_review as review
 
 
 class LayoutImports(unittest.TestCase):
+    def test_scene_write_locks_stay_in_the_editor_workspace(self):
+        root = self.project / "config"
+        locks = root / "scenes/.phlosion/write-locks"
+        locks.mkdir(parents=True)
+        (locks / "main.json").touch()
+        (root / "scenes/main.json").write_text("{}")
+        review.copy_tree(self.stage, root, "config")
+        self.assertEqual((self.stage / "config/scenes/main.json").read_text(), "{}")
+        self.assertFalse((self.stage / "config/scenes/.phlosion/write-locks").exists())
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
