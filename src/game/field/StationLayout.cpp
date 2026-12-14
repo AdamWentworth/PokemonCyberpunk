@@ -150,14 +150,27 @@ StationActor readActor(const nlohmann::json& value) {
     actor.meshCollision=value.value("mesh_collision",false);
     actor.attachedTo=value.value("attached_to","");
     actor.sharedTint=value.value("shared_tint","");
+    const auto slotIndex=[](const nlohmann::json& index) {
+        require(index.is_number_integer()&&index.get<std::uint64_t>()<=static_cast<std::uint64_t>(std::numeric_limits<int>::max()),
+            "Expected a nonnegative material slot index");
+        return index.get<std::uint32_t>();
+    };
+    if(const auto entries=value.find("material_overrides");entries!=value.end()) {
+        require(entries->is_array(),"Expected a list of material overrides");
+        for(const auto& entry:*entries) {
+            const auto part=entry.at("part").get<std::string>();
+            require(part=="material"||part=="base_color","Unknown material override part");
+            StationMaterialOverride binding{entry.at("source").get<std::string>(),
+                slotIndex(entry.at("source_slot")),part=="base_color"};
+            require(actor.materialOverrides.emplace(slotIndex(entry.at("slot")),std::move(binding)).second,
+                "Duplicate material override");
+        }
+    }
     if(const auto entries=value.find("material_tints");entries!=value.end()) {
         require(entries->is_array(),"Expected a list of material tints");
         for(const auto& entry:*entries) {
-            const auto& index=entry.at("slot");
-            require(index.is_number_integer()&&index.get<std::uint64_t>()<=static_cast<std::uint64_t>(std::numeric_limits<int>::max()),
-                "Expected a nonnegative material slot index");
             const StationSlotTint tint{vector3(entry.at("tint")),entry.value("shared_tint","")};
-            require(actor.slotTints.emplace(index.get<std::uint32_t>(),tint).second,"Duplicate material slot");
+            require(actor.slotTints.emplace(slotIndex(entry.at("slot")),tint).second,"Duplicate material slot");
         }
     }
     if(const auto zone=value.find("follow_zone");zone!=value.end()) {
@@ -204,6 +217,10 @@ nlohmann::json writeActor(const StationActor& actor) {
     if(actor.meshCollision) result["mesh_collision"]=true;
     if(!actor.attachedTo.empty()) result["attached_to"]=actor.attachedTo;
     if(!actor.sharedTint.empty()) result["shared_tint"]=actor.sharedTint;
+    for(const auto& [slot,binding]:actor.materialOverrides) {
+        result["material_overrides"].push_back({{"slot",slot},{"source",binding.source},
+            {"source_slot",binding.sourceSlot},{"part",binding.baseColorOnly?"base_color":"material"}});
+    }
     for(const auto& [index,tint]:actor.slotTints) {
         nlohmann::json entry={{"slot",index},{"tint",coordinates(tint.color)}};
         if(!tint.sharedTint.empty()) entry["shared_tint"]=tint.sharedTint;
@@ -359,6 +376,14 @@ void StationLayout::validate() const {
         require(!actor.name.empty()&&actor.name.size()<=100&&validFolder(actor.folder),
             "Use a valid actor name and folder");
         require(inRange(actor.position,-150,150),"Keep scene actors within 150 metres");
+        if(!actor.materialOverrides.empty()) {
+            const auto* parts=std::get_if<ActorComponents>(&actor.settings);
+            require(parts&&parts->mesh&&isStationImport(parts->mesh->asset),"Material overrides require an imported mesh");
+            constexpr auto maxSlot=static_cast<std::uint32_t>(std::numeric_limits<int>::max());
+            for(const auto& [slot,binding]:actor.materialOverrides)
+                require(slot<=maxSlot&&binding.sourceSlot<=maxSlot&&isStationImport(binding.source),
+                    "Use a material slot from an imported project mesh");
+        }
         if(!actor.sharedTint.empty()||!actor.slotTints.empty()) {
             const auto* parts=std::get_if<ActorComponents>(&actor.settings);
             require(parts&&parts->mesh,"Only meshes can use material tints");

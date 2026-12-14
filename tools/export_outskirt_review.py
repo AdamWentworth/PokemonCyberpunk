@@ -168,13 +168,15 @@ def stage_layout_imports(stage, layout, inspector):
         if actor["settings"].get("emitter", {}).get("sound") == "sound/actor/freezer":
             sound = folder + "audio/freezer.wav"
             copy_file(stage, PROJECT / sound, sound)
-        name = actor["settings"].get("mesh", "")
-        if not name.endswith(".phlo"):
-            continue
-        if (len(name) > 160 or ".." in name or not name.startswith(folder) or
-                not re.fullmatch(r"objects/[\w-]+/[\w-]+\.phlo", name[len(folder):], re.ASCII)):
-            raise ValueError(f"Invalid imported mesh path: {name}")
-        names.add(name)
+        mesh = actor["settings"].get("mesh", "")
+        sources = [entry["source"] for entry in actor.get("material_overrides", [])]
+        if mesh.endswith(".phlo"):
+            sources.append(mesh)
+        for name in sources:
+            if (not isinstance(name, str) or len(name) > 160 or ".." in name or not name.startswith(folder) or
+                    not re.fullmatch(r"objects/[\w-]+/[\w-]+\.phlo", name[len(folder):], re.ASCII)):
+                raise ValueError(f"Invalid imported mesh path: {name}")
+            names.add(name)
     if not names:
         return
     roots = {name: sha(contained(PROJECT, name)) for name in sorted(names)}

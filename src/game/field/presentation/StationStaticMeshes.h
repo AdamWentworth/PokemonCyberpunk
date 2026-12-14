@@ -7,12 +7,37 @@
 
 #include <array>
 #include <filesystem>
+#include <optional>
+#include <utility>
+#include <string>
 #include <string_view>
 #include <vector>
 
 namespace cyberpunk::field::presentation {
 
 using StationImport = engine::render::gltf::scene::CookedStaticScene;
+
+inline bool stationMaterialEditable(std::string_view id,const StationImport& model,std::uint32_t slot) {
+    if(!model.asset || model.asset->layeredMaterials || slot>=model.asset->materials.size()) return false;
+    const auto& material=model.asset->materials[slot];
+    return !material.alphaMode && !material.unlit && !id.ends_with("/stand-window-glass.phlo") &&
+        !id.ends_with("/stand-freezer-glazing.phlo") && !id.ends_with("-six-pack-wrap.phlo") &&
+        !id.ends_with("/stand-glass-smudges.phlo");
+}
+
+inline bool stationMaterialHasColorMap(const StationImport& model,std::uint32_t slot) {
+    const auto& material=model.asset->materials.at(slot);
+    return material.hasBaseColorMap && !material.baseColor.empty();
+}
+
+// Keep one case batch per distinct set of assignments. Tints still vary per bottle.
+inline std::string stationMaterialKey(const StationActor& actor) {
+    std::string result;
+    for(const auto& [index,binding]:actor.materialOverrides)
+        result+="#"+std::to_string(index)+":"+binding.source+":"+std::to_string(binding.sourceSlot)+
+            (binding.baseColorOnly?":c":":m");
+    return result;
+}
 
 // The cooked material index survives LOD selection and the bottle glass split.
 // Leave missing indices dormant so a reimport never colors a different slot.
@@ -50,6 +75,29 @@ inline std::optional<glm::vec3> stationMeshLanding(glm::vec3 from,
 inline glm::vec3 stationImportOrigin(const StationImport& model, bool hinged = false) {
     const glm::vec3 center = (model.maximum + model.minimum) * .5f;
     return {hinged ? model.minimum.x : center.x, model.minimum.y, center.z};
+}
+
+// Measure the authored triangles on demand. A rotated collision box overstates
+// the size of irregular meshes and may have been edited for gameplay.
+inline std::optional<std::pair<glm::vec3,glm::vec3>> stationMeshExtents(
+        const StationImport& model,const engine::scene::StaticMesh& mesh,glm::vec3 position) {
+    if(!model.asset) return std::nullopt;
+    const auto axes=glm::mat3_cast(engine::scene::staticMeshRotation(mesh))*mesh.scale;
+    const auto pivot=stationImportOrigin(model);
+    glm::vec3 low{},high{};
+    bool any=false;
+    for(const auto& part:model.asset->primitives) {
+        for(const auto index:part.indices) {
+            if(index>=part.vertices.size()) return std::nullopt;
+            const auto& vertex=part.vertices[index];
+            const auto p=position+axes*(glm::vec3(vertex.x,vertex.y,vertex.z)-pivot);
+            low=any?glm::min(low,p):p;
+            high=any?glm::max(high,p):p;
+            any=true;
+        }
+    }
+    if(!any) return std::nullopt;
+    return std::pair{low,high};
 }
 
 // Test the cooked bounds in their own local frame, including tilted items.

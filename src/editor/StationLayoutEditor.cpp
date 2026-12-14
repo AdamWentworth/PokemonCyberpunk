@@ -52,6 +52,58 @@ std::string read(const std::string& path) {
     std::ifstream f(path,std::ios::binary);if(!f) throw std::runtime_error("Cannot read layout: "+path);
     return {std::istreambuf_iterator<char>(f),{}};
 }
+// The station's authoring format keeps one actor per line. Retain the exact
+// source rows for unchanged objects, including omitted defaults and decimals.
+// Other valid layouts keep the normal JSON writer.
+std::vector<std::string> compactRows(std::string_view source,const nlohmann::json& document) {
+    const auto first=source.find("\n  \"scene_actors\": [");
+    if(first==std::string_view::npos || !document.contains("scene_actors")) return {};
+    const auto newline=source.find('\n',first+1);
+    if(newline==std::string_view::npos) return {};
+    source.remove_prefix(newline+1);
+    std::vector<std::string> result;
+    for(const auto& actor:document.at("scene_actors")) {
+        const auto end=source.find('\n');
+        if(end==std::string_view::npos) return {};
+        auto row=source.substr(0,end);
+        source.remove_prefix(end+1);
+        if(row.ends_with('\r')) row.remove_suffix(1);
+        if(row.ends_with(',')) row.remove_suffix(1);
+        if(!row.starts_with("    {") || nlohmann::json::parse(row,nullptr,false)!=actor) return {};
+        result.emplace_back(row);
+    }
+    return result;
+}
+
+std::string layoutText(const field::StationLayout& value,const field::StationLayout& initial,
+                       const std::string& original,const std::vector<std::string>& rows) {
+    if(value==initial) return original;
+    auto document=value.json();
+    if(rows.empty()||rows.size()!=initial.actors.size()||value.actors.empty()) return document.dump(2)+"\n";
+    std::unordered_map<std::string_view,std::size_t> indices;
+    for(std::size_t i=0;i<initial.actors.size();++i) indices.emplace(initial.actors[i].id,i);
+    const auto actors=std::move(document.at("scene_actors"));
+    document.erase("scene_actors");
+    auto text=document.dump(2);
+    text.resize(text.size()-2); // Replace the final newline and closing brace.
+    text+=",\n  \"scene_actors\": [\n";
+    for(std::size_t i=0;i<value.actors.size();++i) {
+        const auto& actor=value.actors[i];
+        const auto found=indices.find(actor.id);
+        if(found!=indices.end()&&actor==initial.actors[found->second]) text+=rows[found->second];
+        else text+="    "+actors.at(i).dump();
+        text+=i+1==value.actors.size()?"\n":",\n";
+    }
+    text+="  ]\n}\n";
+    if(original.find("\r\n")==std::string::npos) return text;
+    std::string windows;
+    windows.reserve(text.size()+rows.size()+64);
+    for(char c:text) {
+        if(c=='\n') windows+='\r';
+        windows+=c;
+    }
+    return windows;
+}
 template<class F> bool attempt(std::string* error,F f) {
     try { f();if(error) error->clear();return true; }
     catch(const std::exception& e) { if(error) *error=e.what();return false; }
@@ -246,7 +298,10 @@ void StationLayoutEditor::bind(const std::string& path) {
     if(path.empty()) { path_.clear();undo_.clear();redo_.clear();change_=Change::Edit;return; }
     const auto bytes=read(path);
     if(path==path_&&bytes==disk_) return;
-    const auto parsed=field::StationLayout::parse(nlohmann::json::parse(bytes));
+    const auto document=nlohmann::json::parse(bytes);
+    const auto parsed=field::StationLayout::parse(document);
+    actorRows_=compactRows(bytes,document);
+    initialText_=bytes;
     path_=path;disk_=bytes;draft_=saved_=initial_=parsed;undo_.clear();redo_.clear();change_=Change::Edit;
 }
 std::size_t StationLayoutEditor::index(const std::string& id) const {
@@ -256,7 +311,7 @@ std::size_t StationLayoutEditor::index(const std::string& id) const {
 bool StationLayoutEditor::persist(const field::StationLayout& value,std::string* error) {
     return attempt(error,[&] {
         value.validate();
-        auto text=value.json().dump(2)+"\n";
+        auto text=layoutText(value,initial_,initialText_,actorRows_);
         using engine::files::ConditionalWriteResult;
         const auto saved=engine::files::writeTextFileIfUnchanged(path_,disk_,text);
         if(saved==ConditionalWriteResult::Changed)
@@ -291,10 +346,22 @@ bool StationLayoutEditor::onlyPropsChanged() const {
         draft_.playerStart==saved_.playerStart && draft_.wesOverrides==saved_.wesOverrides &&
         draft_.willieOverrides==saved_.willieOverrides;
 }
-// Rendering reads mesh tints and standalone lights from the current layout.
+// Material sources remain dependencies after their last placement is removed.
+static std::unordered_set<std::string_view> stationImports(std::span<const field::StationActor> actors) {
+    std::unordered_set<std::string_view> assets;
+    for(const auto& actor:actors) {
+        const auto* parts=std::get_if<ActorComponents>(&actor.settings);
+        if(parts&&parts->mesh&&field::isStationImport(parts->mesh->asset)) assets.insert(parts->mesh->asset);
+        for(const auto& [_,binding]:actor.materialOverrides) assets.insert(binding.source);
+    }
+    return assets;
+}
+
+// Rendering reads mesh appearance and standalone lights from the current layout.
 // Keep the simulation and colliders only if every other actor input is unchanged.
 bool StationLayoutEditor::canReuseActorState(std::span<const field::StationActor> current) const {
-    return std::ranges::equal(current,draft_.actors,[](const field::StationActor& before,const field::StationActor& after) {
+    return stationImports(current)==stationImports(draft_.actors) &&
+        std::ranges::equal(current,draft_.actors,[](const field::StationActor& before,const field::StationActor& after) {
         if(before==after) return true;
         auto expected=before;
         if(std::holds_alternative<field::StationAreaLight>(before.settings) &&
@@ -308,6 +375,7 @@ bool StationLayoutEditor::canReuseActorState(std::span<const field::StationActor
             if(parts->mesh&&next->mesh) {
                 parts->mesh->tint=next->mesh->tint;
                 expected.sharedTint=after.sharedTint;
+                expected.materialOverrides=after.materialOverrides;
                 expected.slotTints=after.slotTints;
             } else if(parts->pointLight&&next->pointLight&&*parts==ActorComponents{.pointLight=parts->pointLight}) {
                 parts->pointLight=next->pointLight;
@@ -322,17 +390,9 @@ bool StationLayoutEditor::canReuseStaticMeshes(std::span<const field::StationAct
     if(!std::ranges::equal(current|std::views::filter(dynamic),draft_.actors|std::views::filter(dynamic))) return false;
     // Count disabled meshes too. The first placement can bring its own
     // validated model. Last removal still needs the old GPU scope retired.
-    const auto imports=[](std::span<const field::StationActor> actors) {
-        std::unordered_set<std::string_view> assets;
-        for(const auto& actor:actors) {
-            const auto* parts=std::get_if<ActorComponents>(&actor.settings);
-            if(parts&&parts->mesh&&field::isStationImport(parts->mesh->asset)) assets.insert(parts->mesh->asset);
-        }
-        return assets;
-    };
-    auto available=imports(current);
+    auto available=stationImports(current);
     if(!preparedImport.empty()) available.insert(preparedImport);
-    return available==imports(draft_.actors);
+    return available==stationImports(draft_.actors);
 }
 bool StationLayoutEditor::onlyActorsChanged() const {
     return available() && draft_.meshPaint==saved_.meshPaint && draft_.landscape==saved_.landscape && draft_.actors!=saved_.actors && draft_.boundary==saved_.boundary &&
@@ -956,6 +1016,23 @@ bool StationLayoutEditor::inspectMeshTint(engine::editor::MeshTintTargets ids,en
     return true;
 }
 
+bool StationLayoutEditor::stageMeshMaterial(engine::editor::MeshTintTargets ids,std::uint32_t slot,
+    const std::optional<field::StationMaterialOverride>& binding,std::string* error) {
+    return attempt(error,[&] {
+        requireCleanDraft();
+        engine::editor::MeshTintSelection selection;
+        if(!inspectMeshTint(ids,selection,slot)) throw std::runtime_error("Select placements of the same imported mesh.");
+        auto candidate=saved_;
+        for(const auto* id:ids) {
+            auto& overrides=findActor(candidate,id)->materialOverrides;
+            if(binding) overrides[slot]=*binding;
+            else overrides.erase(slot);
+        }
+        candidate.validate();
+        draft_=std::move(candidate);
+    });
+}
+
 bool StationLayoutEditor::stageMeshTint(engine::editor::MeshTintTargets ids,const engine::editor::MeshTintEdit& edit,
                                         std::string* error,std::optional<std::uint32_t> slot) {
     using engine::editor::MeshTintOperation;
@@ -1029,7 +1106,10 @@ bool StationLayoutEditor::stageActorLink(std::string_view actorId,std::string_vi
         auto* c=std::get_if<ActorComponents>(&item->settings);
         if(!c) throw std::runtime_error("Select a component actor");
         if(key=="mesh"&&c->mesh) {
-            if(c->mesh->asset!=value) item->slotTints.clear();
+            if(c->mesh->asset!=value) {
+                item->slotTints.clear();
+                item->materialOverrides.clear();
+            }
             c->mesh->asset=value;
         }
         else if(key=="material"&&c->mesh) c->mesh->material=value;

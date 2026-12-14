@@ -23,6 +23,7 @@
 #include "engine/render/gltf/GltfSurfacePaint.h"
 #include "engine/render/LandscapePalette.h"
 
+#include <tuple>
 #include <map>
 #include <set>
 
@@ -180,8 +181,8 @@ private:
         StationImport combined;
         StationImport transparent;
     };
-    // Product and case. Both levels are immutable across camera changes.
-    using FreezerKey=std::pair<std::string,std::string>;
+    // Product, case and source assignments. Retain both levels across camera changes.
+    using FreezerKey=std::tuple<std::string,std::string,std::string>;
     std::map<FreezerKey,std::array<FreezerStock,2>> freezerStock_;
     struct BottleLayers { StationImport body, glass; };
     std::map<std::string,BottleLayers,std::less<>> bottleLayers_;

@@ -44,6 +44,20 @@ class LayoutImports(unittest.TestCase):
         for file in self.files:
             self.assertEqual((self.project / file).read_bytes(), (self.stage / file).read_bytes())
 
+    def test_unplaced_material_source_includes_texture_dependencies_once(self):
+        assignment = {"slot": 2, "source": self.name, "source_slot": 0, "part": "base_color"}
+        layout = {"scene_actors": [{"settings": {}, "material_overrides": [assignment]}] * 2}
+        review.stage_layout_imports(self.stage, layout, "inspector")
+        self.inspect.assert_called_once_with("inspector", [self.name])
+        self.assertCountEqual(self.files, [p.relative_to(self.stage) for p in self.stage.rglob("*") if p.is_file()])
+
+    def test_reject_invalid_material_sources(self):
+        for name in ("../post.phlo", self.image, "", None):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Invalid imported mesh path"):
+                layout = {"scene_actors": [{"settings": {}, "material_overrides": [{"source": name}]}]}
+                review.stage_layout_imports(self.stage, layout, "inspector")
+        self.inspect.assert_not_called()
+
     def test_unrelated_layout_does_not_need_inspector(self):
         review.stage_layout_imports(self.stage, {"scene_actors": [{"settings": {"mesh": "primitive/cube"}}]}, None)
         self.inspect.assert_not_called()

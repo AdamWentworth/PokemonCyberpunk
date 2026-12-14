@@ -350,21 +350,25 @@ ExplorationPresentation::ExplorationPresentation(bool outskirt, const cyberpunk:
         require(loadGltfSceneAsset(*environment, outskirt_, &error, cyberpunk::environment::outdoorSceneLoadOptions(*environment,profile)), error);
         if(encounter&&encounter->layout) {
             stationAssembly_=findStationAssembly(*outskirt_);
+            const auto ensureImport=[&](const std::string& id) {
+                auto [entry, added] = stationImports_.try_emplace(id);
+                if (added) {
+                    require(loadStationImport(projectRoot_, id, entry->second, &error), error);
+                    if(isStandStock(id)) {
+                        StationImport small;
+                        require(loadStockLod(entry->second,small,&error),error);
+                        if(small.asset) stockLods_.emplace(id,std::move(small));
+                    }
+                }
+            };
             for(const auto& actor:encounter->layout->actors) {
                 const auto* c=std::get_if<engine::scene::ActorComponents>(&actor.settings);
                 if(c&&c->mesh) {
                     const auto& id = c->mesh->asset;
                     if (isStationImport(id)) {
                         require(c->mesh->material.empty(), "Imported meshes use their cooked materials.");
-                        auto [entry, added] = stationImports_.try_emplace(id);
-                        if (added) {
-                            require(loadStationImport(projectRoot_, id, entry->second, &error), error);
-                            if(isStandStock(id)) {
-                                StationImport small;
-                                require(loadStockLod(entry->second,small,&error),error);
-                                if(small.asset) stockLods_.emplace(id,std::move(small));
-                            }
-                        }
+                        ensureImport(id);
+                        for(const auto& [_,binding]:actor.materialOverrides) ensureImport(binding.source);
                     } else {
                         require(stationAssetPart(id) || primitiveSceneAsset(id), "Missing actor mesh: " + id);
                         if (!engine::scene::isPrimitiveMesh(*c->mesh)) (void)resolveStationMaterial(*outskirt_,c->mesh->material);
@@ -586,7 +590,7 @@ bool ExplorationPresentation::refreshStaticImport(std::string_view id, std::stri
     if (found == stationImports_.end()) return true;
     StationImport full,small;
     if(!loadStationImport(projectRoot_,id,full,error) || (isStandStock(id) && !loadStockLod(full,small,error))) return false;
-    std::erase_if(freezerStock_,[&](const auto& batch){return batch.first.first==id;});
+    std::erase_if(freezerStock_,[&](const auto& batch){return std::get<0>(batch.first)==id;});
     bottleLayers_.erase(found->second.asset->sourceIdentity);
     if(const auto prior=stockLods_.find(id);prior!=stockLods_.end()) {
         bottleLayers_.erase(prior->second.asset->sourceIdentity);
@@ -1140,6 +1144,19 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             std::array<std::array<float,3>,3> emission{};
             std::span<const std::array<float,4>> colors{};
             std::size_t emissionCount=0;
+            std::vector<GltfMaterialOverride> overrides;
+        };
+        const auto bindMaterials=[&](PreparedStationProp& prop,std::string_view id,const StationActor& actor) {
+            for(const auto& [slot,binding]:actor.materialOverrides) {
+                const auto* source=stationImport(binding.source);
+                // A reimport can remove a map or change slot count. Preserve the
+                // assignment for inspection/reset without binding another slot.
+                if(!source || !stationMaterialEditable(id,*prop.imported,slot) ||
+                   !stationMaterialEditable(binding.source,*source,binding.sourceSlot) ||
+                   (binding.baseColorOnly && !stationMaterialHasColorMap(*source,binding.sourceSlot))) continue;
+                prop.overrides.push_back({slot,source->asset,binding.sourceSlot,
+                    binding.baseColorOnly?GltfMaterialPart::BaseColorMap:GltfMaterialPart::Material});
+            }
         };
         struct ClearSurface {
             const StationImport* model;
@@ -1210,8 +1227,13 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             // All placements of a static asset sample the same immutable bind pose.
             std::unordered_map<const GltfSceneAsset*,GltfScenePose> bindPoses;
             const bool playStock=!actorDraft && !reviewCamera && !boundaryDraft;
-            struct CaseGroup { std::vector<glm::mat4> placements; FreezerTints tints; float pixels=0; };
-            std::map<std::pair<std::string_view,std::string_view>,CaseGroup> drinks;
+            struct CaseGroup {
+                std::vector<glm::mat4> placements;
+                FreezerTints tints;
+                const StationActor* first=nullptr;
+                float pixels=0;
+            };
+            std::map<std::tuple<std::string_view,std::string_view,std::string>,CaseGroup> drinks;
             std::size_t drinkBytes=0;
             std::set<std::uint64_t> nextSmall;
             auto selectStock=[&](std::uint64_t motion,const StationImport& full,const StationImport* small,
@@ -1275,7 +1297,8 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     const auto bytes=standalone->stats.retainedGeometryBytes+
                         (small?small->asset->stats.retainedGeometryBytes:0);
                     if(playStock && bytes<=freezerGeometryBudget-drinkBytes && isFreezerDrink(mesh.asset)) {
-                        auto& group=drinks[{mesh.asset,actor.attachedTo}];
+                        auto& group=drinks[{mesh.asset,actor.attachedTo,stationMaterialKey(actor)}];
+                        if(!group.first) group.first=&actor;
                         collectFreezerTints(group.tints,group.placements.size(),*imported,mesh.tint,actor);
                         group.placements.push_back(placement);
                         if(visible) group.pixels=std::max(group.pixels,stockPixels(*imported,sunProjection*placement,width,height));
@@ -1299,6 +1322,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 }
                 std::copy_n(glm::value_ptr(placement),16,prepared.placement.begin());
                 if(imported) {
+                    if(!actor.materialOverrides.empty()) bindMaterials(prepared,mesh.asset,actor);
                     if(!actor.slotTints.empty())
                         prepared.colors=materialColors.emplace_back(stationMaterialColors(*imported,actor));
                     const bool window=mesh.asset.ends_with("/stand-window-glass.phlo");
@@ -1359,14 +1383,18 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 }
                 preparedProps.push_back(std::move(prepared));
             }
+            // Drop obsolete partitions after an edit. A hidden case alone
+            // must not evict its two cached levels.
+            if(playStock && showRoom && !s.indoors())
+                std::erase_if(freezerStock_,[&](const auto& old){return !drinks.contains(old.first);});
             for(auto& [key,group]:drinks) {
                 if(group.pixels<=0.f) continue;
-                const auto [id,caseId]=key;
+                const auto& [id,caseName,materials]=key;
                 const auto& full=*stationImport(id);
                 const auto lod=stockLods_.find(id);
                 const auto* small=lod!=stockLods_.end()?&lod->second:nullptr;
-                auto& levels=freezerStock_[FreezerKey(id,caseId)];
-                const auto motion=motionObject(std::string(id)+"#"+std::string(caseId));
+                auto& levels=freezerStock_[FreezerKey(id,caseName,materials)];
+                const auto motion=motionObject(std::string(id)+"#"+std::string(caseName)+materials);
                 const bool reduced=selectStock(motion,full,small,group.pixels,group.placements.size());
                 auto& stock=levels[reduced];
                 if(stock.placements!=group.placements||stock.tints!=group.tints) {
@@ -1381,12 +1409,13 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                 }
                 const auto& batch=stock.combined;
                 PreparedStationProp prepared{.motion=motion,.imported=&batch,.smallDetail=true};
+                if(!materials.empty()) bindMaterials(prepared,id,*group.first);
                 prepared.placement=options.instanceTransform;
                 if(stock.transparent.asset) addGlass(stock.transparent,prepared,sodaOpacity);
                 GltfScenePose pose;
                 require(sampleGltfScenePose(batch.asset,0,kBindPoseClip,pose,&error),error);
                 require(family.collect(batch.asset,pose,prepared.placement,prepared.collected,&error),error);
-                preparedProps.push_back(prepared);
+                preparedProps.push_back(std::move(prepared));
             }
             if(playStock) smallStock_=std::move(nextSmall);
             // Group consecutive imported decorations for rendering only. Preserve
@@ -1515,6 +1544,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
                     propOptions.baseColorFactors=prop.colors;
                     propOptions.probeEmissionChannels={};
                 }
+                propOptions.materialOverrides=prop.overrides;
                 propOptions.motionObject=prop.motion;
                 propOptions.tint=prop.tint;
                 propOptions.opaqueMaterialOverride=prop.material;

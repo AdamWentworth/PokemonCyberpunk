@@ -93,6 +93,12 @@ struct StationSlotTint {
     std::string sharedTint{};
     bool operator==(const StationSlotTint&) const = default;
 };
+struct StationMaterialOverride {
+    std::string source;
+    std::uint32_t sourceSlot=0;
+    bool baseColorOnly=false;
+    bool operator==(const StationMaterialOverride&) const = default;
+};
 struct StationActor {
     std::string id, name, folder, preset;
     glm::vec3 position{};
@@ -104,6 +110,7 @@ struct StationActor {
     std::string attachedTo{};
     std::string sharedTint{};
     std::map<std::uint32_t,StationSlotTint> slotTints{};
+    std::map<std::uint32_t,StationMaterialOverride> materialOverrides{};
     bool operator==(const StationActor&) const = default;
 };
 inline bool isStationImport(std::string_view id) {

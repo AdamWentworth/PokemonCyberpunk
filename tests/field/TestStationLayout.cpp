@@ -16,6 +16,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <algorithm>
+#include <sstream>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -294,6 +295,40 @@ void verifyAttachments(const std::filesystem::path& path,cyberpunk::field::Stati
     }
 }
 
+void verifyCompactEdit(const std::filesystem::path& source) {
+    using namespace cyberpunk::field;
+    const auto path=std::filesystem::temp_directory_path()/"cyberpunk-stand-compact-edit.json";
+    const auto bytes=[&] {
+        std::ifstream stream(path,std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(stream),{});
+    };
+    std::filesystem::copy_file(source,path,std::filesystem::copy_options::overwrite_existing);
+    const auto original=bytes();
+    cyberpunk::editor::StationLayoutEditor editor;
+    editor.bind(path.string());
+    const char* first[]{"actor/stand-market-super-potion-1"};
+    const StationMaterialOverride material{editor.actor("actor/stand-market-potion-1")->preset,0,false};
+    std::string error;
+    CHECK(editor.stageMeshMaterial(first,1,material,&error)&&editor.commit(&error));
+    const auto edited=bytes();
+    CHECK(StationLayout::load(path)==editor.draft());
+    if(original.find("\n  \"scene_actors\": [")!=std::string::npos&&original.find("    {\"id\":\"actor/")!=std::string::npos) {
+        std::istringstream a(original),b(edited);
+        std::string left,right;
+        std::size_t changes=0;
+        while(std::getline(a,left)) {
+            CHECK(std::getline(b,right));
+            if(left==right) continue;
+            CHECK(left.find(first[0])!=std::string::npos&&right.find("material_overrides")!=std::string::npos);
+            ++changes;
+        }
+        CHECK(changes==1&&!std::getline(b,right));
+    }
+    CHECK(editor.stageHistory(false,&error)&&editor.commit(&error)&&bytes()==original);
+    CHECK(editor.stageHistory(true,&error)&&editor.commit(&error)&&bytes()==edited);
+    std::filesystem::remove(path);
+}
+
 void verifyMeshTints(const std::filesystem::path& path,const cyberpunk::field::StationLayout& layout) {
     using namespace engine::editor;
     using cyberpunk::field::StationLayout;
@@ -356,10 +391,26 @@ void verifyMeshTints(const std::filesystem::path& path,const cyberpunk::field::S
     CHECK(editor.inspectMeshTint(third,selection)&&selection.color==teal);
     CHECK(editor.stageMeshTint(first,{Op::SetLocal,pink},&error,0)&&editor.commit(&error));
     CHECK(editor.inspectMeshTint(pair,selection,0)&&selection.mixedColor&&selection.mixedSource);
+    using cyberpunk::field::StationMaterialOverride;
+    const StationMaterialOverride material{editor.actor(different[1])->preset,1,false};
+    CHECK(!editor.stageMeshMaterial(mixed,0,material,&error)&&!editor.hasDraft());
+    CHECK(!editor.stageMeshMaterial(duplicate,0,material,&error)&&!editor.hasDraft());
+    CHECK(!editor.stageMeshMaterial(different,0,material,&error)&&!editor.hasDraft());
+    CHECK(!editor.stageMeshMaterial(first,0,StationMaterialOverride{"../danger.phlo"},&error)&&!editor.hasDraft());
+    CHECK(editor.stageMeshMaterial(pair,0,material,&error)&&editor.canReuseActorState(saved.actors)&&editor.commit(&error));
+    CHECK(editor.actor(pair[1])->materialOverrides.at(0)==material&&editor.actor(third[0])->materialOverrides.empty());
+    auto colorMap=material;
+    colorMap.baseColorOnly=true;
+    CHECK(editor.stageMeshMaterial(first,0,colorMap,&error)&&editor.commit(&error));
+    CHECK(editor.actor(first[0])->materialOverrides.at(0)==colorMap);
+    CHECK(editor.stageMeshMaterial(first,0,std::nullopt,&error)&&editor.commit(&error));
+    CHECK(editor.actor(first[0])->materialOverrides.empty()&&editor.actor(pair[1])->materialOverrides.at(0)==material);
+    CHECK(editor.stageHistory(false,&error)&&editor.commit(&error));
+    CHECK(editor.actor(first[0])->materialOverrides.at(0)==colorMap);
     const auto customized=editor.draft();
     CHECK(StationLayout::load(path)==customized);
     CHECK(editor.stageActorLink(first[0],"mesh",editor.actor(different[1])->preset,&error));
-    CHECK(editor.actor(first[0])->slotTints.empty()&&editor.commit(&error));
+    CHECK(editor.actor(first[0])->slotTints.empty()&&editor.actor(first[0])->materialOverrides.empty()&&editor.commit(&error));
     CHECK(editor.stageHistory(false,&error)&&editor.commit(&error)&&editor.draft()==customized);
     CHECK(editor.stageMeshTint(pair,{Op::Unlink},&error,0)&&editor.commit(&error));
     CHECK(editor.inspectMeshTint(pair,selection,0)&&selection.mixedColor&&!selection.mixedSource);
@@ -376,6 +427,34 @@ void verifyMeshTints(const std::filesystem::path& path,const cyberpunk::field::S
     CHECK(!editor.commit(&error)&&!editor.hasDraft()&&editor.draft()==reset);
     CHECK(StationLayout::load(path)==reset);
     std::filesystem::remove(path);
+}
+
+void verifyMeshExtents() {
+    using namespace cyberpunk::field::presentation;
+    auto model=std::make_shared<engine::render::gltf::scene::GltfSceneAsset>();
+    StationImport source{.asset=model,.minimum={-1,0,-1},.maximum={1,1,1}};
+    engine::scene::StaticMesh mesh{.half={5,6,7},.yaw=45,.scale=2};
+    const glm::vec3 at{10,2,-3};
+    CHECK(!stationMeshExtents(source,mesh,at));
+    auto& part=model->primitives.emplace_back();
+    part.vertices.resize(4);
+    part.vertices[0].x=-1;
+    part.vertices[1].x=1;
+    part.vertices[2].y=1;
+    part.vertices[2].z=1;
+    part.vertices[3].y=9; // Unreferenced.
+    part.indices={0,1,2};
+    const auto size=stationMeshExtents(source,mesh,at);
+    CHECK(size&&std::abs(size->first.x-(10.f-std::sqrt(2.f)))<.00001f);
+    CHECK(std::abs(size->second.z-(-3.f+std::sqrt(2.f)))<.00001f);
+    CHECK(size->first.y==2.f&&size->second.y==4.f);
+    mesh.yaw=0;
+    mesh.pitch=90;
+    mesh.roll=90;
+    const auto tilted=stationMeshExtents(source,mesh,at);
+    CHECK(tilted&&std::abs(tilted->first.y)<.00001f&&std::abs(tilted->second.y-2.f)<.00001f);
+    part.indices[2]=4;
+    CHECK(!stationMeshExtents(source,mesh,at));
 }
 
 void verifySlotColors(const cyberpunk::field::StationLayout& layout) {
@@ -403,12 +482,30 @@ void verifySlotColors(const cyberpunk::field::StationLayout& layout) {
     auto invalid=layout.json();
     auto& actors=invalid.at("scene_actors");
     auto& data=*std::ranges::find_if(actors,[](const auto& item){return item.at("id")=="actor/stand-market-potion-1";});
-    const auto reject=[&](nlohmann::json entries) {
-        data["material_tints"]=std::move(entries);
+    const auto reject=[&](nlohmann::json entries,const char* key="material_tints") {
+        data[key]=std::move(entries);
         bool failed=false;
         try { (void)StationLayout::parse(invalid); } catch(const std::exception&) {failed=true;}
         CHECK(failed);
     };
+    constexpr auto overrides="material_overrides";
+    nlohmann::json entry={{"slot",0},{"source",data.at("preset")},{"source_slot",1},{"part","material"}};
+    reject({entry,entry},overrides);
+    for(const char* key:{"slot","source_slot"}) for(auto n:{-1.,.5,4294967296.}) {
+        auto bad=entry;
+        bad[key]=n;
+        reject({bad},overrides);
+    }
+    entry["part"]="emissive";
+    reject({entry},overrides);
+    data.erase(overrides);
+    CHECK(stationMaterialEditable("test",model,0)&&!stationMaterialEditable("test",model,2));
+    CHECK(!stationMaterialEditable("test/stand-window-glass.phlo",model,0));
+    CHECK(stationMaterialKey(actor).empty());
+    actor.materialOverrides[0]={data.at("preset").get<std::string>(),1,true};
+    const auto firstKey=stationMaterialKey(actor);
+    actor.materialOverrides.at(0).baseColorOnly=false;
+    CHECK(!firstKey.empty()&&firstKey!=stationMaterialKey(actor));
     nlohmann::json value={{"slot",0},{"tint",{.1,.2,.3}}};
     reject({value,value});
     for(auto n:{-1.,.5,4294967296.}) {value["slot"]=n;reject({value});}
@@ -745,9 +842,11 @@ int main(int argc,char** argv) try {
     verifyStandRoom(layout);
     const auto root=std::filesystem::absolute(argv[1]).parent_path().parent_path().parent_path();
     verifyStockSelection();
+    verifyMeshExtents();
     verifySlotColors(layout);
     verifyStockLods(layout,root);
     verifyMarketStock(layout,root);
+    verifyCompactEdit(argv[1]);
     verifyMeshTints(std::filesystem::temp_directory_path()/"cyberpunk-stand-tints-test.json",layout);
     verifyAttachments(std::filesystem::temp_directory_path()/"cyberpunk-stand-links-test.json",layout);
     layout.actors.clear();

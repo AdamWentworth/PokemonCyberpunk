@@ -44,6 +44,8 @@ public:
         std::optional<glm::vec2> position,std::string* created,std::string* error);
     bool inspectMeshTint(engine::editor::MeshTintTargets,engine::editor::MeshTintSelection&,
                          std::optional<std::uint32_t> slot=std::nullopt) const;
+    bool stageMeshMaterial(engine::editor::MeshTintTargets,std::uint32_t slot,
+                           const std::optional<field::StationMaterialOverride>&,std::string* error);
     bool stageMeshTint(engine::editor::MeshTintTargets,const engine::editor::MeshTintEdit&,std::string* error,
                        std::optional<std::uint32_t> slot=std::nullopt);
     bool stageActorLink(std::string_view actor,std::string_view key,std::string_view value,std::string* error);
@@ -110,7 +112,8 @@ private:
     void foliageDab(glm::vec2,const engine::editor::EditorFoliageBrush&,std::span<const field::CourseBox>);
     bool persist(const field::StationLayout&,std::string*);
     std::size_t index(const std::string&) const;
-    std::string path_,disk_;
+    std::string path_,disk_,initialText_;
+    std::vector<std::string> actorRows_;
     field::StationLayout saved_,draft_,initial_;
     std::vector<field::StationLayout> undo_,redo_;
     Change change_=Change::Edit;
