@@ -68,6 +68,8 @@ public:
         glm::mat4 placement;
         std::string target, source;
     };
+    render::gltf::scene::PaintMeshView paintTarget(std::string_view target,std::string_view asset,
+        std::span<const StationActor>) const;
     std::optional<MeshSurfacePick> pickMeshSurface(std::span<const StationActor>,glm::vec3 from,glm::vec3 to,
         std::string_view ignore={}) const;
     void prewarmAtmosphere(IRenderBackend& renderer);
@@ -197,8 +199,6 @@ private:
     void releasePaint();
     void drawSurfacePaint(IRenderBackend&,const glm::mat4&,int width,int height,const camera::ExplorationCameraPose&,
         std::span<const engine::scene::MeshPaintStamp>,std::span<const StationActor>,bool live);
-    render::gltf::scene::PaintMeshView paintTarget(std::string_view target,std::string_view asset,
-        std::span<const StationActor>) const;
     std::vector<engine::scene::MeshPaintStamp> paintSnapshot_;
     std::vector<StationActor> paintActors_;
     std::vector<IRenderBackend::WorldMeshVertex> paintVertices_;

@@ -1,6 +1,7 @@
 #include "engine/render/gltf/GltfSurfacePaint.h"
 #include "engine/render/gltf/PrimitiveSceneAssets.h"
 #include <glm/gtc/matrix_transform.hpp>
+#include "editor/StationPlacement.h"
 #include "editor/StationLayoutEditor.h"
 #include "game/field/presentation/StationStaticMeshes.h"
 #include "game/field/presentation/StationStock.h"
@@ -1841,6 +1842,49 @@ int main(int argc,char** argv) try {
     CHECK(stationSnapPosition(*snapped,shelf->position.y,from,&*shelf,false,std::nullopt)==snapped);
     CHECK(stationMeshLanding(aboveShelf,nullptr,mound)==mound);
     CHECK(!pickPaintSurface(roadSurface,{6,5,-26},{6,-1,-26}));
+    {
+        using namespace cyberpunk::field::presentation;
+        const StationImport carton{cube, {-.5f,0,-.5f}, {.5f,1,.5f}};
+        engine::scene::StaticMesh item;
+        item.scale=.4f;
+        item.yaw=25;
+        const auto review=[&](float x,float bottom) {
+            std::array<glm::vec3,8> rim{};
+            const auto box=stationMeshExtents(carton,item,{x,bottom,-26},&rim);
+            CHECK(box);
+            const auto center=stationSnapStart(box->first,box->second);
+            const auto top=pickPaintSurface(roadSurface,center,{x,-1,-26});
+            CHECK(top);
+            engine::editor::ScenePlacementCheck placement;
+            cyberpunk::editor::checkStationRim(rim,top->position,box->first.y,[&](glm::vec3 edge) {
+                const auto hit=pickPaintSurface(roadSurface,edge,{edge.x,-1,edge.z});
+                return std::optional<float>{hit?hit->position.y:-.5f}; // a lower shelf
+            },placement);
+            return placement;
+        };
+        const auto seated=review(4,.2f);
+        CHECK(seated.gap==0.f&&seated.samples>=8&&seated.supported==seated.samples);
+        const auto floating=review(4,.41f);
+        CHECK(floating.gap&&std::abs(*floating.gap-.21f)<.0001f&&floating.supported==floating.samples);
+        const auto overhang=review(4.94f,.2f);
+        CHECK(overhang.gap==0.f&&overhang.supported>0&&overhang.supported<overhang.samples);
+        StationActor swinging;
+        engine::scene::ActorComponents parts;
+        parts.mesh=engine::scene::StaticMesh{};
+        parts.mesh->half={.5f,1,.02f};
+        parts.hinge=engine::scene::Hinge{};
+        parts.hinge->swing=90;
+        swinging.settings=parts;
+        using cyberpunk::editor::stationDoorCrosses;
+        CHECK(stationDoorCrosses(swinging,{.54f,0,-.58f},{.58f,.2f,-.54f}));
+        CHECK(!stationDoorCrosses(swinging,{.54f,0,.54f},{.58f,.2f,.58f}));
+        CHECK(!stationDoorCrosses(swinging,{.54f,2.1f,-.58f},{.58f,2.2f,-.54f}));
+        parts.hinge->swing=-90;
+        swinging.settings=parts;
+        CHECK(stationDoorCrosses(swinging,{.54f,0,.54f},{.58f,.2f,.58f}));
+        swinging.enabled=false;
+        CHECK(!stationDoorCrosses(swinging,{.54f,0,.54f},{.58f,.2f,.58f}));
+    }
     const auto paint=makePaintStamp(*paintHit,roadTransform,road.id,"primitive/cube",.72f,.94f,MeshPaintPigment::Soot);
     CHECK(paint.pigment==MeshPaintPigment::Soot);
     std::vector<engine::render::backend::WorldMeshVertex> paintVertices;

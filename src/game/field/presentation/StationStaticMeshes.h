@@ -107,7 +107,8 @@ inline glm::vec3 stationImportOrigin(const StationImport& model, bool hinged = f
 // Measure the authored triangles on demand. A rotated collision box overstates
 // the size of irregular meshes and may have been edited for gameplay.
 inline std::optional<std::pair<glm::vec3,glm::vec3>> stationMeshExtents(
-        const StationImport& model,const engine::scene::StaticMesh& mesh,glm::vec3 position) {
+        const StationImport& model,const engine::scene::StaticMesh& mesh,glm::vec3 position,
+        std::array<glm::vec3,8>* rim=nullptr) {
     if(!model.asset) return std::nullopt;
     const auto axes=glm::mat3_cast(engine::scene::staticMeshRotation(mesh))*mesh.scale;
     const auto pivot=stationImportOrigin(model);
@@ -118,6 +119,13 @@ inline std::optional<std::pair<glm::vec3,glm::vec3>> stationMeshExtents(
             if(index>=part.vertices.size()) return std::nullopt;
             const auto& vertex=part.vertices[index];
             const auto p=position+axes*(glm::vec3(vertex.x,vertex.y,vertex.z)-pivot);
+            if(rim) {
+                // Use actual silhouette points, not empty corners of a rotated box.
+                constexpr std::array<glm::vec3,8> directions{{
+                    {1,0,0},{1,0,1},{0,0,1},{-1,0,1},{-1,0,0},{-1,0,-1},{0,0,-1},{1,0,-1}}};
+                for(std::size_t i=0;i<directions.size();++i)
+                    if(!any || glm::dot(p-(*rim)[i],directions[i])>0) (*rim)[i]=p;
+            }
             low=any?glm::min(low,p):p;
             high=any?glm::max(high,p):p;
             any=true;

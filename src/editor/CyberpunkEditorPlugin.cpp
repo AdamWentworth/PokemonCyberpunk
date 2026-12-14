@@ -7,6 +7,7 @@
 #include "editor/BattleAssetPreview.h"
 #include "editor/OutskirtOutliner.h"
 #include "editor/RainComparisonControls.h"
+#include "editor/StationPlacement.h"
 #include "editor/StationLayoutEditor.h"
 #include "editor/WesDetailsReference.h"
 #include <glm/gtc/color_space.hpp>
@@ -849,6 +850,77 @@ public:
                 picked&&moving.contains(picked->target),terrain);
             if(!at) return reject("No stable surface below "+actor.name+". Keep its support out of the selection.");
             positions[i]=coordinates(*at);
+        }
+        return true;
+    }
+    bool checkPlacement(std::span<const char* const> ids,engine::editor::ScenePlacementCheck* results,
+                        std::string* error) const {
+        using namespace cyberpunk::field;
+        using namespace cyberpunk::field::presentation;
+        using namespace engine::render::gltf::scene;
+        if(!results || !resolveSurfaceSnap(ids,nullptr,error)) return false;
+        const auto& layout=layoutEditor_.draft();
+        struct Obstacle { const StationActor* actor; PaintMeshView view; };
+        std::vector<Obstacle> nearby;
+        for(const auto& other:layout.actors) {
+            const auto* parts=std::get_if<engine::scene::ActorComponents>(&other.settings);
+            if(!other.enabled || !parts || !parts->mesh) continue;
+            if(parts->hinge) nearby.push_back({&other,{}});
+            else if(auto view=presentation_->paintTarget(other.id,parts->mesh->asset,{&other,1});view.asset)
+                nearby.push_back({&other,view});
+        }
+        for(std::size_t i=0;i<ids.size();++i) {
+            const auto& actor=*layoutEditor_.actor(ids[i]);
+            auto& result=results[i];
+            result={};
+            result.name=actor.name;
+            const auto& mesh=*std::get<engine::scene::ActorComponents>(actor.settings).mesh;
+            const auto* source=presentation_->stationImport(mesh.asset);
+            std::array<glm::vec3,8> rim{};
+            const auto bounds=source?stationMeshExtents(*source,mesh,actor.position,&rim):std::nullopt;
+            if(!bounds) {
+                if(error) *error="Cannot measure "+actor.name+".";
+                return false;
+            }
+            const auto [low,high]=*bounds;
+            const auto from=stationSnapStart(low,high);
+            const glm::vec3 to{from.x,-151.f,from.z};
+            const auto picked=presentation_->pickMeshSurface(layout.actors,from,to,actor.id);
+            const auto terrain=layout.landscape?layout.landscape->hit(from,to):std::nullopt;
+            const auto at=stationMeshLanding(from,picked?&picked->hit:nullptr,terrain);
+            if(at) {
+                const bool ground=terrain && (!picked || terrain->y>picked->hit.position.y);
+                PaintMeshView support;
+                if(ground) {
+                    result.supportId=cyberpunk::editor::landscapeId;
+                    result.supportName="Landscape";
+                } else {
+                    result.supportId=picked->target;
+                    const auto* parent=layoutEditor_.actor(picked->target);
+                    result.supportName=parent?parent->name:picked->target;
+                    support=presentation_->paintTarget(picked->target,picked->source,layout.actors);
+                }
+                cyberpunk::editor::checkStationRim(rim,*at,low.y,[&](glm::vec3 edge)->std::optional<float> {
+                    const glm::vec3 end{edge.x,-151.f,edge.z};
+                    if(ground) {
+                        if(const auto h=layout.landscape->hit(edge,end)) return h->y;
+                    } else if(const auto h=pickPaintSurface(support,edge,end); h && h->normal.y>=.98f) {
+                        return h->position.y;
+                    }
+                    return std::nullopt;
+                },result);
+            }
+            // Shrink so resting contact is not reported as a penetration.
+            const auto inset=glm::min(glm::vec3(cyberpunk::editor::placementSlop),(high-low)*.1f);
+            for(const auto& [other,view]:nearby) {
+                if(other->id==actor.id) continue;
+                if(!view.asset) {
+                    if(cyberpunk::editor::stationDoorCrosses(*other,low,high))
+                        result.conflicts.push_back({other->id,other->name,"Door swing"});
+                } else if(meshSurfaceIntersectsBox(view,low+inset,high-inset)) {
+                    result.conflicts.push_back({other->id,other->name,"Surface"});
+                }
+            }
         }
         return true;
     }
@@ -3319,6 +3391,10 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorProjectPluginContract
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSdlGameInputExtension* phlosionEditorSdlGameInput(){return &extension;}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneViewExtension* phlosionEditorSceneView(){return &sceneView;}
 
+PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionCheckEditorScenePlacementV1(const engine::editor::IEditorProjectRuntime* runtime,
+    const char* const* ids,std::size_t count,engine::editor::ScenePlacementCheck* out,std::string* error) {
+    return runtime&&ids&&static_cast<const Runtime*>(runtime)->checkPlacement({ids,count},out,error);
+}
 PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionResolveEditorSurfaceSnapV1(const engine::editor::IEditorProjectRuntime* runtime,
     const char* const* ids,std::size_t count,std::array<float,3>* positions,std::string* error) {
     return runtime&&ids&&static_cast<const Runtime*>(runtime)->resolveSurfaceSnap({ids,count},positions,error);
