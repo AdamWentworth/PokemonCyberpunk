@@ -9,6 +9,16 @@ import export_outskirt_review as review
 
 
 class LayoutImports(unittest.TestCase):
+    def test_materials_keep_shaders_without_build_paths(self):
+        root = self.project / ".phlosion/materials"
+        folder = root / "world"
+        folder.mkdir(parents=True)
+        for leaf in ("world.vert.spv", "world.vert.spv.d", "world.hlsl", "world.glsl"):
+            (folder / leaf).write_bytes(leaf.encode())
+        review.copy_tree(self.stage, root, ".phlosion/materials")
+        result = self.stage / ".phlosion/materials/world"
+        self.assertEqual({f.name for f in result.iterdir()}, {"world.vert.spv", "world.hlsl", "world.glsl"})
+
     def test_scene_write_locks_stay_in_the_editor_workspace(self):
         root = self.project / "config"
         locks = root / "scenes/.phlosion/write-locks"

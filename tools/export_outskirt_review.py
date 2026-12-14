@@ -76,6 +76,8 @@ def copy_tree(stage, source, name, *, suffix=None):
     for path in source.rglob("*"):
         if path.is_file() and (suffix is None or path.suffix.lower() == suffix):
             relative = path.relative_to(source).as_posix()
+            if name == ".phlosion/materials" and relative.endswith(".spv.d"):
+                continue
             if name == "config" and relative.startswith("scenes/.phlosion/write-locks/"):
                 continue
             copy_file(stage, contained(source, relative), f"{name}/{relative}")
