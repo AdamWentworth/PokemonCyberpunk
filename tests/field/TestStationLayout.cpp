@@ -294,6 +294,62 @@ void verifyAttachments(const std::filesystem::path& path,cyberpunk::field::Stati
     }
 }
 
+void verifyMeshTints(const std::filesystem::path& path,const cyberpunk::field::StationLayout& layout) {
+    using namespace engine::editor;
+    using cyberpunk::field::StationLayout;
+    using Op=MeshTintOperation;
+    { std::ofstream file(path);file<<layout.json().dump(); }
+    cyberpunk::editor::StationLayoutEditor editor;
+    editor.bind(path.string());
+    const char* pair[]{"actor/stand-market-super-potion-1","actor/stand-market-super-potion-2"};
+    const char* first[]{pair[0]};
+    const char* third[]{"actor/stand-market-super-potion-3"};
+    const char* mixed[]{pair[0],"actor/stand-backbar-lower-beer-uplight"};
+    const char* duplicate[]{pair[0],pair[0]};
+    MeshTintSelection selection;
+    CHECK(editor.inspectMeshTint(pair,selection)&&selection.sameMeshIds.size()==18);
+    CHECK(!editor.inspectMeshTint(mixed,selection)&&!editor.inspectMeshTint(duplicate,selection));
+    std::string error;
+    const MeshTintColor teal{.1f,.65f,.5f}, pink{.85f,.3f,.72f};
+    const MeshTintEdit create{Op::Create,teal,"Market teal"};
+    CHECK(!editor.stageMeshTint(mixed,create,&error)&&!editor.hasDraft());
+    CHECK(!editor.stageMeshTint(first,{Op::Create,teal," "},&error)&&!editor.hasDraft());
+    CHECK(!editor.stageMeshTint(first,{Op::SetLocal,{1.2f,0,0}},&error)&&!editor.hasDraft());
+    CHECK(editor.stageMeshTint(pair,create,&error)&&editor.canReuseActorState(layout.actors));
+    CHECK(editor.commit(&error));
+    CHECK(editor.inspectMeshTint(pair,selection)&&selection.sharedName==create.name&&selection.color==teal);
+    CHECK(selection.choices.size()==1&&selection.choices.front().users==2);
+    CHECK(!editor.stageMeshTint(third,create,&error));
+    CHECK(!editor.stageActorField(first[0],{.id="tint-red",.floatValue=.2f},&error));
+    CHECK(!editor.stageMeshTint(third,{Op::EditShared,pink,create.name},&error));
+    CHECK(editor.stageMeshTint(third,{Op::Assign,{},create.name},&error)&&editor.commit(&error));
+    CHECK(editor.stageMeshTint(first,{Op::EditShared,pink,create.name},&error)&&editor.commit(&error));
+    CHECK(editor.inspectMeshTint(third,selection)&&selection.color==pink&&selection.choices[0].users==3);
+    CHECK(editor.stageHistory(false,&error)&&editor.commit(&error));
+    CHECK(editor.inspectMeshTint(third,selection)&&selection.color==teal);
+    CHECK(editor.stageHistory(true,&error)&&editor.commit(&error));
+    CHECK(editor.stageMeshTint(first,{Op::SetLocal,teal},&error)&&editor.commit(&error));
+    CHECK(editor.inspectMeshTint(pair,selection)&&selection.mixedSource&&selection.mixedColor);
+    CHECK(editor.inspectMeshTint(third,selection)&&selection.color==pink&&selection.choices[0].users==2);
+    auto inconsistent=editor.draft();
+    for(auto& actor:inconsistent.actors) if(actor.id==third[0])
+        std::get<engine::scene::ActorComponents>(actor.settings).mesh->tint.r=.01f;
+    bool rejected=false;
+    try { inconsistent.validate(); } catch(const std::runtime_error&) {rejected=true;}
+    CHECK(rejected);
+    CHECK(editor.stageMeshTint(pair,{Op::Unlink},&error)&&editor.commit(&error));
+    const auto saved=editor.draft();
+    editor.bind(path.string());
+    CHECK(editor.draft()==saved);
+    CHECK(editor.inspectMeshTint(pair,selection)&&!selection.mixedSource&&selection.mixedColor);
+    CHECK(editor.inspectMeshTint(third,selection)&&selection.color==pink&&selection.choices[0].users==1);
+    CHECK(editor.stageMeshTint(third,{Op::Unlink},&error));
+    { std::ofstream file(path,std::ios::app);file<<" "; }
+    CHECK(!editor.commit(&error)&&!editor.hasDraft()&&editor.draft()==saved);
+    CHECK(StationLayout::load(path)==saved);
+    std::filesystem::remove(path);
+}
+
 void verifyStockSelection() {
     using namespace cyberpunk::field::presentation;
     const StationImport item{.minimum={-.05f,-.05f,-.05f},.maximum={.05f,.05f,.05f}};
@@ -622,6 +678,7 @@ int main(int argc,char** argv) try {
     verifyStockSelection();
     verifyStockLods(layout,root);
     verifyMarketStock(layout,root);
+    verifyMeshTints(std::filesystem::temp_directory_path()/"cyberpunk-stand-tints-test.json",layout);
     verifyAttachments(std::filesystem::temp_directory_path()/"cyberpunk-stand-links-test.json",layout);
     layout.actors.clear();
     layout.props.clear();

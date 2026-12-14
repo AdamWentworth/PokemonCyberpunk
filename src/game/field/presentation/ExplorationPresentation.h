@@ -95,6 +95,7 @@ public:
     std::span<const int> outdoorBackdropNodes() const { return atmosphereBackdropNodes_; }
     std::span<const StationAssemblyPart> stationAssembly() const { return stationAssembly_; }
     const StationAssemblyPart* stationAssetPart(std::string_view assetId) const;
+    const StationImport* stationImport(std::string_view id) const;
     bool hasLandscapeMaterialLibrary() const;
     bool refreshStaticImport(std::string_view id, std::string* error);
     using StationImports = std::map<std::string, StationImport, std::less<>>;
@@ -166,7 +167,6 @@ private:
     render::WorldResourceScopeId previewBoundaryScope_ = 0;
     render::WorldResourceScopeId landscapeScope_ = 0;
     std::optional<engine::scene::LandscapeTerrain> landscapeSnapshot_;
-    const StationImport* stationImport(std::string_view id) const;
     StationImports stationImports_;
     StationImports stockLods_;
     std::set<std::uint64_t> smallStock_;

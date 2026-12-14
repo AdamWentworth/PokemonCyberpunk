@@ -1020,8 +1020,37 @@ public:
                 componentInspector_.push_back(EditorSceneInspectorField{section,{.id=id,.displayName=label},value.c_str(),true});
             };
             if(c->mesh) {
+                if(!item->sharedTint.empty()) {
+                    text("Material","shared-tint","Shared tint",item->sharedTint);
+                    for(auto& property:componentInspector_)
+                        if(std::string_view(property.field.id).starts_with("tint-")) property.readOnly=true;
+                }
                 text("Static Mesh","mesh-asset","Mesh asset",c->mesh->asset);
-                text("Material","material-asset","Opaque material override",c->mesh->material);
+                const auto* source=presentation_?presentation_->stationImport(c->mesh->asset):nullptr;
+                if(source&&source->asset) {
+                    const auto& model=*source->asset;
+                    const auto number=[&](const char* key,const char* label,std::size_t value) {
+                        componentInspector_.push_back({"Static Mesh",{.id=key,.displayName=label,.kind=FieldKind::Float,
+                            .defaultFloat=static_cast<float>(value)},nullptr,true});
+                    };
+                    number("source-triangles","Source triangles",model.stats.indexCount/3);
+                    number("source-slots","Material slots",model.materials.size());
+                    std::vector<std::size_t> triangles(model.materials.size());
+                    for(const auto& part:model.primitives)
+                        if(part.materialIndex>=0 && static_cast<std::size_t>(part.materialIndex)<triangles.size())
+                            triangles[part.materialIndex]+=part.indices.size()/3;
+                    materialSlots_.clear();
+                    materialSlots_.reserve(model.materials.size());
+                    for(std::size_t i=0;i<model.materials.size();++i) {
+                        const auto& slot=model.materials[i];
+                        const auto index=std::to_string(i);
+                        const auto& row=materialSlots_.emplace_back("source-slot-"+index,"Slot "+index,
+                            (slot.name.empty()?"Unnamed":slot.name)+" ("+std::to_string(triangles[i])+" triangles)");
+                        text("Source materials",row.id.c_str(),row.label.c_str(),row.value);
+                    }
+                } else if(!cyberpunk::field::isStationImport(c->mesh->asset)&&!engine::scene::isPrimitiveMesh(*c->mesh)) {
+                    text("Material","material-asset","Opaque material override",c->mesh->material);
+                }
             }
             if(c->trigger) {text("Trigger","trigger-action","Action",c->trigger->action);text("Trigger","trigger-target","Target actor",c->trigger->target);}
             if(c->emitter) {text("Emitter","sound-asset","Sound asset",c->emitter->sound);text("Emitter","effect-asset","Effect asset",c->emitter->effect);}
@@ -1123,6 +1152,16 @@ public:
         return item&&canPlaceStationProp()&&!comparison_?std::get_if<engine::scene::ActorComponents>(&item->settings):nullptr;
     }
 
+    bool inspectMeshTint(engine::editor::MeshTintTargets ids,engine::editor::MeshTintSelection* out) const {
+        return out&&canPlaceStationProp()&&!comparison_&&layoutEditor_.inspectMeshTint(ids,*out);
+    }
+    bool setMeshTint(engine::editor::MeshTintTargets ids,const engine::editor::MeshTintEdit& edit,std::string* error) {
+        if(!canPlaceStationProp()||comparison_) {
+            if(error) *error="Select meshes in an editable station scene.";
+            return false;
+        }
+        return layoutEditor_.stageMeshTint(ids,edit,error)&&saveLayoutDraft(error);
+    }
     bool actorLinks(std::string_view id,std::string& records) const {
         if(!canPlaceStationProp()||comparison_) return false;
         const auto* selected=layoutEditor_.actor(id);
@@ -2790,6 +2829,8 @@ private:
     std::vector<SoundAsset> soundAssets_;
     std::vector<SavedActorPrefab> actorPrefabs_;
     mutable std::vector<engine::editor::EditorPlaceActorEntry> placeActorEntries_;
+    struct MaterialSlotRow { std::string id, label, value; };
+    mutable std::vector<MaterialSlotRow> materialSlots_;
     mutable std::vector<engine::editor::EditorSceneInspectorField> componentInspector_;
     std::vector<ReferenceAsset> referenceAssets_;
     std::filesystem::path projectRoot_;
@@ -3010,6 +3051,17 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneProjectionTools*
         [](const IEditorProjectRuntime* runtime){return static_cast<const Runtime*>(runtime)->sceneProjection();},
         [](IEditorProjectRuntime* runtime,EditorSceneProjection projection){
             return static_cast<Runtime*>(runtime)->setSceneProjection(projection);
+        }};
+    return &tools;
+}
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorMeshTintTools* phlosionEditorMeshTintToolsV1() {
+    using namespace engine::editor;
+    static const EditorMeshTintTools tools{
+        [](const IEditorProjectRuntime* r,MeshTintTargets ids,MeshTintSelection* out){
+            return static_cast<const Runtime*>(r)->inspectMeshTint(ids,out);
+        },
+        [](IEditorProjectRuntime* r,MeshTintTargets ids,const MeshTintEdit& edit,std::string* error){
+            return static_cast<Runtime*>(r)->setMeshTint(ids,edit,error);
         }};
     return &tools;
 }

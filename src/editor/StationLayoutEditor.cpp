@@ -307,6 +307,7 @@ bool StationLayoutEditor::canReuseActorState(std::span<const field::StationActor
             if(!parts||!next) return false;
             if(parts->mesh&&next->mesh) {
                 parts->mesh->tint=next->mesh->tint;
+                expected.sharedTint=after.sharedTint;
             } else if(parts->pointLight&&next->pointLight&&*parts==ActorComponents{.pointLight=parts->pointLight}) {
                 parts->pointLight=next->pointLight;
                 expected.position=after.position;
@@ -841,6 +842,8 @@ bool StationLayoutEditor::stageActorField(std::string_view id,const engine::edit
             else if(key=="green") light->color.g=number;
             else light->color.b=number;
         } else if(auto* components=std::get_if<ActorComponents>(&target->settings)) {
+            if(!target->sharedTint.empty()&&key.starts_with("tint-"))
+                throw std::runtime_error("Use Material Tint to change the shared color or make this mesh independent.");
             if(auto& zone=target->followZone) {
                 if(key=="distance") zone->distance=number;
                 if(key=="pivot-height") zone->pivotHeight=number;
@@ -899,6 +902,90 @@ bool StationLayoutEditor::stageActorPrefab(std::string_view prefab,std::span<con
         draft_=std::move(candidate);
     });
 }
+bool StationLayoutEditor::inspectMeshTint(engine::editor::MeshTintTargets ids,engine::editor::MeshTintSelection& result) const {
+    if(!available()||ids.empty()) return false;
+    std::unordered_set<std::string_view> selected;
+    for(const auto* id:ids) if(!id||!*id||!selected.insert(id).second) return false;
+    engine::editor::MeshTintSelection state;
+    std::unordered_map<std::string_view,std::size_t> groups;
+    std::string_view asset;
+    bool first=true;
+    for(const auto& actor:draft_.actors) {
+        const auto* parts=std::get_if<ActorComponents>(&actor.settings);
+        if(!parts||!parts->mesh) continue;
+        const auto& mesh=*parts->mesh;
+        const engine::editor::MeshTintColor color{mesh.tint.r,mesh.tint.g,mesh.tint.b};
+        if(!actor.sharedTint.empty()) {
+            const auto [it,added]=groups.emplace(actor.sharedTint,state.choices.size());
+            if(added) state.choices.push_back({actor.sharedTint,color});
+            ++state.choices[it->second].users;
+        }
+        if(!selected.erase(actor.id)) continue;
+        if(first) {
+            asset=mesh.asset;
+            state.color=color;
+            state.sharedName=actor.sharedTint;
+            first=false;
+        } else {
+            if(asset!=mesh.asset) asset={};
+            state.mixedColor|=state.color!=color;
+            state.mixedSource|=state.sharedName!=actor.sharedTint;
+        }
+    }
+    if(!selected.empty()) return false;
+    if(state.mixedSource) state.sharedName.clear();
+    std::ranges::sort(state.choices,{},&engine::editor::SharedMeshTint::name);
+    if(!asset.empty()) for(const auto& actor:draft_.actors) {
+        const auto* parts=std::get_if<ActorComponents>(&actor.settings);
+        if(parts&&parts->mesh&&parts->mesh->asset==asset) state.sameMeshIds.push_back(actor.id);
+    }
+    result=std::move(state);
+    return true;
+}
+
+bool StationLayoutEditor::stageMeshTint(engine::editor::MeshTintTargets ids,const engine::editor::MeshTintEdit& edit,
+                                        std::string* error) {
+    using engine::editor::MeshTintOperation;
+    return attempt(error,[&] {
+        requireCleanDraft();
+        engine::editor::MeshTintSelection selection;
+        if(!inspectMeshTint(ids,selection)) throw std::runtime_error("Select placed meshes only.");
+        auto color=edit.color;
+        std::string name;
+        const auto group=std::ranges::find(selection.choices,edit.name,&engine::editor::SharedMeshTint::name);
+        switch(edit.operation) {
+        case MeshTintOperation::Create:
+            if(edit.name.empty()||group!=selection.choices.end())
+                throw std::runtime_error("Choose a new name for this shared tint.");
+            name=edit.name;
+            break;
+        case MeshTintOperation::Assign:
+            if(group==selection.choices.end()) throw std::runtime_error("That shared tint is unavailable.");
+            name=group->name;
+            color=group->color;
+            break;
+        case MeshTintOperation::EditShared:
+            if(group==selection.choices.end()||edit.name!=selection.sharedName)
+                throw std::runtime_error("Select meshes using the same shared tint.");
+            name=group->name;
+            break;
+        case MeshTintOperation::SetLocal:
+        case MeshTintOperation::Unlink: break;
+        default: throw std::runtime_error("Unknown tint operation.");
+        }
+        std::unordered_set<std::string_view> selected(ids.begin(),ids.end());
+        auto candidate=saved_;
+        for(auto& actor:candidate.actors) {
+            if(edit.operation==MeshTintOperation::EditShared ? actor.sharedTint!=name : !selected.contains(actor.id)) continue;
+            actor.sharedTint=name;
+            if(edit.operation!=MeshTintOperation::Unlink)
+                std::get<ActorComponents>(actor.settings).mesh->tint={color[0],color[1],color[2]};
+        }
+        candidate.validate();
+        draft_=std::move(candidate);
+    });
+}
+
 bool StationLayoutEditor::stageActorLink(std::string_view actorId,std::string_view key,std::string_view value,std::string* error) {
     return attempt(error,[&] {
         requireCleanDraft();
