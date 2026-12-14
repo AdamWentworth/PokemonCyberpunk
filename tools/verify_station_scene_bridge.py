@@ -60,6 +60,72 @@ def prepare_copy(source: Path, original: bytes, directory: Path) -> tuple[Path, 
     return layout, bindings
 
 
+async def verify_freezer(request, apply, reject, directory: Path, layout: Path) -> dict:
+    """Check a proposed cabinet move through two attachment levels."""
+    parent = "actor/stand-display-freezer-2"
+    actors = {a["id"]: a for a in read_json(layout)["scene_actors"]}
+    direct = {k for k, a in actors.items() if a.get("attached_to") == parent}
+    nested = {k for k, a in actors.items() if a.get("attached_to") in direct}
+    lights = {k for k in nested if actors[k]["preset"] == "station/rect-light"}
+    assert direct and lights and nested - lights
+
+    async def prepare(key, **changes):
+        result = await request("prepare_transforms", {"edits": [{"object_id": key, "update": changes}]})
+        return result.structured_content
+
+    destination = [10.65, .19, 3.94]
+    original = layout.read_bytes()
+    plan = await prepare(parent, translation=destination, rotation_degrees=[0, 104, 0])
+    assert set(plan["expected_dependents"]) == direct | nested
+    assert layout.read_bytes() == original
+    write_json(directory / "move-freezer.json", plan)
+    before = plan["expected_dependents"] | {parent: plan["edits"][0]["expected"]}
+
+    # Changing a grandchild must also invalidate a plan that only names the cabinet.
+    light = min(lights)
+    position = before[light]["translation"].copy()
+    position[2] += .0625
+    tweak = await apply(await prepare(light, translation=position))
+    await reject(plan, "dependent objects")
+    await apply(tweak["reverse"])
+
+    def check_motion(objects, origin, yaw):
+        assert set(objects) == set(before)
+        angle = math.radians(yaw)
+        c, s = math.cos(angle), math.sin(angle)
+        ox, oy, oz = before[parent]["translation"]
+        largest = 0.
+        for key, old in before.items():
+            item = objects[key]
+            dx, dy, dz = (a - b for a, b in zip(old["translation"], (ox, oy, oz)))
+            expected = [origin[0] + c * dx + s * dz, origin[1] + dy, origin[2] - s * dx + c * dz]
+            error = math.dist(expected, item["translation"])
+            assert error < 1.e-5, (key, error)
+            largest = max(largest, error)
+            for a, b, turn in zip(old["rotation_degrees"], item["rotation_degrees"], (0, yaw, 0)):
+                assert abs(math.remainder(b - a - turn, 360)) < 1.e-4, key
+            assert old["scale"] == item["scale"] and old["suppressed"] == item["suppressed"]
+        return largest
+
+    moved = await apply(plan)
+    error = check_motion(moved["objects"], destination, 104 - before[parent]["rotation_degrees"][1])
+    snapshot = layout.read_bytes()
+    (directory / "doorway.json").write_bytes(snapshot)
+    write_json(directory / "move-freezer-back.json", moved["reverse"])
+    restored = await apply(moved["reverse"])
+    residual = check_motion(restored["objects"], before[parent]["translation"], 0)
+    for version in (snapshot, layout.read_bytes()):
+        saved = {a["id"]: a for a in json.loads(version)["scene_actors"]}
+        assert set(saved) == set(actors)
+        for key, old in actors.items():
+            assert saved[key].get("attached_to") == old.get("attached_to")
+            if key not in before:
+                assert saved[key] == old, key
+    return {"parent": parent, "direct": len(direct), "nested": len(nested), "lights": len(lights),
+            "stale_light_rejected": True, "move_error_m": error, "reverse_error_m": residual,
+            "reversed_bytes_match": layout.read_bytes() == original}
+
+
 async def verify_market(client, request, directory: Path, layout: Path) -> dict:
     """Run guarded mesh and parent commands without opening a window or a renderer."""
     parent = "actor/stand-market-island"
@@ -146,7 +212,8 @@ async def verify_market(client, request, directory: Path, layout: Path) -> dict:
     assert len(current) == len(lines)
     changes = [json.loads(before.rstrip(b","))["id"] for before, after in zip(lines, current) if before != after]
     assert set(changes) <= {parent, *children}
-    return {"parent": parent, "attached": len(children), "translation_x": shift, "row": row,
+    freezer = await verify_freezer(request, apply, reject, directory, layout)
+    return {"parent": parent, "attached": len(children), "translation_x": shift, "row": row, "freezer": freezer,
             "other_rows_preserved": True, "stationary_anchor_checked": True, "collision_fields_checked": True,
             "resident_timing_checked": True,
             "gaps": gaps, "stale_dependent_rejected": True, "reverse_restored_transforms": True}
@@ -186,7 +253,9 @@ async def verify(args) -> None:
                 report = await verify_market(client, request, directory, layout)
                 report["source_sha256"] = hashlib.sha256(original).hexdigest()
                 write_json(directory / "report.json", report)
-                print(f"Verified mesh gaps and {report['attached']} attached objects. See {directory}")
+                cabinet = report["freezer"]
+                print(f"Verified gaps, {report['attached']} island items and "
+                      f"{cabinet['direct'] + cabinet['nested']} freezer attachments. See {directory}")
                 return
 
             async def capture(name, file, arguments=None):
@@ -257,7 +326,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--renderer", choices=("d3d12", "vulkan"), help="Compare the Qt boundary arrangement captures.")
-    mode.add_argument("--plans-only", action="store_true", help="Check market shelf plans with the terminal tool only.")
+    mode.add_argument("--plans-only", action="store_true", help="Check shelf and freezer plans with the terminal tool only.")
     parser.add_argument("--timeout", type=float, default=120)
     options = parser.parse_args()
     if not 0 < options.timeout <= 900:
