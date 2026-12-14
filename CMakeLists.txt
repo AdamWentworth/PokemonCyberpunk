@@ -654,6 +654,9 @@ if (BUILD_TESTING)
         add_test(NAME CyberpunkReviewImports
             COMMAND "${Python3_EXECUTABLE}" -m unittest discover
                 -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools" -p test_review_imports.py -v)
+        add_test(NAME CyberpunkStationDensity
+            COMMAND "${Python3_EXECUTABLE}" -m unittest discover
+                -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools" -p test_station_density.py -v)
         add_test(NAME CyberpunkWesDetail
             COMMAND "${Python3_EXECUTABLE}" -m unittest discover
                 -s "${CMAKE_CURRENT_SOURCE_DIR}/tests/tools" -p test_wes_detail.py -v)
