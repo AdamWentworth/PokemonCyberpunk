@@ -857,6 +857,7 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
     const bool doorOpen=s.placedActors().hingeAngle("actor/stand-front-door")!=0 ||
         s.placedActors().hingeAngle("actor/stand-rear-door")!=0;
     const bool showRoom=inStand || storefrontVisible || doorOpen;
+    roomVisible_=showRoom;
     const bool windowOnly=storefrontVisible && !inStand && !doorOpen && eye.x<9.6f;
     const auto windowClip=stationWindowClip(eye);
     const bool interiorLights=!s.indoors() && inStand && !authoredOnly_ &&

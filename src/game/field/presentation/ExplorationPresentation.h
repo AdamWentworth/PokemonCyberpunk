@@ -106,6 +106,7 @@ public:
     std::span<const int> outdoorBackdropNodes() const { return atmosphereBackdropNodes_; }
     std::span<const StationAssemblyPart> stationAssembly() const { return stationAssembly_; }
     const StationAssemblyPart* stationAssetPart(std::string_view assetId) const;
+    bool roomVisible() const { return roomVisible_; }
     const StationImport* stationImport(std::string_view id) const;
     bool hasLandscapeMaterialLibrary() const;
     bool refreshStaticImport(std::string_view id, std::string* error);
@@ -219,6 +220,7 @@ private:
     bool authoredOnly_ = false;
     bool calibration_ = false;
     bool calibrationSkyOnly_ = false;
+    bool roomVisible_ = false;
     bool interiorPrepared_ = false;
     IWorldResourceScope* scopes_ = nullptr;
     render::WorldResourceScopeId scope_ = 0;

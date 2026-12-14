@@ -7,6 +7,7 @@
 #include "editor/BattleAssetPreview.h"
 #include "editor/OutskirtOutliner.h"
 #include "editor/RainComparisonControls.h"
+#include "editor/StationScenePick.h"
 #include "editor/StationPlacement.h"
 #include "editor/StationLayoutEditor.h"
 #include "editor/WesDetailsReference.h"
@@ -816,6 +817,35 @@ public:
         const auto bounds=cyberpunk::field::presentation::stationMeshExtents(*source,mesh,actor->position);
         if(!bounds) return false;
         *out={coordinates(bounds->first),coordinates(bounds->second)};
+        return true;
+    }
+    bool pickScene(const engine::editor::EditorSceneAssetDrop& pixel,const char* marker,
+                   std::vector<engine::editor::ScenePick>& choices) const {
+        if(!presentation_||!canPlaceStationProp()||comparison_||!session_) return false;
+        const auto ray=layoutEditor_.viewportSegment(pixel);
+        if(!ray) return false;
+        const auto* handle=marker?layoutEditor_.actor(marker):nullptr;
+        const auto view=[&](const auto& actor,const auto& c) {
+            if(c.hinge) {
+                if(const auto* imported=presentation_->stationImport(c.mesh->asset))
+                    return cyberpunk::field::presentation::stationImportSurface(*imported,*c.mesh,actor.position,
+                        session_->placedActors().hingeAngle(actor.id));
+            }
+            return presentation_->paintTarget(actor.id,c.mesh->asset,{&actor,1});
+        };
+        choices=cyberpunk::editor::stationScenePicks(layoutEditor_.draft().actors,ray->first,ray->second,
+            presentation_->roomVisible(),layoutEditor_.overlay&&handle?handle->id:std::string_view{},view);
+        if(marker&&!handle&&layoutEditor_.overlay) {
+            for(std::size_t i=layoutEditor_.count();i<layoutObjectCount();++i) {
+                const auto object=layoutObject(i);
+                if(object.stableId&&std::string_view(marker)==object.stableId) {
+                    choices.insert(choices.begin(),{marker,object.displayName?object.displayName:marker,
+                        engine::editor::ScenePickKind::Marker});
+                    break;
+                }
+            }
+            if(choices.empty()) return false;
+        }
         return true;
     }
     bool inspectPlacement(std::span<const char* const> ids,std::array<float,3>* positions,
@@ -3456,6 +3486,10 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorProjectPluginContract
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSdlGameInputExtension* phlosionEditorSdlGameInput(){return &extension;}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneViewExtension* phlosionEditorSceneView(){return &sceneView;}
 
+PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionPickEditorSceneV1(const engine::editor::IEditorProjectRuntime* runtime,
+    const engine::editor::EditorSceneAssetDrop* pixel,const char* marker,std::vector<engine::editor::ScenePick>* choices) {
+    return runtime&&pixel&&choices&&static_cast<const Runtime*>(runtime)->pickScene(*pixel,marker,*choices);
+}
 PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionCheckEditorScenePlacementV1(const engine::editor::IEditorProjectRuntime* runtime,
     const char* const* ids,std::size_t count,engine::editor::ScenePlacementCheck* out,std::string* error) {
     return runtime&&ids&&out&&static_cast<const Runtime*>(runtime)->inspectPlacement({ids,count},nullptr,out,error);

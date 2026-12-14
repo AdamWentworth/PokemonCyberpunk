@@ -1,6 +1,7 @@
 #include "engine/render/gltf/GltfSurfacePaint.h"
 #include "engine/render/gltf/PrimitiveSceneAssets.h"
 #include <glm/gtc/matrix_transform.hpp>
+#include "editor/StationScenePick.h"
 #include "editor/StationPlacement.h"
 #include "editor/StationLayoutEditor.h"
 #include "game/field/presentation/StationStaticMeshes.h"
@@ -734,6 +735,43 @@ void verifyStockLods(const cyberpunk::field::StationLayout& layout,const std::fi
     CHECK(drinkBytes<=freezerGeometryBudget);
 }
 
+void verifyStationPicks(const cyberpunk::field::StationLayout& layout,const std::filesystem::path& root) {
+    using namespace cyberpunk::field;
+    using namespace cyberpunk::field::presentation;
+    using engine::editor::ScenePickKind;
+    if(!std::filesystem::exists(root/"content/phlosion/Imported/publication-outskirt-interior-v1.json")) return;
+    auto actor=[&](const char* id) {
+        auto found=std::ranges::find(layout.actors,id,&StationActor::id);
+        CHECK(found!=layout.actors.end());
+        return *found;
+    };
+    const auto drink=actor("actor/stand-display-freezer-1-door-a-fresh-water-shelf-2-item-4");
+    const auto glass=actor("actor/stand-display-freezer-1-glazing");
+    const auto light=actor("actor/stand-display-freezer-1-door-a-cabinet-light");
+    std::array actors{drink,glass,light,drink};
+    actors.back().id="duplicate";
+    actors.back().position.x+=.1f;
+    StationImport bottle,pane;
+    CHECK(loadStationImport(root,drink.preset,bottle,nullptr)&&loadStationImport(root,glass.preset,pane,nullptr));
+    auto picks=[&](bool show,std::string_view marker={}) {
+        auto point=drink.position+glm::vec3(0,.06f,0);
+        return cyberpunk::editor::stationScenePicks(actors,point-glm::vec3(2,0,0),point+glm::vec3(1,0,0),
+            show,marker,[&](const StationActor& a,const auto& c) {
+                return stationImportSurface(a.id==glass.id?pane:bottle,*c.mesh,a.position);
+            });
+    };
+    const auto initial=picks(true);
+    CHECK(initial.size()==3&&initial[0].id==glass.id&&initial[0].kind==ScenePickKind::PassThrough);
+    CHECK(initial[1].id==drink.id&&initial[1].kind==ScenePickKind::Surface&&initial[2].id=="duplicate");
+    CHECK(picks(false).empty());
+    actors[0].enabled=false;
+    const auto withGuide=picks(true,light.id);
+    CHECK(withGuide.size()==3&&withGuide[0].id==light.id&&withGuide[0].kind==ScenePickKind::Marker);
+    CHECK(withGuide[1].id==glass.id&&withGuide[2].id=="duplicate");
+    actors.back().position.z+=.4f;
+    CHECK(picks(true,drink.id).size()==1);
+}
+
 void verifyMarketStock(const cyberpunk::field::StationLayout& layout,const std::filesystem::path& root) {
     using namespace cyberpunk::field::presentation;
     std::map<std::string,int> counts;
@@ -1007,6 +1045,7 @@ int main(int argc,char** argv) try {
     verifyMeshExtents();
     verifySlotColors(layout);
     verifyStockLods(layout,root);
+    verifyStationPicks(layout,root);
     verifyMarketStock(layout,root);
     verifyCompactEdit(argv[1]);
     verifyMeshTints(std::filesystem::temp_directory_path()/"cyberpunk-stand-tints-test.json",layout);

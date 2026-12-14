@@ -5,6 +5,7 @@
 #include "engine/render/gltf/GltfSurfacePaint.h"
 #include "game/field/StationLayout.h"
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <array>
 #include <filesystem>
 #include <optional>
@@ -17,11 +18,13 @@ namespace cyberpunk::field::presentation {
 
 using StationImport = engine::render::gltf::scene::CookedStaticScene;
 
-inline bool stationMaterialMesh(std::string_view id) {
-    return !id.ends_with("/stand-window-glass.phlo") &&
-        !id.ends_with("/stand-freezer-glazing.phlo") && !id.ends_with("-six-pack-wrap.phlo") &&
-        !id.ends_with("/stand-glass-smudges.phlo");
+inline bool stationGlassOrFilm(std::string_view id) {
+    return id.ends_with("/stand-window-glass.phlo") ||
+        id.ends_with("/stand-freezer-glazing.phlo") || id.ends_with("-six-pack-wrap.phlo") ||
+        id.ends_with("/stand-glass-smudges.phlo");
 }
+
+inline bool stationMaterialMesh(std::string_view id) { return !stationGlassOrFilm(id); }
 
 inline bool stationMaterialEditable(std::string_view id,const StationImport& model,std::uint32_t slot) {
     if(!model.asset || model.asset->layeredMaterials || slot>=model.asset->materials.size()) return false;
@@ -108,6 +111,16 @@ inline std::optional<glm::vec3> stationSnapPosition(glm::vec3 pivot,float bottom
 inline glm::vec3 stationImportOrigin(const StationImport& model, bool hinged = false) {
     const glm::vec3 center = (model.maximum + model.minimum) * .5f;
     return {hinged ? model.minimum.x : center.x, model.minimum.y, center.z};
+}
+
+inline engine::render::gltf::scene::PaintMeshView stationImportSurface(const StationImport& model,
+    const engine::scene::StaticMesh& mesh,glm::vec3 position,std::optional<float> hinge={}) {
+    static constexpr std::array<glm::mat4,1> unit{glm::mat4(1)};
+    const auto placement=glm::translate(glm::mat4(1),position)*
+        glm::mat4_cast(engine::scene::staticMeshRotation(mesh,hinge.value_or(0.f)))*
+        glm::scale(glm::mat4(1),glm::vec3(mesh.scale))*
+        glm::translate(glm::mat4(1),-stationImportOrigin(model,hinge.has_value()));
+    return {model.asset.get(),unit,placement,{}};
 }
 
 // Measure the authored triangles on demand. A rotated collision box overstates
