@@ -7,6 +7,7 @@
 #include "editor/BattleAssetPreview.h"
 #include "editor/OutskirtOutliner.h"
 #include "editor/RainComparisonControls.h"
+#include "editor/StationCollisionPreview.h"
 #include "editor/StationScenePick.h"
 #include "editor/StationPlacement.h"
 #include "editor/StationLayoutEditor.h"
@@ -818,6 +819,18 @@ public:
         if(!bounds) return false;
         *out={coordinates(bounds->first),coordinates(bounds->second)};
         return true;
+    }
+    bool inspectCollision(const char* id,engine::editor::CollisionPreview& out) const {
+        if(!id||!presentation_||!canPlaceStationProp()||comparison_||!session_||viewingActorCamera_) return false;
+        const auto* item=layoutEditor_.actor(id);
+        if(!item) return false;
+        const auto* c=std::get_if<engine::scene::ActorComponents>(&item->settings);
+        if(!c) return false;
+        const auto* source=item->meshCollision&&c->mesh?presentation_->stationImport(c->mesh->asset):nullptr;
+        const auto yaw=c->hinge?session_->placedActors().hingeAngle(id):0.f;
+        out.clipFromWorld=layoutEditor_.sceneProjection();
+        out.edges=collisionPreview_.inspect(*item,yaw,source);
+        return !out.edges.empty();
     }
     bool pickScene(const engine::editor::EditorSceneAssetDrop& pixel,const char* marker,
                    std::vector<engine::editor::ScenePick>& choices) const {
@@ -3261,6 +3274,7 @@ private:
     cyberpunk::settings::GraphicsMenu graphicsMenu_;
     cyberpunk::editor::RainComparisonControls rainControls_;
     cyberpunk::environment::WeatherControls weatherControls_;
+    mutable cyberpunk::editor::StationCollisionPreview collisionPreview_;
     cyberpunk::editor::StationLayoutEditor layoutEditor_;
     std::optional<cyberpunk::environment::WorldEnvironment> worldEnvironment_;
     std::unique_ptr<cyberpunk::environment::WeatherAudio> weatherAudio_;
@@ -3485,6 +3499,11 @@ const engine::editor::EditorSceneActorTools sceneActorTools{
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorProjectPluginContract* phlosionEditorProjectPluginContract(){return &contract;}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSdlGameInputExtension* phlosionEditorSdlGameInput(){return &extension;}
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneViewExtension* phlosionEditorSceneView(){return &sceneView;}
+
+PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionInspectSceneCollisionV1(const engine::editor::IEditorProjectRuntime* runtime,
+    const char* id,engine::editor::CollisionPreview* out) {
+    return runtime&&out&&static_cast<const Runtime*>(runtime)->inspectCollision(id,*out);
+}
 
 PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionPickEditorSceneV1(const engine::editor::IEditorProjectRuntime* runtime,
     const engine::editor::EditorSceneAssetDrop* pixel,const char* marker,std::vector<engine::editor::ScenePick>* choices) {

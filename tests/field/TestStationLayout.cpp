@@ -1,6 +1,7 @@
 #include "engine/render/gltf/GltfSurfacePaint.h"
 #include "engine/render/gltf/PrimitiveSceneAssets.h"
 #include <glm/gtc/matrix_transform.hpp>
+#include "editor/StationCollisionPreview.h"
 #include "editor/StationScenePick.h"
 #include "editor/StationPlacement.h"
 #include "editor/StationLayoutEditor.h"
@@ -735,6 +736,67 @@ void verifyStockLods(const cyberpunk::field::StationLayout& layout,const std::fi
     CHECK(drinkBytes<=freezerGeometryBudget);
 }
 
+void verifyCollisionPreview(const cyberpunk::field::StationLayout& layout,const std::filesystem::path& root,const char* input) {
+    using namespace cyberpunk::field;
+    using namespace cyberpunk::field::presentation;
+    using Kind=engine::editor::CollisionEdgeKind;
+    using engine::scene::ActorComponents;
+    cyberpunk::editor::StationLayoutEditor editor;
+    editor.bind(input);
+    CHECK(editor.actor("actor/stand-finished-walls")&&editor.actor("actor/stand-finished-walls")->meshCollision);
+    const auto halfSize=[](const auto& field){return std::string_view(field.id).starts_with("collision-half-");};
+    CHECK(std::ranges::none_of(editor.actorFields("actor/stand-finished-walls"),halfSize));
+    CHECK(std::ranges::count_if(editor.actorFields("actor/stand-market-island"),halfSize)==3);
+    cyberpunk::editor::StationCollisionPreview overlay;
+    auto actor=[&](const char* id) {
+        auto found=std::ranges::find(layout.actors,id,&StationActor::id);
+        CHECK(found!=layout.actors.end());
+        return *found;
+    };
+    auto door=actor("actor/stand-front-door");
+    auto& c=std::get<ActorComponents>(door.settings);
+    CHECK(c.hinge&&c.mesh&&c.trigger);
+    auto count=[](const auto& edges,Kind kind) {
+        return std::ranges::count(edges,kind,&engine::editor::CollisionEdge::kind);
+    };
+    const auto a=overlay.inspect(door,0),b=overlay.inspect(door,c.hinge->swing);
+    CHECK(count(a,Kind::Solid)==12&&count(a,Kind::Trigger)==12&&count(a,Kind::Travel)>12);
+    CHECK(a.size()==b.size());
+    for(int i=0;i<12;++i) {
+        CHECK(a[i].kind==Kind::Trigger&&a[i].a==b[i].a&&a[i].b==b[i].b);
+        CHECK(glm::distance(a[24+i].a,b[12+i].a)<.00001f);
+        CHECK(glm::distance(a[24+i].b,b[12+i].b)<.00001f);
+    }
+    CHECK(std::abs(glm::distance(a.back().b,door.position)-2*c.mesh->half.x*c.mesh->scale)<.00001f);
+    c.mesh->solid=false;
+    CHECK(overlay.inspect(door,0).size()==12);
+    door.enabled=false;
+    CHECK(overlay.inspect(door,0).empty());
+    auto island=actor("actor/stand-market-island");
+    auto& mesh=*std::get<ActorComponents>(island.settings).mesh;
+    mesh.pitch=22;mesh.roll=-11;mesh.scale=2;
+    auto outline=overlay.inspect(island,0);
+    CHECK(outline.size()==12);
+    const auto first=island.position+engine::scene::staticMeshRotation(mesh)*glm::vec3(-mesh.half.x*2,0,-mesh.half.z*2);
+    CHECK(glm::distance(outline[0].a,first)<.00001f);
+    CHECK(std::abs(glm::distance(outline[0].a,outline[0].b)-mesh.half.x*4)<.00001f);
+    mesh.asset="primitive/ramp";
+    const auto ramp=overlay.inspect(island,0);
+    CHECK(ramp.size()==9);
+    if(!std::filesystem::exists(root/"content/phlosion/Imported/publication-outskirt-interior-v1.json")) return;
+    auto wall=actor("actor/stand-finished-walls");
+    StationImport walls;
+    CHECK(wall.meshCollision&&loadStationImport(root,wall.preset,walls,nullptr));
+    CHECK(overlay.inspect(wall,0).empty());
+    const auto edges=overlay.inspect(wall,0,&walls);
+    CHECK(edges.size()>12&&edges.size()<=4096);
+    wall.position.x+=1;
+    const auto moved=overlay.inspect(wall,0,&walls);
+    CHECK(moved.size()==edges.size());
+    CHECK(std::abs(moved.front().a.x-edges.front().a.x-1)<.00001f);
+    CHECK(overlay.inspect(island,0).size()==ramp.size());
+}
+
 void verifyStationPicks(const cyberpunk::field::StationLayout& layout,const std::filesystem::path& root) {
     using namespace cyberpunk::field;
     using namespace cyberpunk::field::presentation;
@@ -1045,6 +1107,7 @@ int main(int argc,char** argv) try {
     verifyMeshExtents();
     verifySlotColors(layout);
     verifyStockLods(layout,root);
+    verifyCollisionPreview(layout,root,argv[1]);
     verifyStationPicks(layout,root);
     verifyMarketStock(layout,root);
     verifyCompactEdit(argv[1]);

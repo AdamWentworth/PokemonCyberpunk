@@ -7,6 +7,15 @@
 
 namespace cyberpunk::field {
 
+// Shared by Play and the editor's collision preview. Hinges pivot at the
+// lower side of a door. Their approach sensor stays in world axes.
+inline glm::vec3 stationBoxCenter(glm::vec3 position,glm::quat rotation,glm::vec3 half,bool hinge) {
+    return position+rotation*glm::vec3(hinge?half.x:0,half.y,0);
+}
+inline glm::vec3 stationTriggerCenter(glm::vec3 position,const engine::scene::ActorComponents& c) {
+    return position+(c.hinge?glm::vec3(0,c.trigger->half.y,0):glm::vec3{});
+}
+
 class StationActorRuntime {
 public:
     void bind(std::span<const StationActor> actors,engine::collision::CollisionWorld& world,

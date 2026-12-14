@@ -105,6 +105,7 @@ public:
     bool stageHistory(bool redo,std::string*);
     bool canUndo() const { return !undo_.empty(); }
     bool canRedo() const { return !redo_.empty(); }
+    const glm::mat4& sceneProjection() const { return vp_; }
     void project(const glm::mat4&,int width,int height);
     void projectHandle(engine::editor::EditorProjectLayoutObject&) const;
     std::optional<std::pair<glm::vec3,glm::vec3>> viewportSegment(const engine::editor::EditorSceneAssetDrop&) const;

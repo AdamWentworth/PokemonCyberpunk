@@ -64,7 +64,7 @@ bool meshCollider(const StationActor& actor,float extraYaw,collision::CollisionW
         d.position=actor.position;
         return world.addTriangleMesh(d,vertices,mesh.indices,out,error);
     }
-    d.position=actor.position+d.rotation*glm::vec3(c.hinge?half.x:0,half.y,0);
+    d.position=stationBoxCenter(actor.position,d.rotation,half,c.hinge.has_value());
     return world.addBox(d,half,out,error);
 }
 
@@ -111,7 +111,7 @@ void StationActorRuntime::bind(std::span<const StationActor> actors,collision::C
         const auto position=actor.position;
         if(c->trigger) {
             collision::StaticColliderDesc d;
-            d.position=position+(c->hinge?glm::vec3(0,c->trigger->half.y,0):glm::vec3{});
+            d.position=stationTriggerCenter(position,*c);
             d.sensor=true;
             std::string error;
             const bool added=c->trigger->radius

@@ -875,6 +875,7 @@ std::vector<engine::editor::EditorProjectCommandField> StationLayoutEditor::acto
             number("downward-tilt","Downward Tilt",zone->downwardTilt,-30,45,.5f),
             number("priority","Priority",zone->priority,0,100,1)};
         engine::scene::actorProperties(*c,[&](auto,auto key,auto label,float v,float low,float high,float step){
+            if(item->meshCollision&&std::string_view(key).starts_with("collision-half-")) return;
             fields.push_back(number(key,label,v,low,high,step));
         },[&](auto,auto key,auto label,bool v){
             fields.push_back({.id=key,.displayName=label,.defaultBoolean=v});
@@ -1575,7 +1576,11 @@ engine::editor::EditorProjectLayoutObject StationLayoutEditor::object(std::size_
         result.translation={actor.position.x,actor.position.y,actor.position.z};
         if(light) result.rotationDegrees={light->rotation.x,light->rotation.y,light->rotation.z};
         if(c) {
-            result.inspectorSummary="Place components in the level and edit their runtime settings.";
+            result.inspectorSummary=actor.meshCollision?"Collision follows the imported triangles when Solid collision is enabled.":
+                c->hinge?"Show Selected Collision to see the door, its swing and its approach trigger.":
+                c->mesh&&engine::scene::isPrimitiveMesh(*c->mesh)?"The primitive shape also defines its solid collision.":
+                c->mesh?"Solid collision uses a box. Half sizes are in metres before uniform scale.":
+                "Place components in the level and edit their runtime settings.";
             if(c->mesh||c->marker||c->character) {
                 result.capabilities|=engine::editor::EditorProjectLayoutRotate;
                 if(c->mesh) result.rotationDegrees={c->mesh->pitch,c->mesh->yaw,c->mesh->roll};
