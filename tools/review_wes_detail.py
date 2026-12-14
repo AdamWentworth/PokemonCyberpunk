@@ -13,6 +13,7 @@ import sys
 
 PROJECT = Path(__file__).resolve().parents[1]
 ENGINE = PROJECT.parents[1] / "Phlosion/PhlosionEngine"
+VIEWS = {"shelf": (12.47, 1.104, 1.90), "cooler": (14.95, 1.104, -2.68)}
 FILES = ("wes.glb", "lod.json", "cloth.json", "hair-wind.json")
 
 
@@ -129,14 +130,14 @@ def prepare(source, output, height, fov):
     return stats
 
 
-def market_environment(bindings, output):
+def market_environment(bindings, output, view="shelf", pitch=None):
     if bindings["PHLOSION_OUTSKIRT_LOCATION"] != "station":
         raise ValueError("Export an Outskirt Station environment")
     source = Path(bindings["PHLOSION_OUTSKIRT_ENCOUNTER_JSON"])
     encounter = read(source)
     layout = read(source.parent / encounter["layout"])
     layout["scene_actors"].append(dict(id="actor/detail-review-start", name="Detail review", folder="Review",
-        position=[12.47, 1.104, 1.90], format="components-v1", enabled=True, preset="actors/start",
+        position=VIEWS[view], format="components-v1", enabled=True, preset="actors/start",
         settings=dict(marker="player", properties=dict(facing=0))))
     write(output / "layout.json", layout)
     write(output / "encounter.json", dict(encounter, layout="layout.json"))
@@ -154,6 +155,8 @@ def market_environment(bindings, output):
                 "PHLOSION_EXPLORATION_CAMERA_DISTANCE", "PHLOSION_EXPLORATION_CAPTURE_DRAW_FROM",
                 "PHLOSION_BACKEND_SCREENSHOT_FRAME", "PHLOSION_BACKEND_SCREENSHOT_PATH", "PHLOSION_EXPLORATION_TRACE"):
         env.pop(key, None)
+    if pitch is not None:
+        env["PHLOSION_EXPLORATION_CAMERA_PITCH"] = str(pitch)
     # The field also preloads the ally trainer. Bind the trial model only in
     # the scratch scene, keeping the published cast and camera files intact.
     cast_path = Path(bindings["PHLOSION_BATTLE_SCENE_JSON"])
@@ -198,10 +201,11 @@ def run(args, env, api, mode, number, stats):
         subprocess.run(command, cwd=PROJECT, env=env, check=True, stdout=log, stderr=subprocess.STDOUT, timeout=900)
     data = read(state)
     pos = data["exploration"]["player"]
+    x, _, z = VIEWS[args.view]
     wind = data["animation"]["hair_wind"]
     if (data["api"] != api or data["mode"] != "overworld" or data["asset_loading"]["failures"] or
             data["animation"]["tick"] != end - 1 or data["animation"]["cloth"]["peak_pin_error_m"] > 1e-5 or
-            abs(pos[0] - 12.47) + abs(pos[2] - 1.90) > .05 or wind["banks"] != stats["pairs"] or
+            abs(pos[0] - x) + abs(pos[2] - z) > .05 or wind["banks"] != stats["pairs"] or
             wind["independent_feathers"] != stats["ribbons"] or data["render_frame"] != end - 1):
         raise ValueError(f"Unexpected view, asset or frame in {state}")
     if args.capture and not (folder / "image.png").is_file():
@@ -212,7 +216,7 @@ def run(args, env, api, mode, number, stats):
                     "--output", summary], check=True, stdout=subprocess.DEVNULL)
     measured = read(summary)
     row = dict(api=api, mode=mode, run=number, triangles=data["environment"]["scene_preparation"]["player_surface_triangles"],
-               gpu_ms=measured["gpu_ms"], cpu_ms=measured["cpu_frame_ms"])
+               camera=data["exploration"]["camera"], gpu_ms=measured["gpu_ms"], cpu_ms=measured["cpu_frame_ms"])
     if not stats["gameplay_total"] <= row["triangles"] <= stats["close_total"]:
         raise ValueError(f"Unexpected player geometry in {state}")
     print(folder.name, row["triangles"], "triangles,", round(row["gpu_ms"]["median"], 2), "ms GPU", flush=True)
@@ -232,18 +236,22 @@ def main():
     parser.add_argument("--warmup", type=int, default=30)
     parser.add_argument("--samples", type=int, default=90)
     parser.add_argument("--repeat", type=int, default=1)
+    parser.add_argument("--view", choices=VIEWS, default="shelf", help="station camera test location")
+    parser.add_argument("--pitch", type=float, help="initial camera pitch in radians (default uses the character camera)")
     parser.add_argument("--portrait", action="store_true", help="magnified field camera, 23 degrees vertical")
     parser.add_argument("--capture", action="store_true", help="save final images in a separate visual run")
     args = parser.parse_args()
     if args.height <= 0 or args.height % 9 or args.warmup < 0 or min(args.repeat, args.samples) < 1:
         parser.error("Expected a 16:9 resolution, nonnegative warmup and positive sample and run counts")
+    if args.pitch is not None and not math.isfinite(args.pitch):
+        parser.error("Expected a finite camera pitch in radians")
     args.output = args.output.resolve()
     args.runtime = args.runtime.resolve()
     stats = prepare(args.source, args.output, args.reference_height, args.reference_fov)
     print(stats, flush=True)
     if not args.bindings:
         return
-    env = market_environment(read(args.bindings), args.output)
+    env = market_environment(read(args.bindings), args.output, args.view, args.pitch)
     rows = []
     for api in [args.api] if args.api else ["d3d12", "vulkan"]:
         for pair in range(args.repeat):
@@ -255,7 +263,8 @@ def main():
                 raise ValueError("Camera or animation changed between detail profiles")
             rows.extend((first[0], second[0]))
             write(args.output / "comparison.json", dict(capture=args.capture, height=args.height, portrait=args.portrait,
-                  warmup=args.warmup, samples=args.samples, runtime_sha256=digest(args.runtime), runs=rows))
+                  view=args.view, initial_pitch=args.pitch, warmup=args.warmup, samples=args.samples,
+                  runtime_sha256=digest(args.runtime), runs=rows))
 
 
 if __name__ == "__main__":

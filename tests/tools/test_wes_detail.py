@@ -105,8 +105,15 @@ class WesDetail(unittest.TestCase):
         review.write(cast, dict(confusion_camera="confusion.json",
                                 actors=[dict(slot="ally-trainer", station_character=trainer)]))
         review.prepare(self.root, self.out, 1080, 45)
-        env = review.market_environment(dict(PHLOSION_OUTSKIRT_LOCATION="station", PHLOSION_BATTLE_SCENE_JSON=str(cast),
-            PHLOSION_OUTSKIRT_ENCOUNTER_JSON=str(source), PHLOSION_BACKEND_SCREENSHOT_PATH="inherited"), self.out)
+        bindings = dict(PHLOSION_OUTSKIRT_LOCATION="station", PHLOSION_BATTLE_SCENE_JSON=str(cast),
+                        PHLOSION_OUTSKIRT_ENCOUNTER_JSON=str(source), PHLOSION_BACKEND_SCREENSHOT_PATH="inherited",
+                        PHLOSION_EXPLORATION_CAMERA_PITCH="0.52")
+        env = review.market_environment(bindings, self.out)
+        self.assertNotIn("PHLOSION_EXPLORATION_CAMERA_PITCH", env)
+        self.assertEqual(review.read(self.out / "layout.json")["scene_actors"][0]["position"], [12.47, 1.104, 1.90])
+        cooler = review.market_environment(bindings, self.out, view="cooler", pitch=.18)
+        self.assertEqual(cooler["PHLOSION_EXPLORATION_CAMERA_PITCH"], "0.18")
+        self.assertEqual(review.read(self.out / "layout.json")["scene_actors"][0]["position"], [14.95, 1.104, -2.68])
         self.assertNotIn("PHLOSION_BACKEND_SCREENSHOT_PATH", env)
         self.assertEqual(review.read(cast)["actors"][0]["station_character"], trainer)
         self.assertEqual(env["PHLOSION_BATTLE_SKIP_ARRIVAL"], "1")
