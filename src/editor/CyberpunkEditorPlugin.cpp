@@ -2425,6 +2425,7 @@ private:
         if(layoutEditor_.onlyActorsChanged()&&current&&current->layout&&layoutEditor_.savesTo(current->layoutPath)) {
             const auto& before=current->layout->actors;
             const auto& after=layoutEditor_.draft().actors;
+            if(layoutEditor_.canReuseActorState(before)) return saveActorDraft(*current->layout,error);
             if(layoutEditor_.canReuseStaticMeshes(before)) return saveStaticGeometryDraft(error);
             if(!hasComponents(before)&&!hasComponents(after)) return saveActorDraft(*current->layout,error);
         }

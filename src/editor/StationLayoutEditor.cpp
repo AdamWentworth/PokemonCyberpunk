@@ -291,6 +291,30 @@ bool StationLayoutEditor::onlyPropsChanged() const {
         draft_.playerStart==saved_.playerStart && draft_.wesOverrides==saved_.wesOverrides &&
         draft_.willieOverrides==saved_.willieOverrides;
 }
+// Rendering reads mesh tints and standalone lights from the current layout.
+// Keep the simulation and colliders only if every other actor input is unchanged.
+bool StationLayoutEditor::canReuseActorState(std::span<const field::StationActor> current) const {
+    return std::ranges::equal(current,draft_.actors,[](const field::StationActor& before,const field::StationActor& after) {
+        if(before==after) return true;
+        auto expected=before;
+        if(std::holds_alternative<field::StationAreaLight>(before.settings) &&
+           std::holds_alternative<field::StationAreaLight>(after.settings)) {
+            expected.position=after.position;
+            expected.settings=after.settings;
+        } else {
+            auto* parts=std::get_if<ActorComponents>(&expected.settings);
+            const auto* next=std::get_if<ActorComponents>(&after.settings);
+            if(!parts||!next) return false;
+            if(parts->mesh&&next->mesh) {
+                parts->mesh->tint=next->mesh->tint;
+            } else if(parts->pointLight&&next->pointLight&&*parts==ActorComponents{.pointLight=parts->pointLight}) {
+                parts->pointLight=next->pointLight;
+                expected.position=after.position;
+            } else return false;
+        }
+        return expected==after;
+    });
+}
 bool StationLayoutEditor::canReuseStaticMeshes(std::span<const field::StationActor> current, std::string_view preparedImport) const {
     const auto dynamic=[](const auto& actor) { return !field::isStationStaticGeometry(actor); };
     if(!std::ranges::equal(current|std::views::filter(dynamic),draft_.actors|std::views::filter(dynamic))) return false;

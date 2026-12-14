@@ -242,11 +242,28 @@ void verifyAttachments(const std::filesystem::path& path,cyberpunk::field::Stati
             .rotationDegrees={mesh.pitch,mesh.yaw,mesh.roll},.scale={1,1,1}};
     };
     std::string error;
+    for(const char* id : {lamp,"actor/stand-bar-pendant-light-1"}) {
+        CHECK(editor.stageActorField(id,{.id="intensity",.floatValue=24},&error));
+        CHECK(editor.canReuseActorState(layout.actors));
+        CHECK(!editor.canReuseStaticMeshes(layout.actors));
+        editor.cancel();
+    }
+    CHECK(editor.stageActorField(bar,{.id="tint-green",.floatValue=.43f},&error));
+    CHECK(editor.canReuseActorState(layout.actors));
+    CHECK(editor.canReuseStaticMeshes(layout.actors));
+    editor.cancel();
+    CHECK(editor.stageActorField(bar,{.id="collision",.booleanValue=false},&error));
+    CHECK(!editor.canReuseActorState(layout.actors));
+    editor.cancel();
+    CHECK(editor.stageActorField(bar,{.id="mesh-scale",.floatValue=.97f},&error));
+    CHECK(!editor.canReuseActorState(layout.actors));
+    editor.cancel();
     const auto origin=editor.actor(bar)->position;
     const auto at=editor.actor(lamp)->position;
     const auto shifted=at+glm::vec3(.25f,0,0);
     auto first=move(bar);
     CHECK(editor.preview(first,&error)&&editor.preview(first,&error));
+    CHECK(!editor.canReuseActorState(layout.actors));
     CHECK(glm::distance(editor.actor(lamp)->position,shifted)<.0001f);
     editor.cancel();
     CHECK(editor.actor(lamp)->position==at);
