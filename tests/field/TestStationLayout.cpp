@@ -229,6 +229,58 @@ void verifyRepeatedMeshes(const std::filesystem::path& path) {
     CHECK(editor.stageHistory(true,&error)&&editor.commit(&error)&&StationLayout::load(path).actors.size()==101);
 }
 
+void verifySharedProperties(const std::filesystem::path& path,const cyberpunk::field::StationLayout& layout) {
+    using engine::editor::SharedPropertyChange;
+    using cyberpunk::field::StationLayout;
+    using engine::scene::ActorComponents;
+    { std::ofstream file(path);file<<layout.json().dump(); }
+    cyberpunk::editor::StationLayoutEditor editor;
+    editor.bind(path.string());
+    std::string error;
+    std::vector<std::string> linked;
+    const char* front="actor/stand-front-door";
+    const char* rear="actor/stand-rear-door";
+    const std::vector<SharedPropertyChange> doors{{front,-90.f,-88.f},{rear,90.f,92.f}};
+    const auto reject=[&](const auto& edits) {
+        CHECK(!editor.stageSharedProperties("mesh-yaw",edits,linked,&error)&&!error.empty());
+        CHECK(linked.empty()&&!editor.hasDraft()&&editor.draft()==layout);
+    };
+    auto bad=doors;bad.back().before=91.f;reject(bad);
+    bad=doors;bad.back().after=361.f;reject(bad);
+    bad=doors;bad.back().after=std::numeric_limits<float>::quiet_NaN();reject(bad);
+    bad=doors;bad.back().after=false;reject(bad);
+    bad=doors;bad.back().actor=front;reject(bad);
+    bad=doors;bad.back().actor="actor/missing";reject(bad);
+    bad=doors;bad.pop_back();reject(bad);
+    CHECK(editor.stageSharedProperties("mesh-yaw",doors,linked,&error)&&linked.empty());
+    const auto yaw=[&](const char* id){return std::get<ActorComponents>(editor.actor(id)->settings).mesh->yaw;};
+    CHECK(yaw(front)==-88.f&&yaw(rear)==92.f&&StationLayout::load(path)==layout);
+    CHECK(!editor.stageSharedProperties("mesh-yaw",doors,linked,&error)&&yaw(front)==-88.f);
+    editor.cancel();
+    CHECK(!editor.canUndo()&&editor.draft()==layout);
+    const std::vector<SharedPropertyChange> autoOpen{{front,true,false},{rear,true,false}};
+    CHECK(editor.stageSharedProperties("automatic",autoOpen,linked,&error)&&linked.empty());
+    CHECK(editor.commit(&error)&&editor.canUndo());
+    for(auto id:{front,rear}) CHECK(!std::get<ActorComponents>(editor.actor(id)->settings).hinge->automatic);
+    const auto saved=editor.draft();
+    CHECK(StationLayout::load(path)==saved&&!editor.stageSharedProperties("automatic",autoOpen,linked,&error));
+    CHECK(editor.stageHistory(false,&error)&&editor.commit(&error)&&StationLayout::load(path)==layout&&!editor.canUndo());
+    CHECK(editor.stageHistory(true,&error)&&editor.commit(&error)&&StationLayout::load(path)==saved);
+    const std::vector<SharedPropertyChange> fridges{
+        {"actor/stand-display-freezer-1",90.f,91.f},{"actor/stand-display-freezer-2",90.f,89.f}};
+    CHECK(editor.stageSharedProperties("mesh-yaw",fridges,linked,&error)&&linked.size()==264);
+    for(std::size_t i=0;i<saved.actors.size();++i) {
+        const auto& before=saved.actors[i];
+        const bool explicitEdit=std::ranges::find(fridges,before.id,&SharedPropertyChange::actor)!=fridges.end();
+        const bool followed=std::ranges::find(linked,before.id)!=linked.end();
+        CHECK(!(explicitEdit&&followed));
+        CHECK((before!=editor.draft().actors[i])==(explicitEdit||followed));
+    }
+    CHECK(StationLayout::load(path)==saved&&editor.commit(&error)&&StationLayout::load(path)==editor.draft());
+    CHECK(editor.stageHistory(false,&error)&&editor.commit(&error)&&StationLayout::load(path)==saved);
+    std::filesystem::remove(path);
+}
+
 void verifyFixtureLights(const std::filesystem::path& path,const cyberpunk::field::StationLayout& layout) {
     using engine::editor::SceneFixtureLightEdit;
     using cyberpunk::field::StationLayout;
@@ -1142,6 +1194,7 @@ int main(int argc,char** argv) try {
     verifyMarketStock(layout,root);
     verifyCompactEdit(argv[1]);
     verifyMeshTints(std::filesystem::temp_directory_path()/"cyberpunk-stand-tints-test.json",layout);
+    verifySharedProperties(std::filesystem::temp_directory_path()/"cyberpunk-shared-properties-test.json",layout);
     verifyFixtureLights(std::filesystem::temp_directory_path()/"cyberpunk-stand-lights-test.json",layout);
     verifyAttachments(std::filesystem::temp_directory_path()/"cyberpunk-stand-links-test.json",layout);
     layout.actors.clear();

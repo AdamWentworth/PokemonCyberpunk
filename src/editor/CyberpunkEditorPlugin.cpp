@@ -1013,6 +1013,33 @@ public:
         }
         return layoutEditor_.stageRemove(std::span(ids,count),error)&&saveLayoutDraft(error);
     }
+    bool supportsSharedProperties(const char* id) const {
+        return id&&canPlaceStationProp()&&!comparison_&&layoutEditor_.actor(id);
+    }
+    bool previewSharedProperties(const char* key,std::span<const engine::editor::SharedPropertyChange> edits,
+                                 std::vector<std::string>* affected,std::string* error) {
+        if(edits.empty()) {
+            if(propertyPreview_) layoutEditor_.cancel();
+            propertyPreview_=false;
+            return true;
+        }
+        if(!affected||!canPlaceStationProp()||comparison_||propertyPreview_) return false;
+        propertyPreview_=layoutEditor_.stageSharedProperties(key,edits,*affected,error);
+        return propertyPreview_;
+    }
+    bool saveSharedProperties(const char* key,std::span<const engine::editor::SharedPropertyChange> edits,
+                              std::span<const std::string> expected,std::string* error) {
+        if(!propertyPreview_||!layoutEditor_.hasDraft()||!canPlaceStationProp()||comparison_) return false;
+        previewSharedProperties(nullptr,{},nullptr,nullptr);
+        std::vector<std::string> affected;
+        if(!layoutEditor_.stageSharedProperties(key,edits,affected,error)) return false;
+        if(!std::ranges::equal(affected,expected)) {
+            if(error) *error="The affected attachments changed. Preview the edit again.";
+            layoutEditor_.cancel();
+            return false;
+        }
+        return saveLayoutDraft(error);
+    }
     bool inspectFixtureLights(std::vector<engine::editor::SceneFixtureLight>* lights) const {
         if(!canPlaceStationProp()||comparison_) return false;
         if(lights) *lights=layoutEditor_.fixtureLights();
@@ -3276,6 +3303,7 @@ private:
     cyberpunk::editor::RainComparisonControls rainControls_;
     cyberpunk::environment::WeatherControls weatherControls_;
     mutable cyberpunk::editor::StationCollisionPreview collisionPreview_;
+    bool propertyPreview_=false;
     cyberpunk::editor::StationLayoutEditor layoutEditor_;
     std::optional<cyberpunk::environment::WorldEnvironment> worldEnvironment_;
     std::unique_ptr<cyberpunk::environment::WeatherAudio> weatherAudio_;
@@ -3542,6 +3570,22 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneProjectionTools*
         [](const IEditorProjectRuntime* runtime){return static_cast<const Runtime*>(runtime)->sceneProjection();},
         [](IEditorProjectRuntime* runtime,EditorSceneProjection projection){
             return static_cast<Runtime*>(runtime)->setSceneProjection(projection);
+        }};
+    return &tools;
+}
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSharedPropertyTools* phlosionEditorSharedPropertiesV1() {
+    using namespace engine::editor;
+    static const EditorSharedPropertyTools tools{
+        [](const IEditorProjectRuntime* r,const char* id){
+            return static_cast<const Runtime*>(r)->supportsSharedProperties(id);
+        },
+        [](IEditorProjectRuntime* r,const char* key,std::span<const SharedPropertyChange> edits,
+           std::vector<std::string>* affected,std::string* error){
+            return static_cast<Runtime*>(r)->previewSharedProperties(key,edits,affected,error);
+        },
+        [](IEditorProjectRuntime* r,const char* key,std::span<const SharedPropertyChange> edits,
+           std::span<const std::string> expected,std::string* error){
+            return static_cast<Runtime*>(r)->saveSharedProperties(key,edits,expected,error);
         }};
     return &tools;
 }

@@ -8,6 +8,7 @@
 #include "engine/editor/EditorMeshTint.h"
 #include "engine/editor/EditorModeling.h"
 #include "engine/editor/EditorProjectPlugin.h"
+#include "engine/editor/EditorSharedProperties.h"
 #include "engine/editor/EditorSceneAttachments.h"
 #include "engine/editor/EditorSceneTransforms.h"
 #include <span>
@@ -51,6 +52,8 @@ public:
     bool stageMeshTint(engine::editor::MeshTintTargets,const engine::editor::MeshTintEdit&,std::string* error,
                        std::optional<std::uint32_t> slot=std::nullopt);
     bool stageActorLink(std::string_view actor,std::string_view key,std::string_view value,std::string* error);
+    bool stageSharedProperties(const char*,std::span<const engine::editor::SharedPropertyChange>,
+                               std::vector<std::string>& affected,std::string*);
     bool stageActorField(std::string_view,const engine::editor::EditorProjectCommandValue&,std::string*);
     bool stageActorName(const engine::editor::EditorProjectLayoutObjectCommand&,std::string*);
     bool stagePlayerStartYaw(float,std::string*);

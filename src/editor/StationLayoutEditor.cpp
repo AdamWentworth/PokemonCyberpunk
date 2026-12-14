@@ -890,6 +890,88 @@ std::vector<engine::editor::EditorProjectCommandField> StationLayoutEditor::acto
         {.id="cycle",.displayName="Day/Night Cycle",.defaultBoolean=weather.cycle}};
 }
 
+namespace {
+void assignActorField(field::StationActor& target,const engine::editor::EditorProjectCommandValue& value) {
+    const std::string_view key(value.id);
+    const auto number=value.floatValue;
+    if(auto* camera=std::get_if<field::StationCamera>(&target.settings)) {
+        if(key=="fov") camera->fieldOfView=number;
+        else if(key=="yaw") camera->yaw=number;
+        else if(key=="pitch") camera->pitch=number;
+        else camera->railSeconds=number;
+    } else if(auto* light=std::get_if<field::StationAreaLight>(&target.settings)) {
+        if(key=="intensity") light->intensity=number;
+        else if(key=="range") light->range=number;
+        else if(key=="width") light->width=number;
+        else if(key=="height") light->height=number;
+        else if(key=="red") light->color.r=number;
+        else if(key=="green") light->color.g=number;
+        else light->color.b=number;
+    } else if(auto* components=std::get_if<ActorComponents>(&target.settings)) {
+        if(!target.sharedTint.empty()&&key.starts_with("tint-"))
+            throw std::runtime_error("Use Material Tint to change the shared color or make this mesh independent.");
+        if(auto& zone=target.followZone) {
+            if(key=="distance") zone->distance=number;
+            if(key=="pivot-height") zone->pivotHeight=number;
+            if(key=="eye-height") zone->eyeHeight=number;
+            if(key=="extra-fov") zone->extraFov=number;
+            if(key=="downward-tilt") zone->downwardTilt=number;
+            if(key=="priority") zone->priority=number;
+        }
+        engine::scene::actorProperties(*components,[&](auto,auto id,auto,float& v,auto,auto,auto){
+            if(key==id) v=value.floatValue;
+        },[&](auto,auto id,auto,bool& v){
+            if(key==id) v=value.booleanValue;
+        });
+    } else {
+        auto& weather=std::get<field::StationWeather>(target.settings);
+        if(key=="hour") weather.hour=number;
+        else if(key=="rain") weather.rain=number;
+        else if(key=="mist") weather.mist=value.booleanValue;
+        else weather.cycle=value.booleanValue;
+    }
+}
+}
+
+bool StationLayoutEditor::stageSharedProperties(const char* key,
+    std::span<const engine::editor::SharedPropertyChange> edits,std::vector<std::string>& affected,std::string* error) {
+    affected.clear();
+    return attempt(error,[&] {
+        requireCleanDraft();
+        using namespace engine::editor;
+        if(!key||!*key||edits.size()<2) throw std::runtime_error("Select a field on at least two actors");
+        std::unordered_set<std::string_view> selected;
+        auto candidate=saved_;
+        bool changed=false;
+        for(const auto& edit:edits) {
+            if(!selected.insert(edit.actor).second) throw std::runtime_error("Duplicate actor in selection");
+            const auto fields=actorFields(edit.actor);
+            const auto field=std::ranges::find_if(fields,[&](const auto& f){return std::string_view(key)==f.id;});
+            if(field==fields.end()) throw std::runtime_error("Missing Inspector field on "+edit.actor);
+            const bool numeric=field->kind==EditorProjectCommandFieldKind::Float;
+            const ActorFieldValue before=numeric?ActorFieldValue(field->defaultFloat):ActorFieldValue(field->defaultBoolean);
+            if(edit.before!=before||edit.after.index()!=before.index())
+                throw std::runtime_error("Inspector value or type changed on "+edit.actor+". Review the selection again.");
+            EditorProjectCommandValue value{.id=key};
+            if(numeric) {
+                value.floatValue=std::get<float>(edit.after);
+                if(!std::isfinite(value.floatValue)||value.floatValue<field->minimumFloat||value.floatValue>field->maximumFloat)
+                    throw std::runtime_error("Outside the permitted range on "+edit.actor);
+            } else value.booleanValue=std::get<bool>(edit.after);
+            auto target=findActor(candidate,edit.actor);
+            assignActorField(*target,value);
+            changed|=edit.before!=edit.after;
+        }
+        if(!changed) throw std::runtime_error("The selected values are already set");
+        moveAttachments(saved_,candidate,selected);
+        candidate.validate();
+        for(std::size_t i=0;i<candidate.actors.size();++i)
+            if(!selected.contains(candidate.actors[i].id)&&candidate.actors[i]!=saved_.actors[i])
+                affected.push_back(candidate.actors[i].id);
+        draft_=std::move(candidate);
+    });
+}
+
 bool StationLayoutEditor::stageActorField(std::string_view id,const engine::editor::EditorProjectCommandValue& value,
                                          std::string* error) {
     return attempt(error,[&] {
@@ -901,43 +983,7 @@ bool StationLayoutEditor::stageActorField(std::string_view id,const engine::edit
         const std::string_view key(value.id);
         if(std::ranges::none_of(fields,[&](const auto& field){return key==field.id;}))
             throw std::runtime_error("Unknown scene actor property");
-        const auto number=value.floatValue;
-        if(auto* camera=std::get_if<field::StationCamera>(&target->settings)) {
-            if(key=="fov") camera->fieldOfView=number;
-            else if(key=="yaw") camera->yaw=number;
-            else if(key=="pitch") camera->pitch=number;
-            else camera->railSeconds=number;
-        } else if(auto* light=std::get_if<field::StationAreaLight>(&target->settings)) {
-            if(key=="intensity") light->intensity=number;
-            else if(key=="range") light->range=number;
-            else if(key=="width") light->width=number;
-            else if(key=="height") light->height=number;
-            else if(key=="red") light->color.r=number;
-            else if(key=="green") light->color.g=number;
-            else light->color.b=number;
-        } else if(auto* components=std::get_if<ActorComponents>(&target->settings)) {
-            if(!target->sharedTint.empty()&&key.starts_with("tint-"))
-                throw std::runtime_error("Use Material Tint to change the shared color or make this mesh independent.");
-            if(auto& zone=target->followZone) {
-                if(key=="distance") zone->distance=number;
-                if(key=="pivot-height") zone->pivotHeight=number;
-                if(key=="eye-height") zone->eyeHeight=number;
-                if(key=="extra-fov") zone->extraFov=number;
-                if(key=="downward-tilt") zone->downwardTilt=number;
-                if(key=="priority") zone->priority=number;
-            }
-            engine::scene::actorProperties(*components,[&](auto,auto id,auto,float& v,auto,auto,auto){
-                if(key==id) v=value.floatValue;
-            },[&](auto,auto id,auto,bool& v){
-                if(key==id) v=value.booleanValue;
-            });
-        } else {
-            auto& weather=std::get<field::StationWeather>(target->settings);
-            if(key=="hour") weather.hour=number;
-            else if(key=="rain") weather.rain=number;
-            else if(key=="mist") weather.mist=value.booleanValue;
-            else weather.cycle=value.booleanValue;
-        }
+        assignActorField(*target,value);
         moveAttachments(saved_,candidate,{id});
         candidate.validate();
         draft_=std::move(candidate);
