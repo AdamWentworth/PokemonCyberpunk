@@ -51,14 +51,17 @@ struct StationClearanceBox {
     glm::mat4 fromWorld;
     glm::vec3 low,high;
     engine::render::gltf::scene::PaintMeshView item;
-    bool crosses(engine::render::gltf::scene::PaintMeshView view) const {
+    std::optional<engine::render::gltf::scene::MeshSurfaceIndex> index;
+    bool crosses(engine::render::gltf::scene::PaintMeshView view) {
         view.placement=fromWorld*view.placement;
         if(view.asset==item.asset) {
             bool same=true;
             for(int i=0;i<4;++i) same&=glm::length(view.placement[i]-item.placement[i])<.00001f;
             if(same) return true;
         }
-        return meshSurfaceIntersectsBox(view,low,high)&&meshSurfacesCross(item,view);
+        if(!meshSurfaceIntersectsBox(view,low,high)) return false;
+        if(!index) index.emplace(item);
+        return index->crosses(view);
     }
 };
 
@@ -70,7 +73,7 @@ inline StationClearanceBox stationClearanceBox(const field::presentation::Statio
     static constexpr std::array<glm::mat4,1> unit{glm::mat4(1)};
     const auto local=glm::scale(glm::mat4(1),glm::vec3(mesh.scale))*glm::translate(glm::mat4(1),-origin);
     return {inverse*glm::translate(glm::mat4(1),-pivot),(model.minimum-origin)*mesh.scale+inset,
-            (model.maximum-origin)*mesh.scale-inset,{model.asset.get(),unit,local,{}}};
+            (model.maximum-origin)*mesh.scale-inset,{model.asset.get(),unit,local,{}},{}};
 }
 
 // Test the measured silhouette and the spans between its extremes against

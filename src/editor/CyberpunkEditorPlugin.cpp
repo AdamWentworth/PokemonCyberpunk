@@ -993,7 +993,7 @@ public:
                 }
                 checkStationRim(rim,*at,bottom,support,result,normal,ground?&*layout.landscape:nullptr);
             }
-            const auto box=stationClearanceBox(source,mesh,actor.position);
+            auto box=stationClearanceBox(source,mesh,actor.position);
             for(const auto& [other,view]:nearby) {
                 if(other->id==actor.id) continue;
                 if(!view.asset) {
