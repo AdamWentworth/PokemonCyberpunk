@@ -17,12 +17,16 @@ namespace cyberpunk::field::presentation {
 
 using StationImport = engine::render::gltf::scene::CookedStaticScene;
 
+inline bool stationMaterialMesh(std::string_view id) {
+    return !id.ends_with("/stand-window-glass.phlo") &&
+        !id.ends_with("/stand-freezer-glazing.phlo") && !id.ends_with("-six-pack-wrap.phlo") &&
+        !id.ends_with("/stand-glass-smudges.phlo");
+}
+
 inline bool stationMaterialEditable(std::string_view id,const StationImport& model,std::uint32_t slot) {
     if(!model.asset || model.asset->layeredMaterials || slot>=model.asset->materials.size()) return false;
     const auto& material=model.asset->materials[slot];
-    return !material.alphaMode && !material.unlit && !id.ends_with("/stand-window-glass.phlo") &&
-        !id.ends_with("/stand-freezer-glazing.phlo") && !id.ends_with("-six-pack-wrap.phlo") &&
-        !id.ends_with("/stand-glass-smudges.phlo");
+    return !material.alphaMode && !material.unlit && stationMaterialMesh(id);
 }
 
 inline bool stationMaterialHasColorMap(const StationImport& model,std::uint32_t slot) {

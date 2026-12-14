@@ -1350,6 +1350,43 @@ public:
             if(stationMaterialEditable(path,*source,i)) return true;
         return false;
     }
+    static void appendMaterials(std::string_view path,const cyberpunk::field::presentation::StationImport& source,
+                                std::vector<engine::editor::MeshMaterialSource>& sources) {
+        using namespace cyberpunk::field::presentation;
+        using engine::editor::MeshSlotTint;
+        const auto& asset=*source.asset;
+        const auto triangles=slotTriangles(asset);
+        for(std::uint32_t i=0;i<asset.materials.size();++i) {
+            if(!triangles[i]||!stationMaterialEditable(path,source,i)) continue;
+            const auto& material=asset.materials[i];
+            auto& entry=sources.emplace_back();
+            entry.asset=path;
+            entry.revision=asset.sourceIdentity;
+            entry.slot=i;
+            if(!material.name.empty()&&material.name!="Slot "+std::to_string(i)) entry.label=material.name+" · ";
+            if(!material.metallicRoughness.empty()) entry.label+="Texture factors · ";
+            entry.label+=std::format("Roughness {:.2f} · Metallic {:.2f}",material.roughnessFactor,material.metallicFactor);
+            entry.hasBaseColorMap=stationMaterialHasColorMap(source,i);
+            if(entry.hasBaseColorMap) {
+                MeshSlotTint thumbnail;
+                thumbnail.index=i;
+                previewMaterial(asset,thumbnail);
+                entry.preview=std::move(thumbnail.preview);
+            }
+        }
+    }
+    bool inspectPublishedMaterials(const char* path,std::vector<engine::editor::MeshMaterialSource>* out,
+                                   std::string* error) const {
+        using namespace cyberpunk::field::presentation;
+        if(!path||!presentation_||!cyberpunk::field::isStationImport(path)||!stationMaterialMesh(path)||
+           presentation_->stationImport(path)) return false;
+        if(!out) return true;
+        StationImport model;
+        if(!loadStationImport(projectRoot_,path,model,error)) return false;
+        out->clear();
+        appendMaterials(path,model,*out);
+        return true;
+    }
     bool inspectMaterials(engine::editor::MeshTintTargets ids,engine::editor::MeshMaterialSelection* out) const {
         using namespace engine::editor;
         using namespace cyberpunk::field::presentation;
@@ -1390,8 +1427,8 @@ public:
                 }
             }
         }
-        // Limit the picker to scene dependencies. A previewed or deleted asset
-        // can still be in the presentation cache until the next scene reload.
+        // The initial list includes just scene dependencies. Browsing another
+        // publication must not turn it into a resident mesh or a dependency.
         std::set<std::string_view> paths;
         for(const auto& actor:layoutEditor_.draft().actors) {
             const auto* c=std::get_if<engine::scene::ActorComponents>(&actor.settings);
@@ -1401,26 +1438,7 @@ public:
         for(const auto path:paths) {
             const auto* source=presentation_->stationImport(path);
             if(!source||!source->asset) continue;
-            const auto& asset=*source->asset;
-            const auto triangles=slotTriangles(asset);
-            for(std::uint32_t i=0;i<asset.materials.size();++i) {
-                if(!triangles[i]||!stationMaterialEditable(path,*source,i)) continue;
-                const auto& material=asset.materials[i];
-                auto& entry=result.sources.emplace_back();
-                entry.asset=path;
-                entry.revision=asset.sourceIdentity;
-                entry.slot=i;
-                if(!material.name.empty()&&material.name!="Slot "+std::to_string(i)) entry.label=material.name+" · ";
-                if(!material.metallicRoughness.empty()) entry.label+="Texture factors · ";
-                entry.label+=std::format("Roughness {:.2f} · Metallic {:.2f}",material.roughnessFactor,material.metallicFactor);
-                entry.hasBaseColorMap=stationMaterialHasColorMap(*source,i);
-                if(entry.hasBaseColorMap) {
-                    MeshSlotTint thumbnail;
-                    thumbnail.index=i;
-                    previewMaterial(asset,thumbnail);
-                    entry.preview=std::move(thumbnail.preview);
-                }
-            }
+            appendMaterials(path,*source,result.sources);
         }
         *out=std::move(result);
         return true;
@@ -1430,8 +1448,18 @@ public:
         using namespace engine::editor;
         const auto fail=[&](const char* message){if(error)*error=message;return false;};
         MeshMaterialSelection current;
-        if(!inspectMaterials(ids,&current)||current!=expected)
-            return fail("Selection or materials changed. Reopen Assign Material.");
+        if(!inspectMaterials(ids,&current)) return fail("Selection changed. Reopen Assign Material.");
+        using namespace cyberpunk::field::presentation;
+        ExplorationPresentation::StationImports ready;
+        if(edit.assignment&&!presentation_->stationImport(edit.assignment->asset)) {
+            const auto& path=edit.assignment->asset;
+            if(!inspectPublishedMaterials(path.c_str(),nullptr,nullptr))
+                return fail("Choose a published mesh in the project.");
+            auto& model=ready[path];
+            if(!loadStationImport(projectRoot_,path,model,error)) return false;
+            appendMaterials(path,model,current.sources);
+        }
+        if(current!=expected) return fail("Selection or materials changed. Reopen Assign Material.");
         const auto slot=std::ranges::find(current.slotsByIndex,edit.slot,&MeshMaterialSlot::index);
         if(slot==current.slotsByIndex.end()) return fail("Unknown target slot.");
         std::optional<cyberpunk::field::StationMaterialOverride> binding;
@@ -1443,7 +1471,8 @@ public:
                 return source.asset==link.asset&&source.slot==link.slot&&(!link.baseColorOnly||source.hasBaseColorMap);
             })) return fail("That source material or base color map is unavailable.");
             const auto& target=presentation_->stationImport(current.asset)->slotGeometry;
-            const auto& donor=presentation_->stationImport(link.asset)->slotGeometry;
+            const auto& donor=ready.empty()?presentation_->stationImport(link.asset)->slotGeometry:
+                                            ready.at(link.asset).slotGeometry;
             if(link.needsReview||edit.slot>=target.size()||link.slot>=donor.size())
                 return fail("Reopen Assign Material to review the current surfaces.");
             binding=cyberpunk::field::StationMaterialOverride{link.asset,link.slot,link.baseColorOnly,
@@ -1451,7 +1480,8 @@ public:
         }
         if(std::ranges::all_of(slot->assignments,[&](const auto& value){return value==edit.assignment;}))
             return fail("The selection already uses that material.");
-        return layoutEditor_.stageMeshMaterial(ids,edit.slot,binding,error)&&saveLayoutDraft(error);
+        if(!layoutEditor_.stageMeshMaterial(ids,edit.slot,binding,error)) return false;
+        return ready.empty()?saveLayoutDraft(error):saveWithImport(std::move(ready),error);
     }
     bool inspectMeshSlots(engine::editor::MeshTintTargets ids,engine::editor::MeshTintSurfaces* out) const {
         using namespace engine::editor;
@@ -2748,6 +2778,18 @@ private:
         std::ranges::sort(actorPrefabs_,{},&SavedActorPrefab::id);
     }
 
+    bool saveWithImport(cyberpunk::field::presentation::ExplorationPresentation::StationImports&& ready,
+                        std::string* error) {
+        const auto& asset=ready.begin()->first;
+        const auto* scene=session_?session_->encounterScene():nullptr;
+        if (presentation_ && scene && scene->layout && layoutEditor_.savesTo(scene->layoutPath) &&
+            layoutEditor_.onlyActorsChanged() && layoutEditor_.canReuseStaticMeshes(scene->layout->actors,asset)) {
+            if (!saveStaticGeometryDraft(error)) return false;
+            presentation_->adoptStaticImports(std::move(ready));
+        } else if (!saveLayoutDraft(error)) return false;
+        return true;
+    }
+
     bool placeStationImport(const char* id, glm::vec3 at, std::string* created, std::string* error) {
         const std::string_view asset=id;
         cyberpunk::field::presentation::ExplorationPresentation::StationImports ready;
@@ -2760,12 +2802,7 @@ private:
         const cyberpunk::field::StationActorPreset preset{id, name.c_str(), "Actors/Placed Meshes", at, std::move(components)};
         std::string placed;
         if (!layoutEditor_.stageActor(preset, std::nullopt, &placed, error)) return false;
-        const auto* scene=session_?session_->encounterScene():nullptr;
-        if (presentation_ && scene && scene->layout && layoutEditor_.savesTo(scene->layoutPath) &&
-            layoutEditor_.onlyActorsChanged() && layoutEditor_.canReuseStaticMeshes(scene->layout->actors,asset)) {
-            if (!saveStaticGeometryDraft(error)) return false;
-            presentation_->adoptStaticImports(std::move(ready));
-        } else if (!saveLayoutDraft(error)) return false;
+        if (!saveWithImport(std::move(ready),error)) return false;
         if (created) *created = std::move(placed);
         return true;
     }
@@ -3425,6 +3462,11 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneProjectionTools*
             return static_cast<Runtime*>(runtime)->setSceneProjection(projection);
         }};
     return &tools;
+}
+PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionInspectPublishedMaterialsV1(
+    const engine::editor::IEditorProjectRuntime* r,const char* path,
+    std::vector<engine::editor::MeshMaterialSource>* out,std::string* error) {
+    return r&&static_cast<const Runtime*>(r)->inspectPublishedMaterials(path,out,error);
 }
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorMeshMaterialTools* phlosionEditorMeshMaterialToolsV2() {
     using namespace engine::editor;

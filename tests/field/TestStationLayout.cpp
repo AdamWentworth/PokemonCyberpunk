@@ -401,6 +401,18 @@ void verifyMeshTints(const std::filesystem::path& path,const cyberpunk::field::S
     auto malformed=material;
     malformed.sourceGeometry.clear();
     CHECK(!editor.stageMeshMaterial(pair,0,malformed,&error)&&!editor.hasDraft());
+    auto published=material;
+    published.source="content/phlosion/Imported/objects/new-finish-1234567890abcdef/new-finish.phlo";
+    const auto beforeImport=editor.draft();
+    CHECK(editor.stageMeshMaterial(pair,0,published,&error));
+    CHECK(!editor.canReuseActorState(beforeImport.actors)&&!editor.canReuseStaticMeshes(beforeImport.actors));
+    CHECK(editor.canReuseStaticMeshes(beforeImport.actors,published.source)&&editor.commit(&error));
+    const auto withImport=StationLayout::load(path);
+    CHECK(withImport==editor.draft()&&withImport.actors.size()==beforeImport.actors.size());
+    CHECK(editor.stageMeshMaterial(first,0,std::nullopt,&error)&&editor.canReuseActorState(withImport.actors));
+    editor.cancel();
+    CHECK(editor.stageHistory(false,&error)&&!editor.canReuseStaticMeshes(withImport.actors)&&editor.commit(&error));
+    CHECK(StationLayout::load(path)==beforeImport);
     CHECK(editor.stageMeshMaterial(pair,0,material,&error)&&editor.canReuseActorState(saved.actors)&&editor.commit(&error));
     CHECK(editor.actor(pair[1])->materialOverrides.at(0)==material&&editor.actor(third[0])->materialOverrides.empty());
     auto colorMap=material;
