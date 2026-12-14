@@ -23,6 +23,7 @@
 #include "game/environment/WeatherControls.h"
 #include "game/environment/WorldEnvironmentDiagnostics.h"
 #include "game/environment/WeatherAudio.h"
+#include "engine/editor/EditorGameScenario.h"
 #include "engine/editor/EditorProjectPlugin.h"
 #include "engine/editor/EditorSceneView.h"
 #include "engine/editor/EditorFoliage.h"
@@ -208,6 +209,7 @@ cyberpunk::editor::BattlePreviewAsset stationPartAsset(const cyberpunk::field::p
 constexpr float stationPlanHalfHeight=32.f;
 constexpr float stationPlanFov=45.f;
 constexpr glm::vec3 stationPlanTarget{0,0,-6.5f};
+constexpr char walkthroughId[]="station-walkthrough";
 constexpr std::string_view rebuildSceneId="outskirt/rebuild";
 using cyberpunk::editor::landscapeId;
 
@@ -362,6 +364,8 @@ public:
                             scene.sceneId=="outskirt/colosseum"?"colosseum-exploration":scene.sceneId,
                             scene.sceneId,scene.displayName,scene.category});
                 }
+                if(std::ranges::any_of(previews_,[](const auto& row){return row.id=="exploration";}))
+                    previews_.push_back({walkthroughId,"fixture/scene","Walkthrough (no battles)","Layout"});
                 activeScene_=context.descriptor->startupSceneId;
                 return loadLocation(activeScene_,outError);
             }
@@ -525,6 +529,9 @@ public:
         if (session_ && session_->indoors())
             return "Outskirt interior: WASD / left stick move; face a resident and press E / A to talk. "
                 "Enter / E / A advances; arrows / D-pad choose; Escape / B cancels. Walk through the doorway to leave.";
+        if (walkthrough_)
+            return "Walkthrough. Use WASD or the left stick to move. Walk through the door to check the room. "
+                   "Stop and choose Outskirt Stand to test battles.";
         if (session_ && session_->story())
             return "Outskirt opening: walk toward the stand to trigger it. Enter / E / A advances dialogue; "
                 "F6 resets the approach; F7 skips. Enter the stand to talk to its residents; E / A talks to Willie outside.";
@@ -544,7 +551,8 @@ public:
             if (index>=previews_.size()) return {};
             const auto& preview=previews_[index];
             return {preview.id.c_str(),preview.name.c_str(),preview.category.c_str(),
-                "Explore the selected environment and rain setup.",preview.scene.c_str()};
+                preview.id==walkthroughId?"Test the layout, collision and lighting without preparing encounters.":
+                    "Explore the selected environment and rain setup.",preview.scene.c_str()};
         }
         if (encounterMode_) return {"exploration",locationName_.c_str(),
             "Prototypes",status(),"fixture/scene"};
@@ -556,6 +564,14 @@ public:
         }
         if(session_ && session_->caseName()=="outskirt")return {"exploration","Outskirt Stand (provisional)","Samples",status(),"fixture/scene"};
         return {"exploration","Public exploration course","Samples",status(),"fixture/scene"};
+    }
+    bool prepareScenario(const char* id,const engine::editor::EditorProjectGamePreviewContext& context,std::string* error) {
+        if(id&&std::string_view(id)==walkthroughId&&activeScene_=="fixture/scene") {
+            if(error) error->clear();
+            ready_=true;
+            return true;
+        }
+        return initializeGamePreview(context,error);
     }
     bool initializeGamePreview(const engine::editor::EditorProjectGamePreviewContext& context,std::string* error) override {
         try {
@@ -606,6 +622,7 @@ public:
             }
         }
         if(selected_)resetGamePreview();
+        walkthrough_=requested==walkthroughId;
         selected_=true;return true;
     }
     bool gamePreviewReady() const noexcept override {return ready_;}
@@ -2618,7 +2635,10 @@ public:
         constexpr auto tickSeconds = cyberpunk::field::fixedDeltaSeconds;
         worldEnvironment_->advance(tickSeconds,environmentActive_);
         weatherAudio_->advance(tickSeconds,worldEnvironment_->snapshot(),shelter,environmentActive_,worldEnvironment_->rainSnapshot().profile.audio,acousticFrame);
-        if (encounter_) {
+        if (walkthrough_) {
+            session_->tick();
+            session_->takeEncounterRequest();
+        } else if (encounter_) {
             if (encounter_->tick(battleViewport_)) {
                 presentation_->invalidateMotionHistory();
                 cameraUpdateTime_={};
@@ -2642,7 +2662,7 @@ public:
         }
         const auto environment = worldEnvironment_->snapshot(c.fixedUpdateRemainderSeconds,environmentActive_);
         const auto rain = worldEnvironment_->rainSnapshot(c.fixedUpdateRemainderSeconds,environmentActive_);
-        if(encounter_ && encounter_->prewarmView(*c.renderer,c.surfaceWidth,c.surfaceHeight,environment,rain)) {
+        if(!walkthrough_ && encounter_ && encounter_->prewarmView(*c.renderer,c.surfaceWidth,c.surfaceHeight,environment,rain)) {
             c.renderer->endWorldSceneColorPass();
             c.renderer->beginWorldSceneColorPass(c.surfaceWidth,c.surfaceHeight);
             c.renderer->endWorldSceneColorPass();
@@ -2679,7 +2699,7 @@ public:
             battle() ? "battle" : session_ && session_->indoors() ? "interior" : "field",weatherAudio_.get());
         const int capture=std::stoi(env::get("PHLOSION_BACKEND_SCREENSHOT_FRAME").value_or("160"));
         if(frames_==capture) {
-            if(encounterMode_&&encounter_)cyberpunk::field::presentation::writeEncounterHandshake(env::get("PHLOSION_EXPLORATION_HANDSHAKE").value_or(""),"editor",
+            if(!walkthrough_&&encounterMode_&&encounter_)cyberpunk::field::presentation::writeEncounterHandshake(env::get("PHLOSION_EXPLORATION_HANDSHAKE").value_or(""),"editor",
                 env::get("PHLOSION_EXPLORATION_API").value_or(c.renderer->backendId()),*session_,*presentation_,
                 battle(),encounter_->ticks(),encounter_->count(),encounter_->lastOutcome(),*c.renderer,c.surfaceWidth,c.surfaceHeight,frames_,battleViewport_,weatherAudio_->state());
             else if(battle())cyberpunk::battle::presentation::writeBattleHandshake(env::get("PHLOSION_EXPLORATION_HANDSHAKE").value_or(""),"editor",
@@ -3267,6 +3287,7 @@ private:
             activeScene_=std::move(loadedId);
             locationName_=std::move(locationName);
             resetPreviewControls();
+            walkthrough_=false;
             selected_=false;
             environmentActive_=false;
             battleViewport_={0,0,0,0};
@@ -3317,9 +3338,10 @@ private:
     std::unique_ptr<cyberpunk::battle::BattleEncounter> encounter_;
     std::optional<cyberpunk::battle::presentation::BattleConstructionInputs> pendingEncounter_;
     cyberpunk::battle::presentation::BattlePresentation* battle() const noexcept {
-        return encounter_ ? encounter_->activeBattle() : nullptr;
+        return !walkthrough_ && encounter_ ? encounter_->activeBattle() : nullptr;
     }
     std::array<int,4> battleViewport_{0,0,0,0};
+    bool walkthrough_=false;
     bool automation_=false,ready_=false,selected_=false,battleMode_=false,encounterMode_=false;
     int frames_=0;
     std::chrono::steady_clock::time_point cameraUpdateTime_{};
@@ -3572,6 +3594,10 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneProjectionTools*
             return static_cast<Runtime*>(runtime)->setSceneProjection(projection);
         }};
     return &tools;
+}
+PHLOSION_EDITOR_PROJECT_EXPORT bool phlosionInitializeGameScenarioV1(engine::editor::IEditorProjectRuntime* runtime,
+    const char* id,const engine::editor::EditorProjectGamePreviewContext& context,std::string* error) {
+    return static_cast<Runtime*>(runtime)->prepareScenario(id,context,error);
 }
 PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSharedPropertyTools* phlosionEditorSharedPropertiesV1() {
     using namespace engine::editor;

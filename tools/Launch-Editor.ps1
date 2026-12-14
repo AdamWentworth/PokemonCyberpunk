@@ -41,6 +41,7 @@ param(
     [switch]$Detached,
     [string]$DetachedLogDirectory,
     [string]$ExportPreparedEnvironment,
+    [switch]$Walkthrough,
     [switch]$OpenSceneView,
     [switch]$LegacyEditor,
     [string]$QtEditorExecutable,
@@ -52,6 +53,10 @@ $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $customQtEditor = $PSBoundParameters.ContainsKey('QtEditorExecutable')
 if ($ExportPreparedEnvironment -and ($Probe -or $Detached -or $LegacyEditor)) {
     throw '-ExportPreparedEnvironment prepares the Qt project without launching it.'
+}
+if ($Walkthrough -and ($OpenSceneView -or $LegacyEditor -or $Probe -or $RainComparison -or
+    $ColosseumOutskirt -or $OutskirtBlockout -or $ExportPreparedEnvironment)) {
+    throw '-Walkthrough starts the main Outskirt Stand in Qt Game view.'
 }
 if ($OpenSceneView -and $Probe) { throw 'Use -OpenSceneView for normal editor launches.' }
 $preparedEnvironmentPath = if ($ExportPreparedEnvironment) {
@@ -163,7 +168,7 @@ $ModelCatalogRoot = $paths.ModelCatalogRoot
 $defaultQtEditorPath = Join-Path $engineRoot "build/$Configuration/qt-editor/PhlosionQtEditor.exe"
 $publishedBuild = if (!$customQtEditor -or $QtEditorExecutable -eq [IO.Path]::GetFullPath($defaultQtEditorPath)) {
     $requestedHost = if ($LegacyEditor) { 'legacy' }
-        elseif ($customQtEditor -or $QtEditorArguments.Count -or $OpenSceneView -or $ExportPreparedEnvironment) { 'qt' }
+        elseif ($customQtEditor -or $QtEditorArguments.Count -or $OpenSceneView -or $Walkthrough -or $ExportPreparedEnvironment) { 'qt' }
         else { 'any' }
     & (Join-Path $PSScriptRoot 'Test-PublishedEditorBuild.ps1') -ProjectRoot $projectRoot -EngineRoot $engineRoot `
         -Configuration $Configuration -Resolve -RequestedHost $requestedHost
@@ -641,7 +646,9 @@ try {
     }
     if (!$OpenSceneView) { $arguments += '--play-game-preview' }
     $arguments += "--game-aspect=$GameAspect"
-    if (!$useQt -or $Probe -or $ColosseumOutskirt -or $RainComparison -or $OutskirtBlockout -or
+    if ($Walkthrough) {
+        $arguments += @('--game-preview=station-walkthrough', '--scene=fixture/scene')
+    } elseif (!$useQt -or $Probe -or $ColosseumOutskirt -or $RainComparison -or $OutskirtBlockout -or
         $PSBoundParameters['OutskirtStation'] -or $StationSource -or $customEnvironment) {
         $sceneId = if ($ColosseumOutskirt) { 'outskirt/colosseum' }
             elseif ($RainComparison) { $RainComparison }

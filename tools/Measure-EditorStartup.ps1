@@ -3,7 +3,7 @@ param(
     [ValidateSet('Debug', 'RelWithDebInfo', 'Release')][string]$Configuration = 'RelWithDebInfo',
     [ValidateSet('', 'd3d12', 'vulkan')][string]$OnlyRenderer = '',
     [ValidateSet('', 'low', 'medium', 'high', 'ultra')][string]$GraphicsQuality = '',
-    [ValidateSet('Game', 'Scene')][string]$View = 'Game',
+    [ValidateSet('Game', 'Scene', 'Walkthrough')][string]$View = 'Game',
     [int]$Repetitions = 2,
     [string]$OutputRoot = '',
     [string]$QtEditorExecutable = '',
@@ -18,6 +18,8 @@ param(
 $ErrorActionPreference = 'Stop'
 if ($Repetitions -lt 1) { throw 'Repetitions must be positive.' }
 if ($SerialBattleVfx -and $InlineBattleVfx) { throw 'Choose one Battle VFX timing configuration.' }
+if ($View -eq 'Walkthrough' -and $EagerBattlePreparation) { throw 'Walkthrough measures deferred battle setup only.' }
+$expectedView = if ($View -eq 'Walkthrough') { 'Game' } else { $View }
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'CyberpunkContent.ps1')
 $paths = Get-CyberpunkContentPaths -ProjectRoot $root -Configuration $Configuration -VfxLibraryRoot $VfxLibraryRoot
@@ -82,6 +84,7 @@ try {
                 VfxLibraryRoot = $paths.VfxLibraryRoot
                 GraphicsQuality = $GraphicsQuality
                 EnvironmentPreset = 'noon'; WeatherPreset = 'clear'; MuteWeatherAudio = $true
+                Walkthrough = $View -eq 'Walkthrough'
                 OpenSceneView = $View -eq 'Scene'
                 QtEditorArguments = @('--hidden', '--viewport-size=1280x720', '--frames=8', '--fixed-delta=0.016666667',
                     "--metrics-output=$metrics", "--state-directory=$workspace")
@@ -93,7 +96,9 @@ try {
             $first = $data.startup.first_present
             if ($data.schema -ne 'phlosion-editor-baseline-metrics-v1' -or !$data.capture.hidden -or
                 $data.project.id -ne 'pokemon-cyberpunk' -or $data.renderer.backend -ne $api -or
-                $first.view -ne $View -or $first.scene -ne 'fixture/scene' -or $first.width -ne 1280 -or
+                ($View -eq 'Walkthrough' -and $data.capture.game_preview -ne 'station-walkthrough') -or
+                ($View -eq 'Game' -and $data.capture.game_preview -ne 'exploration') -or
+                $first.view -ne $expectedView -or $first.scene -ne 'fixture/scene' -or $first.width -ne 1280 -or
                 $first.height -ne 720 -or $first.elapsed_ms -le 0 -or $first.elapsed_ms -gt $clock.Elapsed.TotalMilliseconds) {
                 throw "Unexpected project or first-frame timing. See $metrics"
             }
