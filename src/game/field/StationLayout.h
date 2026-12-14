@@ -97,6 +97,7 @@ struct StationMaterialOverride {
     std::string source;
     std::uint32_t sourceSlot=0;
     bool baseColorOnly=false;
+    std::string targetGeometry{},sourceGeometry{};
     bool operator==(const StationMaterialOverride&) const = default;
 };
 struct StationActor {

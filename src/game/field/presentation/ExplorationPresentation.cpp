@@ -1147,13 +1147,12 @@ void ExplorationPresentation::draw(IRenderBackend& renderer,const cyberpunk::fie
             std::vector<GltfMaterialOverride> overrides;
         };
         const auto bindMaterials=[&](PreparedStationProp& prop,std::string_view id,const StationActor& actor) {
+            const auto* target=stationImport(id);
+            if(!target) return;
             for(const auto& [slot,binding]:actor.materialOverrides) {
                 const auto* source=stationImport(binding.source);
-                // A reimport can remove a map or change slot count. Preserve the
-                // assignment for inspection/reset without binding another slot.
-                if(!source || !stationMaterialEditable(id,*prop.imported,slot) ||
-                   !stationMaterialEditable(binding.source,*source,binding.sourceSlot) ||
-                   (binding.baseColorOnly && !stationMaterialHasColorMap(*source,binding.sourceSlot))) continue;
+                if(!stationMaterialActive(id,*target,slot,binding,source) ||
+                   !stationMaterialEditable(id,*prop.imported,slot)) continue;
                 prop.overrides.push_back({slot,source->asset,binding.sourceSlot,
                     binding.baseColorOnly?GltfMaterialPart::BaseColorMap:GltfMaterialPart::Material});
             }

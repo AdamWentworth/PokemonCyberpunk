@@ -1099,6 +1099,9 @@ public:
                             const auto& binding=found->second;
                             label+=std::format(" - {} from {} [{}]",binding.baseColorOnly?"color map":"material",
                                 std::filesystem::path(binding.source).stem().string(),binding.sourceSlot);
+                            if(!cyberpunk::field::presentation::stationMaterialActive(c->mesh->asset,*source,
+                                    found->first,binding,presentation_->stationImport(binding.source)))
+                                label+=" (inactive after reimport)";
                         }
                         const auto tint=item->slotTints.find(static_cast<std::uint32_t>(i));
                         if(tint!=item->slotTints.end()) label+=tint->second.sharedTint.empty()
@@ -1307,8 +1310,12 @@ public:
             } else slot.label="Unavailable slot";
             for(const auto* actor:actors) {
                 auto& current=slot.assignments.emplace_back();
-                if(const auto it=actor->materialOverrides.find(index);it!=actor->materialOverrides.end())
-                    current=MeshMaterialLink{it->second.source,it->second.sourceSlot,it->second.baseColorOnly};
+                if(const auto it=actor->materialOverrides.find(index);it!=actor->materialOverrides.end()) {
+                    const auto& binding=it->second;
+                    const auto* donor=presentation_->stationImport(binding.source);
+                    current=MeshMaterialLink{binding.source,binding.sourceSlot,binding.baseColorOnly,
+                        !stationMaterialActive(result.asset,model,index,binding,donor)};
+                }
             }
         }
         // Limit the picker to scene dependencies. A previewed or deleted asset
@@ -1363,7 +1370,12 @@ public:
             if(!std::ranges::any_of(current.sources,[&](const auto& source){
                 return source.asset==link.asset&&source.slot==link.slot&&(!link.baseColorOnly||source.hasBaseColorMap);
             })) return fail("That source material or base color map is unavailable.");
-            binding=cyberpunk::field::StationMaterialOverride{link.asset,link.slot,link.baseColorOnly};
+            const auto& target=presentation_->stationImport(current.asset)->slotGeometry;
+            const auto& donor=presentation_->stationImport(link.asset)->slotGeometry;
+            if(link.needsReview||edit.slot>=target.size()||link.slot>=donor.size())
+                return fail("Reopen Assign Material to review the current surfaces.");
+            binding=cyberpunk::field::StationMaterialOverride{link.asset,link.slot,link.baseColorOnly,
+                target[edit.slot],donor[link.slot]};
         }
         if(std::ranges::all_of(slot->assignments,[&](const auto& value){return value==edit.assignment;}))
             return fail("The selection already uses that material.");
@@ -3338,7 +3350,7 @@ PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorSceneProjectionTools*
         }};
     return &tools;
 }
-PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorMeshMaterialTools* phlosionEditorMeshMaterialToolsV1() {
+PHLOSION_EDITOR_PROJECT_EXPORT const engine::editor::EditorMeshMaterialTools* phlosionEditorMeshMaterialToolsV2() {
     using namespace engine::editor;
     static const EditorMeshMaterialTools tools{
         [](const IEditorProjectRuntime* r,MeshTintTargets ids){

@@ -162,6 +162,8 @@ StationActor readActor(const nlohmann::json& value) {
             require(part=="material"||part=="base_color","Unknown material override part");
             StationMaterialOverride binding{entry.at("source").get<std::string>(),
                 slotIndex(entry.at("source_slot")),part=="base_color"};
+            binding.targetGeometry=entry.value("target_geometry","");
+            binding.sourceGeometry=entry.value("source_geometry","");
             require(actor.materialOverrides.emplace(slotIndex(entry.at("slot")),std::move(binding)).second,
                 "Duplicate material override");
         }
@@ -220,6 +222,11 @@ nlohmann::json writeActor(const StationActor& actor) {
     for(const auto& [slot,binding]:actor.materialOverrides) {
         result["material_overrides"].push_back({{"slot",slot},{"source",binding.source},
             {"source_slot",binding.sourceSlot},{"part",binding.baseColorOnly?"base_color":"material"}});
+        if(!binding.targetGeometry.empty()) {
+            auto& entry=result["material_overrides"].back();
+            entry["target_geometry"]=binding.targetGeometry;
+            entry["source_geometry"]=binding.sourceGeometry;
+        }
     }
     for(const auto& [index,tint]:actor.slotTints) {
         nlohmann::json entry={{"slot",index},{"tint",coordinates(tint.color)}};
@@ -380,9 +387,16 @@ void StationLayout::validate() const {
             const auto* parts=std::get_if<ActorComponents>(&actor.settings);
             require(parts&&parts->mesh&&isStationImport(parts->mesh->asset),"Material overrides require an imported mesh");
             constexpr auto maxSlot=static_cast<std::uint32_t>(std::numeric_limits<int>::max());
-            for(const auto& [slot,binding]:actor.materialOverrides)
+            const auto fingerprint=[](std::string_view text) {
+                return text.size()==16&&text.find_first_not_of("0123456789abcdef")==text.npos;
+            };
+            for(const auto& [slot,binding]:actor.materialOverrides) {
                 require(slot<=maxSlot&&binding.sourceSlot<=maxSlot&&isStationImport(binding.source),
                     "Use a material slot from an imported project mesh");
+                require((binding.targetGeometry.empty()&&binding.sourceGeometry.empty())||
+                    (fingerprint(binding.targetGeometry)&&fingerprint(binding.sourceGeometry)),
+                    "Expected both target and source surface fingerprints");
+            }
         }
         if(!actor.sharedTint.empty()||!actor.slotTints.empty()) {
             const auto* parts=std::get_if<ActorComponents>(&actor.settings);

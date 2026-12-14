@@ -30,12 +30,24 @@ inline bool stationMaterialHasColorMap(const StationImport& model,std::uint32_t 
     return material.hasBaseColorMap && !material.baseColor.empty();
 }
 
+// Resolve against the original imports, even if this view draws a simplified
+// mesh or a combined shelf. Older assignments stored only the slot numbers.
+inline bool stationMaterialActive(std::string_view id,const StationImport& target,std::uint32_t slot,
+    const StationMaterialOverride& binding,const StationImport* source) {
+    if(!source || !stationMaterialEditable(id,target,slot) ||
+       !stationMaterialEditable(binding.source,*source,binding.sourceSlot) ||
+       (binding.baseColorOnly&&!stationMaterialHasColorMap(*source,binding.sourceSlot))) return false;
+    if(binding.targetGeometry.empty()&&binding.sourceGeometry.empty()) return true;
+    return slot<target.slotGeometry.size() && binding.sourceSlot<source->slotGeometry.size() &&
+        target.slotGeometry[slot]==binding.targetGeometry && source->slotGeometry[binding.sourceSlot]==binding.sourceGeometry;
+}
+
 // Keep one case batch per distinct set of assignments. Tints still vary per bottle.
 inline std::string stationMaterialKey(const StationActor& actor) {
     std::string result;
     for(const auto& [index,binding]:actor.materialOverrides)
         result+="#"+std::to_string(index)+":"+binding.source+":"+std::to_string(binding.sourceSlot)+
-            (binding.baseColorOnly?":c":":m");
+            (binding.baseColorOnly?":c":":m")+binding.targetGeometry+binding.sourceGeometry;
     return result;
 }
 
