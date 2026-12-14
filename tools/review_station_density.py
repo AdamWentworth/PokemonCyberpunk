@@ -62,12 +62,41 @@ def check_walk(data, api, case):
         raise ValueError(f"Unexpected scene, walk or population in {api} {case}")
 
 
-def measure(folder, api, case, profiler):
-    state = read(folder / "report.json")
-    check_walk(state, api, case)
+def station_environment(bindings):
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("PHLOSION_", "CYBERPUNK_"))}
+    env.update({k: str(v) for k, v in bindings.items() if v is not None and k.startswith(("PHLOSION_", "CYBERPUNK_"))})
+    for key in ("PHLOSION_BACKEND_SCREENSHOT_PATH", "PHLOSION_RENDER_PROFILE_TOTALS_ONLY"):
+        env.pop(key, None)
+    env.update(SDL_AUDIODRIVER="dummy", PHLOSION_EXPLORATION_AUTOMATION="1", PHLOSION_RAIN_INTENSITY="0",
+               PHLOSION_WORLD_ENVIRONMENT="noon", PHLOSION_WORLD_HOUR="21", PHLOSION_WORLD_WEATHER="clear",
+               PHLOSION_BATTLE_AUDIO_OUTPUT="0", PHLOSION_WEATHER_AUDIO_OUTPUT="0",
+               PHLOSION_EXPLORATION_CAMERA_YAW=str(-math.pi / 2), PHLOSION_EXPLORATION_CAMERA_PITCH="0.18")
+    return env
+
+
+def run_view(environment, runtime, api, replay, folder, frames):
+    env = dict(environment, PHLOSION_EXPLORATION_API=api,
+               PHLOSION_OUTSKIRT_ENCOUNTER_JSON=str(folder / "encounter.json"),
+               PHLOSION_RENDER_PROFILE_PATH=str(folder / "profile.json"),
+               CYBERPUNK_GRAPHICS_SETTINGS_PATH=str(folder / "settings.json"))
+    command = [runtime, "--case=outskirt-encounter", "--hidden", f"--api={api}", "--width=1920",
+               "--height=1080", "--quality=medium", f"--frames={frames}", f"--input-replay={replay}",
+               f"--handshake={folder / 'report.json'}"]
+    with (folder / "stdout.log").open("wb") as log:
+        subprocess.run(command, cwd=PROJECT, env=env, check=True, stdout=log, stderr=subprocess.STDOUT, timeout=900)
+
+
+def checked_log(folder):
     log = (folder / "stdout.log").read_text(encoding="utf-8", errors="replace")
     if any(marker in log for marker in ("VUID-", "Validation Error", "DEVICE_REMOVED")):
         raise ValueError(f"Renderer failure in {folder}")
+    return log
+
+
+def measure(folder, api, case, profiler):
+    state = read(folder / "report.json")
+    check_walk(state, api, case)
+    log = checked_log(folder)
     packets = re.findall(r"\[WorldRecording\].*?packets=(\d+)", log)
     summary = folder / "summary.json"
     subprocess.run([sys.executable, profiler, folder / "profile.json", "--require-view", "field-view",
@@ -81,6 +110,9 @@ def measure(folder, api, case, profiler):
     return dict(device=state["gpu"], packets=int(packets[-1]) if packets else None,
                 objects=collection["objects"], requests=collection["requests"],
                 cpu=timings["cpu_frame_ms"], gpu=timings["gpu_ms"],
+                pose_samples=state["environment"]["scene_preparation"]["gltf_pose_samples"],
+                cpu_interval_ms=timings.get("cpu_interval_ms"), gpu_interval_ms=timings.get("gpu_interval_ms"),
+                collect_cpu=phases["field-view/scene-collect"]["cpu_ms"],
                 actor_cpu=phases["field-view/actor-prepare"]["cpu_ms"],
                 view_plan_cpu=phases["field-view/view-plan"]["cpu_ms"],
                 actor_draw_cpu=phases["view-geometry/actors"]["cpu_ms"])
@@ -125,15 +157,8 @@ def main():
         dict(frame=1, type="state", focus=True, hover=True, viewport_focus=True),
         dict(frame=7, type="key", key="W", down=True),
         dict(frame=FRAMES, type="key", key="W", down=False)]))
-    env = {k: v for k, v in os.environ.items() if not k.startswith(("PHLOSION_", "CYBERPUNK_"))}
-    env.update({k: str(v) for k, v in bindings.items() if v is not None and k.startswith(("PHLOSION_", "CYBERPUNK_"))})
-    for key in ("PHLOSION_BACKEND_SCREENSHOT_PATH", "PHLOSION_RENDER_PROFILE_TOTALS_ONLY"):
-        env.pop(key, None)
-    env.update(SDL_AUDIODRIVER="dummy", PHLOSION_EXPLORATION_AUTOMATION="1", PHLOSION_RAIN_INTENSITY="0",
-               PHLOSION_WORLD_ENVIRONMENT="noon", PHLOSION_WORLD_HOUR="21", PHLOSION_WORLD_WEATHER="clear",
-               PHLOSION_BATTLE_AUDIO_OUTPUT="0", PHLOSION_WEATHER_AUDIO_OUTPUT="0",
-               PHLOSION_EXPLORATION_CAMERA_YAW=str(-math.pi / 2), PHLOSION_EXPLORATION_CAMERA_PITCH="0.18",
-               PHLOSION_BACKEND_SCREENSHOT_FRAME=str(FRAMES - 1))
+    env = station_environment(bindings)
+    env["PHLOSION_BACKEND_SCREENSHOT_FRAME"] = str(FRAMES - 1)
     runs = {}
     for index, api in enumerate((args.api,) if args.api else APIS):
         for case in CASES if index % 2 == 0 else reversed(CASES):
@@ -141,14 +166,7 @@ def main():
             folder.mkdir()
             write(folder / "layout.json", fixtures[case])
             write(folder / "encounter.json", dict(encounter, layout="layout.json"))
-            env.update(PHLOSION_EXPLORATION_API=api, PHLOSION_OUTSKIRT_ENCOUNTER_JSON=str(folder / "encounter.json"),
-                       PHLOSION_RENDER_PROFILE_PATH=str(folder / "profile.json"),
-                       CYBERPUNK_GRAPHICS_SETTINGS_PATH=str(folder / "settings.json"))
-            command = [runtime, "--case=outskirt-encounter", "--hidden", f"--api={api}", "--width=1920",
-                       "--height=1080", "--quality=medium", f"--frames={FRAMES}", f"--input-replay={replay}",
-                       f"--handshake={folder / 'report.json'}"]
-            with (folder / "stdout.log").open("wb") as log:
-                subprocess.run(command, cwd=PROJECT, env=env, check=True, stdout=log, stderr=subprocess.STDOUT, timeout=900)
+            run_view(env, runtime, api, replay, folder, FRAMES)
             row = measure(folder, api, case, profiler)
             runs[folder.name] = row
             print(folder.name, "CPU / GPU p50 ms", round(row["cpu"]["median"], 2),

@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+import review_station_pacing as pace
 import review_station_density as density
 
 
@@ -75,6 +76,57 @@ class StationDensity(unittest.TestCase):
         data["exploration"]["player"][0] -= .5
         with self.assertRaises(ValueError):
             density.check_walk(data, api, "crowd-4")
+
+
+class StationPacing(unittest.TestCase):
+    def test_balances_order_within_the_same_view(self):
+        builds = dict(current=1, reference=2)
+        rows = list(pace.schedule(density.APIS, ("cooler", "shelf"), builds, 2))
+        for api in density.APIS:
+            for view in pace.VIEWS:
+                self.assertEqual([(b, n) for a, v, b, n in rows if (a, v) == (api, view)],
+                                 [("current", 1), ("reference", 1), ("reference", 2), ("current", 2)])
+
+    def test_rejects_wrong_view_and_tracks_workload(self):
+        api = density.APIS[0]
+        world = dict(graphics=dict(active={}, preset="Medium"), rain_intensity=0, stand_stock={},
+                     scene_collection=dict(objects=125), scene_preparation=dict(player_surface_triangles=4512))
+        state = dict(api=api, host="runtime", mode="overworld", width=1920, height=1080,
+                     render_frame=pace.FRAMES - 1, asset_loading=dict(failures=[]), gpu="A", environment=world,
+                     exploration=dict(player=pace.VIEWS["shelf"], camera=dict(yaw=-1.57)))
+        baseline = pace.workload(state, api, "shelf")
+        with self.assertRaises(ValueError):
+            pace.workload(state, api, "cooler")
+        world["scene_collection"]["objects"] = 124
+        self.assertNotEqual(baseline, pace.workload(state, api, "shelf"))
+        world["graphics"]["preset"] = "Low"
+        with self.assertRaises(ValueError):
+            pace.workload(state, api, "shelf")
+
+    def test_missing_serial_interval_and_detailed_profile(self):
+        def summary(data, warmup, samples):
+            return {k: dict(samples=sum(f.get(k) is not None for f in data["frames"][warmup:]))
+                    for k in pace.METRICS}
+        rows = [dict.fromkeys(pace.METRICS, 1.) | dict(frame=n, spans=[]) for n in range(1, pace.FRAMES + 1)]
+        profile = dict(api="vulkan", frames=rows)
+        self.assertEqual(len(pace.checked_frames(profile, "vulkan", summary)), pace.FRAMES - pace.WARMUP)
+        rows[-1]["spans"] = [{}]
+        with self.assertRaisesRegex(ValueError, "totals only"):
+            pace.checked_frames(profile, "vulkan", summary)
+        rows[-1]["spans"] = []
+        rows[-1]["cpu_interval_ms"] = None
+        with self.assertRaisesRegex(ValueError, "adjacent intervals"):
+            pace.checked_frames(profile, "vulkan", summary)
+        rows.pop()
+        with self.assertRaisesRegex(ValueError, "missing profile"):
+            pace.checked_frames(profile, "vulkan", summary)
+
+    def test_counts_are_strict_and_do_not_round_the_threshold(self):
+        rows = [dict.fromkeys(pace.METRICS, 1.) | dict(cpu_interval_ms=t) for t in (25., 30., 1000 / 30, 33.34)]
+        result = pace.measure(rows, lambda _: {})
+        self.assertEqual(result["samples"], 4)
+        self.assertEqual(result["cpu_interval_ms"], dict(over_25_ms=3, over_30_ms=2, over_30fps_budget=1))
+        self.assertEqual(result["gpu_interval_ms"]["over_30_ms"], 0)
 
 
 if __name__ == "__main__":
