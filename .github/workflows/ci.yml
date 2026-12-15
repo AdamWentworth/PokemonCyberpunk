@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cyberpunk-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: pwsh
+    working-directory: Games/PokemonCyberpunk
+
+jobs:
+  windows:
+    if: github.repository == 'AdamWentworth/PokemonCyberpunk' && github.ref == 'refs/heads/master'
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 90
+    env:
+      VCPKG_ROOT: ${{ github.workspace }}\vcpkg
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}\vcpkg_cache,readwrite
+      VCPKG_DISABLE_METRICS: 1
+      VCPKG_MAX_CONCURRENCY: 2
+    steps:
+      - name: Checkout game
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: Games/PokemonCyberpunk
+          persist-credentials: false
+      - name: Read dependency lock
+        id: lock
+        run: |
+          $lock = Get-Content dependencies.lock.json -Raw | ConvertFrom-Json
+          if ($lock.schema_version -ne 1) { throw 'Unsupported source lock' }
+          $names = [ordered]@{
+            engine = 'PhlosionEngine'
+            models = 'PokemonModelSupport'
+            vfx = 'VFXLibrary'
+          }
+          foreach ($key in $names.Keys) {
+            $dependencies = @($lock.dependencies | Where-Object name -eq $names[$key])
+            if ($dependencies.Count -ne 1 -or $dependencies[0].revision -cnotmatch '^[0-9a-f]{40}$') {
+              throw "Expected one immutable revision for $($names[$key])"
+            }
+            "$key=$($dependencies[0].revision)" >> $env:GITHUB_OUTPUT
+          }
+      - name: Checkout PhlosionEngine
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: AdamWentworth/PhlosionEngine
+          ref: ${{ steps.lock.outputs.engine }}
+          path: Phlosion/PhlosionEngine
+          persist-credentials: false
+      - name: Checkout PokemonModelSupport
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: AdamWentworth/PokemonModelSupport
+          ref: ${{ steps.lock.outputs.models }}
+          path: Phlosion/PokemonModelSupport
+          ssh-key: ${{ secrets.POKEMON_MODEL_SUPPORT_CI_SSH_KEY }}
+          persist-credentials: false
+      - name: Checkout VFXLibrary
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: AdamWentworth/VFXLibrary
+          ref: ${{ steps.lock.outputs.vfx }}
+          path: VFX/VFXLibrary
+          ssh-key: ${{ secrets.VFX_LIBRARY_CI_SSH_KEY }}
+          persist-credentials: false
+      - name: Cache vcpkg binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ github.workspace }}\vcpkg_cache
+          key: cyberpunk-vcpkg-${{ runner.os }}-vs2026-${{ hashFiles('Phlosion/PhlosionEngine/vcpkg.json') }}
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Bootstrap pinned vcpkg
+        run: |
+          $baseline = (Get-Content ../../Phlosion/PhlosionEngine/vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
+          git clone https://github.com/microsoft/vcpkg "$env:VCPKG_ROOT"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C "$env:VCPKG_ROOT" checkout --detach $baseline
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & "$env:VCPKG_ROOT/bootstrap-vcpkg.bat" -disableMetrics
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Configure locked sources
+        run: |
+          ./tools/Dependencies.ps1 -Action Check
+          $engine = (Resolve-Path ../../Phlosion/PhlosionEngine).Path
+          $powerShell = Join-Path $PSHOME 'pwsh.exe'
+          $python = (Get-Command python).Source
+          cmake -S . -B build -G 'Visual Studio 18 2026' -A x64 `
+            "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            "-DVCPKG_MANIFEST_DIR=$engine" `
+            "-DVCPKG_INSTALL_OPTIONS=--clean-buildtrees-after-build;--clean-packages-after-build" `
+            "-DCYBERPUNK_POWERSHELL:FILEPATH=$powerShell" `
+            "-DPython3_EXECUTABLE:FILEPATH=$python" `
+            -DCYBERPUNK_REQUIRE_LOCKED_DEPENDENCIES=ON -DCYBERPUNK_ENABLE_PRIVATE_TESTS=OFF `
+            -DBUILD_TESTING=ON
+      - name: Build game and editor plugin
+        run: cmake --build build --config RelWithDebInfo --parallel 2
+      - name: Game contracts
+        run: ctest --test-dir build -C RelWithDebInfo --output-on-failure --no-tests=error

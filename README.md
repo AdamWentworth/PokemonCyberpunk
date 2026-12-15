@@ -62,11 +62,11 @@ This repository contains the [Phlosion Engine](https://github.com/AdamWentworth/
 
 In Phlosion’s Qt editor, a designer can pick a single drink behind glass or move a stocked freezer with all 132 of its attachments. [Can Wes still get through the door?](docs/OUTSKIRT_CASE_STUDY.md) A replay of the same walk tested four placements on Direct3D 12 and Vulkan.
 
-[Game and engine responsibilities](docs/PROJECT_BOUNDARIES.md) · [Test plan](docs/TEST_PLAN.md) · [Graphics settings](docs/GRAPHICS_SETTINGS.md)
+[Development guide](docs/README.md) · [Roadmap](docs/ROADMAP.md) · [Project boundaries](docs/PROJECT_BOUNDARIES.md) · [Test plan](docs/TEST_PLAN.md)
 
 ## Start with a prepared checkout
 
-> **Building the game requires private access** to PokemonModelSupport and VFXLibrary. Playing requires the [private game assets](docs/ENVIRONMENT_ASSETS.md#restore-the-game). [See what this snapshot includes](docs/DEPENDENCIES.md#what-this-source-snapshot-includes). Anyone can try the editor with the [public Phlosion sample](https://github.com/AdamWentworth/PhlosionEngine#run-the-public-sample).
+> **Building the game requires private access** to PokemonModelSupport and VFXLibrary. Playing requires the [private game assets](docs/ENVIRONMENT_ASSETS.md#restore-the-game). [See what CI checks](docs/DEPENDENCIES.md#continuous-integration). Anyone can try the editor with the [public Phlosion sample](https://github.com/AdamWentworth/PhlosionEngine#run-the-public-sample).
 
 Set up the [pinned dependencies and Qt editor](docs/DEPENDENCIES.md). From the game root on Windows, restore the assets and launch the editor.
 

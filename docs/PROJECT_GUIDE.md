@@ -1,6 +1,6 @@
 # Project guide
 
-[Project overview](../README.md) · [Setup](DEPENDENCIES.md) · [Choose a scene](#choose-a-scene) · [Launch the editor](#launch-the-editor) · [Play controls](#play-controls) · [Repository map](#repository-map) · [Test plan](TEST_PLAN.md)
+[Project overview](../README.md) · [Development guide](README.md) · [Setup](DEPENDENCIES.md) · [Choose a scene](#choose-a-scene) · [Launch the editor](#launch-the-editor) · [Play controls](#play-controls) · [Repository map](#repository-map) · [Test plan](TEST_PLAN.md)
 
 Commands assume the game root unless a section names another directory.
 The main station, reference and Rebuild have separate saved layouts. Use

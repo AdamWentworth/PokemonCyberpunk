@@ -23,20 +23,17 @@ the game’s asset hashes intact during this comparison.
 Before sharing an updated game lock, make the pinned engine revision
 available to other machines through the repository or a dependency bundle.
 
-## What this source snapshot includes
+## Continuous integration
 
-The portable suite checks game logic and editor contracts without a prepared
-game asset depot. Building still requires the three pinned source dependencies,
-including private access to PokemonModelSupport and VFXLibrary. The private
-repository’s automation and credentials are separate.
+The [Windows workflow](../.github/workflows/ci.yml) builds the game and editor plugin on pushes to the main repository’s `master` branch. Maintainers can also start a run manually on that branch. It does not run on pull requests. The job has read access to repository contents and checks out the three revisions in [the dependency lock](../dependencies.lock.json).
 
-For a portable run, add `-DCYBERPUNK_ENABLE_PRIVATE_TESTS=OFF` to the strict
-configuration below. Use the [test plan](TEST_PLAN.md) for private content,
-graphics and interactive checks. Weather audio includes its [source records](../content/audio/weather/README.md).
-This source snapshot supplies a new synthetic door sound at
-`content/audio/actors/hinge.wav`. Damped tones and filtered noise produce
-the latch and squeak. It uses no source recording. The file is mono,
-48 kHz, 16-bit PCM and lasts 460 ms.
+The model support and effects libraries are private. Each checkout receives its own SSH key from GitHub Actions secrets, with credential persistence disabled. Forks need separate access to build locally. Do not commit dependency bundles, credentials or private game packages.
+
+The portable test suite covers game logic and editor contracts without a game asset depot. Add `-DCYBERPUNK_ENABLE_PRIVATE_TESTS=OFF` to the strict configuration below for the same scope. Run the [prepared game checks](TEST_PLAN.md#current-windows-checks) separately for graphics, private content and interaction.
+
+## Audio in the repository
+
+[Weather recordings and credits](../content/audio/weather/README.md) accompany the distributed loops. The door effect at `content/audio/actors/hinge.wav` uses damped tones and filtered noise to produce the latch and squeak. It is a synthesized mono, 48 kHz, 16-bit PCM sound lasting 460 ms.
 
 ## Restore on another Windows machine
 

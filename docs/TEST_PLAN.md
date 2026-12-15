@@ -1,5 +1,7 @@
 # PokemonCyberpunk test plan
 
+[Development guide](README.md) · [What CI checks](DEPENDENCIES.md#continuous-integration) · [Rendering priorities](VERTICAL_SLICE_RENDERING_ROADMAP.md)
+
 ## Current Windows checks
 
 Run `py -3.13 tools/game_assets.py verify` to check a [restored game](ENVIRONMENT_ASSETS.md#restore-the-game).
