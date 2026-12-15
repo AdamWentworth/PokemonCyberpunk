@@ -1,1 +1,3 @@
 *.sh text eol=lf
+# The prepared weather manifest pins the recipe bytes.
+tools/Prepare-Rain-Audio.py text eol=lf

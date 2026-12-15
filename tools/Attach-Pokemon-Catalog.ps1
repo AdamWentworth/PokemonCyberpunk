@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param([string]$CatalogRoot = $(if ($env:PHLOSION_POKEMON_CATALOG_ROOT) {
     $env:PHLOSION_POKEMON_CATALOG_ROOT
-} else { 'D:/ProjectData/Phlosion/PokemonModels/cooked' }))
+} else { 'D:/ProjectData/Phlosion/PokemonModels/cooked' }), [switch]$KeepExisting)
 $ErrorActionPreference = 'Stop'
 $projectRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $source = (Resolve-Path -LiteralPath $CatalogRoot).Path
@@ -27,6 +27,7 @@ if (Test-Path -LiteralPath $link) {
     }
     $existing = @($item.Target) | Select-Object -First 1
     if (-not [string]::Equals($existing, $source, [StringComparison]::OrdinalIgnoreCase)) {
+        if ($KeepExisting) { throw "Refusing to change existing catalog mount: $link" }
         # Nonrecursive removal deletes the junction itself; its target is untouched.
         [IO.Directory]::Delete($link)
     }

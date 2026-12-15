@@ -1,16 +1,10 @@
 """Stage the temporary Colosseum cast GLBs used by the Outskirt battle."""
 
 import argparse
-import hashlib
-import shutil
 from pathlib import Path
 
-
-GC_ACTORS = ("zigzagoon", "wes", "willie")
-
-
-def sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+from asset_packages import contained
+from game_assets import battle_models, check_file, copy_missing
 
 
 def main() -> None:
@@ -22,14 +16,23 @@ def main() -> None:
     if not (args.game_root / "phlosion.project.json").is_file():
         raise FileNotFoundError("PokemonCyberpunk project descriptor is missing")
 
-    for name in GC_ACTORS:
-        source = args.gc_cast_root / name / "output" / f"{name}_engine.glb"
-        destination = args.output_root / name / "output" / source.name
-        source_hash = sha256(source)
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if not destination.exists() or sha256(destination) != source_hash:
-            shutil.copy2(source, destination)
-        print(name, source_hash, "Colosseum temporary")
+    pending = []
+    scene = args.game_root / 'config/scenes/outskirt_battle_preview.json'
+    for name, digest in battle_models(scene):
+        target = contained(args.output_root, name)
+        if target.exists():
+            check_file(target, digest)
+            continue
+        source = contained(args.gc_cast_root, name)
+        # The reference cast may differ from the revision selected for battle.
+        try:
+            check_file(source, digest)
+        except ValueError as exc:
+            raise SystemExit(f'Restore the pinned BattlePreview file from the private depot: {name}') from exc
+        pending.append((source, target, digest))
+    for source, target, digest in pending:
+        copy_missing(source, target, digest)
+        print(target.name, digest, 'Colosseum temporary')
 
 
 if __name__ == "__main__":

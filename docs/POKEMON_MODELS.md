@@ -23,8 +23,10 @@ Zigzagoon therefore does not appear as a Scarlet/Violet Character Prefab in
 Assets. The original cast, including Zigzagoon, is previewable under
 **Models / Colosseum**; see [asset browsing](ASSET_BROWSER.md) for controls and
 the recovered exports' material limitations.
-`tools/Prepare-Battle-Models.py` stages the three private Colosseum
-GLBs; the game scene pins those and the three native PHLO identities.
+The game scene pins three private GLBs and three native PHLO identities.
+`tools/Prepare-Battle-Models.py` can fill a missing GLB when the reference
+file matches the pinned version. Restore the separate BattlePreview publication
+for a different revision, especially Zigzagoon.
 
 ## Deferred opponent model work
 
@@ -96,8 +98,8 @@ source snapshot, independently of any game checkout.
 .\tools\Verify-Pokemon-Models.ps1
 ```
 
-On a fresh checkout with the private Cyberpunk depot restored, run
-`tools/Restore-Pokemon-Models.ps1 -Apply` to copy the published runtime package.
+For a fresh checkout, use the [complete asset restore](ENVIRONMENT_ASSETS.md#restore-the-game).
+For model-only maintenance, `tools/Restore-Pokemon-Models.ps1 -Apply` copies the published runtime package.
 The command verifies existing files and rejects local conflicts before copying
 missing files; its default invocation reports what is missing without writing.
 

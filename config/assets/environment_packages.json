@@ -126,6 +126,13 @@
       "release": "outskirt-interior-v1/2026-12-13-stand-stock-lod",
       "manifest_sha256": "3403da6430be76c2bc1b17ec36c3112f47deb2ff426f9fc3d891832f97342e31",
       "target": "content/phlosion/Imported"
+    },
+    {
+      "id": "rain-dance-audio-v1",
+      "owner": "game",
+      "release": "rain-dance-audio-v1/2026-12-15",
+      "manifest_sha256": "daddfa61f437e5e0d8264d8cead26f25d132f96f2a0f5d673b361cd412cb8fa8",
+      "target": ".phlosion/weather/rain-dance/v1"
     }
   ]
 }

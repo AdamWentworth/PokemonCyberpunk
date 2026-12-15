@@ -57,8 +57,12 @@ def validate_manifest(manifest, entry):
     if (manifest.get('schema') != 'cyberpunk.asset-package/v1' or
             manifest.get('id') != entry['id'] or not manifest.get('files')):
         raise ValueError(f"Invalid package manifest: {entry['id']}")
+    validate_files(manifest['files'])
+
+
+def validate_files(files):
     names = set()
-    for item in manifest['files']:
+    for item in files:
         contained(PROJECT, item['path'])
         key = item['path'].casefold()
         if (key in names or key.startswith('publication-') or key == 'publication.json' or
